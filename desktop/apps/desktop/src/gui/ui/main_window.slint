@@ -405,7 +405,7 @@ component PasswordInput inherits FlatSurface {
 export component MainWindow inherits Window {
     title: root.window-title;
     out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "Odesk";
-    icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
+    icon: @image-url("../../../resources/linux/odesk_256x256.png");
     preferred-width: root.minimum-window-width;
     preferred-height: root.minimum-window-height;
     min-width: root.minimum-window-width;
@@ -1275,7 +1275,7 @@ export component MainWindow inherits Window {
             y: 7px;
             width: 16px;
             height: 16px;
-            source: @image-url("../../../resources/linux/crossdesk_16x16.png");
+            source: @image-url("../../../resources/linux/odesk_16x16.png");
             image-fit: contain;
         }
         Text {
@@ -3764,7 +3764,7 @@ export component MainWindow inherits Window {
                             height: self.preferred-height; spacing: 10px;
                             Image {
                                 width: 32px; height: 32px;
-                                source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+                                source: @image-url("../../../resources/linux/odesk_128x128.png");
                                 image-fit: contain;
                             }
                             Text {
