@@ -40,9 +40,9 @@ uint16_t ParsePort(const std::string& port) {
 
 int main(int argc, char* argv[]) {
   std::string port = "9090";
-  std::string log_dir = "/var/log/crossdesk";
-  std::string certs_dir = "/var/lib/crossdesk/certs";
-  std::string db_path = "/var/lib/crossdesk/db/crossdesk-server.db";
+  std::string log_dir = "/var/log/odesk";
+  std::string certs_dir = "/var/lib/odesk/certs";
+  std::string db_path = "/var/lib/odesk/db/odesk-server.db";
 
   if (argc > 1) {
     port = argv[1];

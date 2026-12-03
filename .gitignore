@@ -9,6 +9,7 @@ node_modules/
 # Local caches / tooling
 .xmake/
 .xscreenshots/
+.runtime/
 .trae/
 .vs/
 *.user

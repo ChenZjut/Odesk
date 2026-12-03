@@ -1377,7 +1377,7 @@
         if (action === 'export') {
           const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], {type: 'application/json'}));
           const link = document.createElement('a');
-          link.href = url; link.download = `crossdesk-device-${body.device_id}.json`;
+          link.href = url; link.download = `odesk-device-${body.device_id}.json`;
           document.body.appendChild(link); link.click(); link.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
           setMessage('data-status', 'Export downloaded. Handle the file securely before sharing it with the verified requester.');

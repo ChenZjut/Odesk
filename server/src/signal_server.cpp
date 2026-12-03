@@ -121,8 +121,8 @@ void RestorePersistedRemoteControlSessions(
 }  // namespace
 
 SignalServer::SignalServer()
-    : SignalServer(9090, "/var/lib/crossdesk/certs",
-                   "/var/lib/crossdesk/db/crossdesk-server.db") {}
+    : SignalServer(9090, "/var/lib/odesk/certs",
+                   "/var/lib/odesk/db/odesk-server.db") {}
 
 SignalServer::SignalServer(uint16_t port, std::string certs_dir,
                            std::string db_path)
@@ -130,7 +130,7 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
       announcement_interval_ms_(
           EnvMillis("CROSSDESK_ANNOUNCEMENT_INTERVAL_MS", 250, 10, 60000)) {
   LOG_INFO(
-      "Starting CrossDesk Signaling Server on port {}, certs_dir: {}, "
+      "Starting Odesk Signaling Server on port {}, certs_dir: {}, "
       "db_path: {}",
       port_, certs_dir_, db_path);
 

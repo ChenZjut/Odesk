@@ -206,8 +206,8 @@ std::vector<std::filesystem::path> AdminWebRootCandidates() {
   if (env_root && *env_root) {
     roots.emplace_back(env_root);
   }
-  roots.emplace_back("/crossdesk-server/admin");
-  roots.emplace_back("/usr/share/crossdesk/admin");
+  roots.emplace_back("/odesk-server/admin");
+  roots.emplace_back("/usr/share/odesk/admin");
   roots.emplace_back("src/admin/web");
   roots.emplace_back("../src/admin/web");
   std::error_code ec;
@@ -224,7 +224,7 @@ std::vector<std::filesystem::path> AdminWebRootCandidates() {
 
 const std::set<std::string>& AdminAllowedWebFiles() {
   static const std::set<std::string> kAllowedFiles = {
-      "index.html", "admin.css", "admin.js", "crossdesk-logo.png"};
+      "index.html", "admin.css", "admin.js", "odesk-logo.png"};
   return kAllowedFiles;
 }
 
@@ -297,15 +297,15 @@ std::string AdminAssetContentType(const std::string& file_name) {
   if (file_name == "admin.js") {
     return "application/javascript; charset=utf-8";
   }
-  if (file_name == "crossdesk-logo.png") {
+  if (file_name == "odesk-logo.png") {
     return "image/png";
   }
   return "application/octet-stream";
 }
 
 std::string AdminDisabledHtml() {
-  return "<!doctype html><html><head><meta charset=\"utf-8\"><title>CrossDesk "
-         "Admin</title></head><body><h1>CrossDesk Admin</h1><p>Admin "
+  return "<!doctype html><html><head><meta charset=\"utf-8\"><title>Odesk "
+         "Admin</title></head><body><h1>Odesk Admin</h1><p>Admin "
          "dashboard is not enabled. Set ADMIN_USERNAME and ADMIN_PASSWORD to "
          "enable it.</p></body></html>";
 }
@@ -560,8 +560,8 @@ AdminHttpResponse AdminController::HandleAdminPage() {
   if (!ReadAdminWebFile("index.html", &body)) {
     return HtmlResponse(
         500,
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>CrossDesk "
-        "Admin</title></head><body><h1>CrossDesk Admin</h1><p>Admin frontend "
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Odesk "
+        "Admin</title></head><body><h1>Odesk Admin</h1><p>Admin frontend "
         "assets were not found.</p></body></html>");
   }
   const std::string version = CROSSDESK_SERVER_VERSION;
