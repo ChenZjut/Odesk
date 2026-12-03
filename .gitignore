@@ -1,0 +1,19 @@
+# Build outputs
+build/
+desktop/build/
+server/build/
+web/node_modules/
+web/dist/
+node_modules/
+
+# Local caches / tooling
+.xmake/
+.xscreenshots/
+.trae/
+.vs/
+*.user
+*.log
+
+# OS
+Thumbs.db
+.DS_Store

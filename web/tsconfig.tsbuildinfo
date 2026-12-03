@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/connectview.tsx","./src/filepanel.tsx","./src/sessionview.tsx","./src/credentials.ts","./src/desktopbridge.ts","./src/icons.tsx","./src/main.tsx","./src/remotesession.ts","./src/scancodes.ts","./vite.config.ts"],"version":"5.9.3"}

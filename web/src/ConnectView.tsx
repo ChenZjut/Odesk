@@ -1,0 +1,420 @@
+import { useEffect, useRef, useState } from "react";
+import pkg from "../package.json";
+import {
+  readCredentials,
+  rememberPreferred,
+  setRememberPreferred,
+} from "./credentials";
+import {
+  HistoryIcon,
+  MoonIcon,
+  Spinner,
+  SunIcon,
+} from "./icons";
+
+interface RecentDevice {
+  id: string;
+  last: number;
+}
+
+interface Props {
+  error: string;
+  busy: boolean;
+  // 服务端要求密码（PASSWORD_REQUIRED）或密码错误时展开密码输入。
+  passwordRequired: boolean;
+  // 失败回到连接页时保留上次填写的目标，避免重新输入。
+  initialMode: "code" | "id";
+  initialCode: string;
+  initialId: string;
+  initialPassword: string;
+  initialServer: string;
+  theme: "light" | "dark";
+  onToggleTheme(): void;
+  onConnect(id: string, password: string, server: string): void;
+  onConnectWithCode(code: string, server: string): void;
+}
+
+const RECENT_KEY = "odesk.recent";
+const SERVER_KEY = "odesk.server";
+
+const ID_PATTERN = /^\d{9}$/;
+const PASSWORD_PATTERN = /^[A-Za-z0-9]{6}$/;
+const CODE_PATTERN = /^[A-Z2-7]{8}$/;
+
+export default function ConnectView({
+  error,
+  busy,
+  passwordRequired,
+  initialMode,
+  initialCode,
+  initialId,
+  initialPassword,
+  initialServer,
+  theme,
+  onToggleTheme,
+  onConnect,
+  onConnectWithCode,
+}: Props) {
+  // 配对码是 R1-1 已验收能力，切换器保持可见；默认模式由 App 决定。
+  const [mode, setMode] = useState<"code" | "id">(initialMode);
+  const [code, setCode] = useState(initialCode);
+  const [id, setId] = useState(initialId);
+  const [password, setPassword] = useState(initialPassword);
+  const [idTouched, setIdTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const [server, setServer] = useState(
+    () =>
+      initialServer ||
+      localStorage.getItem(SERVER_KEY) ||
+      // 页面由信令服务同端口托管时直接用同源地址；Vite 开发页回退到 9099。
+      (location.protocol === "https:"
+        ? `wss://${location.host}`
+        : `wss://${location.hostname}:9099`),
+  );
+  const [recent, setRecent] = useState<RecentDevice[]>([]);
+  const [remember, setRemember] = useState(() => rememberPreferred());
+  const [localError, setLocalError] = useState("");
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+      if (Array.isArray(saved)) {
+        setRecent(saved.slice(0, 5));
+        const first = saved[0];
+        const credentials = readCredentials();
+        // 失败重试时优先沿用上次提交的目标。
+        const target: string = initialId || first?.id || "";
+        if (target) {
+          setId(target);
+          // 失败重试时沿用上次提交的密码，否则用已记住的密码。
+          if (!initialPassword) setPassword(credentials[target] ?? "");
+        }
+      }
+    } catch {
+      setRecent([]);
+    }
+    // 只在首次挂载时读取本地记录。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 服务端提示需要密码时，自动聚焦密码输入框。
+  useEffect(() => {
+    if (passwordRequired && mode === "id") passwordInput.current?.focus();
+  }, [passwordRequired, mode]);
+
+  const normalizedCode = code.replace(/[\s-]/g, "").toUpperCase();
+  const idValid = ID_PATTERN.test(id);
+  const passwordValid = PASSWORD_PATTERN.test(password);
+  const codeValid = CODE_PATTERN.test(normalizedCode);
+  const formValid = mode === "code" ? codeValid : idValid && passwordValid;
+
+  const submit = () => {
+    if (!/^wss?:\/\//.test(server)) {
+      setLocalError("服务器地址需以 wss:// 或 ws:// 开头");
+      return;
+    }
+    if (mode === "code") {
+      if (!codeValid) {
+        setLocalError("配对码为 8 位（字母 A-Z 或数字 2-7）");
+        return;
+      }
+      setLocalError("");
+      localStorage.setItem(SERVER_KEY, server);
+      onConnectWithCode(normalizedCode, server);
+      return;
+    }
+    if (!idValid) {
+      setIdTouched(true);
+      setLocalError("设备 ID 为 9 位数字");
+      return;
+    }
+    if (!password) {
+      setPasswordTouched(true);
+      setLocalError("请输入 6 位连接密码");
+      return;
+    }
+    if (!passwordValid) {
+      setPasswordTouched(true);
+      setLocalError("密码为 6 位字母或数字");
+      return;
+    }
+    setLocalError("");
+    localStorage.setItem(SERVER_KEY, server);
+    setRememberPreferred(remember);
+    onConnect(id, password, server);
+  };
+
+  const pickRecent = (deviceId: string) => {
+    setId(deviceId);
+    setIdTouched(false);
+    setLocalError("");
+    setPassword(readCredentials()[deviceId] ?? "");
+  };
+
+  const message = localError || error;
+
+  return (
+    <div className="connect-root">
+      <main className="connect-layout">
+        <section className="connect-intro">
+          <h1 className="connect-title">
+            随时连接<span>你的电脑。</span>
+          </h1>
+          <p className="connect-lede">
+            Odesk 是自托管的远程桌面：在浏览器里输入设备端显示的设备 ID 与密码，
+            即可查看并操作远端桌面，无需安装插件。
+          </p>
+          <nav className="connect-resources" aria-label="Odesk 资源">
+            <div className="connect-resource-actions">
+              <span
+                className="connect-action connect-action-disabled"
+                aria-disabled="true"
+                title="暂未提供客户端下载"
+              >
+                下载 Odesk
+              </span>
+              <a className="connect-action" href="#device-id">
+                打开 Web 客户端
+              </a>
+            </div>
+            <div className="connect-resource-links">
+              <span className="connect-link-placeholder" aria-hidden="true">
+                查看源代码
+              </span>
+              <span className="connect-link-placeholder" aria-hidden="true">
+                自托管指南
+              </span>
+              <span className="connect-link-placeholder" aria-hidden="true">
+                赞助支持
+              </span>
+            </div>
+            <aside className="connect-sponsors-placeholder" aria-hidden="true">
+              <span>特别赞助</span>
+              <div />
+            </aside>
+          </nav>
+        </section>
+
+        <section className="connect-panel" aria-label="连接设备">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="connect-theme"
+            aria-label={theme === "dark" ? "切换到亮色" : "切换到暗色"}
+          >
+            {theme === "dark" ? <SunIcon className="h-5 w-5" /> : <MoonIcon className="h-5 w-5" />}
+          </button>
+
+          <div className="connect-modes" role="tablist" aria-label="连接方式">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "code"}
+              onClick={() => {
+                setMode("code");
+                setLocalError("");
+              }}
+              className={mode === "code" ? "connect-mode connect-mode-active" : "connect-mode"}
+            >
+              配对码
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "id"}
+              onClick={() => {
+                setMode("id");
+                setLocalError("");
+              }}
+              className={mode === "id" ? "connect-mode connect-mode-active" : "connect-mode"}
+            >
+              设备 ID
+            </button>
+          </div>
+
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit();
+            }}
+          >
+            {mode === "code" && (
+              <div className="connect-option">
+                <label htmlFor="pair-code">一次性配对码</label>
+                <input
+                  id="pair-code"
+                  value={code}
+                  onChange={(event) => {
+                    setCode(
+                      event.target.value
+                        .replace(/[^A-Za-z2-7]/g, "")
+                        .toUpperCase()
+                        .slice(0, 8),
+                    );
+                    setLocalError("");
+                  }}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="8 位配对码"
+                  className="connect-code-input"
+                />
+              </div>
+            )}
+
+            {mode === "id" && (
+              <>
+                <div className="connect-option">
+                  <label htmlFor="device-id">远程设备 ID</label>
+                  <input
+                    id="device-id"
+                    value={id}
+                    onChange={(event) => {
+                      setId(event.target.value.replace(/\D/g, "").slice(0, 9));
+                      setIdTouched(false);
+                      setLocalError("");
+                    }}
+                    onBlur={() => {
+                      if (!id) {
+                        setIdTouched(true);
+                        setLocalError("请输入远程设备 ID");
+                        return;
+                      }
+                      if (!idValid) {
+                        setIdTouched(true);
+                        setLocalError("设备 ID 为 9 位数字");
+                      }
+                    }}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="输入远程设备 ID"
+                    aria-invalid={idTouched && !idValid}
+                    aria-describedby="connect-feedback"
+                  />
+                </div>
+
+                <div className="connect-option">
+                  <label htmlFor="device-password">密码</label>
+                  <input
+                    id="device-password"
+                    ref={passwordInput}
+                    value={password}
+                    onChange={(event) => {
+                      setPassword(
+                        event.target.value.replace(/[^A-Za-z0-9]/g, "").slice(0, 6),
+                      );
+                      setPasswordTouched(false);
+                      setLocalError("");
+                    }}
+                    onBlur={() => {
+                      if (!password) {
+                        setPasswordTouched(true);
+                        setLocalError("请输入 6 位密码");
+                        return;
+                      }
+                      if (!passwordValid) {
+                        setPasswordTouched(true);
+                        setLocalError("密码为 6 位字母或数字");
+                      }
+                    }}
+                    type="password"
+                    name="password"
+                    inputMode="text"
+                    autoComplete="current-password"
+                    maxLength={6}
+                    placeholder="输入 6 位密码"
+                    aria-invalid={passwordTouched && !passwordValid}
+                    aria-describedby="connect-feedback"
+                  />
+                </div>
+
+                <label className="connect-remember">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(event) => setRemember(event.target.checked)}
+                  />
+                  记住密码（仅保存在本机浏览器）
+                </label>
+              </>
+            )}
+
+            <div className="connect-option connect-option-server">
+              <label htmlFor="server-address">服务器地址</label>
+              <input
+                id="server-address"
+                value={server}
+                onChange={(event) => {
+                  setServer(event.target.value.trim());
+                  setLocalError("");
+                }}
+                spellCheck={false}
+                className="connect-server-input"
+                placeholder="wss://host:9099"
+              />
+            </div>
+
+            <p
+              id="connect-feedback"
+              className="connect-feedback"
+              role="status"
+              aria-live="polite"
+              data-tone={message ? "error" : undefined}
+            >
+              {message}
+            </p>
+
+            <div className="connect-actions">
+              <button
+                type="submit"
+                className="connect-submit"
+                disabled={busy || !formValid}
+              >
+                {busy ? (
+                  <>
+                    <Spinner className="h-4 w-4 animate-spin" />
+                    正在连接
+                  </>
+                ) : (
+                  "连接"
+                )}
+              </button>
+            </div>
+          </form>
+
+          {recent.length > 0 && mode === "id" && (
+            <div className="connect-recent">
+              <div className="connect-recent-head">
+                <HistoryIcon className="h-3.5 w-3.5" />
+                <span>最近连接</span>
+              </div>
+              <div className="connect-recent-list">
+                {recent.map((device) => (
+                  <button
+                    key={device.id}
+                    type="button"
+                    onClick={() => pickRecent(device.id)}
+                    className="connect-recent-item"
+                  >
+                    <span className="connect-recent-id">
+                      {device.id}
+                      {readCredentials()[device.id] && (
+                        <span className="connect-recent-badge">已记住密码</span>
+                      )}
+                    </span>
+                    <span className="connect-recent-date">
+                      {new Date(device.last).toLocaleDateString("zh-CN")}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <p className="connect-version">version {pkg.version}</p>
+        </section>
+      </main>
+    </div>
+  );
+}
