@@ -313,7 +313,7 @@
 | B3 | 设备绑定上报 | ✅ 新建 `business/` Go 服务（`POST /devices/bind`、`GET /healthz`、`GET /devices`，JSONL 持久化）+ `apps/desktop/src/odesk/business_reporter.*`，调用点 `peer_event_handler.cpp:245-254` | 信令连接后 6ms 到达（16:15:47.619 连接 / .625 入库）；服务不可达时 3 次重试且不阻塞会话；`go test ./...` 5 项通过 |
 | B4 | React 控制台换协议：登录/加入/票据/恢复 | ✅ 新增 `web/src/crossdeskSignaling.ts`；重写 `remoteSession.ts` 的信令层（login/join/answer/`new_candidate_mid`/`session_report`/`session_resumed`/断线重连） | 本地 `odesk_server` 实测：登录→加入→收到 64 hex `session_ticket`→offer→ICE 连接→出画面（H265 1920，557 帧 100% 解码）；信令重连后自动重新 join |
 | B5 | 控制通道换协议：鼠标/键盘/文本/显示/画质/隐私 | ✅ `remoteSession.ts` 重写输入层：`ping-pong`（`crossdesk-control-v1`）可靠通道 + `crossdesk-input-v1` 移动通道，`web_qos_hello` 升级，输入带 `_input_epoch/_input_seq`；`SessionView.tsx` 透传 `keyCode`、组合键改 VK、画质预设对齐 30/60/120/144 | 本地实测：控制通道协议与移动通道建立；鼠标注入改变主机光标；`host_info` 解析 3 台显示器并可切换出画面；画质切“极致 120fps”无报错；未知 `type` 忽略不崩 |
-| B6 | 文件/剪贴板换协议 | `FilePanel.tsx`、`remoteSession.ts`、新 `webClipboard.ts` | 上传/下载 100 MB 成功；`web-clipboard` HELLO/READY/APPLIED 握手通过 |
+| B6 | 文件/剪贴板换协议 | ✅ `remoteSession.ts` 重写文件层（`file`/`file_feedback` + `crossdesk-file-v1` 的 JNTM/JNTC 分块与 ACK、`file_browser` 目录 RPC）与剪贴板层（`web-clipboard` HELLO/READY/TEXT/APPLIED）；`FilePanel.tsx` 沿用现有数据源 | 本地实测：100 MB 上传落盘 104857600 字节、100 MB 下载完整接收并保存；剪贴板文本写入主机系统剪贴板，HELLO/READY/APPLIED 全通 |
 | B7 | 桌面 UI 壳接入 CrossDesk | `main_ui.cpp`、`main_ui.h`、`app.slint` 拆分；`gui_application.cpp:1501` 绑定 | CrossDesk 主窗口能显示 Odesk 品牌页；三页签/设置/密码弹窗可用；无 Slint 运行时错误 |
 | B8 | 移除 WebView2 主画面，接 Slint `StreamWindow` | 删除 `remote_window.cpp` 主路径；`stream_window` 绑定 MiniRTC | 远程画面由 Slint 渲染；WebView2 仅“浏览器模式”入口可用 |
 | B9 | 服务端拆分：CrossDesk 信令 + Odesk 业务服务 | `apps/server` 删除信令/会话代码，保留 HTTP 配对/静态；新增绑定接口 | 端口分离；配对码仍可用；旧 `/api/session/verify` 返回 410 |

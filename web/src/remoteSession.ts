@@ -146,31 +146,53 @@ export interface SessionHandlers {
   onResume?(transmissionId: string, token: string): void;
 }
 
-// file 通道二进制分块：与 core/wire/file_chunk.h 保持一致。
-const CHUNK_MAGIC = 0x4f444643;
-const CHUNK_HEADER_SIZE = 28;
-const CHUNK_SIZE = 16 * 1024;
-const SEND_WINDOW = 1024 * 1024;
-const ACK_THRESHOLD = 256 * 1024;
-const BUFFER_LIMIT = 512 * 1024;
-const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024;
+// CrossDesk 文件协议：小端 FileChunkHeader / FileTransferAck，
+// 与 desktop/libs/wire/include/file_transfer_format.h 保持一致。
+const FILE_CHUNK_MAGIC = 0x4a4e544d; // 'JNTM'
+const FILE_ACK_MAGIC = 0x4a4e5443; // 'JNTC'
+const FILE_HEADER_SIZE = 31;
+const FILE_ACK_SIZE = 28;
+const FILE_CHUNK_SIZE = 16 * 1024;
+const FILE_WINDOW = 1024 * 1024;
+const FILE_BUFFER_LIMIT = 256 * 1024;
+const FILE_BROWSER_TIMEOUT = 12000;
+
+// CrossDesk 剪贴板协议：16 字节小端头，与 web_clipboard_protocol.h 保持一致。
+const CLIPBOARD_HEADER = 16;
+const CLIPBOARD_CHUNK = 16 * 1024;
+const CLIPBOARD_LIMIT = 128 * 1024;
+const CLIPBOARD_VERSION = 1;
+const ClipboardKind = {
+  text: 1,
+  applied: 2,
+  rejected: 3,
+  hello: 4,
+  ready: 5,
+} as const;
 
 interface UploadState {
+  id: number;
   file: File;
-  dir: string;
   sent: number;
   acked: number;
-  accepted: boolean;
-  cancelled: boolean;
+  last: boolean;
   pumping: boolean;
+  cancelled: boolean;
 }
 
 interface IncomingDownload {
+  wireId: number;
+  transferId: number;
   name: string;
   total: number;
   received: number;
-  lastAck: number;
   chunks: Uint8Array[];
+}
+
+interface BrowserPending {
+  resolve(value: Record<string, any>): void;
+  reject(error: Error): void;
+  timer: number;
 }
 
 export class RemoteSession {
@@ -181,6 +203,20 @@ export class RemoteSession {
   private control?: RTCDataChannel;
   private motion?: RTCDataChannel;
   private file?: RTCDataChannel;
+  private fileFeedback?: RTCDataChannel;
+  // web-clipboard 应用层握手与分块状态。
+  private clipboard?: RTCDataChannel;
+  private clipboardReady = false;
+  private clipboardHelloTimer?: number;
+  private clipboardProbeTimer?: number;
+  private clipboardPending?: {
+    id: number;
+    resolve(): void;
+    reject(error: Error): void;
+    timer: number;
+  };
+  private clipboardIncoming?: { bytes: Uint8Array; offset: number };
+  private nextClipboardId = 0;
   private clientId = "";
   private targetId?: string;
   private targetPassword?: string;
@@ -221,15 +257,21 @@ export class RemoteSession {
     number,
     { key: string; width: number; height: number }
   >();
-  private seq = 0;
   // 键位 code → Windows 虚拟键值，用于释放按键和组合键。
   private keysDown = new Map<string, number>();
   private acceptTimer?: number;
   private lastStats?: { bytes: number; frames: number; at: number };
   private lastVideoStatus?: VideoStatus;
-  private pendingDirs = new Map<
+  // file_browser JSON-RPC（目录列表 / 上传预占 / 下载请求）。
+  private browserPending = new Map<number, BrowserPending>();
+  private browserSequence = 0;
+  // 下载请求 transfer_id → 本地传输视图 id。
+  private downloadRequests = new Map<string, number>();
+  // 预占目录后 file_id → 本地传输视图 id。
+  private downloadWireViews = new Map<number, number>();
+  private finishedDownloads = new Map<
     number,
-    { resolve: (value: RemoteListing) => void; reject: (error: Error) => void }
+    { total: number; received: number; flags: number; at: number }
   >();
   private transfers = new Map<number, FileTransferView>();
   private uploads = new Map<number, UploadState>();
@@ -463,39 +505,303 @@ export class RemoteSession {
     });
   }
 
+  // 剪贴板文本经 web-clipboard 通道分块发送，由被控端写入系统剪贴板后回执。
   sendClipboard(text: string): void {
-    this.sendControl({ t: "clipboard_set", seq: ++this.seq, text });
+    void this.sendClipboardText(text).catch((error) => {
+      this.handlers.onNotice?.(
+        error instanceof Error ? error.message : "剪贴板发送失败",
+      );
+    });
+  }
+
+  private async sendClipboardText(text: string): Promise<void> {
+    if (!text) return;
+    if (!this.clipboardReady || this.clipboard?.readyState !== "open") {
+      throw new Error("剪贴板通道未就绪");
+    }
+    if (this.clipboardPending) throw new Error("正在同步剪贴板，请稍后重试");
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length > CLIPBOARD_LIMIT) throw new Error("剪贴板文本超过 128 KiB");
+    if (this.clipboard.bufferedAmount > FILE_BUFFER_LIMIT) {
+      throw new Error("网络繁忙，请稍后重试");
+    }
+    const id = (this.nextClipboardId = (this.nextClipboardId + 1) >>> 0 || 1);
+    const acknowledgement = new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        if (this.clipboardPending?.id !== id) return;
+        this.clipboardPending = undefined;
+        reject(new Error("等待远端写入剪贴板超时"));
+      }, 5000);
+      this.clipboardPending = { id, resolve, reject, timer };
+    });
+    const channel = this.clipboard;
+    for (let offset = 0; offset < bytes.length; offset += CLIPBOARD_CHUNK) {
+      const part = bytes.subarray(offset, offset + CLIPBOARD_CHUNK);
+      const frame = new Uint8Array(CLIPBOARD_HEADER + part.length);
+      const view = new DataView(frame.buffer);
+      view.setUint32(0, ClipboardKind.text, true);
+      view.setUint32(4, id, true);
+      view.setUint32(8, bytes.length, true);
+      view.setUint32(12, offset, true);
+      frame.set(part, CLIPBOARD_HEADER);
+      channel.send(frame);
+    }
+    await acknowledgement;
+  }
+
+  private attachClipboard(channel: RTCDataChannel): boolean {
+    if (channel.label !== "web-clipboard") return false;
+    if (
+      this.clipboard ||
+      !channel.ordered ||
+      channel.maxRetransmits != null ||
+      channel.maxPacketLifeTime != null
+    ) {
+      channel.close();
+      return true;
+    }
+    this.clipboard = channel;
+    this.clipboardReady = false;
+    channel.binaryType = "arraybuffer";
+    const opened = () => {
+      if (
+        channel.readyState !== "open" ||
+        this.clipboardReady ||
+        this.clipboardHelloTimer !== undefined
+      ) {
+        return;
+      }
+      const hello = () => {
+        const frame = new Uint8Array(CLIPBOARD_HEADER);
+        const view = new DataView(frame.buffer);
+        view.setUint32(0, ClipboardKind.hello, true);
+        view.setUint32(8, CLIPBOARD_VERSION, true);
+        try {
+          channel.send(frame);
+        } catch {
+          // 通道尚未真正可写时由下一次定时重试。
+        }
+      };
+      // 传输就绪可能早于被控端授权，持续重试应用层握手。
+      this.clipboardHelloTimer = window.setInterval(hello, 500);
+      this.clipboardProbeTimer = window.setTimeout(() => {
+        if (!this.clipboardReady) {
+          this.handlers.onNotice?.("远端剪贴板不可用，请更新被控端");
+        }
+      }, 8000);
+      hello();
+    };
+    channel.addEventListener("open", opened);
+    channel.addEventListener("message", (event) =>
+      this.onClipboardFrame(event.data),
+    );
+    channel.addEventListener("close", () => this.resetClipboard());
+    channel.addEventListener("error", () => this.resetClipboard());
+    if (channel.readyState === "open") opened();
+    return true;
+  }
+
+  private resetClipboard(): void {
+    if (this.clipboardHelloTimer !== undefined) {
+      window.clearInterval(this.clipboardHelloTimer);
+    }
+    if (this.clipboardProbeTimer !== undefined) {
+      window.clearTimeout(this.clipboardProbeTimer);
+    }
+    this.clipboardHelloTimer = undefined;
+    this.clipboardProbeTimer = undefined;
+    this.clipboardReady = false;
+    this.clipboardIncoming = undefined;
+    const pending = this.clipboardPending;
+    this.clipboardPending = undefined;
+    if (pending) {
+      window.clearTimeout(pending.timer);
+      pending.reject(new Error("剪贴板通道已断开"));
+    }
+    this.clipboard = undefined;
+  }
+
+  private onClipboardFrame(data: unknown): void {
+    if (
+      !(data instanceof ArrayBuffer) ||
+      data.byteLength < CLIPBOARD_HEADER ||
+      data.byteLength > CLIPBOARD_HEADER + CLIPBOARD_CHUNK
+    ) {
+      this.clipboardIncoming = undefined;
+      return;
+    }
+    const view = new DataView(data);
+    const kind = view.getUint32(0, true);
+    const id = view.getUint32(4, true);
+    const total = view.getUint32(8, true);
+    const offset = view.getUint32(12, true);
+    if (
+      kind === ClipboardKind.ready &&
+      !id &&
+      total === CLIPBOARD_VERSION &&
+      !offset &&
+      data.byteLength === CLIPBOARD_HEADER
+    ) {
+      if (this.clipboardHelloTimer !== undefined) {
+        window.clearInterval(this.clipboardHelloTimer);
+      }
+      if (this.clipboardProbeTimer !== undefined) {
+        window.clearTimeout(this.clipboardProbeTimer);
+      }
+      this.clipboardHelloTimer = undefined;
+      this.clipboardProbeTimer = undefined;
+      this.clipboardReady = true;
+      return;
+    }
+    if (!this.clipboardReady) return;
+    if (
+      (kind === ClipboardKind.applied || kind === ClipboardKind.rejected) &&
+      data.byteLength === CLIPBOARD_HEADER &&
+      !total &&
+      !offset
+    ) {
+      const pending = this.clipboardPending;
+      if (!pending || pending.id !== id) return;
+      this.clipboardPending = undefined;
+      window.clearTimeout(pending.timer);
+      if (kind === ClipboardKind.applied) pending.resolve();
+      else pending.reject(new Error("远端未能写入剪贴板"));
+      return;
+    }
+    const bytes = new Uint8Array(data, CLIPBOARD_HEADER);
+    if (
+      kind !== ClipboardKind.text ||
+      id !== 0 ||
+      !total ||
+      total > CLIPBOARD_LIMIT ||
+      !bytes.length ||
+      offset > total ||
+      bytes.length > total - offset ||
+      bytes.includes(0)
+    ) {
+      this.clipboardIncoming = undefined;
+      return;
+    }
+    if (offset === 0) {
+      this.clipboardIncoming = { bytes: new Uint8Array(total), offset: 0 };
+    }
+    const incoming = this.clipboardIncoming;
+    if (
+      !incoming ||
+      incoming.bytes.length !== total ||
+      incoming.offset !== offset
+    ) {
+      this.clipboardIncoming = undefined;
+      return;
+    }
+    incoming.bytes.set(bytes, offset);
+    incoming.offset += bytes.length;
+    if (incoming.offset !== total) return;
+    this.clipboardIncoming = undefined;
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(
+        incoming.bytes,
+      );
+      this.handlers.onClipboard?.(text);
+    } catch {
+      // 非法 UTF-8 直接丢弃。
+    }
   }
 
   // ------------------------------------------------------------ 文件
 
-  listDirectory(path: string): Promise<RemoteListing> {
-    const requestId = ++this.seq;
-    return new Promise<RemoteListing>((resolve, reject) => {
+  private browserError(code: unknown): string {
+    const map: Record<string, string> = {
+      timeout: "目录请求超时，请重试",
+      disconnected: "连接已结束",
+      directory_unavailable: "无法打开目录，请检查路径和访问权限",
+      directory_not_writable: "无法写入目标目录，请检查可用空间",
+      file_unreadable: "无法读取文件，请重新选择",
+      symbolic_link: "暂不支持发送符号链接",
+      too_many_files: "单次最多发送 4096 个文件和目录",
+      unsupported: "远端暂不支持文件浏览，请更新客户端",
+      pagination_unsupported: "远端未返回完整目录，请更新客户端",
+      invalid_listing: "远端目录数据无效，请刷新重试",
+      invalid_path: "目录路径无效",
+      invalid_request: "文件请求无效",
+      busy: "传输任务较多，请稍后重试",
+      browser_not_open: "请先在另一端打开文件传输窗口",
+      folder_download: "暂不支持直接下载文件夹",
+      _default: "",
+    };
+    const key = typeof code === "string" ? code : "";
+    return map[key] || "文件操作失败，请重试";
+  }
+
+  private browserRequest(
+    message: Record<string, unknown>,
+  ): Promise<Record<string, any>> {
+    return new Promise((resolve, reject) => {
+      const control = this.control;
+      if (control?.readyState !== "open") {
+        reject(new Error("控制通道未就绪"));
+        return;
+      }
+      const id = ++this.browserSequence;
       const timer = window.setTimeout(() => {
-        this.pendingDirs.delete(requestId);
+        this.browserPending.delete(id);
         reject(new Error("目录请求超时"));
-      }, 12000);
-      this.pendingDirs.set(requestId, {
-        resolve: (value) => {
-          window.clearTimeout(timer);
-          resolve(value);
-        },
-        reject: (error) => {
-          window.clearTimeout(timer);
-          reject(error);
-        },
-      });
-      this.sendControl({
-        t: "dir_list",
-        seq: ++this.seq,
-        request_id: requestId,
-        path,
-      });
+      }, FILE_BROWSER_TIMEOUT);
+      this.browserPending.set(id, { resolve, reject, timer });
+      try {
+        control.send(
+          JSON.stringify({
+            ...message,
+            type: "file_browser",
+            version: 1,
+            id,
+          }),
+        );
+      } catch {
+        window.clearTimeout(timer);
+        this.browserPending.delete(id);
+        reject(new Error("控制通道已断开"));
+      }
     });
   }
 
-  // dir 为远端绝对目录；文件按 16KB 分块经 file 通道上传。
+  async listDirectory(path: string): Promise<RemoteListing> {
+    const entries: RemoteFileEntry[] = [];
+    let cursor = "";
+    let first: Record<string, any> | undefined;
+    let pages = 0;
+    do {
+      const page = await this.browserRequest({
+        op: "list",
+        path,
+        pagination: 1,
+        ...(cursor ? { cursor } : {}),
+      });
+      if (!page.ok) throw new Error(this.browserError(page.error));
+      if (typeof page.path !== "string" || typeof page.parent !== "string") {
+        throw new Error("远端目录数据无效");
+      }
+      first = first ?? page;
+      for (const entry of Array.isArray(page.entries) ? page.entries : []) {
+        entries.push({
+          name: String(entry?.name ?? ""),
+          directory: Boolean(entry?.directory),
+          link: Boolean(entry?.link),
+          size: Number(entry?.size ?? 0),
+          mtimeMs: Number(entry?.modified_ms ?? 0),
+        });
+      }
+      cursor = typeof page.next === "string" ? page.next : "";
+      if (cursor && ++pages > 64) throw new Error("远端目录分页过多");
+    } while (cursor);
+    return {
+      path: String(first?.path ?? path),
+      parent: String(first?.parent ?? ""),
+      entries,
+    };
+  }
+
+  // dir 为远端绝对目录：先向被控端预占目录，再按 16KB 分块发送。
   uploadFile(file: File, dir: string): void {
     const id = this.allocateTransferId();
     this.transfers.set(id, {
@@ -506,26 +812,39 @@ export class RemoteSession {
       bytes: 0,
       status: "connecting",
     });
-    this.uploads.set(id, {
-      file,
-      dir,
-      sent: 0,
-      acked: 0,
-      accepted: false,
-      cancelled: false,
-      pumping: false,
-    });
     this.emitTransfers();
-    this.sendControl({
-      t: "file_offer",
-      seq: ++this.seq,
-      request_id: id,
-      transfer_id: id,
-      name: file.name,
-      size: file.size,
-      dir,
-      direction: "upload",
-    });
+    void this.prepareUpload(id, file, dir);
+  }
+
+  private async prepareUpload(
+    id: number,
+    file: File,
+    dir: string,
+  ): Promise<void> {
+    try {
+      await this.browserRequest({
+        op: "prepare",
+        destination: dir,
+        items: [{ file_id: id, directory: "" }],
+      });
+      if (this.transfers.get(id)?.status === "cancelled") return;
+      this.uploads.set(id, {
+        id,
+        file,
+        sent: 0,
+        acked: 0,
+        last: false,
+        pumping: false,
+        cancelled: false,
+      });
+      this.updateTransfer(id, { status: "running" });
+      void this.pumpUpload(id);
+    } catch (error) {
+      this.failTransfer(
+        id,
+        error instanceof Error ? error.message : "无法写入远端目录",
+      );
+    }
   }
 
   downloadFile(path: string, name: string): void {
@@ -540,13 +859,27 @@ export class RemoteSession {
       remotePath: path,
     });
     this.emitTransfers();
-    this.sendControl({
-      t: "file_request",
-      seq: ++this.seq,
-      request_id: id,
-      transfer_id: id,
-      path,
-    });
+    const transferId = `web-${id}-${Date.now().toString(36)}`;
+    this.downloadRequests.set(transferId, id);
+    void this.browserRequest({
+      op: "copy",
+      paths: [path],
+      destination: `/downloads/${transferId}`,
+      transfer_id: transferId,
+    })
+      .then(() => {
+        const current = this.transfers.get(id);
+        if (current?.status === "connecting") {
+          this.updateTransfer(id, { detail: "远端正在发送…" });
+        }
+      })
+      .catch((error) => {
+        this.downloadRequests.delete(transferId);
+        this.failTransfer(
+          id,
+          error instanceof Error ? error.message : "远端无法发送文件",
+        );
+      });
   }
 
   cancelTransfer(id: number): void {
@@ -554,15 +887,38 @@ export class RemoteSession {
     if (upload) {
       upload.cancelled = true;
       this.uploads.delete(id);
+      this.sendFileCancel(id, upload.file.size);
     }
-    this.downloads.delete(id);
-    this.sendControl({
-      t: "file_cancel",
-      seq: ++this.seq,
-      transfer_id: id,
-      reason: "user",
-    });
+    for (const [wireId, viewId] of Array.from(this.downloadWireViews)) {
+      if (viewId !== id) continue;
+      const download = this.downloads.get(wireId);
+      this.downloads.delete(wireId);
+      this.downloadWireViews.delete(wireId);
+      this.sendFileCancel(wireId, download?.total ?? 0);
+      void this.browserRequest({ op: "cancel", file_id: wireId }).catch(
+        () => undefined,
+      );
+    }
+    for (const [transferId, viewId] of Array.from(this.downloadRequests)) {
+      if (viewId === id) this.downloadRequests.delete(transferId);
+    }
     this.finishTransfer(id, "cancelled", "已取消");
+  }
+
+  private sendFileCancel(wireId: number, total: number): void {
+    const channel = this.file;
+    if (channel?.readyState !== "open") return;
+    const packet = new ArrayBuffer(FILE_HEADER_SIZE);
+    const view = new DataView(packet);
+    view.setUint32(0, FILE_CHUNK_MAGIC, true);
+    view.setUint32(4, wireId, true);
+    view.setBigUint64(16, BigInt(total), true);
+    view.setUint8(30, 0x04);
+    try {
+      channel.send(packet);
+    } catch {
+      // 通道已断开时无需再发取消标记。
+    }
   }
 
   fileTransfers(): FileTransferView[] {
@@ -600,107 +956,279 @@ export class RemoteSession {
 
   private failTransfer(id: number, detail: string): void {
     this.uploads.delete(id);
-    this.downloads.delete(id);
+    for (const [wireId, viewId] of Array.from(this.downloadWireViews)) {
+      if (viewId !== id) continue;
+      this.downloadWireViews.delete(wireId);
+      this.downloads.delete(wireId);
+    }
     this.finishTransfer(id, "failed", detail);
+  }
+
+  private failFileTransfers(detail: string): void {
+    for (const id of Array.from(this.uploads.keys())) this.failTransfer(id, detail);
+    for (const state of Array.from(this.downloads.values())) {
+      this.finishTransfer(state.transferId, "failed", detail);
+    }
+    this.downloads.clear();
+    this.downloadWireViews.clear();
   }
 
   private async pumpUpload(id: number): Promise<void> {
     const state = this.uploads.get(id);
-    const view = this.transfers.get(id);
-    if (!state || !view || state.pumping || state.cancelled || !state.accepted) {
+    if (!state || state.pumping || state.cancelled) return;
+    const channel = this.file;
+    if (!channel || channel.readyState !== "open") {
+      this.failTransfer(id, "文件通道未就绪");
       return;
     }
     state.pumping = true;
+    const encoder = new TextEncoder();
     try {
-      while (!state.cancelled && state.sent < state.file.size) {
-        if (state.sent - state.acked >= SEND_WINDOW) break; // 等接收端 ACK
-        const channel = this.file;
-        if (!channel || channel.readyState !== "open") {
-          throw new Error("文件通道未就绪");
-        }
-        if (channel.bufferedAmount > BUFFER_LIMIT) {
+      while (!state.cancelled && !state.last) {
+        if (this.uploads.get(id) !== state) return;
+        // 未确认数据保持在 1 MiB 窗口内，等待接收端 ACK 后续传。
+        if (state.sent - state.acked >= FILE_WINDOW) break;
+        while (channel.bufferedAmount > FILE_BUFFER_LIMIT) {
           await new Promise((resolve) => window.setTimeout(resolve, 8));
-          continue;
+          if (state.cancelled || this.uploads.get(id) !== state) return;
         }
-        const end = Math.min(state.file.size, state.sent + CHUNK_SIZE);
-        const payload = await state.file.slice(state.sent, end).arrayBuffer();
-        if (state.cancelled) return;
-        const packet = new ArrayBuffer(CHUNK_HEADER_SIZE + payload.byteLength);
+        const first = state.sent === 0;
+        const name = first
+          ? encoder.encode(state.file.name)
+          : new Uint8Array(0);
+        const overhead = FILE_HEADER_SIZE + name.length;
+        const maxMessage =
+          (channel as RTCDataChannel & { sctp?: { maxMessageSize?: number } })
+            .sctp?.maxMessageSize ?? 0;
+        const capacity = Math.min(
+          FILE_CHUNK_SIZE,
+          maxMessage > overhead ? maxMessage - overhead : FILE_CHUNK_SIZE,
+        );
+        const size = Math.min(capacity, state.file.size - state.sent);
+        const payload =
+          size > 0
+            ? await state.file.slice(state.sent, state.sent + size).arrayBuffer()
+            : new ArrayBuffer(0);
+        if (state.cancelled || this.uploads.get(id) !== state) return;
+        if (payload.byteLength !== size) throw new Error("读取文件失败");
+        const last = state.sent + size === state.file.size;
+        const packet = new ArrayBuffer(overhead + size);
         const header = new DataView(packet);
-        header.setUint32(0, CHUNK_MAGIC, true);
+        header.setUint32(0, FILE_CHUNK_MAGIC, true);
         header.setUint32(4, id, true);
         header.setBigUint64(8, BigInt(state.sent), true);
         header.setBigUint64(16, BigInt(state.file.size), true);
-        header.setUint32(24, payload.byteLength, true);
-        new Uint8Array(packet, CHUNK_HEADER_SIZE).set(new Uint8Array(payload));
+        header.setUint32(24, size, true);
+        header.setUint16(28, name.length, true);
+        header.setUint8(30, (first ? 0x01 : 0) | (last ? 0x02 : 0));
+        new Uint8Array(packet, FILE_HEADER_SIZE, name.length).set(name);
+        if (size > 0) {
+          new Uint8Array(packet, overhead).set(new Uint8Array(payload));
+        }
         channel.send(packet);
-        state.sent += payload.byteLength;
+        state.sent += size;
+        state.last = last;
         this.updateTransfer(id, { bytes: state.sent, status: "running" });
       }
     } catch (error) {
+      this.uploads.delete(id);
       this.failTransfer(
         id,
-        error instanceof Error ? error.message : "发送失败",
+        error instanceof Error ? error.message : "文件发送失败",
       );
-      this.sendControl({
-        t: "file_cancel",
-        seq: ++this.seq,
-        transfer_id: id,
-        reason: "send failed",
-      });
+      this.sendFileCancel(id, state.file.size);
     } finally {
       state.pumping = false;
     }
   }
 
-  private onFileChunk(raw: unknown): void {
-    if (!(raw instanceof ArrayBuffer) || raw.byteLength < CHUNK_HEADER_SIZE) {
-      return;
-    }
-    const header = new DataView(raw);
-    if (header.getUint32(0, true) !== CHUNK_MAGIC) return;
-    const id = header.getUint32(4, true);
-    const offset = Number(header.getBigUint64(8, true));
-    const total = Number(header.getBigUint64(16, true));
-    const size = header.getUint32(24, true);
-    if (raw.byteLength !== CHUNK_HEADER_SIZE + size) return;
-    const state = this.downloads.get(id);
+  private onFileAck(raw: unknown): void {
+    if (!(raw instanceof ArrayBuffer) || raw.byteLength !== FILE_ACK_SIZE) return;
+    const view = new DataView(raw);
+    if (view.getUint32(0, true) !== FILE_ACK_MAGIC) return;
+    const id = view.getUint32(4, true);
+    const state = this.uploads.get(id);
     if (!state) return;
-    if (total !== state.total || offset !== state.received) {
-      this.downloads.delete(id);
-      this.sendControl({
-        t: "file_cancel",
-        seq: ++this.seq,
-        transfer_id: id,
-        reason: "invalid chunk",
-      });
-      this.finishTransfer(id, "failed", "数据校验失败");
+    const acked = Number(view.getBigUint64(8, true));
+    const total = Number(view.getBigUint64(16, true));
+    const flags = view.getUint32(24, true);
+    if (!Number.isFinite(acked) || total !== state.file.size || flags > 3) return;
+    if (flags & 2) {
+      this.uploads.delete(id);
+      this.finishTransfer(id, "failed", "远端取消或无法保存文件");
       return;
     }
-    if (size > 0) {
-      state.chunks.push(new Uint8Array(raw.slice(CHUNK_HEADER_SIZE)));
-      state.received += size;
-    }
-    this.updateTransfer(id, { bytes: state.received, status: "running" });
-    if (state.received >= state.total) {
-      this.finalizeDownload(id);
+    if (flags & 1) {
+      if (state.last && acked === total) {
+        this.uploads.delete(id);
+        this.updateTransfer(id, {
+          bytes: total,
+          status: "completed",
+          detail: "传输完成",
+        });
+      }
       return;
     }
-    if (state.received - state.lastAck >= ACK_THRESHOLD) {
-      state.lastAck = state.received;
-      this.sendControl({
-        t: "file_ack",
-        seq: ++this.seq,
-        transfer_id: id,
-        bytes: state.received,
-      });
+    if (acked > state.acked) {
+      state.acked = acked;
+      this.updateTransfer(id, { bytes: acked });
+      void this.pumpUpload(id);
     }
   }
 
-  private finalizeDownload(id: number): void {
-    const state = this.downloads.get(id);
-    if (!state) return;
-    this.downloads.delete(id);
+  private onFileChunk(raw: unknown): void {
+    if (!(raw instanceof ArrayBuffer) || raw.byteLength < FILE_HEADER_SIZE) {
+      return;
+    }
+    const view = new DataView(raw);
+    if (view.getUint32(0, true) !== FILE_CHUNK_MAGIC) return;
+    const wireId = view.getUint32(4, true);
+    const offset = Number(view.getBigUint64(8, true));
+    const total = Number(view.getBigUint64(16, true));
+    const size = view.getUint32(24, true);
+    const nameLength = view.getUint16(28, true);
+    const flags = view.getUint8(30);
+    if (
+      !Number.isFinite(offset) ||
+      !Number.isFinite(total) ||
+      raw.byteLength !== FILE_HEADER_SIZE + nameLength + size
+    ) {
+      return;
+    }
+    const finished = this.finishedDownloads.get(wireId);
+    if (finished) {
+      const match = finished.total === total;
+      this.sendFileAck(
+        wireId,
+        match ? finished.received : 0,
+        total,
+        match ? finished.flags : 2,
+      );
+      return;
+    }
+    if (flags === 0x04) {
+      const state = this.downloads.get(wireId);
+      if (state) {
+        this.downloads.delete(wireId);
+        this.downloadWireViews.delete(wireId);
+        this.finishTransfer(state.transferId, "cancelled", "远端已取消");
+      }
+      this.rememberDownload(wireId, total, 0, 2);
+      this.sendFileAck(wireId, 0, total, 2);
+      return;
+    }
+    const first = (flags & 0x01) !== 0;
+    const last = (flags & 0x02) !== 0;
+    let state = this.downloads.get(wireId);
+    if (!state) {
+      const viewId = this.downloadWireViews.get(wireId);
+      if (!viewId || !first || offset !== 0 || !nameLength) {
+        this.rejectDownload(wireId, total, "收到无效的文件数据");
+        return;
+      }
+      let name = "download";
+      try {
+        name = new TextDecoder("utf-8", { fatal: true }).decode(
+          new Uint8Array(raw, FILE_HEADER_SIZE, nameLength),
+        );
+      } catch {
+        this.rejectDownload(wireId, total, "文件名编码无效");
+        return;
+      }
+      state = {
+        wireId,
+        transferId: viewId,
+        name: name.replace(/[\\/]/g, "_") || "download",
+        total,
+        received: 0,
+        chunks: [],
+      };
+      this.downloads.set(wireId, state);
+      this.updateTransfer(viewId, {
+        name: state.name,
+        size: total,
+        status: "running",
+      });
+    }
+    if (
+      total !== state.total ||
+      offset !== state.received ||
+      size > 65536 ||
+      last !== (offset + size === total) ||
+      (!size && !last)
+    ) {
+      this.rejectDownload(wireId, total, "数据校验失败");
+      return;
+    }
+    if (size > 0) {
+      state.chunks.push(
+        new Uint8Array(raw, FILE_HEADER_SIZE + nameLength, size),
+      );
+      state.received += size;
+    }
+    this.updateTransfer(state.transferId, { bytes: state.received });
+    if (last) {
+      this.finalizeDownload(state);
+    } else {
+      this.sendFileAck(wireId, state.received, total, 0);
+    }
+  }
+
+  private sendFileAck(
+    wireId: number,
+    acked: number,
+    total: number,
+    flags: number,
+  ): void {
+    const channel = this.fileFeedback;
+    if (channel?.readyState !== "open") return;
+    const packet = new ArrayBuffer(FILE_ACK_SIZE);
+    const view = new DataView(packet);
+    view.setUint32(0, FILE_ACK_MAGIC, true);
+    view.setUint32(4, wireId, true);
+    view.setBigUint64(8, BigInt(acked), true);
+    view.setBigUint64(16, BigInt(total), true);
+    view.setUint32(24, flags, true);
+    try {
+      channel.send(packet);
+    } catch {
+      // 通道关闭后由连接状态统一结束传输。
+    }
+  }
+
+  private rememberDownload(
+    wireId: number,
+    total: number,
+    received: number,
+    flags: number,
+  ): void {
+    this.finishedDownloads.set(wireId, {
+      total,
+      received,
+      flags,
+      at: Date.now(),
+    });
+    if (this.finishedDownloads.size <= 1024) return;
+    const oldest = this.finishedDownloads.keys().next().value;
+    if (oldest !== undefined) this.finishedDownloads.delete(oldest);
+  }
+
+  private rejectDownload(wireId: number, total: number, detail: string): void {
+    const state = this.downloads.get(wireId);
+    if (state) {
+      this.downloads.delete(wireId);
+      this.downloadWireViews.delete(wireId);
+      this.finishTransfer(state.transferId, "failed", detail);
+    }
+    this.rememberDownload(wireId, total, 0, 2);
+    this.sendFileAck(wireId, 0, total, 2);
+  }
+
+  private finalizeDownload(state: IncomingDownload): void {
+    this.downloads.delete(state.wireId);
+    this.downloadWireViews.delete(state.wireId);
+    this.rememberDownload(state.wireId, state.total, state.total, 1);
+    this.sendFileAck(state.wireId, state.total, state.total, 1);
     const blob = new Blob(state.chunks as BlobPart[], {
       type: "application/octet-stream",
     });
@@ -714,12 +1242,62 @@ export class RemoteSession {
     anchor.click();
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-    this.sendControl({ t: "file_ack", seq: ++this.seq, transfer_id: id, bytes: state.total });
-    this.sendControl({ t: "file_result", seq: ++this.seq, transfer_id: id, ok: true });
-    this.updateTransfer(id, {
+    this.updateTransfer(state.transferId, {
       bytes: state.total,
       status: "completed",
-      detail: "已保存到下载目录",
+      detail: "已保存到本机下载目录",
+    });
+  }
+
+  // file_browser 目录 RPC 与下载预占请求（被控端发起的 prepare）。
+  private onFileBrowser(message: Record<string, any>): void {
+    const id = Number(message.id ?? 0);
+    if (message.op === "reply") {
+      const pending = this.browserPending.get(id);
+      if (!pending) return;
+      this.browserPending.delete(id);
+      window.clearTimeout(pending.timer);
+      if (message.ok === false) {
+        pending.reject(new Error(this.browserError(message.error)));
+      } else {
+        pending.resolve(message);
+      }
+      return;
+    }
+    if (message.op === "notice") {
+      const viewId = this.downloadRequests.get(String(message.transfer_id ?? ""));
+      if (viewId && message.ok === false) {
+        this.failTransfer(viewId, this.browserError(message.error));
+      }
+      return;
+    }
+    if (message.op === "prepare") {
+      const viewId = this.downloadRequests.get(
+        String(message.transfer_id ?? ""),
+      );
+      const items = Array.isArray(message.items) ? message.items : [];
+      let ok = Boolean(viewId) && items.length > 0;
+      for (const item of items) {
+        const fileId = Number(item?.file_id ?? 0);
+        if (!viewId || !Number.isInteger(fileId) || fileId <= 0) {
+          ok = false;
+          break;
+        }
+        this.downloadWireViews.set(fileId, viewId);
+      }
+      this.browserReply(id, ok, ok ? undefined : "invalid_request");
+    }
+  }
+
+  private browserReply(id: number, ok: boolean, error?: string): void {
+    if (!Number.isInteger(id) || id <= 0) return;
+    this.sendControl({
+      type: "file_browser",
+      version: 1,
+      op: "reply",
+      id,
+      ok,
+      ...(error ? { error } : {}),
     });
   }
 
@@ -943,9 +1521,8 @@ export class RemoteSession {
           `隐私屏不可用：${message.reason ?? "未知原因"}`,
         );
       }
-    } else if (message.t === "clipboard_update") {
-      const text = String(message.text ?? "");
-      if (text) this.handlers.onClipboard?.(text);
+    } else if (message.type === "file_browser") {
+      this.onFileBrowser(message);
     } else if (message.t === "video_status") {
       this.lastVideoStatus = {
         sentFps: Number(message.sent_fps ?? 0),
@@ -966,145 +1543,11 @@ export class RemoteSession {
         visible: message.visible !== false,
         shape: String(message.shape ?? "arrow"),
       });
-    } else if (message.t === "clipboard_result" && !message.ok) {
-      this.handlers.onNotice?.(
-        `远端剪贴板写入失败：${message.reason ?? "未知原因"}`,
-      );
     } else if (message.t === "sas_result" && !message.ok) {
       this.handlers.onNotice?.(
         `安全组合键发送失败：${message.reason ?? "需要被控端以系统服务运行"}`,
       );
-    } else if (message.t === "dir_result") {
-      this.onDirResult(message);
-    } else if (message.t === "file_offer") {
-      this.onFileOffer(message);
-    } else if (message.t === "file_accept") {
-      this.onFileAccept(message);
-    } else if (message.t === "file_ack") {
-      const id = Number(message.transfer_id ?? 0);
-      const state = this.uploads.get(id);
-      if (state) {
-        state.acked = Math.min(Number(message.bytes ?? 0), state.sent);
-        void this.pumpUpload(id);
-      }
-    } else if (message.t === "file_result") {
-      const id = Number(message.transfer_id ?? 0);
-      this.uploads.delete(id);
-      if (message.ok) {
-        this.updateTransfer(id, {
-          status: "completed",
-          bytes: this.transfers.get(id)?.size ?? 0,
-          detail: message.path ? `已保存到 ${message.path}` : "传输完成",
-        });
-      } else {
-        this.finishTransfer(id, "failed", String(message.reason ?? "传输失败"));
-      }
-    } else if (message.t === "file_cancel") {
-      const id = Number(message.transfer_id ?? 0);
-      if (this.downloads.delete(id)) {
-        this.finishTransfer(id, "failed", "远端已取消");
-      } else {
-        this.uploads.delete(id);
-        this.finishTransfer(id, "failed", String(message.reason ?? "远端已取消"));
-      }
     }
-  }
-
-  private onDirResult(message: Record<string, any>): void {
-    const requestId = Number(message.request_id ?? 0);
-    const pending = this.pendingDirs.get(requestId);
-    if (!pending) return;
-    this.pendingDirs.delete(requestId);
-    if (!message.ok) {
-      pending.reject(
-        new Error(String(message.error ?? "无法读取目录")),
-      );
-      return;
-    }
-    const entries: RemoteFileEntry[] = Array.isArray(message.entries)
-      ? message.entries.map((entry: Record<string, any>) => ({
-          name: String(entry.name ?? ""),
-          directory: Boolean(entry.directory),
-          link: Boolean(entry.link),
-          size: Number(entry.size ?? 0),
-          mtimeMs: Number(entry.mtime_ms ?? 0),
-        }))
-      : [];
-    pending.resolve({
-      path: String(message.path ?? ""),
-      parent: String(message.parent ?? ""),
-      entries,
-    });
-  }
-
-  private onFileOffer(message: Record<string, any>): void {
-    if (message.direction !== "download") return;
-    const id = Number(message.transfer_id ?? 0);
-    const name = String(message.name ?? "download");
-    const size = Number(message.size ?? 0);
-    const total = Number.isFinite(size) && size >= 0 ? size : 0;
-    if (total > MAX_DOWNLOAD_BYTES) {
-      this.sendControl({
-        t: "file_cancel",
-        seq: ++this.seq,
-        transfer_id: id,
-        reason: "文件过大",
-      });
-      this.transfers.set(id, {
-        id,
-        direction: "download",
-        name,
-        size: total,
-        bytes: 0,
-        status: "failed",
-        detail: "文件超过 1GB，暂不支持直接下载",
-      });
-      this.emitTransfers();
-      return;
-    }
-    this.transfers.set(id, {
-      id,
-      direction: "download",
-      name,
-      size: total,
-      bytes: 0,
-      status: "running",
-    });
-    this.downloads.set(id, {
-      name,
-      total,
-      received: 0,
-      lastAck: 0,
-      chunks: [],
-    });
-    this.emitTransfers();
-    this.sendControl({
-      t: "file_accept",
-      seq: ++this.seq,
-      transfer_id: id,
-      ok: true,
-    });
-    if (total === 0) this.finalizeDownload(id);
-  }
-
-  private onFileAccept(message: Record<string, any>): void {
-    const id = Number(message.transfer_id ?? 0);
-    const state = this.uploads.get(id);
-    if (!state) return;
-    if (!message.ok) {
-      this.failTransfer(id, String(message.reason ?? "远端拒绝接收"));
-      return;
-    }
-    state.accepted = true;
-    if (message.name) {
-      this.updateTransfer(id, { name: String(message.name) });
-    }
-    this.updateTransfer(id, { status: "running" });
-    if (state.file.size === 0) {
-      // 0 字节文件由远端直接回 file_result。
-      return;
-    }
-    void this.pumpUpload(id);
   }
 
   private onMessage(message: Record<string, any>): void {
@@ -1462,18 +1905,19 @@ export class RemoteSession {
         this.motion = channel;
         this.inputProtocol = true;
         if (DEV_DIAGNOSTICS) console.info("[odesk] motion channel ready");
+      } else if (label === "web-clipboard") {
+        this.attachClipboard(channel);
       } else if (label === "file") {
         this.file = channel;
         channel.binaryType = "arraybuffer";
         channel.onmessage = (event) => this.onFileChunk(event.data);
-        channel.onclose = () => {
-          for (const id of Array.from(this.uploads.keys())) {
-            this.failTransfer(id, "文件通道已关闭");
-          }
-          for (const id of Array.from(this.downloads.keys())) {
-            this.failTransfer(id, "文件通道已关闭");
-          }
-        };
+        channel.onclose = () => this.failFileTransfers("文件通道已关闭");
+      } else if (label === "file_feedback") {
+        this.fileFeedback = channel;
+        channel.binaryType = "arraybuffer";
+        channel.onmessage = (event) => this.onFileAck(event.data);
+        channel.onclose = () =>
+          this.failFileTransfers("文件确认通道已关闭");
       }
     };
     pc.oniceconnectionstatechange = () => {
@@ -1609,6 +2053,7 @@ export class RemoteSession {
     this.control = undefined;
     this.motion = undefined;
     this.file = undefined;
+    this.fileFeedback = undefined;
     this.videoTrack = undefined;
     this.videoStreams = [];
     this.clearPendingMotion();
@@ -1619,16 +2064,14 @@ export class RemoteSession {
     this.keysDown.clear();
     this.hostSupportsPrivacy = false;
     this.privacyQueried = false;
-    for (const pending of this.pendingDirs.values()) {
+    this.resetClipboard();
+    for (const pending of this.browserPending.values()) {
+      window.clearTimeout(pending.timer);
       pending.reject(new Error("连接已结束"));
     }
-    this.pendingDirs.clear();
-    for (const id of Array.from(this.uploads.keys())) {
-      this.failTransfer(id, "连接已结束");
-    }
-    for (const id of Array.from(this.downloads.keys())) {
-      this.failTransfer(id, "连接已结束");
-    }
+    this.browserPending.clear();
+    this.downloadRequests.clear();
+    this.failFileTransfers("连接已结束");
     this.pendingCandidates = [];
     this.pc?.close();
     this.pc = undefined;
