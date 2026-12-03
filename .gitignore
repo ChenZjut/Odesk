@@ -4,6 +4,7 @@ desktop/build/
 server/build/
 web/node_modules/
 web/dist/
+*.tsbuildinfo
 node_modules/
 business/bin/
 business/data/

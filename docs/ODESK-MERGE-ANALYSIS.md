@@ -311,7 +311,7 @@
 | B1 | 建立协议单一来源：`RemoteAction.type 0–17`、`stream_names`、`JNTM/JNTC`、`web-clipboard`、`error_code` | ✅ 直接引用 `libs/wire`；新增 `apps/web-client/src/wire/crossdeskWire.ts` + `scripts/check-wire-contract.mjs` | `npm run check:wire` 通过（19 types / 10 streams / JNTM/JNTC / web-clipboard v1）；`error_code` 以服务端 UPPER_SNAKE 为准 |
 | B2 | 部署 Server（9090/TLS）+ Coturn，验证 `/stats` / `/admin` | ✅ 原生 `odesk_server.exe` + 自签证书（`D:\code\Odesk\.runtime`，已 gitignore）；Coturn 未安装 | `/stats`、`/admin/`、登录、`/api/admin/overview` 全部 200，未授权 401；TURN 中继待 Linux/容器验证 |
 | B3 | 设备绑定上报 | ✅ 新建 `business/` Go 服务（`POST /devices/bind`、`GET /healthz`、`GET /devices`，JSONL 持久化）+ `apps/desktop/src/odesk/business_reporter.*`，调用点 `peer_event_handler.cpp:245-254` | 信令连接后 6ms 到达（16:15:47.619 连接 / .625 入库）；服务不可达时 3 次重试且不阻塞会话；`go test ./...` 5 项通过 |
-| B4 | React 控制台换协议：登录/加入/票据/恢复 | `apps/web-client/src/crossdeskSignaling.ts`（新）、`remoteSession.ts`、`App.tsx` | 用 CrossDesk Web 作对照，同一账号能加入会话并出画面；`session_ticket` 收到且为 64 hex |
+| B4 | React 控制台换协议：登录/加入/票据/恢复 | ✅ 新增 `web/src/crossdeskSignaling.ts`；重写 `remoteSession.ts` 的信令层（login/join/answer/`new_candidate_mid`/`session_report`/`session_resumed`/断线重连） | 本地 `odesk_server` 实测：登录→加入→收到 64 hex `session_ticket`→offer→ICE 连接→出画面（H265 1920，557 帧 100% 解码）；信令重连后自动重新 join |
 | B5 | 控制通道换协议：鼠标/键盘/文本/显示/画质/隐私 | `remoteSession.ts`、`SessionView.tsx`、`scanCodes.ts` | 键鼠/IME/多屏/120-144 帧率与 CrossDesk Web 行为一致；未知 type 被忽略不崩 |
 | B6 | 文件/剪贴板换协议 | `FilePanel.tsx`、`remoteSession.ts`、新 `webClipboard.ts` | 上传/下载 100 MB 成功；`web-clipboard` HELLO/READY/APPLIED 握手通过 |
 | B7 | 桌面 UI 壳接入 CrossDesk | `main_ui.cpp`、`main_ui.h`、`app.slint` 拆分；`gui_application.cpp:1501` 绑定 | CrossDesk 主窗口能显示 Odesk 品牌页；三页签/设置/密码弹窗可用；无 Slint 运行时错误 |

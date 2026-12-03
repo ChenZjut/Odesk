@@ -1,4 +1,14 @@
+import {
+  CrossDeskSignaling,
+  parseIceConfiguration,
+  type SignalingLogin,
+} from "./crossdeskSignaling";
 import { EXTENDED_CODES, SCAN_CODES } from "./scanCodes";
+
+// Vite 开发态诊断开关；不引入 vite/client 类型，避免影响生产类型检查。
+const DEV_DIAGNOSTICS = Boolean(
+  (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV,
+);
 
 export type SessionState =
   | "signaling"
@@ -91,8 +101,8 @@ export interface SessionHandlers {
   onClipboard?(text: string): void;
   onCursor?(cursor: { visible: boolean; shape: string }): void;
   onFileTransfers?(transfers: FileTransferView[]): void;
-  // 收到会话恢复凭据（session_accept）时回调，用于写入 sessionStorage。
-  onResume?(sessionId: string, token: string): void;
+  // 收到会话恢复票据（session_ticket）时回调，用于写入 sessionStorage。
+  onResume?(transmissionId: string, token: string): void;
 }
 
 // file 通道二进制分块：与 core/wire/file_chunk.h 保持一致。
@@ -122,43 +132,35 @@ interface IncomingDownload {
   chunks: Uint8Array[];
 }
 
-const ERROR_TEXT: Record<string, string> = {
-  DEVICE_OFFLINE: "设备不在线",
-  BUSY: "该设备正在进行其他会话",
-  PASSWORD_WRONG: "密码错误",
-  RATE_LIMITED: "密码尝试过于频繁，请稍后重试",
-  PASSWORD_INVALID: "密码格式不正确",
-  INVALID_TARGET: "设备 ID 无效",
-  NOT_LOGGED_IN: "尚未登录信令服务",
-  HOST_LEFT: "被控端已断开",
-  CONTROLLER_LEFT: "控制端已断开",
-  PROTOCOL_ERROR: "协议错误",
-};
-
-// crypto.randomUUID 只在安全上下文（https / localhost）可用，局域网 http 访问会缺失。
-function NewRequestId(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 export class RemoteSession {
-  private ws?: WebSocket;
+  private signaling?: CrossDeskSignaling;
   private pc?: RTCPeerConnection;
-  // 服务端下发的 TURN/STUN（login_result.turn 或 turn_credentials）。
+  // 服务端下发的 TURN/STUN（登录消息或 offer 中的 ice / turn）。
   private iceServers: RTCIceServer[] = [];
   private control?: RTCDataChannel;
   private motion?: RTCDataChannel;
   private file?: RTCDataChannel;
-  private sessionId?: string;
-  private resumeToken?: string;
+  private clientId = "";
+  private targetId?: string;
+  private targetPassword?: string;
+  // 会话恢复票据（session_ticket），用于 session_report。
+  private ticket?: { transmissionId: string; token: string };
+  private joinAttempt = 0;
+  private loginCount = 0;
+  // 是否处于一次已发起的加入流程（信令重连后据此自动重新 join）。
+  private activeJoin = false;
+  // offer 后、setRemoteDescription 完成前到达的候选先暂存，避免被静默丢弃。
+  private pendingCandidates: RTCIceCandidateInit[] = [];
+  // 仅开发态诊断使用：记录 ontrack / ICE 事件与最近一次视频轨道状态。
+  private devTrackEvents = 0;
+  private devIceEvents = 0;
+  private devReportedConnected = false;
+  private devVideoTracks = "";
+  // 当前绑定到 <video> 的视频轨道（多显示器时只保留正在出帧的那一条）。
+  private videoTrack?: MediaStreamTrack;
   private seq = 0;
   private keysDown = new Set<string>();
-  private pingTimer?: number;
   private acceptTimer?: number;
-  private intentionalClose = false;
-  private loginResolve?: () => void;
-  private loginReject?: (error: Error) => void;
   private lastStats?: { bytes: number; frames: number; at: number };
   private lastVideoStatus?: VideoStatus;
   private pendingDirs = new Map<
@@ -176,90 +178,74 @@ export class RemoteSession {
   ) {}
 
   async connect(): Promise<void> {
-    const login = new Promise<void>((resolve, reject) => {
-      this.loginResolve = resolve;
-      this.loginReject = reject;
+    const signaling = new CrossDeskSignaling(this.url, {
+      onState: (state) => {
+        if (state === "connecting") {
+          this.handlers.onState("signaling");
+        } else if (state === "reconnecting") {
+          this.handlers.onNotice?.("信令连接中断，正在重连…");
+        }
+      },
+      onLogin: (login) => this.applyLogin(login),
+      onMessage: (message) => this.onMessage(message),
+      onLost: (reason) => this.onSignalingLost(reason),
     });
-
-    const ws = new WebSocket(this.url);
-    this.ws = ws;
-    await new Promise<void>((resolve, reject) => {
-      const timer = window.setTimeout(
-        () => reject(new Error("信令连接超时")),
-        8000,
-      );
-      ws.onopen = () => {
-        window.clearTimeout(timer);
-        resolve();
-      };
-      ws.onerror = () => {
-        window.clearTimeout(timer);
-        reject(new Error("无法连接信令服务器"));
-      };
-    });
-
-    ws.onmessage = (event) => this.onMessage(event.data as string);
-    ws.onclose = () => this.onSocketClosed();
+    this.signaling = signaling;
     this.handlers.onState("signaling");
-    this.send({
-      type: "login",
-      v: 1,
-      client: { tag: "web", version: "0.1.0", platform: "browser" },
-    });
+    try {
+      await signaling.connect();
+    } catch (error) {
+      this.signaling = undefined;
+      throw error instanceof Error ? error : new Error("信令登录失败");
+    }
+  }
 
-    await new Promise<void>((resolve, reject) => {
-      const timer = window.setTimeout(
-        () => reject(new Error("登录信令服务超时")),
-        8000,
-      );
-      login.then(
-        () => {
-          window.clearTimeout(timer);
-          resolve();
-        },
-        (error) => {
-          window.clearTimeout(timer);
-          reject(error);
-        },
-      );
-    });
-
-    this.pingTimer = window.setInterval(
-      () => this.send({ type: "ping", v: 1, ts: Date.now() }),
-      15000,
-    );
+  private applyLogin(login: SignalingLogin): void {
+    if (login.iceServers) this.iceServers = login.iceServers;
+    const reconnected = this.loginCount > 0;
+    this.loginCount += 1;
+    this.clientId = login.clientId;
+    if (!reconnected || !this.activeJoin) return;
+    // 会话中信令断开并重连成功后，用同一目标自动重新加入。
+    this.handlers.onState("waiting");
+    this.sendJoinRequest();
   }
 
   request(targetId: string, password: string): void {
+    this.targetId = targetId;
+    this.targetPassword = password;
+    this.activeJoin = true;
     this.handlers.onState("waiting");
-    this.send({
-      type: "session_request",
-      v: 1,
-      request_id: NewRequestId(),
-      target_id: targetId,
-      password,
-      controller: { tag: "web", version: "0.1.0", platform: "browser" },
+    this.sendJoinRequest();
+    this.startAcceptTimer("被控端未响应，请确认设备在线");
+  }
+
+  private sendJoinRequest(): void {
+    this.joinAttempt += 1;
+    this.signaling?.send({
+      type: "join_transmission",
+      request_id: String(this.joinAttempt),
+      user_id: this.clientId,
+      transmission_id: `${this.targetId ?? ""}@${this.targetPassword ?? ""}`,
     });
+  }
+
+  private startAcceptTimer(message: string): void {
+    if (this.acceptTimer) window.clearTimeout(this.acceptTimer);
     this.acceptTimer = window.setTimeout(() => {
-      this.handlers.onError("被控端未响应，请确认设备在线");
+      this.acceptTimer = undefined;
+      this.handlers.onError(message);
       this.handlers.onState("closed");
     }, 20000);
   }
 
-  // 浏览器刷新后凭 sessionStorage 中的会话凭据接回同一会话，无需重新输入密码。
-  resume(sessionId: string, token: string): void {
+  // 浏览器刷新后凭 sessionStorage 中的 session_ticket 尝试恢复会话。
+  resume(transmissionId: string, token: string): void {
+    this.ticket = { transmissionId, token };
+    this.activeJoin = false;
     this.handlers.onState("waiting");
-    this.send({
-      type: "session_resume",
-      v: 1,
-      request_id: NewRequestId(),
-      session_id: sessionId,
-      resume_token: token,
-    });
-    this.acceptTimer = window.setTimeout(() => {
-      this.handlers.onError("会话恢复超时，请重新连接");
-      this.handlers.onState("closed");
-    }, 20000);
+    this.reportSession(true);
+    this.startAcceptTimer("会话恢复超时，请重新连接");
   }
 
   sendKey(code: string, down: boolean): boolean {
@@ -724,20 +710,23 @@ export class RemoteSession {
   }
 
   hangup(): void {
-    this.intentionalClose = true;
-    this.resumeToken = undefined;
-    if (this.sessionId) {
-      this.send({
-        type: "session_end",
-        v: 1,
-        session_id: this.sessionId,
-        reason: "user",
-      });
+    if (this.signaling?.loggedIn) {
+      this.reportSession(false);
+      if (this.targetId) {
+        this.signaling.send({
+          type: "user_leave_transmission",
+          user_id: this.clientId,
+          transmission_id: this.targetId,
+        });
+      }
     }
+    this.activeJoin = false;
+    this.ticket = undefined;
     this.closePeer();
-    if (this.pingTimer) window.clearInterval(this.pingTimer);
     if (this.acceptTimer) window.clearTimeout(this.acceptTimer);
-    this.ws?.close();
+    this.acceptTimer = undefined;
+    this.signaling?.close();
+    this.signaling = undefined;
     this.handlers.onState("closed");
   }
 
@@ -934,111 +923,234 @@ export class RemoteSession {
     void this.pumpUpload(id);
   }
 
-  private onMessage(raw: string): void {
-    let message: Record<string, any>;
-    try {
-      message = JSON.parse(raw);
-    } catch {
-      return;
-    }
-
+  private onMessage(message: Record<string, any>): void {
     switch (message.type) {
-      case "login_result":
-        if (message.success) {
-          this.iceServers = this.parseIceServers(message.turn);
-          if (this.iceServers.length > 0) {
-            console.info(`[turn] ${this.iceServers.length} ICE server(s)`);
-          }
-          this.loginResolve?.();
-        } else {
-          this.loginReject?.(
-            new Error(ERROR_TEXT[message.code] ?? "登录失败"),
-          );
+      case "session_ticket": {
+        const transmissionId = message.transmission_id;
+        const guestId = message.guest_id;
+        const token = message.token;
+        if (
+          typeof transmissionId !== "string" ||
+          typeof guestId !== "string" ||
+          typeof token !== "string" ||
+          token.length !== 64 ||
+          !/^[0-9a-f]+$/.test(token) ||
+          (this.clientId && guestId !== this.clientId)
+        ) {
+          break;
         }
-        break;
-      case "turn_credentials":
-        this.iceServers = this.parseIceServers(message);
-        break;
-      case "session_accept":
-        this.sessionId = message.session_id;
-        this.resumeToken =
-          typeof message.resume_token === "string"
-            ? message.resume_token
-            : undefined;
-        if (this.acceptTimer) window.clearTimeout(this.acceptTimer);
-        if (this.resumeToken) {
-          this.handlers.onResume?.(this.sessionId!, this.resumeToken);
-        }
-        this.handlers.onState("negotiating");
-        break;
-      case "session_resume_ok":
-        if (this.acceptTimer) window.clearTimeout(this.acceptTimer);
-        this.sessionId = String(message.session_id ?? this.sessionId ?? "");
-        this.handlers.onState("negotiating");
-        break;
-      case "offer":
-        void this.onOffer(message);
-        break;
-      case "ice":
-        if (this.pc && message.candidate) {
-          void this.pc.addIceCandidate({
-            candidate: message.candidate,
-            sdpMid: message.mid ?? "0",
-          });
-        }
-        break;
-      case "session_reject": {
-        // 服务端已明确拒绝（如 PASSWORD_REQUIRED），必须停掉等待计时器，
-        // 否则 20 秒后旧会话的超时回调会把新连接/密码框覆盖掉。
-        if (this.acceptTimer) window.clearTimeout(this.acceptTimer);
-        const code = message.code as string;
-        const retryAfter = Number(message.retry_after ?? 0);
-        const base = ERROR_TEXT[code] ?? "对方拒绝了连接";
-        this.handlers.onError(
-          code === "RATE_LIMITED" && retryAfter > 0
-            ? `${base}（约 ${retryAfter} 秒后可再试）`
-            : base,
-          code,
-        );
-        this.handlers.onState("closed");
+        this.ticket = { transmissionId, token };
+        this.handlers.onResume?.(transmissionId, token);
         break;
       }
-      case "session_end":
-        this.resumeToken = undefined;
-        this.closePeer();
-        this.handlers.onEnded("会话已结束");
-        break;
-      case "error":
+      case "session_resumed":
         if (this.acceptTimer) window.clearTimeout(this.acceptTimer);
-        this.handlers.onError(
-          ERROR_TEXT[message.code] ?? message.message ?? "服务端错误",
-          message.code as string,
+        this.acceptTimer = undefined;
+        this.handlers.onNotice?.("会话已恢复");
+        // 已在会话中（例如 session_report 的回执）时不要回退到协商态，
+        // 否则会把已经建立的画面状态覆盖掉。
+        if (!this.pc) this.handlers.onState("negotiating");
+        break;
+      case "join_delivery":
+        if (
+          message.request_id !== undefined &&
+          message.request_id !== String(this.joinAttempt)
+        ) {
+          break;
+        }
+        this.handlers.onNotice?.(
+          message.status === "checking"
+            ? "正在确认对端连接…"
+            : "对端已收到请求，正在建立远控…",
         );
-        this.handlers.onState("closed");
+        break;
+      case "user_join_transmission":
+        if (
+          message.request_id !== undefined &&
+          message.request_id !== String(this.joinAttempt)
+        ) {
+          break;
+        }
+        if (message.status === "failed") this.onJoinFailed(message);
+        break;
+      case "offer":
+        this.handlers.onState("negotiating");
+        void this.onOffer(message);
+        break;
+      case "new_candidate_mid":
+        this.onRemoteCandidate(message);
+        break;
+      case "turn_credentials":
+        if (message.status !== "success") {
+          console.warn(
+            "[turn] 动态 TURN 凭据刷新失败：",
+            message.reason ?? "未知错误",
+          );
+        }
         break;
       default:
         break;
     }
   }
 
-  // 解析 {ice_servers:[{urls,username,credential}]}（login_result.turn 或 turn_credentials）。
-  private parseIceServers(source: unknown): RTCIceServer[] {
-    if (!source || typeof source !== "object") return [];
-    const list = (source as { ice_servers?: unknown }).ice_servers;
-    if (!Array.isArray(list)) return [];
-    const servers: RTCIceServer[] = [];
-    for (const entry of list) {
-      if (!entry || typeof entry !== "object") continue;
-      const urls = (entry as { urls?: unknown }).urls;
-      if (typeof urls !== "string" && !Array.isArray(urls)) continue;
-      const server: RTCIceServer = { urls: urls as string | string[] };
-      const username = (entry as { username?: unknown }).username;
-      const credential = (entry as { credential?: unknown }).credential;
-      if (typeof username === "string") server.username = username;
-      if (typeof credential === "string") server.credential = credential;
-      servers.push(server);
+  private onJoinFailed(message: Record<string, any>): void {
+    if (this.acceptTimer) window.clearTimeout(this.acceptTimer);
+    this.acceptTimer = undefined;
+    this.activeJoin = false;
+    const reason = typeof message.reason === "string" ? message.reason : "";
+    const code =
+      typeof message.error_code === "string" ? message.error_code : "";
+    let text = "连接失败，请稍后重试";
+    let uiCode: string | undefined = code || undefined;
+    if (code === "PASSWORD_REQUIRED") {
+      text = "";
+      uiCode = "PASSWORD_REQUIRED";
+    } else if (
+      reason === "Incorrect password" ||
+      code === "AUTHENTICATION_FAILED"
+    ) {
+      text = "密码错误";
+      uiCode = "PASSWORD_WRONG";
+    } else if (
+      reason === "No such transmission id" ||
+      code === "REMOTE_UNAVAILABLE"
+    ) {
+      text = "被控设备不在线";
+      uiCode = "DEVICE_OFFLINE";
+    } else if (code === "REMOTE_UNRESPONSIVE") {
+      text = "对端未响应，请确认设备在线后重试";
+    } else if (
+      code === "CREDENTIAL_SERVICE_BUSY" ||
+      code === "AUTHENTICATION_THROTTLED"
+    ) {
+      const retryAfter = Number(message.retry_after ?? 0);
+      text =
+        retryAfter > 0
+          ? `服务繁忙，请 ${retryAfter} 秒后重试`
+          : "服务繁忙，请稍后重试";
+    } else if (code === "NOT_AUTHENTICATED") {
+      text = "信令登录已失效，请重试";
     }
-    return servers;
+    this.handlers.onError(text, uiCode);
+    this.handlers.onState("closed");
+  }
+
+  private onRemoteCandidate(message: Record<string, any>): void {
+    if (!this.pc || typeof message.candidate !== "string") return;
+    const candidate: RTCIceCandidateInit = { candidate: message.candidate };
+    if (typeof message.mid === "string") candidate.sdpMid = message.mid;
+    else if (typeof message.sdpMid === "string") {
+      candidate.sdpMid = message.sdpMid;
+    }
+    if (Number.isInteger(message.sdpMLineIndex)) {
+      candidate.sdpMLineIndex = message.sdpMLineIndex;
+    }
+    // 远端描述尚未就绪时先排队，等 setRemoteDescription 完成后统一补加。
+    if (!this.pc.remoteDescription) {
+      if (this.pendingCandidates.length < 128) {
+        this.pendingCandidates.push(candidate);
+      }
+      return;
+    }
+    void this.pc.addIceCandidate(candidate).catch(() => {
+      // 过期或重复的候选直接忽略。
+    });
+  }
+
+  private startDevDiagnostics(pc: RTCPeerConnection): void {
+    const tick = async () => {
+      if (this.pc !== pc) return;
+      let rxBytes = 0;
+      let rxPackets = 0;
+      let framesReceived = 0;
+      let framesDecoded = 0;
+      let codecMime = "";
+      let dtls = "";
+      let pair = "";
+      try {
+        const stats = await pc.getStats();
+        const codecs = new Map<string, string>();
+        stats.forEach((report) => {
+          const r = report as Record<string, any>;
+          if (r.type === "codec" && typeof r.mimeType === "string") {
+            codecs.set(String(r.id), r.mimeType);
+          }
+        });
+        stats.forEach((report) => {
+          const r = report as Record<string, any>;
+          if (r.type === "inbound-rtp" && r.kind === "video") {
+            rxBytes += Number(r.bytesReceived ?? 0);
+            rxPackets += Number(r.packetsReceived ?? 0);
+            framesReceived += Number(r.framesReceived ?? 0);
+            framesDecoded += Number(r.framesDecoded ?? 0);
+            if (r.codecId && codecs.has(String(r.codecId))) {
+              codecMime = codecs.get(String(r.codecId)) ?? "";
+            }
+          }
+          if (r.type === "transport" && r.dtlsState) dtls = String(r.dtlsState);
+          if (r.type === "candidate-pair" && r.selected) pair = String(r.state ?? "");
+        });
+      } catch {
+        return;
+      }
+      if (this.pc !== pc) return;
+      const video = document.querySelector("video");
+      const videoWidth = video?.videoWidth ?? 0;
+      const videoState = video?.readyState ?? 0;
+      let node = document.getElementById("odesk-diag");
+      if (!node) {
+        node = document.createElement("pre");
+        node.id = "odesk-diag";
+        node.style.cssText =
+          "position:fixed;left:8px;bottom:8px;z-index:99999;margin:0;padding:6px 8px;" +
+          "background:rgba(0,0,0,.75);color:#7cf;font:11px/1.4 monospace;border-radius:4px;" +
+          "pointer-events:none;white-space:pre";
+        document.body.appendChild(node);
+      }
+      node.textContent =
+        `ice=${pc.iceConnectionState} conn=${pc.connectionState} dtls=${dtls} pair=${pair} ` +
+        `rxtap=${pc.getReceivers().length} rx=${rxBytes}B/${rxPackets}pkt ` +
+        `dec=${framesDecoded}/${framesReceived} codec=${codecMime} v=${videoState}/${videoWidth} ` +
+        `track=${this.devTrackEvents}[${this.devVideoTracks}] iceEv=${this.devIceEvents} rep=${this.devReportedConnected}`;
+      window.setTimeout(tick, 2000);
+    };
+    void tick();
+  }
+
+  private async flushPendingCandidates(pc: RTCPeerConnection): Promise<void> {
+    const pending = this.pendingCandidates;
+    this.pendingCandidates = [];
+    for (const candidate of pending) {
+      if (pc !== this.pc) return;
+      try {
+        await pc.addIceCandidate(candidate);
+      } catch {
+        // 单个候选失败不影响后续候选。
+      }
+    }
+  }
+
+  private reportSession(alive: boolean): void {
+    const ticket = this.ticket;
+    if (!ticket) return;
+    this.signaling?.send({
+      type: "session_report",
+      transmission_id: ticket.transmissionId,
+      guest_id: this.clientId,
+      token: ticket.token,
+      alive,
+    });
+  }
+
+  private onSignalingLost(reason: string): void {
+    const active = this.activeJoin || this.ticket !== undefined;
+    this.activeJoin = false;
+    this.closePeer();
+    if (this.acceptTimer) window.clearTimeout(this.acceptTimer);
+    this.acceptTimer = undefined;
+    this.handlers.onState("closed");
+    if (active) this.handlers.onEnded(reason);
+    else this.handlers.onError(reason);
   }
 
   private async onOffer(message: Record<string, any>): Promise<void> {
@@ -1051,8 +1163,40 @@ export class RemoteSession {
       }
       this.pc = undefined;
     }
+    if (Object.prototype.hasOwnProperty.call(message, "ice")) {
+      const configured = parseIceConfiguration(message.ice);
+      if (!configured) {
+        this.handlers.onError("连接配置无效或已过期，请重试");
+        this.handlers.onState("closed");
+        return;
+      }
+      this.iceServers = configured;
+    }
     const pc = new RTCPeerConnection({ iceServers: this.iceServers });
     this.pc = pc;
+    if (DEV_DIAGNOSTICS) {
+      // 开发态诊断入口：浏览器控制台可直接查看 ICE/候选状态。
+      (window as unknown as Record<string, unknown>).__odeskPeer = pc;
+      this.startDevDiagnostics(pc);
+    }
+
+    pc.onicecandidate = ({ candidate }) => {
+      if (pc !== this.pc || !candidate) return;
+      this.signaling?.send({
+        type: "new_candidate_mid",
+        transmission_id: this.targetId ?? "",
+        user_id: this.clientId,
+        remote_user_id: this.targetId ?? "",
+        candidate: candidate.candidate,
+        mid: candidate.sdpMid ?? undefined,
+        ...(Number.isInteger(candidate.sdpMLineIndex)
+          ? { sdpMLineIndex: candidate.sdpMLineIndex }
+          : {}),
+        ...(candidate.usernameFragment
+          ? { ufrag: candidate.usernameFragment }
+          : {}),
+      });
+    };
 
     pc.ontrack = (event) => {
       // 视频与音频是两条独立轨道（不同 mid），必须分开处理；
@@ -1074,7 +1218,24 @@ export class RemoteSession {
         } catch {
           // 浏览器不支持时忽略，不影响正常播放。
         }
-        this.handlers.onStream(stream);
+        // CrossDesk 每个显示器一条视频轨道，通常只有当前选中的显示器在出帧；
+        // 选择第一支真正有数据（unmute）的轨道，避免绑定到没帧的轨道。
+        const adopt = () => {
+          if (this.pc !== pc) return;
+          if (
+            this.videoTrack &&
+            this.videoTrack !== event.track &&
+            !this.videoTrack.muted
+          ) {
+            return;
+          }
+          this.videoTrack = event.track;
+          this.handlers.onStream(stream);
+          this.devTrackEvents += 1;
+          this.devVideoTracks = `${event.track.readyState}/${event.track.muted ? 1 : 0}`;
+        };
+        event.track.addEventListener("unmute", adopt);
+        if (!event.track.muted) adopt();
       }
     };
     pc.ondatachannel = (event) => {
@@ -1103,8 +1264,12 @@ export class RemoteSession {
     };
     pc.oniceconnectionstatechange = () => {
       const state = pc.iceConnectionState;
+      this.devIceEvents += 1;
+      if (DEV_DIAGNOSTICS) console.info("[odesk] ice state:", state);
       if (state === "connected" || state === "completed") {
+        this.devReportedConnected = true;
         this.handlers.onState("connected");
+        this.reportSession(true);
       } else if (state === "failed") {
         this.handlers.onError("媒体连接失败，请检查网络");
         this.closePeer();
@@ -1112,7 +1277,7 @@ export class RemoteSession {
       }
     };
     // 被控端重启/断网时，ICE 往往先进入 disconnected 并停留很久；
-    // 这里 3 秒不恢复就结束会话，避免前端一直停在最后一帧（例如旧的蓝色画面）。
+    // 这里 5 秒不恢复就结束会话，避免前端一直停在最后一帧。
     pc.onconnectionstatechange = () => {
       const state = pc.connectionState;
       if (state === "failed" || state === "closed") {
@@ -1126,43 +1291,25 @@ export class RemoteSession {
             this.closePeer();
             this.handlers.onEnded("媒体连接已断开");
           }
-        }, 3000);
+        }, 5000);
       }
     };
 
     try {
       await pc.setRemoteDescription({ type: "offer", sdp: message.sdp });
+      await this.flushPendingCandidates(pc);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      this.send({
+      this.signaling?.send({
         type: "answer",
-        v: 1,
-        session_id: this.sessionId,
+        transmission_id: this.targetId ?? "",
+        user_id: this.clientId,
+        remote_user_id: this.targetId ?? "",
         sdp: answer.sdp,
       });
     } catch {
       this.handlers.onError("媒体协商失败");
       this.handlers.onState("closed");
-    }
-  }
-
-  private onSocketClosed(): void {
-    if (this.intentionalClose) return;
-    const active = this.sessionId !== undefined;
-    this.closePeer();
-    if (this.pingTimer) window.clearInterval(this.pingTimer);
-    if (this.acceptTimer) window.clearTimeout(this.acceptTimer);
-    this.handlers.onState("closed");
-    if (active) {
-      this.handlers.onEnded("与服务器的连接已断开");
-    } else {
-      this.handlers.onError("信令连接已断开，请检查服务端是否在线");
-    }
-  }
-
-  private send(message: Record<string, unknown>): void {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(message));
     }
   }
 
@@ -1184,6 +1331,7 @@ export class RemoteSession {
     this.control = undefined;
     this.motion = undefined;
     this.file = undefined;
+    this.videoTrack = undefined;
     this.lastVideoStatus = undefined;
     this.keysDown.clear();
     for (const pending of this.pendingDirs.values()) {
@@ -1196,8 +1344,8 @@ export class RemoteSession {
     for (const id of Array.from(this.downloads.keys())) {
       this.failTransfer(id, "连接已结束");
     }
+    this.pendingCandidates = [];
     this.pc?.close();
     this.pc = undefined;
-    this.sessionId = undefined;
   }
 }
