@@ -5,11 +5,15 @@ server/build/
 web/node_modules/
 web/dist/
 node_modules/
+business/bin/
+business/data/
+business/*.exe
 
 # Local caches / tooling
 .xmake/
 .xscreenshots/
 .runtime/
+.tools/
 .trae/
 .vs/
 *.user

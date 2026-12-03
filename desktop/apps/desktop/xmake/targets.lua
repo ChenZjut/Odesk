@@ -670,6 +670,13 @@ function setup_targets()
             add_frameworks("Security", "CoreFoundation")
         end
 
+    target("odesk_business")
+        set_kind("object")
+        add_packages("cpp-httplib", "nlohmann_json")
+        add_deps("rd_log")
+        add_files("apps/desktop/src/odesk/*.cpp")
+        add_includedirs("apps/desktop/src", {public = true})
+
     target("tools")
         set_kind("object")
         add_deps("rd_log", "desktop_common", "odesk_wire")
@@ -721,7 +728,7 @@ function setup_targets()
             "single_instance",
             "path_manager", "screen_capturer", "speaker_capturer",
             "device_controller", "thumbnail", "version_checker", "tools",
-            "odesk_wire", "odesk_file_browser", "privacy", "odesk_ui")
+            "odesk_wire", "odesk_file_browser", "privacy", "odesk_ui", "odesk_business")
         add_files("apps/desktop/src/gui/render.cpp", "apps/desktop/src/gui/application/gui_application.cpp",
             "apps/desktop/src/gui/rendering/*.cpp",
             "apps/desktop/src/gui/runtime/*.cpp",

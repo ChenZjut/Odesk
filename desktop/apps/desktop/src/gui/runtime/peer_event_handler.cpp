@@ -19,6 +19,7 @@
 #include "device_controller.h"
 #include "file_transfer.h"
 #include "localization.h"
+#include "odesk/business_reporter.h"
 #include "platform.h"
 #include "platform/video_renderer.h"
 #include "rd_log.h"
@@ -243,6 +244,14 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
       runtime->need_to_send_recent_connections_ = true;
       LOG_INFO("Connected to signal server");
       SendClientInfo(runtime->peer_, client_id);
+      {
+        odesk::DeviceBinding binding;
+        binding.device_id = client_id;
+        binding.device_name = GetHostName();
+        binding.platform = HostPlatformName(kClientPlatform);
+        binding.app_version = CROSSDESK_VERSION;
+        odesk::ReportDeviceBinding(std::move(binding));
+      }
       std::lock_guard<std::mutex> lock(runtime->password_change_mutex_);
       if (runtime->credential_recovery_in_progress_) {
         if (!handler->device_login_.UsedPassword()) {

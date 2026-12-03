@@ -310,7 +310,7 @@
 | B0 | 锁定基线并建 `odesk-next` 分支；Odesk 0.1 只修阻塞问题 | `.work/crossdesk`（tag `v1.7.8-1-20261201`）、`.work/crossdesk-server`（`v1.1.42`）、`.work/crossdesk-web-client`（`3ccbca1`） | 按 1.5 清单完成一次可复现的成功运行；三个仓库 tag 可对照；`xmake b crossdesk` 成功 |
 | B1 | 建立协议单一来源：`RemoteAction.type 0–17`、`stream_names`、`JNTM/JNTC`、`web-clipboard`、`error_code` | ✅ 直接引用 `libs/wire`；新增 `apps/web-client/src/wire/crossdeskWire.ts` + `scripts/check-wire-contract.mjs` | `npm run check:wire` 通过（19 types / 10 streams / JNTM/JNTC / web-clipboard v1）；`error_code` 以服务端 UPPER_SNAKE 为准 |
 | B2 | 部署 Server（9090/TLS）+ Coturn，验证 `/stats` / `/admin` | ✅ 原生 `odesk_server.exe` + 自签证书（`D:\code\Odesk\.runtime`，已 gitignore）；Coturn 未安装 | `/stats`、`/admin/`、登录、`/api/admin/overview` 全部 200，未授权 401；TURN 中继待 Linux/容器验证 |
-| B3 | 设备绑定上报 | `odesk/device_bind_reporter.*` + `peer_event_handler.cpp:241-245` 调用点 | 登录后 2 秒内业务服务收到 `/devices/bind`；断网重试 3 次不阻塞会话 |
+| B3 | 设备绑定上报 | ✅ 新建 `business/` Go 服务（`POST /devices/bind`、`GET /healthz`、`GET /devices`，JSONL 持久化）+ `apps/desktop/src/odesk/business_reporter.*`，调用点 `peer_event_handler.cpp:245-254` | 信令连接后 6ms 到达（16:15:47.619 连接 / .625 入库）；服务不可达时 3 次重试且不阻塞会话；`go test ./...` 5 项通过 |
 | B4 | React 控制台换协议：登录/加入/票据/恢复 | `apps/web-client/src/crossdeskSignaling.ts`（新）、`remoteSession.ts`、`App.tsx` | 用 CrossDesk Web 作对照，同一账号能加入会话并出画面；`session_ticket` 收到且为 64 hex |
 | B5 | 控制通道换协议：鼠标/键盘/文本/显示/画质/隐私 | `remoteSession.ts`、`SessionView.tsx`、`scanCodes.ts` | 键鼠/IME/多屏/120-144 帧率与 CrossDesk Web 行为一致；未知 type 被忽略不崩 |
 | B6 | 文件/剪贴板换协议 | `FilePanel.tsx`、`remoteSession.ts`、新 `webClipboard.ts` | 上传/下载 100 MB 成功；`web-clipboard` HELLO/READY/APPLIED 握手通过 |
