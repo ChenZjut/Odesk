@@ -21,6 +21,7 @@ import { ScrollView } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { AnnouncementItem, MessagePanel, MessageStrings } from "message_panel.slint";
 import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle } from "common.slint";
+import { BrandStyle } from "brand_style.slint";
 import "../assets/fonts/message_spacing.ttf";
 
 export struct RecentConnection {
@@ -1425,7 +1426,8 @@ export component MainWindow inherits Window {
         connection-mode-switch := WorkbenchButton {
             visible: !root.gallery-mode && root.ip-direct-enabled;
             x: 20px; y: 6px;
-            width: 136px; height: 28px;
+            width: 224px; height: 30px;
+            border-radius: 8px;
             background: WorkbenchStyle.field-surface;
             enabled: !root.connection-pending && !root.lan-connecting;
             tooltip: root.lan-mode ? GalleryStrings.texts[63] : GalleryStrings.texts[64];
@@ -1443,7 +1445,7 @@ export component MainWindow inherits Window {
                 y: 2px;
                 width: (parent.width - 6px) / 2;
                 height: parent.height - 4px;
-                border-radius: UiRadius.control;
+                border-radius: 7px;
                 background: WorkbenchStyle.accent;
                 animate x { duration: 180ms; easing: ease-in-out; }
             }
@@ -1466,7 +1468,8 @@ export component MainWindow inherits Window {
             visible: !root.gallery-mode;
             x: root.ip-direct-enabled ? connection-mode-switch.x + connection-mode-switch.width + 8px : 20px;
             y: connection-mode-switch.y;
-            width: 80px; height: 28px;
+            width: 132px; height: 30px;
+            border-radius: 8px;
             normal-background: white;
             text: GalleryStrings.texts[54];
             z: 8;
@@ -1505,8 +1508,9 @@ export component MainWindow inherits Window {
         }
         menu-button := WorkbenchButton {
             visible: !root.gallery-mode;
-            x: parent.width - 56px; y: open-gallery-button.y;
-            width: 36px; height: 28px;
+            x: parent.width - 60px; y: 5px;
+            width: 40px; height: 32px;
+            border-radius: 9px;
             normal-background: white;
             icon: FontAwesomeIcons.bars;
             tooltip: GalleryStrings.texts[68];
@@ -3794,7 +3798,7 @@ export component MainWindow inherits Window {
                                     version-link := Text {
                                         width: parent.width; height: parent.height;
                                         text: UiStrings.update-available + ": " + root.latest-version;
-                                        color: version-touch.has-hover ? #254cc0 : WorkbenchStyle.accent;
+                                        color: version-touch.has-hover ? BrandStyle.accent-hover : WorkbenchStyle.accent;
                                         font-size: 13px; font-weight: 500; wrap: word-wrap;
                                         vertical-alignment: center;
                                     }
@@ -3929,7 +3933,7 @@ export component MainWindow inherits Window {
                             accessible-action-default => { root.open-website(); }
                             update-website-label := Text {
                                 text: UiStrings.access-website + "https://crossdesk.cn";
-                                color: website-touch.has-hover ? #254cc0 : WorkbenchStyle.accent;
+                                color: website-touch.has-hover ? BrandStyle.accent-hover : WorkbenchStyle.accent;
                                 font-size: 13px;
                                 vertical-alignment: center;
                             }

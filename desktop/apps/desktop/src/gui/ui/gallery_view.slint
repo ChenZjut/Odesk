@@ -8,6 +8,7 @@ import { GroupFilter } from "group_filter.slint";
 import { ScrollView } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { CompactButton, SecondaryButton, IconButton, FontAwesomeIcons, ImGuiCheckBox, ControlStyle } from "common.slint";
+import { BrandStyle } from "brand_style.slint";
 
 component GalleryButton inherits CompactButton {
     border-radius: UiRadius.control;
@@ -512,7 +513,7 @@ export component GalleryView inherits Rectangle {
             if root.batch && !root.simplified: FlatSurface {
                 x: parent.width - 27px; y: parent.height - 27px;
                 width: 18px; height: 18px; border-radius: 4px;
-                background: tile.selected ? (tile-touch.pressed ? #254cc0 : tile-touch.has-hover ? #4574f0 : #3564e3)
+                background: tile.selected ? (tile-touch.pressed ? BrandStyle.accent-pressed : tile-touch.has-hover ? BrandStyle.accent-hover : BrandStyle.accent)
                     : tile-touch.pressed ? ControlStyle.pressed : tile-touch.has-hover ? ControlStyle.hover : ControlStyle.surface;
                 outline-color: tile.selected ? UiSurface.focus : tile-touch.has-hover ? UiSurface.hover : UiSurface.edge;
                 animate background, outline-color { duration: 120ms; }
