@@ -3,12 +3,53 @@ import {
   parseIceConfiguration,
   type SignalingLogin,
 } from "./crossdeskSignaling";
-import { EXTENDED_CODES, SCAN_CODES } from "./scanCodes";
 
 // Vite 开发态诊断开关；不引入 vite/client 类型，避免影响生产类型检查。
 const DEV_DIAGNOSTICS = Boolean(
   (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV,
 );
+
+// CrossDesk 控制协议，与 desktop/libs/wire/include/remote_action.h 保持一致。
+const ControlType = {
+  mouse: 0,
+  keyboard: 1,
+  audioCapture: 2,
+  hostInformation: 3,
+  displayId: 4,
+  serviceCommand: 6,
+  privacyCommand: 9,
+  privacyStatus: 10,
+  videoSettings: 11,
+  videoSettingsStatus: 12,
+  textInput: 13,
+  displayResolution: 15,
+} as const;
+
+const MouseFlag = {
+  move: 0,
+  leftDown: 1,
+  leftUp: 2,
+  rightDown: 3,
+  rightUp: 4,
+  middleDown: 5,
+  middleUp: 6,
+  wheelVertical: 7,
+  wheelHorizontal: 8,
+} as const;
+
+const MOUSE_FLAG_BY_NAME: Record<string, number> = {
+  move: MouseFlag.move,
+  left_down: MouseFlag.leftDown,
+  left_up: MouseFlag.leftUp,
+  right_down: MouseFlag.rightDown,
+  right_up: MouseFlag.rightUp,
+  middle_down: MouseFlag.middleDown,
+  middle_up: MouseFlag.middleUp,
+  wheel: MouseFlag.wheelVertical,
+};
+
+// 隐私状态：unsupported/off/starting/on/stopping/failed。
+const PRIVACY_STATE_ON = 3;
 
 export type SessionState =
   | "signaling"
@@ -158,8 +199,31 @@ export class RemoteSession {
   private devVideoTracks = "";
   // 当前绑定到 <video> 的视频轨道（多显示器时只保留正在出帧的那一条）。
   private videoTrack?: MediaStreamTrack;
+  // 按 offer 中 m-line 顺序排列的视频流，索引对应主机显示器序号。
+  private videoStreams: (MediaStream | undefined)[] = [];
+  private selectedDisplay = 0;
+  // CrossDesk 输入协议：确认升级后每条输入都带 epoch/seq 屏障。
+  private inputProtocol = false;
+  private inputEpoch = 0;
+  private inputSequence = 0;
+  private pendingMotion: Record<string, unknown> | null = null;
+  private motionTimer?: number;
+  private lastMotionAt = 0;
+  private hostSupportsTextInput = false;
+  private hostSupportsHighFrameRate = false;
+  private hostSupportsVideoSettings = false;
+  private hostSupportsPrivacy = false;
+  private privacyQueried = false;
+  private videoRequestId = 0;
+  private resolutionRequestId = 0;
+  // display_id → 主机侧显示器原生标识，用于分辨率切换。
+  private displayResolutions = new Map<
+    number,
+    { key: string; width: number; height: number }
+  >();
   private seq = 0;
-  private keysDown = new Set<string>();
+  // 键位 code → Windows 虚拟键值，用于释放按键和组合键。
+  private keysDown = new Map<string, number>();
   private acceptTimer?: number;
   private lastStats?: { bytes: number; frames: number; at: number };
   private lastVideoStatus?: VideoStatus;
@@ -248,23 +312,26 @@ export class RemoteSession {
     this.startAcceptTimer("会话恢复超时，请重新连接");
   }
 
-  sendKey(code: string, down: boolean): boolean {
-    const scan = SCAN_CODES[code];
-    if (scan === undefined) return false;
+  // CrossDesk 键盘值是 Windows 虚拟键码；官方 Web 端直接使用 event.keyCode，
+  // 因此由调用方透传，组合键则显式给出键值。
+  sendKey(code: string, down: boolean, keyValue?: number): boolean {
+    let vk = keyValue ?? 0;
     if (down) {
+      if (!vk) return false;
       // 重复 keydown 也要转发，目标系统才会持续产生自动重复。
-      this.keysDown.add(code);
+      this.keysDown.set(code, vk);
     } else {
-      if (!this.keysDown.has(code)) return true;
-      this.keysDown.delete(code);
+      const pressed = this.keysDown.get(code);
+      if (pressed === undefined) {
+        if (!vk) return false;
+      } else {
+        vk = pressed;
+        this.keysDown.delete(code);
+      }
     }
-    this.sendControl({
-      t: "key",
-      code,
-      state: down ? "down" : "up",
-      scan,
-      extended: EXTENDED_CODES.has(code),
-      seq: ++this.seq,
+    this.sendInput({
+      type: ControlType.keyboard,
+      keyboard: { key_value: vk, flag: down ? 0 : 1 },
     });
     return true;
   }
@@ -272,8 +339,8 @@ export class RemoteSession {
   // 可打印字符走 Unicode 文本注入，绕开被控端输入法：
   // 直接用扫描码注入时，被控端若开着中文输入法，字母会被拼音组合窗口吞掉。
   sendText(text: string): void {
-    if (!text) return;
-    this.sendControl({ t: "text", text, seq: ++this.seq });
+    if (!text || !this.hostSupportsTextInput) return;
+    this.sendInput({ type: ControlType.textInput, text });
   }
 
   sendMouse(
@@ -282,91 +349,118 @@ export class RemoteSession {
     y: number,
     extra?: { delta?: number },
   ): void {
-    const message: Record<string, unknown> = {
-      t: "mouse",
-      action,
-      x: Number(x.toFixed(4)),
-      y: Number(y.toFixed(4)),
-      seq: ++this.seq,
+    const flag = MOUSE_FLAG_BY_NAME[action];
+    if (flag === undefined) return;
+    // 被控端按滚轮刻度处理：正值向上，一格为 ±1。
+    const scroll =
+      flag === MouseFlag.wheelVertical ? Math.sign(-(extra?.delta ?? 0)) : 0;
+    const payload = {
+      type: ControlType.mouse,
+      mouse: {
+        x: this.clamp01(x),
+        y: this.clamp01(y),
+        s: scroll,
+        flag,
+      },
     };
-    if (extra?.delta !== undefined) message.delta = extra.delta;
-    this.sendMotion(message);
+    if (flag === MouseFlag.move) {
+      this.queueMotion(payload);
+      return;
+    }
+    // 按键/滚轮是可靠流屏障：先丢弃还没发出的旧移动，避免点击落在旧坐标。
+    this.clearPendingMotion();
+    this.sendInput(payload);
   }
 
   releaseKeys(): void {
-    for (const code of Array.from(this.keysDown)) this.sendKey(code, false);
+    for (const [code, vk] of Array.from(this.keysDown)) {
+      this.keysDown.delete(code);
+      this.sendInput({
+        type: ControlType.keyboard,
+        keyboard: { key_value: vk, flag: 1 },
+      });
+    }
   }
 
   setDisplay(id: number): void {
-    this.sendControl({ t: "display_set", id, seq: ++this.seq });
+    this.selectedDisplay = id;
+    this.clearPendingMotion();
+    this.sendInput({ type: ControlType.displayId, display_id: id });
+    const stream = this.videoStreams[id];
+    if (stream) this.bindVideoStream(stream);
   }
 
   setResolution(display: number, width: number, height: number): void {
-    this.sendControl({
-      t: "resolution_set",
-      display,
-      width,
-      height,
-      request_id: ++this.seq,
-      seq: this.seq,
+    const info = this.displayResolutions.get(display);
+    if (!info) {
+      this.handlers.onNotice?.("该显示器暂不支持调整分辨率");
+      return;
+    }
+    // 0×0 表示恢复显示器当前（原生）模式。
+    const nextWidth = width || info.width;
+    const nextHeight = height || info.height;
+    this.resolutionRequestId = (this.resolutionRequestId + 1) >>> 0;
+    this.sendInput({
+      type: ControlType.displayResolution,
+      display_resolution: {
+        display_id: display,
+        display_key: info.key,
+        width: nextWidth,
+        height: nextHeight,
+        request_id: this.resolutionRequestId,
+        accepted: true,
+      },
     });
   }
 
   setPrivacy(enabled: boolean): void {
-    this.sendControl({
-      t: "privacy_set",
-      enabled,
-      request_id: ++this.seq,
-      seq: this.seq,
+    this.sendInput({
+      type: ControlType.privacyCommand,
+      privacy_command: { flag: enabled ? 1 : 2, block_local_input: false },
     });
   }
 
-  setVideoSettings(fps: number, bitrateKbps: number): void {
-    this.sendControl({
-      t: "video_settings",
-      codec: "h264",
-      max_fps: fps,
-      max_bitrate_kbps: bitrateKbps,
-      degradation: "maintain_resolution",
-      request_id: ++this.seq,
-      seq: this.seq,
+  // quality: 0 低 / 1 中 / 2 高；frameRate 必须是 30/60/120/144。
+  setVideoSettings(quality: number, frameRate: number): void {
+    if (!this.hostSupportsVideoSettings) return;
+    const rate = this.hostSupportsHighFrameRate
+      ? frameRate
+      : Math.min(frameRate, 60);
+    this.videoRequestId = (this.videoRequestId + 1) >>> 0;
+    this.sendInput({
+      type: ControlType.videoSettings,
+      video_settings: {
+        quality,
+        frame_rate: rate,
+        preference: 1,
+        request_id: this.videoRequestId,
+        accepted: true,
+      },
     });
   }
 
   // 组合键一次性按下并逆序释放，与用户真实按键状态解耦。
-  sendCombo(codes: string[]): void {
-    const entries = codes
-      .map((code) => ({
-        code,
-        scan: SCAN_CODES[code],
-        extended: EXTENDED_CODES.has(code),
-      }))
-      .filter((item) => item.scan !== undefined);
-    for (const item of entries) {
-      this.sendControl({
-        t: "key",
-        code: item.code,
-        state: "down",
-        scan: item.scan,
-        extended: item.extended,
-        seq: ++this.seq,
+  sendCombo(keys: number[]): void {
+    for (const vk of keys) {
+      this.sendInput({
+        type: ControlType.keyboard,
+        keyboard: { key_value: vk, flag: 0 },
       });
     }
-    for (const item of [...entries].reverse()) {
-      this.sendControl({
-        t: "key",
-        code: item.code,
-        state: "up",
-        scan: item.scan,
-        extended: item.extended,
-        seq: ++this.seq,
+    for (const vk of [...keys].reverse()) {
+      this.sendInput({
+        type: ControlType.keyboard,
+        keyboard: { key_value: vk, flag: 1 },
       });
     }
   }
 
   // Ctrl+Alt+Del 无法用 SendInput 注入，需要被控端调用 SendSAS。
   requestSas(): void {
-    this.sendControl({ t: "sas", seq: ++this.seq });
+    this.sendInput({
+      type: ControlType.serviceCommand,
+      service_command: { flag: 0 },
+    });
   }
 
   sendClipboard(text: string): void {
@@ -684,17 +778,6 @@ export class RemoteSession {
     const roundedFps = Math.round(fps);
     const roundedKbps = Math.round(bitrateKbps);
 
-    // 每秒把接收侧实测质量回传被控端，驱动自适应码率与发送帧率。
-    this.sendControl({
-      t: "net_report",
-      seq: ++this.seq,
-      fps: roundedFps,
-      kbps: roundedKbps,
-      loss_percent: total > 0 ? (lost / total) * 100 : 0,
-      rtt_ms: rttMs,
-      jitter_ms: Math.round(Number(inbound.jitter ?? 0) * 1000),
-    });
-
     return {
       fps: roundedFps,
       bitrateKbps: roundedKbps,
@@ -730,12 +813,113 @@ export class RemoteSession {
     this.handlers.onState("closed");
   }
 
+  // 新协议（RemoteAction）消息：type 为数字，未知类型一律忽略。
+  private onWireAction(message: Record<string, any>): void {
+    switch (message.type) {
+      case ControlType.hostInformation:
+        this.onHostInformation(message.host_info ?? {});
+        break;
+      case ControlType.privacyStatus:
+        this.handlers.onPrivacy?.(
+          Number(message.privacy_status?.state ?? 0) === PRIVACY_STATE_ON,
+        );
+        break;
+      case ControlType.videoSettingsStatus:
+        if (message.video_settings?.accepted === false) {
+          this.handlers.onNotice?.("画质切换未被接受");
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  // 被控端能力与显示器列表（连接建立时下发）。
+  private onHostInformation(info: Record<string, any>): void {
+    const displays = Array.isArray(info.displays) ? info.displays : [];
+    if (displays.length > 0) {
+      this.handlers.onDisplays(
+        displays.map((entry: Record<string, any>, index: number) => ({
+          id: index,
+          name: String(entry?.name ?? ""),
+          width: Math.max(
+            0,
+            Number(entry?.right ?? 0) - Number(entry?.left ?? 0),
+          ),
+          height: Math.max(
+            0,
+            Number(entry?.bottom ?? 0) - Number(entry?.top ?? 0),
+          ),
+          primary: index === 0,
+        })),
+      );
+    }
+    this.hostSupportsTextInput = info.supports_text_input === true;
+    this.hostSupportsVideoSettings = info.supports_video_settings === true;
+    this.hostSupportsHighFrameRate = info.supports_high_frame_rate === true;
+    this.hostSupportsPrivacy = info.supports_privacy_screen === true;
+    const resolutions = Array.isArray(info.display_resolutions)
+      ? info.display_resolutions
+      : [];
+    this.displayResolutions.clear();
+    for (const entry of resolutions) {
+      const id = Number(entry?.display_id ?? -1);
+      const key = String(entry?.display_key ?? "");
+      if (id < 0 || !key) continue;
+      this.displayResolutions.set(id, {
+        key,
+        width: Number(entry?.width ?? 0),
+        height: Number(entry?.height ?? 0),
+      });
+    }
+    this.queryPrivacy();
+  }
+
+  private queryPrivacy(): void {
+    if (!this.hostSupportsPrivacy || this.privacyQueried) return;
+    this.privacyQueried = true;
+    this.sendInput({
+      type: ControlType.privacyCommand,
+      privacy_command: { flag: 0, block_local_input: false },
+    });
+  }
+
   private onControl(raw: unknown): void {
-    if (typeof raw !== "string") return;
+    // 被控端用可靠数据帧下发，浏览器可能收到 ArrayBuffer；官方 Web 端同样按
+    // UTF-8 解码后再解析 JSON。
+    if (raw instanceof ArrayBuffer) {
+      this.onControlText(new TextDecoder().decode(raw));
+      return;
+    }
+    if (ArrayBuffer.isView(raw)) {
+      this.onControlText(
+        new TextDecoder().decode(
+          new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+        ),
+      );
+      return;
+    }
+    if (typeof raw === "string") {
+      this.onControlText(raw);
+      return;
+    }
+    if (raw && typeof (raw as Blob).text === "function") {
+      void (raw as Blob)
+        .text()
+        .then((text) => this.onControlText(text))
+        .catch(() => undefined);
+    }
+  }
+
+  private onControlText(raw: string): void {
     let message: Record<string, any>;
     try {
       message = JSON.parse(raw);
     } catch {
+      return;
+    }
+    if (typeof message.type === "number") {
+      this.onWireAction(message);
       return;
     }
     if (message.t === "display_list" && Array.isArray(message.displays)) {
@@ -1218,41 +1402,71 @@ export class RemoteSession {
         } catch {
           // 浏览器不支持时忽略，不影响正常播放。
         }
-        // CrossDesk 每个显示器一条视频轨道，通常只有当前选中的显示器在出帧；
-        // 选择第一支真正有数据（unmute）的轨道，避免绑定到没帧的轨道。
+        // CrossDesk 每个显示器一条视频轨道，按 m-line 顺序对应显示器序号。
+        const index = this.videoStreams.length;
+        this.videoStreams[index] = stream;
         const adopt = () => {
           if (this.pc !== pc) return;
-          if (
-            this.videoTrack &&
-            this.videoTrack !== event.track &&
-            !this.videoTrack.muted
-          ) {
+          // 只绑定当前选中显示器的轨道；若它还没出帧，退回第一支有数据的轨道。
+          if (index === this.selectedDisplay) {
+            this.bindVideoStream(stream);
             return;
           }
-          this.videoTrack = event.track;
-          this.handlers.onStream(stream);
-          this.devTrackEvents += 1;
-          this.devVideoTracks = `${event.track.readyState}/${event.track.muted ? 1 : 0}`;
+          if (index < this.selectedDisplay) {
+            const selected = this.videoStreams[this.selectedDisplay];
+            const selectedLive = selected
+              ?.getVideoTracks()
+              .some((item) => !item.muted);
+            if (!selectedLive) this.bindVideoStream(stream);
+            return;
+          }
+          if (this.videoTrack && !this.videoTrack.muted) return;
+          this.bindVideoStream(stream);
         };
         event.track.addEventListener("unmute", adopt);
         if (!event.track.muted) adopt();
       }
     };
     pc.ondatachannel = (event) => {
-      if (event.channel.label === "control") {
-        this.control = event.channel;
-        event.channel.onmessage = (message) => this.onControl(message.data);
-        event.channel.onopen = () => {
+      const channel = event.channel;
+      const label = channel.label;
+      if (
+        label === "ping-pong" ||
+        label === "data-stream" ||
+        label === "control"
+      ) {
+        // 可靠控制通道：官方 Web 端用 ping-pong + DCEP 协议标识新输入协议。
+        this.control = channel;
+        this.inputProtocol = channel.protocol === "crossdesk-control-v1";
+        channel.binaryType = "arraybuffer";
+        channel.onmessage = (message) => this.onControl(message.data);
+        const opened = () => {
           this.handlers.onState("connected");
+          if (DEV_DIAGNOSTICS) {
+            console.info(
+              `[odesk] control channel ${channel.label} protocol=${channel.protocol || "-"}`,
+            );
+          }
+          // 通知被控端升级输入路由；它随后创建不可靠的鼠标移动通道。
+          try {
+            channel.send(JSON.stringify({ type: "web_qos_hello", version: 1 }));
+          } catch {
+            // 旧主机不支持握手时保持无 epoch 的兼容发送。
+          }
+          this.queryPrivacy();
         };
-      } else if (event.channel.label === "motion") {
-        // 鼠标移动走独立通道，不阻塞按键与剪贴板。
-        this.motion = event.channel;
-      } else if (event.channel.label === "file") {
-        this.file = event.channel;
-        event.channel.binaryType = "arraybuffer";
-        event.channel.onmessage = (event) => this.onFileChunk(event.data);
-        event.channel.onclose = () => {
+        channel.addEventListener("open", opened);
+        if (channel.readyState === "open") opened();
+      } else if (label === "crossdesk-input-v1") {
+        // 鼠标移动走独立不可靠通道，不阻塞按键与点击。
+        this.motion = channel;
+        this.inputProtocol = true;
+        if (DEV_DIAGNOSTICS) console.info("[odesk] motion channel ready");
+      } else if (label === "file") {
+        this.file = channel;
+        channel.binaryType = "arraybuffer";
+        channel.onmessage = (event) => this.onFileChunk(event.data);
+        channel.onclose = () => {
           for (const id of Array.from(this.uploads.keys())) {
             this.failTransfer(id, "文件通道已关闭");
           }
@@ -1319,12 +1533,76 @@ export class RemoteSession {
     }
   }
 
-  private sendMotion(message: Record<string, unknown>): void {
-    const channel =
-      this.motion?.readyState === "open" ? this.motion : this.control;
-    if (channel?.readyState === "open") {
-      channel.send(JSON.stringify(message));
+  private clamp01(value: number): number {
+    if (!Number.isFinite(value)) return 0;
+    return Math.min(1, Math.max(0, value));
+  }
+
+  // 可靠流输入：升级为 CrossDesk 输入协议后，每条动作都要推进 epoch/seq，
+  // 被控端据此保证按键、点击不会被尚未发出的旧移动消息越过。
+  private sendInput(action: Record<string, unknown>): boolean {
+    const channel = this.control;
+    if (channel?.readyState !== "open") return false;
+    const payload = this.inputProtocol
+      ? {
+          ...action,
+          _input_epoch: ++this.inputEpoch,
+          _input_seq: ++this.inputSequence,
+        }
+      : action;
+    try {
+      channel.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
     }
+  }
+
+  // 移动走不可靠通道，16ms 合并一帧；仅保留最新位置。
+  private queueMotion(action: Record<string, unknown>): void {
+    this.pendingMotion = action;
+    if (this.motionTimer !== undefined) return;
+    const flush = () => {
+      this.motionTimer = undefined;
+      const pending = this.pendingMotion;
+      this.pendingMotion = null;
+      const channel = this.motion;
+      if (!pending || channel?.readyState !== "open") return;
+      if (channel.bufferedAmount > 512) {
+        this.motionTimer = window.setTimeout(flush, 16);
+        return;
+      }
+      const payload = this.inputProtocol
+        ? {
+            ...pending,
+            _input_epoch: this.inputEpoch,
+            _input_seq: ++this.inputSequence,
+          }
+        : pending;
+      this.lastMotionAt = performance.now();
+      try {
+        channel.send(JSON.stringify(payload));
+      } catch {
+        // 下一帧位置会覆盖失败的移动消息。
+      }
+    };
+    const wait = Math.max(0, 16 - (performance.now() - this.lastMotionAt));
+    this.motionTimer = window.setTimeout(flush, wait);
+  }
+
+  private clearPendingMotion(): void {
+    if (this.motionTimer !== undefined) window.clearTimeout(this.motionTimer);
+    this.motionTimer = undefined;
+    this.pendingMotion = null;
+  }
+
+  private bindVideoStream(stream: MediaStream): void {
+    const track = stream.getVideoTracks()[0];
+    if (!track) return;
+    this.videoTrack = track;
+    this.handlers.onStream(stream);
+    this.devTrackEvents += 1;
+    this.devVideoTracks = `${track.readyState}/${track.muted ? 1 : 0}`;
   }
 
   private closePeer(): void {
@@ -1332,8 +1610,15 @@ export class RemoteSession {
     this.motion = undefined;
     this.file = undefined;
     this.videoTrack = undefined;
+    this.videoStreams = [];
+    this.clearPendingMotion();
+    this.inputProtocol = false;
+    this.inputEpoch = 0;
+    this.inputSequence = 0;
     this.lastVideoStatus = undefined;
     this.keysDown.clear();
+    this.hostSupportsPrivacy = false;
+    this.privacyQueried = false;
     for (const pending of this.pendingDirs.values()) {
       pending.reject(new Error("连接已结束"));
     }

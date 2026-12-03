@@ -40,11 +40,12 @@ interface Props {
   onExit(): void;
 }
 
+// 与 CrossDesk 的 quality 0/1/2 及帧率 30/60/120/144 对齐。
 const QUALITY_PRESETS = [
-  { label: "流畅", fps: 15, bitrate: 2000 },
-  { label: "标准", fps: 30, bitrate: 4000 },
-  { label: "高清", fps: 30, bitrate: 8000 },
-  { label: "极致", fps: 60, bitrate: 12000 },
+  { label: "流畅", quality: 0, fps: 30 },
+  { label: "标准", quality: 1, fps: 60 },
+  { label: "高清", quality: 2, fps: 60 },
+  { label: "极致", quality: 2, fps: 120 },
 ];
 
 const RESOLUTION_PRESETS = [
@@ -56,14 +57,27 @@ const RESOLUTION_PRESETS = [
   { width: 1024, height: 768 },
 ];
 
-const COMBOS: { label: string; keys?: string[]; sas?: boolean }[] = [
+// Windows 虚拟键值，与 CrossDesk 键盘协议（remote_action.h）一致。
+const VK = {
+  Shift: 16,
+  Control: 17,
+  Alt: 18,
+  Escape: 27,
+  Tab: 9,
+  Meta: 91,
+  F4: 115,
+  L: 76,
+  V: 86,
+};
+
+const COMBOS: { label: string; keys?: number[]; sas?: boolean }[] = [
   { label: "Ctrl + Alt + Del", sas: true },
-  { label: "Ctrl + Shift + Esc", keys: ["ControlLeft", "ShiftLeft", "Escape"] },
-  { label: "Alt + Tab", keys: ["AltLeft", "Tab"] },
-  { label: "Alt + F4", keys: ["AltLeft", "F4"] },
-  { label: "Win", keys: ["MetaLeft"] },
-  { label: "Win + L", keys: ["MetaLeft", "KeyL"] },
-  { label: "Ctrl + V", keys: ["ControlLeft", "KeyV"] },
+  { label: "Ctrl + Shift + Esc", keys: [VK.Control, VK.Shift, VK.Escape] },
+  { label: "Alt + Tab", keys: [VK.Alt, VK.Tab] },
+  { label: "Alt + F4", keys: [VK.Alt, VK.F4] },
+  { label: "Win", keys: [VK.Meta] },
+  { label: "Win + L", keys: [VK.Meta, VK.L] },
+  { label: "Ctrl + V", keys: [VK.Control, VK.V] },
 ];
 
 const CLIPBOARD_AUTO_KEY = "odesk.clipboard.auto";
@@ -478,14 +492,14 @@ export default function SessionView({
         imeRef.current?.focus({ preventScroll: true });
         return;
       }
-      if (session.sendKey(event.code, true)) event.preventDefault();
+      if (session.sendKey(event.code, true, event.keyCode)) event.preventDefault();
     };
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
       // 文本注入没有对应的 keyup，避免目标端收到孤立的抬键。
       if (isPrintable(event)) return;
       if (event.key === "Dead" && imeOwnsInput()) return;
-      if (session.sendKey(event.code, false)) event.preventDefault();
+      if (session.sendKey(event.code, false, event.keyCode)) event.preventDefault();
     };
     const onBlur = () => session.releaseKeys();
     window.addEventListener("keydown", onKeyDown);
@@ -1121,8 +1135,8 @@ export default function SessionView({
                     const next = Number(event.target.value);
                     setQuality(next);
                     session.setVideoSettings(
+                      QUALITY_PRESETS[next].quality,
                       QUALITY_PRESETS[next].fps,
-                      QUALITY_PRESETS[next].bitrate,
                     );
                   }}
                   className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 type-caption text-slate-200 outline-none disabled:opacity-50"
@@ -1130,8 +1144,7 @@ export default function SessionView({
                 >
                   {QUALITY_PRESETS.map((preset, index) => (
                     <option key={preset.label} value={index}>
-                      {preset.label} · {preset.fps}fps ·{" "}
-                      {preset.bitrate / 1000}Mbps
+                      {preset.label} · {preset.fps}fps
                     </option>
                   ))}
                 </select>
