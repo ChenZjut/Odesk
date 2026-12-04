@@ -112,7 +112,7 @@ int main() {
   bool has_cookie = false;
   for (const auto& header : login.headers) {
     if (header.first == "Set-Cookie" &&
-        header.second.find("cd_admin_session=") != std::string::npos) {
+        header.second.find("odesk_admin_session=") != std::string::npos) {
       has_cookie = true;
     }
   }
@@ -129,7 +129,7 @@ int main() {
   AdminHttpResponse overview = controller.Handle(
       {"GET",
        "/api/admin/overview?session_limit=1&session_offset=0&session_search=guest-1",
-       "", "cd_admin_session=" + *token});
+       "", "odesk_admin_session=" + *token});
   expect(overview.status == 200, "overview with pagination returns ok");
   auto overview_body = nlohmann::json::parse(overview.body);
   expect(overview_body["sessions"].size() == 1,
@@ -137,7 +137,7 @@ int main() {
   expect(overview_body["sessions_page"]["total"] == 1,
          "overview reports filtered session total");
   AdminHttpResponse stats = controller.Handle(
-      {"GET", "/api/admin/stats", "", "cd_admin_session=" + *token});
+      {"GET", "/api/admin/stats", "", "odesk_admin_session=" + *token});
   expect(stats.status == 200, "stats returns ok");
   auto stats_body = nlohmann::json::parse(stats.body);
   expect(stats_body["stats"]["active_connection_count"] == 1,
@@ -147,7 +147,7 @@ int main() {
 
   const auto db_path =
       std::filesystem::temp_directory_path() /
-      ("crossdesk_admin_controller_test_" +
+      ("odesk_admin_controller_test_" +
        std::to_string(std::chrono::steady_clock::now()
                           .time_since_epoch()
                           .count()) +
@@ -167,7 +167,7 @@ int main() {
       auto session_overview = [&](const std::string& query) {
         return nlohmann::json::parse(session_controller.Handle(
             {"GET", "/api/admin/overview" + query, "",
-             "cd_admin_session=" + *token}).body);
+             "odesk_admin_session=" + *token}).body);
       };
 
       auto idle = session_overview("");
@@ -237,7 +237,7 @@ int main() {
                                   [](const std::string&, nlohmann::json) {});
     AdminHttpResponse db_overview = db_controller.Handle(
         {"GET", "/api/admin/overview?device_search=device-admin-1", "",
-         "cd_admin_session=" + *token});
+         "odesk_admin_session=" + *token});
     expect(db_overview.status == 200,
            "overview with device durations returns ok");
     auto db_overview_body = nlohmann::json::parse(db_overview.body);
@@ -291,7 +291,7 @@ int main() {
         {"GET",
          "/api/admin/overview?device_filter=offline&device_search=device-admin-offline",
          "",
-         "cd_admin_session=" + *token});
+         "odesk_admin_session=" + *token});
     expect(offline_overview.status == 200,
            "overview with offline device returns ok");
     auto offline_body = nlohmann::json::parse(offline_overview.body);
@@ -312,7 +312,7 @@ int main() {
         {"GET",
          "/api/admin/overview?device_filter=active&device_sort=device_id&device_order=asc",
          "",
-         "cd_admin_session=" + *token});
+         "odesk_admin_session=" + *token});
     expect(active_overview.status == 200,
            "overview with active device filter returns ok");
     auto active_body = nlohmann::json::parse(active_overview.body);
@@ -335,7 +335,7 @@ int main() {
         {"GET",
          "/api/admin/overview?device_filter=all&device_search=device-admin-control",
          "",
-         "cd_admin_session=" + *token});
+         "odesk_admin_session=" + *token});
     expect(control_overview.status == 200,
            "overview with controller search returns ok");
     auto control_body = nlohmann::json::parse(control_overview.body);
@@ -354,7 +354,7 @@ int main() {
         {"GET",
          "/api/admin/overview?device_filter=active&device_search=device-admin-control",
          "",
-         "cd_admin_session=" + *token});
+         "odesk_admin_session=" + *token});
     expect(active_control_overview.status == 200,
            "overview with active controller search returns ok");
     auto active_control_body =
@@ -366,7 +366,7 @@ int main() {
 
     AdminHttpResponse web_overview = db_controller.Handle(
         {"GET", "/api/admin/overview?device_filter=web", "",
-         "cd_admin_session=" + *token});
+         "odesk_admin_session=" + *token});
     expect(web_overview.status == 200,
            "overview with web client filter returns ok");
     auto web_body = nlohmann::json::parse(web_overview.body);
@@ -381,7 +381,7 @@ int main() {
         {"GET",
          "/api/admin/overview?device_kind=web&device_filter=online",
          "",
-         "cd_admin_session=" + *token});
+         "odesk_admin_session=" + *token});
     expect(web_kind_overview.status == 200,
            "overview with web client kind returns ok");
     auto web_kind_body = nlohmann::json::parse(web_kind_overview.body);
@@ -401,7 +401,7 @@ int main() {
         {"GET", "/api/admin/overview?device_filter=all&device_platform=windows"
                 "&device_version=1.2.3&device_sort=device_id&device_order=asc"
                 "&device_limit=1&device_offset=1", "",
-         "cd_admin_session=" + *token}).body);
+         "odesk_admin_session=" + *token}).body);
     expect(client_filtered["devices"].size() == 1 &&
                client_filtered["devices"][0]["id"] == "device-admin-offline" &&
                client_filtered["devices_page"]["total"] == 2,
@@ -423,21 +423,21 @@ int main() {
            "client filter options cover the category beyond the selected page and filters");
     auto version_filtered = nlohmann::json::parse(db_controller.Handle(
         {"GET", "/api/admin/overview?device_filter=all&device_version=1.2.3", "",
-         "cd_admin_session=" + *token}).body);
+         "odesk_admin_session=" + *token}).body);
     expect(version_filtered["devices"].size() == 3 &&
                version_filtered["devices_page"]["total"] == 3,
            "overview supports filtering by version across platforms");
     auto search_filtered = nlohmann::json::parse(db_controller.Handle(
         {"GET", "/api/admin/overview?device_platform=windows&device_version=1.2.3"
                 "&device_search=device-admin-1", "",
-         "cd_admin_session=" + *token}).body);
+         "odesk_admin_session=" + *token}).body);
     expect(search_filtered["devices"].size() == 1 &&
                search_filtered["devices_page"]["total"] == 1 &&
                search_filtered["device_counts"]["all"] == 1,
            "overview combines client metadata with device ID search and online status");
     auto no_clients = nlohmann::json::parse(db_controller.Handle(
         {"GET", "/api/admin/overview?device_platform=windows&device_version=1.10.0",
-         "", "cd_admin_session=" + *token}).body);
+         "", "odesk_admin_session=" + *token}).body);
     expect(no_clients["devices"].empty() &&
                no_clients["devices_page"]["total"] == 0 &&
                no_clients["device_counts"]["all"] == 0 &&
@@ -454,7 +454,7 @@ int main() {
         &auth, nullptr, restored_transmission, &db,
         [](const std::string&, nlohmann::json) {});
     AdminHttpResponse restored_stats = restored_controller.Handle(
-        {"GET", "/api/admin/stats", "", "cd_admin_session=" + *token});
+        {"GET", "/api/admin/stats", "", "odesk_admin_session=" + *token});
     expect(restored_stats.status == 200,
            "restored stats with persisted sessions returns ok");
     auto restored_stats_body = nlohmann::json::parse(restored_stats.body);
@@ -465,7 +465,7 @@ int main() {
         {"GET",
          "/api/admin/overview?session_search=tx-admin-live&session_limit=10",
          "",
-         "cd_admin_session=" + *token});
+         "odesk_admin_session=" + *token});
     expect(restored_sessions.status == 200,
            "overview lists persisted sessions without memory state");
     auto restored_sessions_body =
@@ -479,7 +479,7 @@ int main() {
 
     AdminHttpResponse restored_disconnect = restored_controller.Handle(
         {"POST", "/api/admin/sessions/tx-admin-live/disconnect", "",
-         "cd_admin_session=" + *token});
+         "odesk_admin_session=" + *token});
     expect(restored_disconnect.status == 200,
            "disconnect clears persisted session without memory state");
     expect(db.CountActiveRemoteControlConnections() == 1,
@@ -489,14 +489,14 @@ int main() {
 
   AdminHttpResponse disconnect = controller.Handle(
       {"POST", "/api/admin/sessions/host-1/disconnect", "",
-       "cd_admin_session=" + *token});
+       "odesk_admin_session=" + *token});
   expect(disconnect.status == 200, "disconnect returns ok");
   expect(transmission->GetTransmissionSnapshots().empty(),
          "disconnect releases transmission");
 
   AdminHttpResponse already_closed = controller.Handle(
       {"POST", "/api/admin/sessions/host-1/disconnect", "",
-       "cd_admin_session=" + *token});
+       "odesk_admin_session=" + *token});
   expect(already_closed.status == 200,
          "disconnect missing transmission is idempotent");
   expect(already_closed.body.find("already_closed") != std::string::npos,

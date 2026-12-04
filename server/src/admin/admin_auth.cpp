@@ -9,7 +9,7 @@
 
 namespace {
 
-constexpr char kSessionCookieName[] = "cd_admin_session";
+constexpr char kSessionCookieName[] = "odesk_admin_session";
 
 bool SecretEqual(const std::string& a, const std::string& b) {
   return a.size() == b.size() && !a.empty() &&

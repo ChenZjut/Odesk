@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_CREDENTIAL_QUEUE_H
-#define CROSSDESK_CREDENTIAL_QUEUE_H
+#ifndef ODESK_CREDENTIAL_QUEUE_H
+#define ODESK_CREDENTIAL_QUEUE_H
 
 #include <algorithm>
 #include <chrono>

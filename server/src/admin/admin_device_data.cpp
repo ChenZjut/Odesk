@@ -5,7 +5,7 @@ AdminHttpResponse AdminController::HandleDeviceData(
     const AdminHttpRequest& request) {
   const auto path = request.resource.substr(0, request.resource.find('?'));
   const auto token =
-      AdminAuth::ExtractCookie(request.cookie, "cd_admin_session");
+      AdminAuth::ExtractCookie(request.cookie, "odesk_admin_session");
   if (path == "/api/admin/data-session") {
     if (request.method != "GET")
       return ErrorResponse(405, "method_not_allowed");

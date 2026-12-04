@@ -33,7 +33,7 @@ int main() {
   expect(auth.ValidateSession(*token), "created session validates");
 
   std::string cookie = auth.BuildSessionCookie(*token);
-  expect(cookie.find("cd_admin_session=" + *token) != std::string::npos,
+  expect(cookie.find("odesk_admin_session=" + *token) != std::string::npos,
          "session cookie contains token");
   expect(cookie.find("HttpOnly") != std::string::npos,
          "session cookie is http only");
@@ -43,10 +43,10 @@ int main() {
          "session cookie has strict same site policy");
 
   std::string extracted = AdminAuth::ExtractCookie(
-      "foo=bar; cd_admin_session=" + *token + "; theme=dark",
-      "cd_admin_session");
+      "foo=bar; odesk_admin_session=" + *token + "; theme=dark",
+      "odesk_admin_session");
   expect(extracted == *token, "cookie extraction returns named cookie value");
-  expect(AdminAuth::ExtractCookie("foo=bar", "cd_admin_session").empty(),
+  expect(AdminAuth::ExtractCookie("foo=bar", "odesk_admin_session").empty(),
          "cookie extraction returns empty when missing");
 
   auth.Logout(*token);

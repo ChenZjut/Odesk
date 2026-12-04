@@ -40,12 +40,12 @@ std::string EnvString(const char* name) {
 }
 
 std::shared_ptr<IceServerConfigIssuer> CreateIceServerConfigIssuer() {
-  const auto text = EnvString("CROSSDESK_ICE_SERVERS");
+  const auto text = EnvString("ODESK_ICE_SERVERS");
   json servers = json::array();
   if (!text.empty()) {
     servers = json::parse(text, nullptr, false);
     if (servers.is_discarded())
-      throw std::invalid_argument("Invalid CROSSDESK_ICE_SERVERS JSON");
+      throw std::invalid_argument("Invalid ODESK_ICE_SERVERS JSON");
   } else {
     auto host = EnvString("COTURN_PUBLIC_HOST");
     if (host.empty()) host = EnvString("EXTERNAL_IP");
@@ -128,22 +128,22 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
                            std::string db_path)
     : port_(port), certs_dir_(std::move(certs_dir)),
       announcement_interval_ms_(
-          EnvMillis("CROSSDESK_ANNOUNCEMENT_INTERVAL_MS", 250, 10, 60000)) {
+          EnvMillis("ODESK_ANNOUNCEMENT_INTERVAL_MS", 250, 10, 60000)) {
   LOG_INFO(
       "Starting Odesk Signaling Server on port {}, certs_dir: {}, "
       "db_path: {}",
       port_, certs_dir_, db_path);
 
   DevicePassword::CheckSupport();
-  credential_worker_count_ = EnvMillis("CROSSDESK_AUTH_WORKERS", 2, 1, 32);
+  credential_worker_count_ = EnvMillis("ODESK_AUTH_WORKERS", 2, 1, 32);
   credential_timeout_seconds_ =
-      EnvMillis("CROSSDESK_AUTH_TIMEOUT_SECONDS", 600, 15, 900);
+      EnvMillis("ODESK_AUTH_TIMEOUT_SECONDS", 600, 15, 900);
   const auto credential_capacity =
-      EnvMillis("CROSSDESK_AUTH_QUEUE_CAPACITY", 4096, 1, 16384);
+      EnvMillis("ODESK_AUTH_QUEUE_CAPACITY", 4096, 1, 16384);
   const auto source_capacity =
-      EnvMillis("CROSSDESK_AUTH_SOURCE_CAPACITY", 256, 1, 4096);
+      EnvMillis("ODESK_AUTH_SOURCE_CAPACITY", 256, 1, 4096);
   const auto source_rate =
-      EnvMillis("CROSSDESK_AUTH_SOURCE_PER_MINUTE", 60, 1, 6000);
+      EnvMillis("ODESK_AUTH_SOURCE_PER_MINUTE", 60, 1, 6000);
   credential_queue_ = std::make_unique<CredentialQueue>(
       credential_worker_count_, credential_capacity, source_capacity);
   LOG_INFO("Credential capacity: workers={} outstanding_limit={} "
@@ -255,12 +255,12 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
   admin_read_controller_->SetAuthLimiter(signal_negotiation_->AuthLimiter());
   admin_controller_->SetSessionRecovery(session_recovery_.get());
   admin_read_controller_->SetSessionRecovery(session_recovery_.get());
-  max_connections_ = EnvMillis("CROSSDESK_MAX_CONNECTIONS", 8192, 1, 65536);
-  max_handshakes_ = EnvMillis("CROSSDESK_MAX_HANDSHAKES", 128, 1, 4096);
+  max_connections_ = EnvMillis("ODESK_MAX_CONNECTIONS", 8192, 1, 65536);
+  max_handshakes_ = EnvMillis("ODESK_MAX_HANDSHAKES", 128, 1, 4096);
   max_source_handshakes_ =
-      EnvMillis("CROSSDESK_HANDSHAKE_SOURCE_CONCURRENCY", 16, 1, 4096);
+      EnvMillis("ODESK_HANDSHAKE_SOURCE_CONCURRENCY", 16, 1, 4096);
   source_handshakes_per_minute_ =
-      EnvMillis("CROSSDESK_HANDSHAKE_SOURCE_PER_MINUTE", 120, 20, 60000);
+      EnvMillis("ODESK_HANDSHAKE_SOURCE_PER_MINUTE", 120, 20, 60000);
   auto on_error = [this](std::exception_ptr error) { WorkerFailed(error); };
   application_worker_ =
       std::make_unique<BoundedExecutor>(
@@ -294,8 +294,8 @@ context_ptr SignalServer::OnTlsInit(websocketpp::connection_hdl) {
 }
 
 void SignalServer::ReloadTlsContext() {
-  const auto cert = certs_dir_ + "/api.crossdesk.cn_bundle.crt";
-  const auto key = certs_dir_ + "/api.crossdesk.cn.key";
+  const auto cert = certs_dir_ + "/signal.odesk.online_bundle.crt";
+  const auto key = certs_dir_ + "/signal.odesk.online.key";
   auto stamp = [](const std::string& path) {
     return std::to_string(
                std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -924,7 +924,7 @@ void SignalServer::OnHttp(websocketpp::connection_hdl hdl) {
   AdminHttpRequest request{con->get_request().get_method(), resource,
                            con->get_request_body(),
                            con->get_request_header("Cookie"),
-                           con->get_request_header("X-CrossDesk-CSRF"),
+                           con->get_request_header("X-Odesk-CSRF"),
                            con->get_request_header("Content-Type"),
                            it->second->source_address};
   auto state = it->second;

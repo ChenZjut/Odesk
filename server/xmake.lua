@@ -66,7 +66,7 @@ target("admin")
             end}
             version = output and output:trim() or "dev"
         end
-        target:add("defines", 'CROSSDESK_SERVER_VERSION="' .. version:gsub("[^%w%.%+%-%_]", "_") .. '"')
+        target:add("defines", 'ODESK_SERVER_VERSION="' .. version:gsub("[^%w%.%+%-%_]", "_") .. '"')
     end)
 
 target("negotiation")

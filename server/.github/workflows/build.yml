@@ -1,4 +1,4 @@
-name: Build CrossDesk Server
+name: Build Odesk Server
 
 on:
   push:
@@ -41,10 +41,10 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-22.04
-            artifact_name: crossdesk_server-linux-amd64
+            artifact_name: odesk_server-linux-amd64
           - arch: arm64
             runner: ubuntu-22.04-arm
-            artifact_name: crossdesk_server-linux-arm64
+            artifact_name: odesk_server-linux-arm64
 
     container:
       image: ubuntu:22.04
@@ -81,8 +81,8 @@ jobs:
         shell: bash
         run: |
           xmake f -m release --root -y
-          xmake b --root -vy crossdesk_server
-          BINARY_PATH="$(find build -type f -path '*/release/crossdesk_server' | head -n 1)"
+          xmake b --root -vy odesk_server
+          BINARY_PATH="$(find build -type f -path '*/release/odesk_server' | head -n 1)"
           test -n "${BINARY_PATH}"
           mkdir -p dist
           cp "${BINARY_PATH}" "./dist/${{ matrix.artifact_name }}"
@@ -105,27 +105,27 @@ jobs:
       - name: Download amd64 binary artifact
         uses: actions/download-artifact@v4
         with:
-          name: crossdesk_server-linux-amd64
+          name: odesk_server-linux-amd64
           path: dist
 
       - name: Prepare runtime binary path
         shell: bash
         run: |
-          mv ./dist/crossdesk_server-linux-amd64 ./dist/crossdesk_server
+          mv ./dist/odesk_server-linux-amd64 ./dist/odesk_server
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Validate CrossDesk Docker image build
+      - name: Validate Odesk Docker image build
         uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/dockerfile
           platforms: linux/amd64
           push: false
-          tags: crossdesk/crossdesk-server:ci
-          cache-from: type=gha,scope=crossdesk-server-amd64
-          cache-to: type=gha,scope=crossdesk-server-amd64,mode=max
+          tags: odesk/odesk-server:ci
+          cache-from: type=gha,scope=odesk-server-amd64
+          cache-to: type=gha,scope=odesk-server-amd64,mode=max
 
   docker-test:
     if: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref_name == github.event.repository.default_branch }}
@@ -138,11 +138,11 @@ jobs:
           - arch: amd64
             platform: linux/amd64
             runner: ubuntu-22.04
-            artifact_name: crossdesk_server-linux-amd64
+            artifact_name: odesk_server-linux-amd64
           - arch: arm64
             platform: linux/arm64
             runner: ubuntu-22.04-arm
-            artifact_name: crossdesk_server-linux-arm64
+            artifact_name: odesk_server-linux-arm64
 
     steps:
       - name: Checkout
@@ -157,7 +157,7 @@ jobs:
       - name: Prepare runtime binary path
         shell: bash
         run: |
-          mv "./dist/${{ matrix.artifact_name }}" ./dist/crossdesk_server
+          mv "./dist/${{ matrix.artifact_name }}" ./dist/odesk_server
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -175,9 +175,9 @@ jobs:
           file: docker/dockerfile
           platforms: ${{ matrix.platform }}
           push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:test-${{ matrix.arch }}
-          cache-from: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:buildcache-test-${{ matrix.arch }}
-          cache-to: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:buildcache-test-${{ matrix.arch }},mode=max
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/odesk-server:test-${{ matrix.arch }}
+          cache-from: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/odesk-server:buildcache-test-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/odesk-server:buildcache-test-${{ matrix.arch }},mode=max
 
   docker-test-manifest:
     if: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref_name == github.event.repository.default_branch }}
@@ -197,7 +197,7 @@ jobs:
       - name: Create test multi-arch manifest
         shell: bash
         run: |
-          IMAGE_NAME=${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server
+          IMAGE_NAME=${{ secrets.DOCKERHUB_USERNAME }}/odesk-server
 
           docker buildx imagetools create \
             -t ${IMAGE_NAME}:test \
@@ -215,11 +215,11 @@ jobs:
           - arch: amd64
             platform: linux/amd64
             runner: ubuntu-22.04
-            artifact_name: crossdesk_server-linux-amd64
+            artifact_name: odesk_server-linux-amd64
           - arch: arm64
             platform: linux/arm64
             runner: ubuntu-22.04-arm
-            artifact_name: crossdesk_server-linux-arm64
+            artifact_name: odesk_server-linux-arm64
 
     steps:
       - name: Checkout
@@ -234,7 +234,7 @@ jobs:
       - name: Prepare runtime binary path
         shell: bash
         run: |
-          mv "./dist/${{ matrix.artifact_name }}" ./dist/crossdesk_server
+          mv "./dist/${{ matrix.artifact_name }}" ./dist/odesk_server
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -253,10 +253,10 @@ jobs:
           platforms: ${{ matrix.platform }}
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:${{ github.ref_name }}-${{ matrix.arch }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:latest-${{ matrix.arch }}
-          cache-from: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:buildcache-${{ matrix.arch }}
-          cache-to: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:buildcache-${{ matrix.arch }},mode=max
+            ${{ secrets.DOCKERHUB_USERNAME }}/odesk-server:${{ github.ref_name }}-${{ matrix.arch }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/odesk-server:latest-${{ matrix.arch }}
+          cache-from: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/odesk-server:buildcache-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/odesk-server:buildcache-${{ matrix.arch }},mode=max
 
   docker-manifest:
     if: startsWith(github.ref, 'refs/tags/')
@@ -276,7 +276,7 @@ jobs:
       - name: Create multi-arch manifests
         shell: bash
         run: |
-          IMAGE_NAME=${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server
+          IMAGE_NAME=${{ secrets.DOCKERHUB_USERNAME }}/odesk-server
 
           docker buildx imagetools create \
             -t ${IMAGE_NAME}:${GITHUB_REF_NAME} \
@@ -300,27 +300,27 @@ jobs:
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: crossdesk_server-linux-*
+          pattern: odesk_server-linux-*
           path: dist
           merge-multiple: true
 
       - name: Prepare deployment assets
         shell: bash
         env:
-          CROSSDESK_IMAGE_REPOSITORY: ${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server
+          ODESK_IMAGE_REPOSITORY: ${{ secrets.DOCKERHUB_USERNAME }}/odesk-server
         run: |
           cp compose.yaml dist/compose.yaml
           sed \
-            "s|^CROSSDESK_IMAGE=.*|CROSSDESK_IMAGE=${CROSSDESK_IMAGE_REPOSITORY}:${GITHUB_REF_NAME}|" \
+            "s|^ODESK_IMAGE=.*|ODESK_IMAGE=${ODESK_IMAGE_REPOSITORY}:${GITHUB_REF_NAME}|" \
             .env.example > dist/env.example
-          grep -F "CROSSDESK_IMAGE=${CROSSDESK_IMAGE_REPOSITORY}:${GITHUB_REF_NAME}" dist/env.example
+          grep -F "ODESK_IMAGE=${ODESK_IMAGE_REPOSITORY}:${GITHUB_REF_NAME}" dist/env.example
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/crossdesk_server-linux-amd64
-            dist/crossdesk_server-linux-arm64
+            dist/odesk_server-linux-amd64
+            dist/odesk_server-linux-arm64
             dist/compose.yaml
             dist/env.example
           generate_release_notes: true

@@ -19,13 +19,13 @@
 #include <unordered_map>
 #include <vector>
 
-#ifndef CROSSDESK_SERVER_VERSION
-#define CROSSDESK_SERVER_VERSION "dev"
+#ifndef ODESK_SERVER_VERSION
+#define ODESK_SERVER_VERSION "dev"
 #endif
 
 namespace {
 
-constexpr char kSessionCookieName[] = "cd_admin_session";
+constexpr char kSessionCookieName[] = "odesk_admin_session";
 constexpr char kDisconnectPrefix[] = "/api/admin/sessions/";
 constexpr char kDisconnectSuffix[] = "/disconnect";
 constexpr size_t kDefaultPageLimit = 50;
@@ -202,7 +202,7 @@ int64_t CountForDeviceFilter(const DevicePresenceCounts& counts,
 
 std::vector<std::filesystem::path> AdminWebRootCandidates() {
   std::vector<std::filesystem::path> roots;
-  const char* env_root = std::getenv("CROSSDESK_ADMIN_WEB_DIR");
+  const char* env_root = std::getenv("ODESK_ADMIN_WEB_DIR");
   if (env_root && *env_root) {
     roots.emplace_back(env_root);
   }
@@ -564,7 +564,7 @@ AdminHttpResponse AdminController::HandleAdminPage() {
         "Admin</title></head><body><h1>Odesk Admin</h1><p>Admin frontend "
         "assets were not found.</p></body></html>");
   }
-  const std::string version = CROSSDESK_SERVER_VERSION;
+  const std::string version = ODESK_SERVER_VERSION;
   size_t version_pos = 0;
   while ((version_pos = body.find(kServerVersionPlaceholder, version_pos)) !=
          std::string::npos) {
@@ -939,7 +939,7 @@ nlohmann::json AdminController::BuildStats() const {
   }
 
   stats_cached_at_ = now;
-  stats_cache_ = {{"server_version", CROSSDESK_SERVER_VERSION},
+  stats_cache_ = {{"server_version", ODESK_SERVER_VERSION},
           {"session_resume_version", 1},
           {"online_device_count", online_device_count},
           {"online_pc_client_count", online_device_count >= online_mobile_client_count

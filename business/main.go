@@ -417,7 +417,7 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 }
 
 // handlePairReport 由被控端调用：登记设备并签发一次性配对码。
-// 沿用 Odesk 既有契约，签名校验待与 CrossDesk 设备库打通后补齐。
+// 沿用 Odesk 既有契约，签名校验待与 Odesk 设备库打通后补齐。
 func (s *server) handlePairReport(w http.ResponseWriter, r *http.Request) {
 	if !s.authorized(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})

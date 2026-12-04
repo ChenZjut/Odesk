@@ -49,13 +49,13 @@ int main(int argc, char* argv[]) {
   }
 
   // Allow non-Linux deployments (e.g. Windows) to override the default paths.
-  if (const char* value = std::getenv("CROSSDESK_LOG_DIR"); value && *value) {
+  if (const char* value = std::getenv("ODESK_LOG_DIR"); value && *value) {
     log_dir = value;
   }
-  if (const char* value = std::getenv("CROSSDESK_CERTS_DIR"); value && *value) {
+  if (const char* value = std::getenv("ODESK_CERTS_DIR"); value && *value) {
     certs_dir = value;
   }
-  if (const char* value = std::getenv("CROSSDESK_DB_PATH"); value && *value) {
+  if (const char* value = std::getenv("ODESK_DB_PATH"); value && *value) {
     db_path = value;
   }
 

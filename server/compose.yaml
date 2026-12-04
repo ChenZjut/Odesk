@@ -1,47 +1,47 @@
 services:
-  crossdesk-server:
+  odesk-server:
     build:
       context: .
       dockerfile: docker/dockerfile
-    image: "${CROSSDESK_IMAGE:-crossdesk/crossdesk-server:latest}"
-    container_name: crossdesk_server
+    image: "${ODESK_IMAGE:-odesk/odesk-server:latest}"
+    container_name: odesk_server
     network_mode: host
     restart: unless-stopped
     stop_grace_period: 20s
     ulimits:
       nofile:
-        soft: ${CROSSDESK_NOFILE:-32768}
-        hard: ${CROSSDESK_NOFILE:-32768}
+        soft: ${ODESK_NOFILE:-32768}
+        hard: ${ODESK_NOFILE:-32768}
     environment:
       EXTERNAL_IP: "${EXTERNAL_IP:?Set EXTERNAL_IP in .env}"
-      CROSSDESK_MAX_CONNECTIONS: "${CROSSDESK_MAX_CONNECTIONS:-8192}"
-      CROSSDESK_MAX_HANDSHAKES: "${CROSSDESK_MAX_HANDSHAKES:-128}"
-      CROSSDESK_HANDSHAKE_SOURCE_CONCURRENCY: "${CROSSDESK_HANDSHAKE_SOURCE_CONCURRENCY:-16}"
-      CROSSDESK_HANDSHAKE_SOURCE_PER_MINUTE: "${CROSSDESK_HANDSHAKE_SOURCE_PER_MINUTE:-120}"
-      CROSSDESK_AUTH_WORKERS: "${CROSSDESK_AUTH_WORKERS:-2}"
-      CROSSDESK_AUTH_QUEUE_CAPACITY: "${CROSSDESK_AUTH_QUEUE_CAPACITY:-4096}"
-      CROSSDESK_AUTH_SOURCE_CAPACITY: "${CROSSDESK_AUTH_SOURCE_CAPACITY:-256}"
-      CROSSDESK_AUTH_SOURCE_PER_MINUTE: "${CROSSDESK_AUTH_SOURCE_PER_MINUTE:-60}"
-      CROSSDESK_AUTH_TIMEOUT_SECONDS: "${CROSSDESK_AUTH_TIMEOUT_SECONDS:-600}"
-      CROSSDESK_ANNOUNCEMENT_INTERVAL_MS: "${CROSSDESK_ANNOUNCEMENT_INTERVAL_MS:-250}"
-      CROSSDESK_LOG_RETENTION_DAYS: "${CROSSDESK_LOG_RETENTION_DAYS:-185}"
-      CROSSDESK_OFFLINE_RETENTION_DAYS: "${CROSSDESK_OFFLINE_RETENTION_DAYS:-180}"
-      CROSSDESK_RETENTION_INTERVAL_SECONDS: "${CROSSDESK_RETENTION_INTERVAL_SECONDS:-3600}"
-      CROSSDESK_SERVER_PORT: "${CROSSDESK_SERVER_PORT:-9099}"
+      ODESK_MAX_CONNECTIONS: "${ODESK_MAX_CONNECTIONS:-8192}"
+      ODESK_MAX_HANDSHAKES: "${ODESK_MAX_HANDSHAKES:-128}"
+      ODESK_HANDSHAKE_SOURCE_CONCURRENCY: "${ODESK_HANDSHAKE_SOURCE_CONCURRENCY:-16}"
+      ODESK_HANDSHAKE_SOURCE_PER_MINUTE: "${ODESK_HANDSHAKE_SOURCE_PER_MINUTE:-120}"
+      ODESK_AUTH_WORKERS: "${ODESK_AUTH_WORKERS:-2}"
+      ODESK_AUTH_QUEUE_CAPACITY: "${ODESK_AUTH_QUEUE_CAPACITY:-4096}"
+      ODESK_AUTH_SOURCE_CAPACITY: "${ODESK_AUTH_SOURCE_CAPACITY:-256}"
+      ODESK_AUTH_SOURCE_PER_MINUTE: "${ODESK_AUTH_SOURCE_PER_MINUTE:-60}"
+      ODESK_AUTH_TIMEOUT_SECONDS: "${ODESK_AUTH_TIMEOUT_SECONDS:-600}"
+      ODESK_ANNOUNCEMENT_INTERVAL_MS: "${ODESK_ANNOUNCEMENT_INTERVAL_MS:-250}"
+      ODESK_LOG_RETENTION_DAYS: "${ODESK_LOG_RETENTION_DAYS:-185}"
+      ODESK_OFFLINE_RETENTION_DAYS: "${ODESK_OFFLINE_RETENTION_DAYS:-180}"
+      ODESK_RETENTION_INTERVAL_SECONDS: "${ODESK_RETENTION_INTERVAL_SECONDS:-3600}"
+      ODESK_SERVER_PORT: "${ODESK_SERVER_PORT:-9099}"
       COTURN_PUBLIC_HOST: "${COTURN_PUBLIC_HOST:-}"
       COTURN_PORT: "${COTURN_PORT:-3478}"
       COTURN_AUTH_SECRET: "${COTURN_AUTH_SECRET:?Set COTURN_AUTH_SECRET in .env}"
       COTURN_CREDENTIAL_TTL_SECONDS: "${COTURN_CREDENTIAL_TTL_SECONDS:-3600}"
-      CROSSDESK_ICE_SERVERS: "${CROSSDESK_ICE_SERVERS:-}"
+      ODESK_ICE_SERVERS: "${ODESK_ICE_SERVERS:-}"
       ADMIN_USERNAME: "${ADMIN_USERNAME:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
     volumes:
-      - "${CROSSDESK_DATA_DIR:-/var/lib/crossdesk}:/var/lib/crossdesk"
-      - "${CROSSDESK_LOG_DIR:-/var/log/crossdesk}:/var/log/crossdesk"
+      - "${ODESK_DATA_DIR:-/var/lib/odesk}:/var/lib/odesk"
+      - "${ODESK_LOG_DIR:-/var/log/odesk}:/var/log/odesk"
     healthcheck:
       test:
         - CMD-SHELL
-        - test -s /var/lib/crossdesk/certs/api.crossdesk.cn.key && test -s /var/lib/crossdesk/certs/api.crossdesk.cn_bundle.crt
+        - test -s /var/lib/odesk/certs/signal.odesk.online.key && test -s /var/lib/odesk/certs/signal.odesk.online_bundle.crt
       interval: 5s
       timeout: 3s
       retries: 12
@@ -53,7 +53,7 @@ services:
 
   coturn:
     image: "${COTURN_IMAGE:-coturn/coturn:4.17.2-r0-debian@sha256:aa68aab64a3b929d57fc2924c98ea447bf996cf8dade2508e7b71eaf23f1f14e}"
-    container_name: crossdesk_coturn
+    container_name: odesk_coturn
     network_mode: host
     restart: unless-stopped
     user: "0:0"
@@ -63,11 +63,11 @@ services:
     entrypoint:
       - turnserver
     depends_on:
-      crossdesk-server:
+      odesk-server:
         condition: service_healthy
     volumes:
-      - "${CROSSDESK_DATA_DIR:-/var/lib/crossdesk}/certs:/certs:ro"
-      - "${CROSSDESK_LOG_DIR:-/var/log/crossdesk}/coturn:/var/log/coturn"
+      - "${ODESK_DATA_DIR:-/var/lib/odesk}/certs:/certs:ro"
+      - "${ODESK_LOG_DIR:-/var/log/odesk}/coturn:/var/log/coturn"
     command:
       - -n
       - "--listening-port=${COTURN_PORT:-3478}"
@@ -80,10 +80,10 @@ services:
       - --use-auth-secret
       - --dtls
       - "--static-auth-secret=${COTURN_AUTH_SECRET:?Set COTURN_AUTH_SECRET in .env}"
-      - "--realm=${COTURN_REALM:-crossdesk}"
+      - "--realm=${COTURN_REALM:-odesk}"
       - "--stateless-nonce-secret=${COTURN_STATELESS_NONCE_SECRET:?Set COTURN_STATELESS_NONCE_SECRET in .env}"
-      - --cert=/certs/api.crossdesk.cn_bundle.crt
-      - --pkey=/certs/api.crossdesk.cn.key
+      - --cert=/certs/signal.odesk.online_bundle.crt
+      - --pkey=/certs/signal.odesk.online.key
       - --log-file=/var/log/coturn/turn.log
       - --no-stdout-log
       - "--log-min-level=${COTURN_LOG_LEVEL:-warning}"

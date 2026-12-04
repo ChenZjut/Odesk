@@ -1,11 +1,11 @@
 #!/bin/bash
 set -e
 
-# environment variables for crossdesk-server
-CROSSDESK_SERVER_PORT=${CROSSDESK_SERVER_PORT:-9090}
+# environment variables for odesk-server
+ODESK_SERVER_PORT=${ODESK_SERVER_PORT:-9090}
 # Optional admin dashboard environment variables:
 #   ADMIN_USERNAME and ADMIN_PASSWORD
-# If both are set, crossdesk-server enables /admin on the HTTPS port. The
+# If both are set, odesk-server enables /admin on the HTTPS port. The
 # values are inherited by the server process below.
 
 is_uint() {
@@ -19,7 +19,7 @@ if [ -z "$EXTERNAL_IP" ]; then
   exit 1
 fi
 
-for port_name in CROSSDESK_SERVER_PORT; do
+for port_name in ODESK_SERVER_PORT; do
   port_value="${!port_name}"
   if ! is_uint "$port_value" || [ "$port_value" -lt 1 ] || [ "$port_value" -gt 65535 ]; then
     echo "Error: $port_name must be an integer between 1 and 65535."
@@ -28,12 +28,12 @@ for port_name in CROSSDESK_SERVER_PORT; do
 done
 
 # check and generate certificates if needed
-CERT_DIR="/var/lib/crossdesk/certs"
-DB_DIR="/var/lib/crossdesk/db"
-LOG_DIR="/var/log/crossdesk"
-CERT_KEY="$CERT_DIR/api.crossdesk.cn.key"
-CERT_BUNDLE="$CERT_DIR/api.crossdesk.cn_bundle.crt"
-CERT_ROOT="$CERT_DIR/api.crossdesk.cn_root.crt"
+CERT_DIR="/var/lib/odesk/certs"
+DB_DIR="/var/lib/odesk/db"
+LOG_DIR="/var/log/odesk"
+CERT_KEY="$CERT_DIR/signal.odesk.online.key"
+CERT_BUNDLE="$CERT_DIR/signal.odesk.online_bundle.crt"
+CERT_ROOT="$CERT_DIR/signal.odesk.online_root.crt"
 
 mkdir -p "$CERT_DIR" "$DB_DIR" "$LOG_DIR"
 # Coturn drops to nobody:nogroup (65534:65534 in the pinned Debian image).
@@ -63,10 +63,10 @@ else
   echo "Certificate files found, skipping generation"
 fi
 
-# start crossdesk-server as main foreground process
-echo "Starting crossdesk-server..."
+# start odesk-server as main foreground process
+echo "Starting odesk-server..."
 echo "Certificate directory: $CERT_DIR"
 echo "Certificate files:"
 ls -la "$CERT_DIR" || echo "Warning: Cannot list certificate directory"
 
-exec ./crossdesk-server/crossdesk_server ${CROSSDESK_SERVER_PORT}
+exec ./odesk-server/odesk_server ${ODESK_SERVER_PORT}

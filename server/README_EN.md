@@ -1,12 +1,12 @@
-# CrossDesk Server
+# Odesk Server
 
-Device registration, presence, remote-session signaling, and temporary TURN credentials for [CrossDesk](https://github.com/kunkundi/crossdesk), with a built-in Web admin dashboard. Signaling uses WSS; device records, presence, and active sessions are persisted in SQLite.
+Device registration, presence, remote-session signaling, and temporary TURN credentials for [Odesk](https://github.com/ZUFE-EMC/Odesk), with a built-in Web admin dashboard. Signaling uses WSS; device records, presence, and active sessions are persisted in SQLite.
 
-[中文](README.md) · [Release files](https://github.com/kunkundi/crossdesk-server/releases) · [Docker images](https://hub.docker.com/r/crossdesk/crossdesk-server/tags) · [Desktop client](https://github.com/kunkundi/crossdesk) · [Web client](https://github.com/kunkundi/crossdesk-web-client)
+[中文](README.md) · [Release files](https://github.com/ZUFE-EMC/Odesk/releases) · [Docker images](https://hub.docker.com/r/odesk/odesk-server/tags) · [Desktop client](https://github.com/ZUFE-EMC/Odesk) · [Web client](https://github.com/ZUFE-EMC/Odesk/tree/main/web)
 
-[![Build](https://github.com/kunkundi/crossdesk-server/actions/workflows/build.yml/badge.svg)](https://github.com/kunkundi/crossdesk-server/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/kunkundi/crossdesk-server)](https://github.com/kunkundi/crossdesk-server/releases)
-[![Docker Pulls](https://img.shields.io/docker/pulls/crossdesk/crossdesk-server)](https://hub.docker.com/r/crossdesk/crossdesk-server)
+[![Build](https://github.com/ZUFE-EMC/Odesk/actions/badge.svg)](https://github.com/ZUFE-EMC/Odesk/actions)
+[![Release](https://img.shields.io/github/v/release/ZUFE-EMC/Odesk)](https://github.com/ZUFE-EMC/Odesk/releases)
+[![Docker Pulls](https://img.shields.io/docker/pulls/odesk/odesk-server)](https://hub.docker.com/r/odesk/odesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
 [Deployment](#run-services) · [Client setup](#clients) · [Admin dashboard](#admin) · [Status API](#stats) · [Maintenance](#operations) · [Build](#build)
@@ -15,7 +15,7 @@ Device registration, presence, remote-session signaling, and temporary TURN cred
 
 | Component | Responsibility |
 | --- | --- |
-| CrossDesk Server | WSS signaling, device identities and password verification, presence, session coordination, and temporary TURN credentials |
+| Odesk Server | WSS signaling, device identities and password verification, presence, session coordination, and temporary TURN credentials |
 | Coturn | Relays media and data when clients cannot connect directly; runs in a separate container |
 | SQLite | Stores device records, presence, and active session information |
 | Web admin dashboard | Online/daily activity metrics, client/session management, device-data queries, export, and cleanup |
@@ -26,7 +26,7 @@ Clients try P2P connections and use TURN when needed. The current [Compose deplo
 
 ## Quick deployment
 
-Use a **Linux amd64 / arm64** server with Docker Engine and the Compose plugin. The deployment uses host networking. Download `compose.yaml` and `env.example` from the **same [Release](https://github.com/kunkundi/crossdesk-server/releases)** into a dedicated directory, then run:
+Use a **Linux amd64 / arm64** server with Docker Engine and the Compose plugin. The deployment uses host networking. Download `compose.yaml` and `env.example` from the **same [Release](https://github.com/ZUFE-EMC/Odesk/releases)** into a dedicated directory, then run:
 
 ```sh
 cp env.example .env
@@ -61,9 +61,9 @@ The first start creates certificates and a database. Then complete **certificate
 
 ## Certificates and clients
 
-The generated certificate covers only `EXTERNAL_IP`. Import your deployment's root certificate from `${CROSSDESK_DATA_DIR}/certs/api.crossdesk.cn_root.crt` into each client's trust store. For a custom domain, supply a matching certificate chain and key. Changing the IP in `.env` does not regenerate existing certificates.
+The generated certificate covers only `EXTERNAL_IP`. Import your deployment's root certificate from `${ODESK_DATA_DIR}/certs/signal.odesk.online_root.crt` into each client's trust store. For a custom domain, supply a matching certificate chain and key. Changing the IP in `.env` does not regenerate existing certificates.
 
-In the desktop client, open **Settings → General → Self-Hosted Config**, enter the host and signaling port, confirm, enable the checkbox, and **Save**. Both peers must use the same server. TURN endpoints are supplied by the server. For Web, configure the WSS endpoint and browser certificate trust using the [Web guide](https://github.com/kunkundi/crossdesk-web-client/blob/HEAD/docs/DEPLOYMENT_EN.md#configuration).
+In the desktop client, open **Settings → General → Self-Hosted Config**, enter the host and signaling port, confirm, enable the checkbox, and **Save**. Both peers must use the same server. TURN endpoints are supplied by the server. For Web, configure the WSS endpoint and browser certificate trust using the [Web guide](https://github.com/ZUFE-EMC/Odesk/blob/main/web/docs/DEPLOYMENT_EN.md#configuration).
 
 [Certificate files, trust commands, and platform setup](docs/DEPLOYMENT_EN.md#clients)
 
@@ -88,7 +88,7 @@ See the [admin guide](docs/ADMIN_EN.md) for metric definitions, recovery behavio
 Replace the example IP and use your deployment's root certificate (adjust the path if needed):
 
 ```sh
-curl --fail --cacert /var/lib/crossdesk/certs/api.crossdesk.cn_root.crt \
+curl --fail --cacert /var/lib/odesk/certs/signal.odesk.online_root.crt \
   https://203.0.113.10:9099/stats
 ```
 
@@ -98,7 +98,7 @@ curl --fail --cacert /var/lib/crossdesk/certs/api.crossdesk.cn_root.crt \
 
 ## Maintenance
 
-- Persist the data and log directories. Defaults are `/var/lib/crossdesk` and `/var/log/crossdesk`; application logs are written to files, with Compose container logging disabled.
+- Persist the data and log directories. Defaults are `/var/lib/odesk` and `/var/log/odesk`; application logs are written to files, with Compose container logging disabled.
 - Before upgrades, back up `.env`, `compose.yaml`, certificates, and the database. Password hashes are upgraded after successful verification; an older server cannot read upgraded hashes, so rollback requires a pre-upgrade backup.
 - Review retention and capacity for your deployment. Defaults include 185-day logs, 180-day offline-device cleanup, and 8,192 signaling connections; these are configuration defaults, not a throughput guarantee.
 
@@ -112,4 +112,4 @@ Use Git, a C++17 compiler, and Xmake. The release baseline is Ubuntu 22.04 on am
 
 ## Feedback and license
 
-[Report issues](https://github.com/kunkundi/crossdesk-server/issues) with the server tag, both client versions, deployment method, and sanitized logs. CrossDesk Server uses [LGPL-3.0](LICENSE).
+[Report issues](https://github.com/ZUFE-EMC/Odesk/issues) with the server tag, both client versions, deployment method, and sanitized logs. Odesk Server uses [LGPL-3.0](LICENSE).
