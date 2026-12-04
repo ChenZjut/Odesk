@@ -82,8 +82,14 @@ mkdir base && tar -xf eb20825.tar -C base
 - MiniRTC 原始代码：`LGPL-3.0-only`。
 - WebRTC 派生代码（`src/common`、`src/qos`、部分 RTP/RTCP 与
   `h264_bitstream_parser.*`）：WebRTC 的 BSD 许可证与 `PATENTS` 文件。
-- NVIDIA 接口头文件与 SDK 示例：NVIDIA EULA；示例对应 SDK 版本未记录，再分发
-  许可仍需确认。
+- NVIDIA 接口头文件（`thirdparty/nvcodec/interface`）：MIT 风格许可
+  （LICENSE 为 Copyright 2010-2021 NVIDIA，部分头文件至 2022；允许复制、
+  修改、再分发，需保留版权与许可声明），可随源码分发；
+  `thirdparty/nvcodec/interface/LICENSE` 为许可文本。
+- NVIDIA Video Codec SDK 示例/二进制（`src/media/nvcodec` 使用路径）：受 NVIDIA
+  SDK EULA 约束，再分发条款仍需按实际 SDK 版本确认；头文件版本为
+  `NVENCAPI 12.0`。确认前不把 SDK 二进制纳入发布包；若确认受限，则替换为
+  不依赖 SDK 示例的实现。
 - inih：`src/inih/LICENSE`。
 
 对闭源产品的影响：
@@ -105,10 +111,13 @@ mkdir base && tar -xf eb20825.tar -C base
 - 当前锁文件覆盖 `windows|x64`。Linux、macOS 首次在对应 CI 配置时会追加各自
   平台的条目，提交后即固定。移动端（Android/iOS/Harmony）暂不启用锁定，避免
   首次配置因缺少平台条目而中断。
-- 通过环境变量 `ODESK_XMAKE_REPO` 可注入内部镜像仓库：
-  `ODESK_XMAKE_REPO=<repo-url>`，配置阶段会执行
-  `add_repositories("odesk-mirror <repo-url>")`。镜像需提供与 xmake-repo 相同
-  的包定义和源码归档。
+- 内部镜像通过 `desktop/scripts/xmake-mirror.lua`（xmake proxy PAC）在拉取阶段
+  重写 GitHub URL：`xmake g --proxy_pac=<绝对路径>`，并设置
+  `ODESK_MIRROR_HOST=<内部 Git 主机>`。镜像需按原路径代理 GitHub 仓库与源码
+  归档，保持提交/tag 不变；未设置变量时 URL 不变。该方式不改变锁文件中的仓库
+  标识，锁文件可在不同机器间复用。
+- 锁定校验已验证：将锁文件中的包版本改为不存在的版本后，`xmake f` 以
+  `cannot get url of package(...)` 失败；恢复后配置通过。
 - 升级依赖时必须显式更新锁文件，否则构建会因锁定校验失败；这样可避免 CI
   静默漂移。
 
@@ -124,8 +133,12 @@ mkdir base && tar -xf eb20825.tar -C base
 
 风险与待办（P1）：
 
-- 依赖通过在线包源解析，构建结果受包源可用性影响。需要建立内部镜像或离线
-  包缓存，并在 CI 中固定解析结果。
+- 依赖通过在线包源解析，构建结果受包源可用性影响。镜像入口已提供（PAC），但
+  内部镜像主机尚未部署；部署前 CI 仍直连 GitHub。
+- Linux/macOS 锁条目需在对应平台首次配置时生成并提交。本轮环境无 Docker、WSL
+  与 macOS，无法本地生成，交由各平台 CI 完成。各平台运行
+  `python scripts/check-requires-lock.py`：锁文件在配置后发生变化即失败，提示
+  提交新增的平台条目；未变化则说明当前平台已被锁文件覆盖。
 - 记录每个依赖的许可证文本与版本来源，补齐产品发布层的 notices。
 
 ## 6. 接管策略结论
@@ -133,9 +146,9 @@ mkdir base && tar -xf eb20825.tar -C base
 采用“接管式自研”，而不是从零重写传输层：
 
 1. **冻结 ABI 与协议**：以 `minirtc.h` 和现有数据通道协议为契约。
-2. **先建立可重复构建与精确基线**：基线已固化为 `eb20825`；下一步是恢复
-   版本历史（重新引入 `.git` 或 vendor 基线），并用 `eb20825..aa3f9c9`
-   的 7 个提交建立升级评估清单。
+2. **先建立可重复构建与精确基线**：基线已固化为 `eb20825`；7 个上游提交的
+   评估已完成（见 §7）。下一步是恢复版本历史（重新引入 `.git` 或 vendor
+   基线）。
 3. **分模块替换**：按信令、媒体采集/编码、RTP/RTCP、拥塞控制、文件传输等
    边界逐块替换或重写，每块都保持对外行为不变。
 4. **不自研 ICE/DTLS/SRTP**：继续复用 libnice、libdatachannel/libsrtp 等成熟
@@ -153,10 +166,33 @@ mkdir base && tar -xf eb20825.tar -C base
      MiniRTC 会引入 CRT 混用风险。若未来需要跨模块共享 CRT，应作为独立任务
      统一调整。
 
-## 7. 变更记录
+## 7. 上游提交评估（`eb20825..aa3f9c9`）
+
+评估方式：在临时克隆 `$TEMP\minirtc-upstream-mcp`（HEAD `aa3f9c9`）中逐个
+`git show --stat` 与 diff 审阅。7 个提交均为媒体编码或统计实现修复，未修改
+`crossdesk-*` 协议字段、数据通道语义或公开 API 布局。
+
+| 提交 | 内容 | 影响文件 | 协议/ABI | 风险与回归重点 |
+| --- | --- | --- | --- | --- |
+| `e42885d` | SVT-AV1 减少输入拷贝，高帧率 balanced 使用 M10 | 4 个，+27/−19 | 无 | 低；AV1 高帧率画质与 CPU |
+| `3931baa` | 合并 PR #18（内容同 `e42885d`） | 同上 | 无 | 同上 |
+| `af4b876` | SVT-AV1 preset 按有效帧率选择 | 1 个，+8/−8 | 无 | 低；30/60/120fps preset 选择 |
+| `d75a509` | 网络码率计数器饱和到 `UINT32_MAX`，避免回绕 | 4 个，+113/−27 | `minirtc.h` 仅注释 | 低；长会话统计显示 |
+| `3eff9f0` | 合并 PR #20（内容同 `d75a509`） | 同上 | 同上 | 同上 |
+| `9096c8b` | Windows WMF HEVC 编码缓冲错误恢复 | 1 个，+26/−10 | 无 | 中低；Windows HEVC 会话 |
+| `aa3f9c9` | Intel Quick Sync 桌面画质调优，避免 H.264 截断帧 | 1 个，+38/−22 | 无 | 中低；Windows QSV H.264 |
+
+结论：建议按上表顺序全部合入。合入时按平台回归：AV1 高帧率（SVT-AV1）、
+长会话码率统计（全平台）、Windows HEVC（WMF）、Windows QSV H.264。合并提交
+`3931baa`、`3eff9f0` 可与对应内容提交一并处理，不单独评估。
+
+## 8. 变更记录
 
 | 日期 | 变更 |
 | --- | --- |
 | 2026-12-04 | 建立 P0 记录：上游候选、比对结果、协议冻结、许可证与依赖现状 |
 | 2026-12-04 | P1 基线固化：确认为 `eb20825` 原样（542 个文件逐字节一致），无本地源码补丁 |
-| 2026-12-04 | P1 构建：加入依赖锁 `xmake-requires.lock` 与 `ODESK_XMAKE_REPO` 镜像入口；新增 `MINIRTC_SHARED` 共享库选项（唯一构建补丁） |
+| 2026-12-04 | P1 构建：加入依赖锁 `xmake-requires.lock`；新增 `MINIRTC_SHARED` 共享库选项（唯一构建补丁） |
+| 2026-12-04 | P1 依赖镜像：改用 proxy PAC（`scripts/xmake-mirror.lua`）在拉取阶段重写 URL，避免锁文件绑定机器路径；验证锁定校验会拒绝被篡改的版本 |
+| 2026-12-04 | P1 许可证：确认 NVENC 接口头文件为 MIT 风格许可；SDK 示例再分发仍受 EULA 约束 |
+| 2026-12-04 | P1 上游评估：完成 `eb20825..aa3f9c9` 7 个提交的逐项评估，均无协议/ABI 变更 |

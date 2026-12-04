@@ -3,14 +3,11 @@ set_xmakever("3.1.1")
 set_license("GPL-3.0-only")
 
 -- Freeze the resolved package graph in xmake-requires.lock so every desktop
--- build uses the same package versions and hashes. An internal mirror can be
--- injected without editing individual package declarations.
+-- build uses the same package versions and hashes. For an internal mirror use
+-- scripts/xmake-mirror.lua with `xmake g --proxy_pac=...`; mirroring at fetch
+-- time keeps the lock free of machine-specific repository paths.
 if is_plat("windows", "macosx", "linux") then
     set_policy("package.requires_lock", true)
-end
-local odesk_package_mirror = os.getenv("ODESK_XMAKE_REPO")
-if odesk_package_mirror and odesk_package_mirror ~= "" then
-    add_repositories("odesk-mirror " .. odesk_package_mirror)
 end
 
 local source_dir = os.getenv("ODESK_SOURCE_DIR") or os.scriptdir()
