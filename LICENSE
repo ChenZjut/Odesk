@@ -1,0 +1,11 @@
+Odesk is a multi-licensed repository. This file is a component map, not a
+replacement for the license of any component.
+
+- desktop/                                  GPL-3.0-only, see desktop/LICENSE
+- server/                                   LGPL-3.0, see server/LICENSE
+- web/                                      LGPL-3.0, see web/LICENSE
+- desktop/deps/submodules/minirtc/          LGPL-3.0-only, see its LICENSE
+- business/                                 proprietary, see business/LICENSE
+- third-party components                    see THIRD_PARTY_NOTICES.md
+
+SPDX-License-Identifier: NOASSERTION

@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: desktop
+
 jobs:
   prepare:
     runs-on: ubuntu-24.04
@@ -35,7 +39,7 @@ jobs:
 
   build:
     needs: prepare
-    uses: ./.github/workflows/build-mcp.yml
+    uses: ./.github/workflows/desktop-build-mcp.yml
 
   validate:
     needs: [prepare, build]

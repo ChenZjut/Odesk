@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: desktop
+
 jobs:
   prepare:
     name: Validate mobile source tag
@@ -56,7 +60,7 @@ jobs:
     name: Build iOS release
     needs: prepare
     if: needs.prepare.outputs.platform == 'ios'
-    uses: ./.github/workflows/build-ios.yml
+    uses: ./.github/workflows/desktop-build-ios.yml
     with:
       source_tag: ${{ needs.prepare.outputs.tag }}
 
@@ -64,7 +68,7 @@ jobs:
     name: Build Android release
     needs: prepare
     if: needs.prepare.outputs.platform == 'android'
-    uses: ./.github/workflows/build-android.yml
+    uses: ./.github/workflows/desktop-build-android.yml
     with:
       source_tag: ${{ needs.prepare.outputs.tag }}
 
@@ -72,7 +76,7 @@ jobs:
     name: Sign Android release
     needs: [prepare, build-android]
     if: needs.prepare.outputs.platform == 'android'
-    uses: ./.github/workflows/sign-android.yml
+    uses: ./.github/workflows/desktop-sign-android.yml
     with:
       version: ${{ needs.build-android.outputs.version }}
     secrets:
@@ -113,7 +117,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: odesk-${{ env.PLATFORM }}-arm64${{ env.PLATFORM == 'ios' && '-unsigned' || '' }}-${{ env.VERSION }}
-          path: release
+          path: desktop/release
 
       - name: Prepare release notes
         shell: bash
@@ -132,7 +136,7 @@ jobs:
 
           Source: [${SOURCE_TAG}](https://github.com/${GITHUB_REPOSITORY}/tree/${SOURCE_SHA}).
           Clone this tag with recursive submodules to obtain the corresponding source.
-          [Source and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${SOURCE_SHA}/apps/${PLATFORM}/README.md).
+          [Source and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${SOURCE_SHA}/desktop/apps/${PLATFORM}/README.md).
           EOF
 
       - name: Publish GitHub Release
@@ -146,7 +150,7 @@ jobs:
           draft: false
           prerelease: false
           make_latest: "false"
-          files: release/*
+          files: desktop/release/*
           fail_on_unmatched_files: true
           generate_release_notes: false
           body_path: ${{ runner.temp }}/mobile-release-notes.md
@@ -155,7 +159,7 @@ jobs:
         uses: burnett01/rsync-deployments@5.2
         with:
           switches: -avzr --progress
-          path: release/*
+          path: desktop/release/*
           remote_path: /var/www/html/downloads/
           remote_host: ${{ secrets.SERVER_HOST }}
           remote_user: ${{ secrets.SERVER_USER }}
@@ -173,7 +177,7 @@ jobs:
         env:
           RELEASE_NAME: ${{ env.PLATFORM == 'ios' && 'iOS' || 'Android' }} ${{ env.VERSION }}
         run: |
-          python3 .github/scripts/update_version_manifest.py \
+          python3 "$GITHUB_WORKSPACE/.github/scripts/update_version_manifest.py" \
             --current current-version.json --output version.json --artifacts release \
             --tag "${SOURCE_TAG}" --name "${RELEASE_NAME}" \
             --notes "${RUNNER_TEMP}/mobile-release-notes.md"
@@ -182,7 +186,7 @@ jobs:
         uses: burnett01/rsync-deployments@5.2
         with:
           switches: -avzr
-          path: version.json
+          path: desktop/version.json
           remote_path: /var/www/html/version/
           remote_host: ${{ secrets.SERVER_HOST }}
           remote_user: ${{ secrets.SERVER_USER }}

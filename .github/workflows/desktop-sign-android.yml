@@ -26,6 +26,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: desktop
+
 jobs:
   sign:
     name: Sign and verify Android APK
@@ -75,7 +79,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: odesk-android-arm64-unsigned-${{ steps.version.outputs.version }}
-          path: unsigned
+          path: desktop/unsigned
 
       - name: Download unsigned APK from existing release
         if: github.event_name == 'workflow_dispatch' && inputs.version == ''

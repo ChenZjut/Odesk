@@ -26,18 +26,22 @@ on:
         value: ${{ jobs.build.outputs.version }}
   pull_request:
     paths:
-      - ".github/workflows/build-ios.yml"
-      - ".github/workflows/build.yml"
-      - ".github/workflows/release-mobile.yml"
-      - ".gitmodules"
-      - "LICENSE"
-      - "apps/ios/**"
-      - "deps/submodules/minirtc"
-      - "libs/wire/**"
-      - "xmake.lua"
+      - ".github/workflows/desktop-build-ios.yml"
+      - ".github/workflows/desktop-build.yml"
+      - ".github/workflows/desktop-release-mobile.yml"
+      - "desktop/.gitmodules"
+      - "desktop/LICENSE"
+      - "desktop/apps/ios/**"
+      - "desktop/deps/submodules/minirtc"
+      - "desktop/libs/wire/**"
+      - "desktop/xmake.lua"
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: desktop
 
 jobs:
   build:
@@ -160,10 +164,10 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: .github/workflows/build-ios.yml
+          cache-dependency-path: .github/workflows/desktop-build-ios.yml
 
       - name: Check shared client version
-        if: hashFiles('scripts/version.py') != ''
+        if: hashFiles('desktop/scripts/version.py') != ''
         run: python3 scripts/version.py check client
 
       - name: Install Python build tools
@@ -180,8 +184,8 @@ jobs:
         shell: bash
         env:
           CACHE_ENVIRONMENT: ${{ runner.os }}-${{ runner.arch }}-ios-arm64-source-v3-xcode27.1-min16-xmake${{ env.XMAKE_MIN_VERSION }}-python${{ steps.python.outputs.python-version }}
-          RECIPE_HASH: ${{ hashFiles('apps/ios/scripts/build_minirtc_ios.sh', 'deps/submodules/minirtc/thirdparty/**') }}
-          DEPENDENCY_HASH: ${{ hashFiles('xmake.lua', 'deps/submodules/minirtc/xmake.lua') }}
+          RECIPE_HASH: ${{ hashFiles('desktop/apps/ios/scripts/build_minirtc_ios.sh', 'desktop/deps/submodules/minirtc/thirdparty/**') }}
+          DEPENDENCY_HASH: ${{ hashFiles('desktop/xmake.lua', 'desktop/deps/submodules/minirtc/xmake.lua') }}
         run: |
           image="${ImageVersion:?Missing GitHub runner image version}"
           prefix="${CACHE_ENVIRONMENT}-image${image}-${RECIPE_HASH}-"
@@ -204,7 +208,7 @@ jobs:
         id: native-cache
         uses: actions/cache/restore@v5
         with:
-          path: apps/ios/.xmake/packages
+          path: desktop/apps/ios/.xmake/packages
           key: ${{ steps.native-cache-key.outputs.key }}
           restore-keys: ${{ steps.native-cache-key.outputs.incremental == 'true' && steps.native-cache-key.outputs.prefix || '' }}
 
@@ -233,7 +237,7 @@ jobs:
         if: steps.native-cache-key.outputs.incremental == 'true' && steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
-          path: apps/ios/.xmake/packages
+          path: desktop/apps/ios/.xmake/packages
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
 
       # Xcode buffers Run Script output until the phase finishes. Build the
@@ -269,7 +273,7 @@ jobs:
         if: steps.native-cache-key.outputs.incremental != 'true' && steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
-          path: apps/ios/.xmake/packages
+          path: desktop/apps/ios/.xmake/packages
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
 
       - name: Build Odesk Mobile

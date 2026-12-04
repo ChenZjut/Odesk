@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: desktop
+
 jobs:
   update-version-json:
     name: Upload release downloads and update version.json
@@ -55,7 +59,7 @@ jobs:
         uses: burnett01/rsync-deployments@5.2
         with:
           switches: -avzr --progress
-          path: release/*
+          path: desktop/release/*
           remote_path: /var/www/html/downloads/
           remote_host: ${{ secrets.SERVER_HOST }}
           remote_user: ${{ secrets.SERVER_USER }}
@@ -74,7 +78,7 @@ jobs:
           ODESK_UPDATE_PUBLIC_KEY: ${{ vars.ODESK_UPDATE_PUBLIC_KEY }}
           ODESK_UPDATE_PRIVATE_KEY: ${{ secrets.ODESK_UPDATE_PRIVATE_KEY }}
         run: |
-          python3 .github/scripts/update_version_manifest.py \
+          python3 "$GITHUB_WORKSPACE/.github/scripts/update_version_manifest.py" \
             --current current-version.json --output version.json --artifacts release \
             --release-json release.json
 
@@ -82,7 +86,7 @@ jobs:
         uses: burnett01/rsync-deployments@5.2
         with:
           switches: -avzr
-          path: version.json
+          path: desktop/version.json
           remote_path: /var/www/html/version/
           remote_host: ${{ secrets.SERVER_HOST }}
           remote_user: ${{ secrets.SERVER_USER }}

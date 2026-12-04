@@ -2,11 +2,19 @@ name: Check component versions
 
 on:
   push:
+    paths:
+      - "desktop/**"
   pull_request:
+    paths:
+      - "desktop/**"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: desktop
 
 jobs:
   check:

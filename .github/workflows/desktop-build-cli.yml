@@ -4,12 +4,20 @@ on:
   push:
     branches: ["**"]
     tags-ignore: ["cli-v*", "mcp-v*"]
+    paths:
+      - "desktop/**"
   pull_request:
+    paths:
+      - "desktop/**"
   workflow_dispatch:
   workflow_call:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: desktop
 
 jobs:
   build:
@@ -104,12 +112,12 @@ jobs:
       # Windows, which makes host tools such as jom resolve for msys.
       - name: Read native dependency configuration
         id: dependency-config
-        run: xmake lua .github/scripts/cli-dependency-cache.lua "${{ matrix.plat }}" "${{ matrix.arch }}" "${{ runner.temp }}/odesk-cli-config.lua"
+        run: xmake lua "$GITHUB_WORKSPACE/.github/scripts/cli-dependency-cache.lua" "${{ matrix.plat }}" "${{ matrix.arch }}" "${{ runner.temp }}/odesk-cli-config.lua"
       - name: Set native dependency cache key
         id: dependency-key
         shell: bash
         env:
-          CACHE_PREFIX: cli-deps-v2-${{ matrix.runner }}-${{ matrix.target }}-image${{ steps.runner-image.outputs.version }}-xmake${{ env.XMAKE_VERSION }}-${{ steps.dependency-config.outputs.configuration }}-${{ hashFiles('deps/thirdparty/openssl/**', 'deps/submodules/minirtc/thirdparty/**') }}
+          CACHE_PREFIX: cli-deps-v2-${{ matrix.runner }}-${{ matrix.target }}-image${{ steps.runner-image.outputs.version }}-xmake${{ env.XMAKE_VERSION }}-${{ steps.dependency-config.outputs.configuration }}-${{ hashFiles('desktop/deps/thirdparty/openssl/**', 'desktop/deps/submodules/minirtc/thirdparty/**') }}
           DEPENDENCY_HASH: ${{ steps.dependency-config.outputs.dependencies }}
         run: |
           printf 'prefix=%s-\n' "$CACHE_PREFIX" >> "$GITHUB_OUTPUT"
@@ -145,7 +153,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: npm-${{ matrix.target }}
-          path: build/npm/*.tgz
+          path: desktop/build/npm/*.tgz
           if-no-files-found: error
       - name: Build MCP and DSH plugin
         shell: bash
@@ -171,5 +179,5 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: odesk-mcp-${{ matrix.target }}
-          path: build/npm-mcp/*.tgz
+          path: desktop/build/npm-mcp/*.tgz
           if-no-files-found: error

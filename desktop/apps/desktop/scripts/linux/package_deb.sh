@@ -120,6 +120,20 @@ if [[ -n "$SLINT_NEEDED" ]]; then
     strip --strip-unneeded "$PRIVATE_DIR/$SLINT_NEEDED"
 fi
 
+# MiniRTC is LGPL-3.0. Keep the linked shared library beside the executable so
+# it can be replaced, and ensure the loader resolves it from the private dir.
+MINIRTC_NEEDED="$(readelf -d "$BUILD_BINARY" | sed -n \
+    's/.*Shared library: \[\(libminirtc[^]]*\)\].*/\1/p' | head -n 1)"
+if [[ -n "$MINIRTC_NEEDED" ]]; then
+    MINIRTC_LIBRARY="$(dirname "$BUILD_BINARY")/$MINIRTC_NEEDED"
+    if [[ ! -f "$MINIRTC_LIBRARY" ]]; then
+        echo "Missing build-matched MiniRTC runtime: $MINIRTC_LIBRARY" >&2
+        exit 1
+    fi
+    install -m 0755 "$MINIRTC_LIBRARY" "$PRIVATE_DIR/$MINIRTC_NEEDED"
+    strip --strip-unneeded "$PRIVATE_DIR/$MINIRTC_NEEDED"
+fi
+
 # Check the staged files with only their private runtime directory available.
 # ldd -r can exit successfully even when it reports unresolved symbols, so its
 # diagnostics must also be checked. This does not start the GUI or updater.
@@ -136,6 +150,13 @@ done
 if [[ -n "$SLINT_NEEDED" ]]; then
     if ! grep -Fq "$SLINT_NEEDED => $PRIVATE_DIR/$SLINT_NEEDED (" "$WORK_DIR/odesk-bin.ldd"; then
         echo "Packaged executable does not load its private Slint runtime" >&2
+        cat "$WORK_DIR/odesk-bin.ldd" >&2
+        exit 1
+    fi
+fi
+if [[ -n "$MINIRTC_NEEDED" ]]; then
+    if ! grep -Fq "$MINIRTC_NEEDED => $PRIVATE_DIR/$MINIRTC_NEEDED (" "$WORK_DIR/odesk-bin.ldd"; then
+        echo "Packaged executable does not load its private MiniRTC runtime" >&2
         cat "$WORK_DIR/odesk-bin.ldd" >&2
         exit 1
     fi

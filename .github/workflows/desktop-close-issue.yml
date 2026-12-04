@@ -11,6 +11,10 @@ permissions:
   pull-requests: write
   contents: read
 
+defaults:
+  run:
+    working-directory: desktop
+
 jobs:
   close_inactive_issues:
     runs-on: ubuntu-latest

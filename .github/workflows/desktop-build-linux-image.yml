@@ -5,17 +5,17 @@ on:
     branches:
       - ci/linux-build-image
     paths:
-      - .dockerignore
-      - .gitmodules
-      - .github/workflows/build-linux-image.yml
-      - docker/linux-build/**
-      - xmake.lua
-      - xmake/**
-      - deps/thirdparty/**
-      - deps/submodules/xmake.lua
-      - deps/submodules/minirtc
-      - deps/submodules/minirtc/xmake.lua
-      - deps/submodules/minirtc/thirdparty/**
+      - desktop/.dockerignore
+      - desktop/.gitmodules
+      - .github/workflows/desktop-build-linux-image.yml
+      - desktop/docker/linux-build/**
+      - desktop/xmake.lua
+      - desktop/xmake/**
+      - desktop/deps/thirdparty/**
+      - desktop/deps/submodules/xmake.lua
+      - desktop/deps/submodules/minirtc
+      - desktop/deps/submodules/minirtc/xmake.lua
+      - desktop/deps/submodules/minirtc/thirdparty/**
   workflow_dispatch:
 
 permissions:
@@ -32,6 +32,10 @@ env:
   XMAKE_VERSION: 3.1.1
   RUST_VERSION: 1.92.0
   RUSTUP_VERSION: 1.28.2
+
+defaults:
+  run:
+    working-directory: desktop
 
 jobs:
   build:
@@ -75,8 +79,8 @@ jobs:
       - name: Build and push candidate
         uses: docker/build-push-action@v7
         with:
-          context: .
-          file: docker/linux-build/Dockerfile
+          context: desktop
+          file: desktop/docker/linux-build/Dockerfile
           platforms: ${{ matrix.platform }}
           push: true
           pull: true

@@ -1,0 +1,45 @@
+name: Dependency License Check
+
+on:
+  push:
+    paths:
+      - "business/**"
+      - "server/**"
+      - "web/package.json"
+      - "web/package-lock.json"
+      - "desktop/xmake.lua"
+      - "desktop/xmake-requires.lock"
+      - "desktop/deps/**"
+      - ".github/workflows/deps-license-check.yml"
+      - ".github/scripts/check_dependency_licenses.py"
+  pull_request:
+    paths:
+      - "business/**"
+      - "server/**"
+      - "web/package.json"
+      - "web/package-lock.json"
+      - "desktop/xmake.lua"
+      - "desktop/xmake-requires.lock"
+      - "desktop/deps/**"
+      - ".github/workflows/deps-license-check.yml"
+      - ".github/scripts/check_dependency_licenses.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan dependency licenses
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Audit business, desktop, server and web dependency licenses
+        run: python3 .github/scripts/check_dependency_licenses.py --report deps-license-report.txt
+      - name: Upload license report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deps-license-report
+          path: deps-license-report.txt
+          if-no-files-found: ignore

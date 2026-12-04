@@ -4,12 +4,20 @@ on:
   push:
     branches: ["**"]
     tags-ignore: ["mcp-v*", "cli-v*"]
+    paths:
+      - "desktop/**"
   pull_request:
+    paths:
+      - "desktop/**"
   workflow_dispatch:
   workflow_call:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: desktop
 
 jobs:
   package:
@@ -23,15 +31,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: apps/mcp/package-lock.json
+          cache-dependency-path: desktop/apps/mcp/package-lock.json
       - run: npm ci
-        working-directory: apps/mcp
+        working-directory: desktop/apps/mcp
       - run: npm run build
-        working-directory: apps/mcp
+        working-directory: desktop/apps/mcp
       - run: npm run pack:npm
-        working-directory: apps/mcp
+        working-directory: desktop/apps/mcp
       - uses: actions/upload-artifact@v6
         with:
           name: mcp-package
-          path: build/npm-mcp/*.tgz
+          path: desktop/build/npm-mcp/*.tgz
           if-no-files-found: error

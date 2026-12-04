@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: desktop
+
 jobs:
   prepare:
     runs-on: ubuntu-24.04
@@ -37,7 +41,7 @@ jobs:
 
   build:
     needs: prepare
-    uses: ./.github/workflows/build-cli.yml
+    uses: ./.github/workflows/desktop-build-cli.yml
 
   publish:
     needs: [prepare, build]

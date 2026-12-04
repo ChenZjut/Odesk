@@ -4,6 +4,9 @@ on:
   push:
     branches: ["**"]
     tags: ["*"]
+    paths:
+      - "server/**"
+      - ".github/workflows/server-build.yml"
   workflow_dispatch:
 
 env:
@@ -15,6 +18,10 @@ concurrency:
 
 permissions:
   contents: write
+
+defaults:
+  run:
+    working-directory: server
 
 jobs:
   validate-deployment:
@@ -90,7 +97,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact_name }}
-          path: ./dist/${{ matrix.artifact_name }}
+          path: ./server/dist/${{ matrix.artifact_name }}
           compression-level: 0
 
   docker-build-check:
@@ -106,7 +113,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: odesk_server-linux-amd64
-          path: dist
+          path: server/dist
 
       - name: Prepare runtime binary path
         shell: bash
@@ -119,8 +126,8 @@ jobs:
       - name: Validate Odesk Docker image build
         uses: docker/build-push-action@v6
         with:
-          context: .
-          file: docker/dockerfile
+          context: server
+          file: server/docker/dockerfile
           platforms: linux/amd64
           push: false
           tags: odesk/odesk-server:ci
@@ -152,7 +159,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
-          path: dist
+          path: server/dist
 
       - name: Prepare runtime binary path
         shell: bash
@@ -171,8 +178,8 @@ jobs:
       - name: Push test Docker image
         uses: docker/build-push-action@v6
         with:
-          context: .
-          file: docker/dockerfile
+          context: server
+          file: server/docker/dockerfile
           platforms: ${{ matrix.platform }}
           push: true
           tags: ${{ secrets.DOCKERHUB_USERNAME }}/odesk-server:test-${{ matrix.arch }}
@@ -229,7 +236,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
-          path: dist
+          path: server/dist
 
       - name: Prepare runtime binary path
         shell: bash
@@ -248,8 +255,8 @@ jobs:
       - name: Push Docker image to Docker Hub
         uses: docker/build-push-action@v6
         with:
-          context: .
-          file: docker/dockerfile
+          context: server
+          file: server/docker/dockerfile
           platforms: ${{ matrix.platform }}
           push: true
           tags: |
@@ -301,7 +308,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: odesk_server-linux-*
-          path: dist
+          path: server/dist
           merge-multiple: true
 
       - name: Prepare deployment assets
@@ -314,13 +321,28 @@ jobs:
             "s|^ODESK_IMAGE=.*|ODESK_IMAGE=${ODESK_IMAGE_REPOSITORY}:${GITHUB_REF_NAME}|" \
             .env.example > dist/env.example
           grep -F "ODESK_IMAGE=${ODESK_IMAGE_REPOSITORY}:${GITHUB_REF_NAME}" dist/env.example
+          cp LICENSE dist/SERVER-LICENSE
+          cp ../LICENSE dist/REPOSITORY-LICENSE
+          cp ../THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
+          cat > dist/SOURCE_OFFER.txt <<EOF
+          Corresponding source for this release:
+          ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.ref_name }}
+          EOF
+
+      - name: Check release compliance
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/check_release_compliance.py" \
+          --component server --artifacts dist --strict --report dist/release-compliance.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/odesk_server-linux-amd64
-            dist/odesk_server-linux-arm64
-            dist/compose.yaml
-            dist/env.example
+            server/dist/odesk_server-linux-amd64
+            server/dist/odesk_server-linux-arm64
+            server/dist/compose.yaml
+            server/dist/env.example
+            server/dist/SERVER-LICENSE
+            server/dist/REPOSITORY-LICENSE
+            server/dist/THIRD_PARTY_NOTICES.md
+            server/dist/SOURCE_OFFER.txt
           generate_release_notes: true

@@ -1,0 +1,26 @@
+name: Release Compliance
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check release prerequisites
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check licenses, notices and release form
+        run: python3 .github/scripts/check_release_compliance.py --strict --report release-compliance.txt
+      - name: Upload compliance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-compliance-report
+          path: release-compliance.txt
+          if-no-files-found: ignore

@@ -89,6 +89,26 @@ if ! otool -l "$APP_EXECUTABLE" | awk '
     install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_EXECUTABLE"
 fi
 
+# MiniRTC is LGPL-3.0. Bundle the linked dylib so the app remains runnable and
+# the library stays replaceable inside the app bundle.
+MINIRTC_REFERENCE="$(otool -L "$APP_EXECUTABLE" | awk \
+    '$1 ~ /(^|\/)libminirtc[^\/[:space:]]*\.dylib$/ { print $1; exit }')"
+if [[ -n "$MINIRTC_REFERENCE" ]]; then
+    MINIRTC_NAME="${MINIRTC_REFERENCE##*/}"
+    MINIRTC_LIBRARY="$(find "$(dirname "$SLINT_LIBRARY")" -maxdepth 1 \
+        -name "$MINIRTC_NAME" -print -quit)"
+    if [[ -z "$MINIRTC_LIBRARY" || ! -f "$MINIRTC_LIBRARY" ]]; then
+        echo "Missing MiniRTC runtime from the application build: $MINIRTC_NAME" >&2
+        exit 1
+    fi
+    install -m 0755 "$MINIRTC_LIBRARY" "$FRAMEWORKS_DIR/$MINIRTC_NAME"
+    install_name_tool -id "@rpath/$MINIRTC_NAME" "$FRAMEWORKS_DIR/$MINIRTC_NAME"
+    if [[ "$MINIRTC_REFERENCE" != "@rpath/$MINIRTC_NAME" ]]; then
+        install_name_tool -change "$MINIRTC_REFERENCE" "@rpath/$MINIRTC_NAME" "$APP_EXECUTABLE"
+    fi
+    strip -S -x "$FRAMEWORKS_DIR/$MINIRTC_NAME"
+fi
+
 # Strip only the staged runtime, retaining exported symbols for Slint's C ABI.
 # The package cache remains intact for debugging and other consumers.
 strip -S -x "$FRAMEWORKS_DIR/$SLINT_NAME"

@@ -11,6 +11,13 @@ on:
       - "!android-v*"
       - "!cli-v*"
       - "!mcp-v*"
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-build.yml"
+      - ".github/workflows/desktop-build-*.yml"
+      - ".github/workflows/desktop-sign-android.yml"
+      - ".github/actions/**"
+      - ".github/scripts/**"
   workflow_dispatch:
     inputs:
       desktop_version:
@@ -41,6 +48,10 @@ env:
   XMAKE_MIN_VERSION: "3.1.1"
   ODESK_UPDATE_PUBLIC_KEY: ${{ vars.ODESK_UPDATE_PUBLIC_KEY }}
   ODESK_DESKTOP_VERSION: ${{ inputs.desktop_version }}
+
+defaults:
+  run:
+    working-directory: desktop
 
 jobs:
   prepare-version:
@@ -169,8 +180,12 @@ jobs:
           # Verbose mode serializes dependency installs in Xmake 3.1.1, avoiding
           # meson/meson~host self-test directory races and preserving full errors.
           xmake f -v --ODESK_VERSION=${LEGAL_VERSION} --USE_CUDA=true --USE_WAYLAND=true \
-            --cc=gcc-10 --cxx=g++-10 --root -y
+            --MINIRTC_SHARED=true --cc=gcc-10 --cxx=g++-10 --root -y
           xmake b -vy --root odesk
+          test -n "$(find build -name 'libminirtc.so*' -print -quit)" || {
+            echo "::error::MiniRTC shared library is missing from the Linux build"
+            exit 1
+          }
 
       - name: Install Linux headless runtime dependencies
         run: |
@@ -186,13 +201,13 @@ jobs:
         run: |
           apt-get update
           for PACKAGE in odesk odesk-virtual-desktop-xfce; do
-            apt-get install --simulate "${GITHUB_WORKSPACE}/${PACKAGE}-linux-${{ matrix.arch }}-${LEGAL_VERSION}.deb"
+            apt-get install --simulate "${GITHUB_WORKSPACE}/desktop/${PACKAGE}-linux-${{ matrix.arch }}-${LEGAL_VERSION}.deb"
           done
 
       - name: Verify packaged Ubuntu 20.04 glibc baseline
         run: |
           for PACKAGE in odesk odesk-virtual-desktop-xfce; do
-            PACKAGE_FILE="${GITHUB_WORKSPACE}/${PACKAGE}-linux-${{ matrix.arch }}-${LEGAL_VERSION}.deb"
+            PACKAGE_FILE="${GITHUB_WORKSPACE}/desktop/${PACKAGE}-linux-${{ matrix.arch }}-${LEGAL_VERSION}.deb"
             VERIFY_DIR="${RUNNER_TEMP}/${PACKAGE}-glibc-${{ matrix.arch }}"
             install -d "${VERIFY_DIR}"
             dpkg-deb --extract "${PACKAGE_FILE}" "${VERIFY_DIR}"
@@ -218,7 +233,7 @@ jobs:
           name: odesk-linux-${{ matrix.arch }}-${{ env.LEGAL_VERSION }}
           # A single relative directory avoids container translation of multiline
           # absolute paths and keeps both package filenames at the artifact root.
-          path: linux-artifacts/
+          path: desktop/linux-artifacts/
           if-no-files-found: error
 
   # macOS
@@ -305,8 +320,12 @@ jobs:
 
       - name: Build Odesk
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --ODESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
+          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --ODESK_VERSION=${VERSION_NUM} --USE_CUDA=false --MINIRTC_SHARED=true -vyD
           xmake b -vy odesk
+          test -n "$(find build -name 'libminirtc*.dylib' -print -quit)" || {
+            echo "::error::MiniRTC shared library is missing from the macOS build"
+            exit 1
+          }
 
       - name: Import Developer ID certificates and notarization credentials
         id: macos_signing
@@ -319,7 +338,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: bash .github/scripts/setup_macos_signing.sh
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/setup_macos_signing.sh"
 
       - name: Package Odesk app
         id: macos_package
@@ -330,7 +349,7 @@ jobs:
       - name: Verify packaged app
         shell: bash
         run: |
-          PACKAGE_FILE="${GITHUB_WORKSPACE}/odesk-macos-${{ matrix.arch }}-${VERSION_NUM}.pkg"
+          PACKAGE_FILE="${GITHUB_WORKSPACE}/desktop/odesk-macos-${{ matrix.arch }}-${VERSION_NUM}.pkg"
           VERIFY_DIR="$(mktemp -d "${RUNNER_TEMP}/odesk-macos-pkg.XXXXXX")"
           trap 'rm -rf "${VERIFY_DIR}"' EXIT
 
@@ -361,7 +380,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: macos-notarization-${{ matrix.arch }}-${{ env.VERSION_NUM }}
-          path: odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg.notary*.json
+          path: desktop/odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg.notary*.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -370,7 +389,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: macos-pending-notarization-${{ matrix.arch }}-${{ env.VERSION_NUM }}
-          path: odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
+          path: desktop/odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
           if-no-files-found: error
           retention-days: 14
 
@@ -378,7 +397,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}
-          path: odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
+          path: desktop/odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
           if-no-files-found: error
 
       - name: Move files to release dir
@@ -396,7 +415,7 @@ jobs:
   # iOS (also available as a standalone workflow)
   build-ios:
     name: Build iOS
-    uses: ./.github/workflows/build-ios.yml
+    uses: ./.github/workflows/desktop-build-ios.yml
     with:
       patch: ${{ inputs.patch || '0' }}
     permissions:
@@ -405,7 +424,7 @@ jobs:
   # Android (also available as a standalone workflow)
   build-android:
     name: Build Android
-    uses: ./.github/workflows/build-android.yml
+    uses: ./.github/workflows/desktop-build-android.yml
     with:
       patch: ${{ inputs.patch || '0' }}
     permissions:
@@ -486,24 +505,28 @@ jobs:
       - name: Copy nsProcess plugin to NSIS folder
         run: |
           $nsisPluginDir = "C:\Program Files (x86)\NSIS\Plugins\x86-unicode"
-          copy "${{ github.workspace }}\apps\desktop\scripts\windows\nsProcess.dll" $nsisPluginDir
+          copy "${{ github.workspace }}\desktop\apps\desktop\scripts\windows\nsProcess.dll" $nsisPluginDir
 
       - name: Build Odesk
         run: |
-          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true -y
+          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --MINIRTC_SHARED=true -y
           xmake b -vy odesk
+          if (-not (Get-ChildItem build -Recurse -Filter minirtc.dll -ErrorAction SilentlyContinue)) {
+            Write-Error "MiniRTC shared library is missing from the Windows build"
+            exit 1
+          }
 
       - name: Package
         shell: pwsh
         run: |
-          & "${{ github.workspace }}\apps\desktop\scripts\windows\pkg_x64.ps1" $env:VERSION_NUM
+          & "${{ github.workspace }}\desktop\apps\desktop\scripts\windows\pkg_x64.ps1" $env:VERSION_NUM
 
       - name: Upload unsigned Windows installer for test signing
         if: github.event_name == 'workflow_dispatch' && inputs.sign_windows_test
         id: upload-unsigned-windows-installer
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ github.workspace }}/apps/desktop/scripts/windows/odesk-win-x64-${{ env.VERSION_NUM }}.exe
+          path: ${{ github.workspace }}/desktop/apps/desktop/scripts/windows/odesk-win-x64-${{ env.VERSION_NUM }}.exe
           archive: false
           if-no-files-found: error
           retention-days: 1
@@ -529,7 +552,7 @@ jobs:
         run: |
           $installerName = "odesk-win-x64-${{ env.VERSION_NUM }}.exe"
           $signedInstaller = Join-Path "${{ github.workspace }}\signpath\signed-installer" $installerName
-          $destination = Join-Path "${{ github.workspace }}\apps\desktop\scripts\windows" $installerName
+          $destination = Join-Path "${{ github.workspace }}\desktop\apps\desktop\scripts\windows" $installerName
 
           if (!(Test-Path $signedInstaller)) {
             throw "SignPath did not return the signed installer: $signedInstaller"
@@ -546,13 +569,17 @@ jobs:
 
       - name: Build Portable Odesk
         run: |
-          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --ODESK_PORTABLE=true -y
+          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --ODESK_PORTABLE=true --MINIRTC_SHARED=true -y
           xmake b -vy odesk
+          if (-not (Get-ChildItem build -Recurse -Filter minirtc.dll -ErrorAction SilentlyContinue)) {
+            Write-Error "MiniRTC shared library is missing from the Windows portable build"
+            exit 1
+          }
 
       - name: Package Portable
         shell: pwsh
         run: |
-          $buildDir = "${{ github.workspace }}\build\windows\x64\release"
+          $buildDir = "${{ github.workspace }}\desktop\build\windows\x64\release"
           $portableDir = "${{ github.workspace }}\portable"
           New-Item -ItemType Directory -Force -Path $portableDir
 
@@ -596,7 +623,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: odesk-win-x64-${{ env.VERSION_NUM }}
-          path: ${{ github.workspace }}/apps/desktop/scripts/windows/odesk-win-x64-${{ env.VERSION_NUM }}.exe
+          path: ${{ github.workspace }}/desktop/apps/desktop/scripts/windows/odesk-win-x64-${{ env.VERSION_NUM }}.exe
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v6
@@ -608,7 +635,7 @@ jobs:
     name: Sign Android release
     needs: build-android
     if: startsWith(github.ref, 'refs/tags/v')
-    uses: ./.github/workflows/sign-android.yml
+    uses: ./.github/workflows/desktop-sign-android.yml
     with:
       version: ${{ needs.build-android.outputs.version }}
     secrets:
@@ -633,7 +660,7 @@ jobs:
       - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
-          path: artifacts
+          path: desktop/artifacts
 
       - name: Prepare release notes
         run: |
@@ -645,9 +672,9 @@ jobs:
 
           Source for these binaries: [${GITHUB_REF_NAME}](https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}).
           Clone that version with recursive submodules. The repository includes the build scripts and dependency patches.
-          [iOS source, modification and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/apps/ios/README.md).
+          [iOS source, modification and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/desktop/apps/ios/README.md).
           The iOS archive also contains the exact source revision and third-party source catalog with archive checksums.
-          [Android source and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/apps/android/README.md).
+          [Android source and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/desktop/apps/android/README.md).
           The Android arm64 Release APK is signed with the Odesk publishing key and can be installed directly.
           It includes the exact application and MiniRTC revisions, license documents and native build recipes.
 
@@ -657,7 +684,7 @@ jobs:
           - Standard (recommended): odesk-linux-ARCH-VERSION.deb, for existing desktops.
           - Virtual desktop: odesk-virtual-desktop-xfce-linux-ARCH-VERSION.deb, which additionally installs Xfce, Xvfb and D-Bus session tools through APT.
           The packages replace each other and preserve user settings. Installation does not switch your default desktop or start a virtual session.
-          [Linux setup and switching packages](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/docs/HEADLESS_EN.md).
+          [Linux setup and switching packages](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/desktop/docs/HEADLESS_EN.md).
 
           ## Code signing policy
 
@@ -680,6 +707,23 @@ jobs:
           cp artifacts/odesk-win-x64-${{ needs.prepare-version.outputs.version }}/* release/odesk-win-x64-${{ needs.prepare-version.outputs.version }}.exe
           cp artifacts/odesk-win-x64-portable-${{ needs.prepare-version.outputs.version }}/* release/odesk-win-x64-portable-${{ needs.prepare-version.outputs.version }}.zip
 
+          cp "$GITHUB_WORKSPACE/LICENSE" release/LICENSE
+          cp "$GITHUB_WORKSPACE/desktop/LICENSE" release/ODESK-DESKTOP-LICENSE
+          cp "$GITHUB_WORKSPACE/THIRD_PARTY_NOTICES.md" release/THIRD_PARTY_NOTICES.md
+          cp "$GITHUB_WORKSPACE/desktop/deps/submodules/minirtc/LICENSE" release/MINIRTC-LICENSE
+          cp "$GITHUB_WORKSPACE/desktop/deps/submodules/minirtc/THIRD_PARTY_NOTICES.md" \
+            release/MINIRTC-THIRD_PARTY_NOTICES.md
+          cat > release/SOURCE_OFFER.txt <<EOF
+          Corresponding source for this release:
+          ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.ref_name }}
+
+          MiniRTC source and modifications are included in this repository.
+          EOF
+
+      - name: Check release compliance
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/check_release_compliance.py" \
+          --artifacts release --strict --report "$RUNNER_TEMP/odesk-release-compliance.txt"
+
       - name: List release files
         run: ls -lh release/
 
@@ -692,7 +736,7 @@ jobs:
           name: Release ${{ needs.prepare-version.outputs.version }}
           draft: false
           prerelease: false
-          files: release/*
+          files: desktop/release/*
           generate_release_notes: false
           body_path: ${{ runner.temp }}/release-notes.md
 
@@ -710,7 +754,7 @@ jobs:
           name: Latest Release
           draft: false
           prerelease: false
-          files: release/*
+          files: desktop/release/*
           generate_release_notes: false
           body_path: ${{ runner.temp }}/release-notes.md
 
@@ -718,7 +762,7 @@ jobs:
         uses: burnett01/rsync-deployments@5.2
         with:
           switches: -avzr --progress
-          path: release/*
+          path: desktop/release/*
           remote_path: /var/www/html/downloads/
           remote_host: ${{ secrets.SERVER_HOST }}
           remote_user: ${{ secrets.SERVER_USER }}
@@ -735,7 +779,7 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare-version.outputs.version }}
           ODESK_UPDATE_PRIVATE_KEY: ${{ secrets.ODESK_UPDATE_PRIVATE_KEY }}
         run: |
-          python3 .github/scripts/update_version_manifest.py \
+          python3 "$GITHUB_WORKSPACE/.github/scripts/update_version_manifest.py" \
             --current current-version.json --output version.json --artifacts release \
             --tag "${RELEASE_TAG}" --name "Release ${RELEASE_TAG}" \
             --notes "${RUNNER_TEMP}/release-notes.md"
@@ -744,7 +788,7 @@ jobs:
         uses: burnett01/rsync-deployments@5.2
         with:
           switches: -avzr
-          path: version.json
+          path: desktop/version.json
           remote_path: /var/www/html/version/
           remote_host: ${{ secrets.SERVER_HOST }}
           remote_user: ${{ secrets.SERVER_USER }}
