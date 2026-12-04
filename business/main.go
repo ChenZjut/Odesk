@@ -2,19 +2,33 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+)
+
+// 配对码沿用 Odesk 既有形态：8 位 Crockford Base32，60 秒有效且一次性消费。
+const (
+	pairCodeAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+	pairCodeLength   = 8
+	pairCodeTTL      = 60 * time.Second
+	// 配对接口限流：每 IP 每分钟报告 10 次、解析 20 次。
+	pairReportLimit  = 10
+	pairResolveLimit = 20
+	pairRateWindow   = time.Minute
 )
 
 // Binding 描述一次设备绑定上报。同一 device_id 重复上报时覆盖可更新字段，
@@ -174,14 +188,171 @@ func (s *Store) Close() error {
 	return err
 }
 
+// pairEntry 记录一次性配对码到设备的映射。
+type pairEntry struct {
+	deviceID  string
+	expiresAt time.Time
+}
+
+// pairStore 只在内存中保存配对码，不落盘：进程重启后旧码自然失效。
+type pairStore struct {
+	mu       sync.Mutex
+	byCode   map[string]pairEntry
+	byDevice map[string]string
+	now      func() time.Time
+}
+
+func newPairStore() *pairStore {
+	return &pairStore{
+		byCode:   make(map[string]pairEntry),
+		byDevice: make(map[string]string),
+		now:      time.Now,
+	}
+}
+
+// Issue 为设备签发新码，同一设备旧码立即失效。
+func (p *pairStore) Issue(deviceID string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	now := p.now()
+	p.pruneLocked(now)
+	for attempt := 0; attempt < 8; attempt++ {
+		code, err := generatePairCode()
+		if err != nil {
+			return "", false
+		}
+		if _, exists := p.byCode[code]; exists {
+			continue
+		}
+		if previous, ok := p.byDevice[deviceID]; ok {
+			delete(p.byCode, previous)
+		}
+		p.byCode[code] = pairEntry{deviceID: deviceID, expiresAt: now.Add(pairCodeTTL)}
+		p.byDevice[deviceID] = code
+		return code, true
+	}
+	return "", false
+}
+
+// Consume 原子消费配对码；过期、未知与已使用统一返回失败。
+func (p *pairStore) Consume(code string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	now := p.now()
+	p.pruneLocked(now)
+	entry, ok := p.byCode[code]
+	if !ok {
+		return "", false
+	}
+	delete(p.byCode, code)
+	delete(p.byDevice, entry.deviceID)
+	return entry.deviceID, true
+}
+
+func (p *pairStore) pruneLocked(now time.Time) {
+	for code, entry := range p.byCode {
+		if !now.Before(entry.expiresAt) {
+			delete(p.byCode, code)
+			delete(p.byDevice, entry.deviceID)
+		}
+	}
+}
+
+func generatePairCode() (string, error) {
+	raw := make([]byte, pairCodeLength)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	code := make([]byte, pairCodeLength)
+	for i, b := range raw {
+		code[i] = pairCodeAlphabet[int(b)&0x1F]
+	}
+	return string(code), nil
+}
+
+func normalizePairCode(code string) string {
+	var normalized strings.Builder
+	normalized.Grow(len(code))
+	for _, c := range strings.ToUpper(code) {
+		switch c {
+		case ' ', '\t', '\r', '\n', '-':
+			continue
+		}
+		normalized.WriteRune(c)
+	}
+	return normalized.String()
+}
+
+func validPairCode(code string) bool {
+	if len(code) != pairCodeLength {
+		return false
+	}
+	for _, c := range code {
+		if !strings.ContainsRune(pairCodeAlphabet, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// rateCounter 是固定窗口计数器，用于配对接口的按 IP 限流。
+type rateCounter struct {
+	windowStart time.Time
+	count       int
+}
+
+type rateLimiter struct {
+	mu      sync.Mutex
+	entries map[string]rateCounter
+	now     func() time.Time
+}
+
+func newRateLimiter() *rateLimiter {
+	return &rateLimiter{entries: make(map[string]rateCounter), now: time.Now}
+}
+
+// Allow 返回是否放行；被拒绝时同时给出建议的 retry_after 秒数。
+func (l *rateLimiter) Allow(key string, limit int, window time.Duration) (bool, int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	now := l.now()
+	counter := l.entries[key]
+	if counter.windowStart.IsZero() || !now.Before(counter.windowStart.Add(window)) {
+		l.entries[key] = rateCounter{windowStart: now, count: 1}
+		return true, 0
+	}
+	if counter.count >= limit {
+		retry := int(counter.windowStart.Add(window).Sub(now).Seconds())
+		if retry < 1 {
+			retry = 1
+		}
+		return false, retry
+	}
+	counter.count++
+	l.entries[key] = counter
+	return true, 0
+}
+
 type server struct {
-	store *Store
-	key   string
-	now   func() time.Time
+	store   *Store
+	key     string
+	webRoot string
+	pairs   *pairStore
+	limiter *rateLimiter
+	now     func() time.Time
 }
 
 func newServer(store *Store, key string) *server {
-	return &server{store: store, key: key, now: time.Now}
+	return &server{
+		store:   store,
+		key:     key,
+		pairs:   newPairStore(),
+		limiter: newRateLimiter(),
+		now:     time.Now,
+	}
 }
 
 func (s *server) routes() http.Handler {
@@ -189,6 +360,12 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /devices/bind", s.handleBind)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /devices", s.handleList)
+	mux.HandleFunc("POST /api/pair/report", s.handlePairReport)
+	mux.HandleFunc("POST /api/pair/resolve", s.handlePairResolve)
+	// 会话预校验已下线：与 join_transmission 重复，固定返回 410。
+	mux.HandleFunc("/api/session/verify", s.handleSessionVerify)
+	// 其余路径交给静态站点，支持前端路由回退到 index.html。
+	mux.Handle("/", spaHandler(s.webRoot))
 	return mux
 }
 
@@ -239,6 +416,137 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "devices": devices, "total": len(devices)})
 }
 
+// handlePairReport 由被控端调用：登记设备并签发一次性配对码。
+// 沿用 Odesk 既有契约，签名校验待与 CrossDesk 设备库打通后补齐。
+func (s *server) handlePairReport(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
+		return
+	}
+
+	var req struct {
+		DeviceID string `json:"device_id"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	if err := dec.Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid_json"})
+		return
+	}
+	deviceID := strings.TrimSpace(req.DeviceID)
+	if !validDeviceID(deviceID) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "device_id_required"})
+		return
+	}
+
+	ip := clientIP(r)
+	if ok, retry := s.limiter.Allow("report-ip:"+ip, pairReportLimit, pairRateWindow); !ok {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "rate_limited", "retry_after": retry})
+		return
+	}
+	if ok, retry := s.limiter.Allow("report-device:"+deviceID, pairReportLimit, pairRateWindow); !ok {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "rate_limited", "retry_after": retry})
+		return
+	}
+
+	code, ok := s.pairs.Issue(deviceID)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "server_error"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"device_id":  deviceID,
+		"pair_code":  code,
+		"expires_in": int(pairCodeTTL.Seconds()),
+	})
+}
+
+// handlePairResolve 由控制端调用：用配对码换回设备 ID，码只能用一次。
+func (s *server) handlePairResolve(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	if err := dec.Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid_json"})
+		return
+	}
+
+	ip := clientIP(r)
+	if ok, retry := s.limiter.Allow("resolve-ip:"+ip, pairResolveLimit, pairRateWindow); !ok {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "rate_limited", "retry_after": retry})
+		return
+	}
+
+	code := normalizePairCode(req.Code)
+	if !validPairCode(code) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "invalid_or_expired"})
+		return
+	}
+	deviceID, ok := s.pairs.Consume(code)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "invalid_or_expired"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "device_id": deviceID})
+}
+
+func (s *server) handleSessionVerify(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusGone, map[string]any{
+		"ok":      false,
+		"error":   "SESSION_VERIFY_RETIRED",
+		"message": "会话预校验已停用，请使用设备 ID 与密码直接连接",
+	})
+}
+
+func validDeviceID(deviceID string) bool {
+	if len(deviceID) != 9 {
+		return false
+	}
+	for _, c := range deviceID {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// spaHandler 托管 web 构建产物；未命中的前端路由回退到 index.html。
+func spaHandler(root string) http.Handler {
+	fs := http.Dir(root)
+	files := http.FileServer(fs)
+	indexPath := filepath.Join(root, "index.html")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clean := path.Clean(r.URL.Path)
+		if clean == "/api" || strings.HasPrefix(clean, "/api/") {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "not_found"})
+			return
+		}
+		if _, err := os.Stat(indexPath); err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "web_root_missing"})
+			return
+		}
+		if clean == "/" {
+			http.ServeFile(w, r, indexPath)
+			return
+		}
+		if f, err := fs.Open(clean); err == nil {
+			_ = f.Close()
+			files.ServeHTTP(w, r)
+			return
+		}
+		http.ServeFile(w, r, indexPath)
+	})
+}
+
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -256,6 +564,8 @@ func main() {
 	addr := envOr("ODESK_BIND_ADDR", "127.0.0.1:8081")
 	dataPath := envOr("ODESK_BIND_DATA", filepath.Join("data", "bindings.jsonl"))
 	key := strings.TrimSpace(os.Getenv("ODESK_BIND_KEY"))
+	// 静态站点与配对接口同端口：生产由本服务直接托管 web 构建产物。
+	webRoot := envOr("ODESK_WEB_ROOT", filepath.Join("web", "dist"))
 
 	store, err := NewStore(dataPath)
 	if err != nil {
@@ -263,9 +573,12 @@ func main() {
 	}
 	defer store.Close()
 
+	srv := newServer(store, key)
+	srv.webRoot = webRoot
+
 	httpServer := &http.Server{
 		Addr:              addr,
-		Handler:           newServer(store, key).routes(),
+		Handler:           srv.routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -281,7 +594,8 @@ func main() {
 		_ = httpServer.Shutdown(ctx)
 	}()
 
-	log.Printf("odesk business service listening on %s (data=%s, auth=%v)", addr, dataPath, key != "")
+	log.Printf("odesk business service listening on %s (data=%s, web=%s, auth=%v)",
+		addr, dataPath, webRoot, key != "")
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("listen: %v", err)
 	}

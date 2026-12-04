@@ -43,17 +43,11 @@ interface LastConnection {
   password?: string;
 }
 
-// 配对接口与信令共用端口：wss://host:port -> https://host:port。
-function pairEndpoint(server: string): string {
-  if (server.startsWith("wss://")) return `https://${server.slice(6)}`;
-  if (server.startsWith("ws://")) return `http://${server.slice(5)}`;
-  return server;
-}
-
-async function resolvePairCode(server: string, code: string): Promise<string> {
+// 配对接口由 Odesk 业务服务提供，Web 页面与该服务同源（开发环境走 Vite 代理）。
+async function resolvePairCode(code: string): Promise<string> {
   let response: Response;
   try {
-    response = await fetch(`${pairEndpoint(server)}/api/pair/resolve`, {
+    response = await fetch("/api/pair/resolve", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code }),
@@ -249,7 +243,7 @@ export default function App() {
       setPrivacyEnabled(false);
       setFileTransfers([]);
 
-      resolvePairCode(server, code)
+      resolvePairCode(code)
         .then((deviceId) => {
           setState("signaling");
           const session = createSession(server, deviceId, true);
