@@ -135,6 +135,9 @@ jobs:
 
     container:
       image: ${{ matrix.image }}
+      credentials:
+        username: ${{ secrets.DOCKERHUB_USERNAME }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }}
       options: --user root
 
     steps:
@@ -264,6 +267,9 @@ jobs:
             package_script: ./apps/desktop/scripts/macos/pkg_arm64.sh
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
       - name: Validate macOS signing secrets
         if: env.MACOS_SIGNING_REQUIRED == 'true'
         shell: bash
@@ -303,9 +309,6 @@ jobs:
           key: "${{ runner.os }}-xmake-deps-${{ matrix.cache-key }}-${{ github.run_id }}"
           restore-keys: |
             ${{ runner.os }}-xmake-deps-${{ matrix.cache-key }}-
-
-      - name: Checkout code
-        uses: actions/checkout@v5
 
       - name: Initialize submodules
         run: git submodule update --init --recursive

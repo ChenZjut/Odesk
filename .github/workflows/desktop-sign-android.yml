@@ -35,6 +35,9 @@ jobs:
     name: Sign and verify Android APK
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
     env:
       VERSION: ${{ inputs.version }}
       SOURCE_TAG: ${{ inputs.source_tag }}
@@ -79,7 +82,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: odesk-android-arm64-unsigned-${{ steps.version.outputs.version }}
-          path: desktop/unsigned
+          path: unsigned
 
       - name: Download unsigned APK from existing release
         if: github.event_name == 'workflow_dispatch' && inputs.version == ''

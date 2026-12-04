@@ -59,6 +59,14 @@ jobs:
       XMAKE_MIN_VERSION: "3.1.1"
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.source_tag || github.ref }}
+          submodules: recursive
+          persist-credentials: false
+
       - name: Extract version number
         shell: bash
         env:
@@ -108,14 +116,6 @@ jobs:
             echo "Unexpected iOS SDK: expected ${EXPECTED_IOS_SDK}, got ${SDK_VERSION}" >&2
             exit 1
           fi
-
-      - name: Checkout code
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          ref: ${{ inputs.source_tag || github.ref }}
-          submodules: recursive
-          persist-credentials: false
 
       - name: Select corresponding source tag
         shell: bash
