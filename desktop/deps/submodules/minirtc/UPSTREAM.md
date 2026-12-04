@@ -16,32 +16,48 @@ ABI 冻结范围、许可证边界和后续接管策略。P0 阶段只做事实�
 
 ## 2. 上游溯源
 
-上游候选仓库：`https://github.com/kunkundi/minirtc`。
+上游仓库：`https://github.com/kunkundi/minirtc`，`mcp` 分支。
 
-对 `mcp` 分支若干提交与本地快照逐文件比对（`bad` 为内容不一致文件数，
-`missing` 为上游存在、本地缺失的文件数）：
+### 已固化的基线：`eb20825`
 
-| 上游提交 | bad | missing |
+| 项目 | 值 |
+| --- | --- |
+| commit | `eb20825de6b58335d9e5a14981efc252c6749dec` |
+| tree | `49ed1ac5223ad820315e667ee50cecbb47cd5ce2` |
+| 提交时间 | 2026-12-01T12:42:22+08:00 |
+| 提交标题 | `[fix] check H.265 hardware support by video direction` |
+
+固化结论（2026-12-04 复核）：
+
+- 本地快照共 543 个文件，其中 542 个与 `eb20825` 的原始 Git blob 逐字节一致
+  （SHA-256 全部相同），唯一多出的文件是本说明 `UPSTREAM.md`。
+- 因此快照就是 `eb20825` 原样，**不存在本地源码补丁**。
+- 早先“15 个文件差异”的结论来自工作区换行/导出方式造成的比对误差，已用
+  `git archive` 导出的原始 blob 重新校验并推翻。
+- `eb20825` 是 `mcp` 分支 HEAD `aa3f9c9` 的祖先，落后 7 个提交。
+
+复核方法：
+
+```sh
+git clone https://github.com/kunkundi/minirtc upstream
+git -C upstream checkout eb20825
+git -C upstream archive --format=tar -o eb20825.tar eb20825
+mkdir base && tar -xf eb20825.tar -C base
+# 逐文件比较 base 与本地快照；除 UPSTREAM.md 外应完全一致
+```
+
+后续同步策略（P1）：从 `eb20825` 拉出本地分支，按下面的 7 个上游提交逐个
+评估；涉及协议字段或 ABI 的提交先记录再合入，不直接覆盖快照。
+
+| 提交 | 日期 | 标题 |
 | --- | --- | --- |
-| `eb20825` | 15 | 0 |
-| `3eff9f0` | 18 | 1 |
-| `d75a509` | 18 | 1 |
-| `e42885d` | 19 | 0 |
-| `af4b876` | 19 | 0 |
-| `3931baa` | 22 | 1 |
-| `9096c8b` | 23 | 1 |
-| `aa3f9c9`（分支 HEAD） | 23 | 1 |
-
-结论：
-
-- 最接近的上游提交是 `eb20825`（15 个文件不一致，文件集合完整）。
-- 本地快照不是任何一个已比对提交的原样副本；`eb20825` 之上至少还存在本地
-  修改。差异来源尚未逐个确认，可能是 CrossDesk 时期的补丁，也可能是
-  `eb20825` 之后、`3eff9f0` 之前的上游提交内容。
-- 精确基线仍待后续逐文件 diff 后固化。P0 不据此回退或覆盖任何文件。
-
-> 待办（P1）：导出 15 个差异文件的清单与 diff，确认哪些属于上游演进、哪些属于
-> 本地补丁，并把确认后的基线提交哈希写入本节。
+| `e42885d` | 2026-12-01 | `[perf] reduce SVT-AV1 input copies and use M10 for high-FPS balanced streams` |
+| `d75a509` | 2026-12-01 | `[fix] Prevent network bitrate counters from wrapping` |
+| `3eff9f0` | 2026-12-02 | `Merge pull request #20 from jihtsan/fix/network-bitrate-overflow` |
+| `af4b876` | 2026-12-02 | `[fix] select the SVT-AV1 preset using the effective frame rate` |
+| `3931baa` | 2026-12-02 | `Merge pull request #18 from yangguangjin/perf/svt-av1-high-fps` |
+| `9096c8b` | 2026-12-03 | `[fix] recover from Windows HEVC encoder buffer errors` |
+| `aa3f9c9` | 2026-12-03 | `[fix] tune Quick Sync desktop quality and prevent truncated H.264 frames` |
 
 ## 3. 协议与 ABI 冻结
 
@@ -98,8 +114,9 @@ ABI 冻结范围、许可证边界和后续接管策略。P0 阶段只做事实�
 采用“接管式自研”，而不是从零重写传输层：
 
 1. **冻结 ABI 与协议**：以 `minirtc.h` 和现有数据通道协议为契约。
-2. **先建立可重复构建与精确基线**：恢复版本历史（重新引入 `.git` 或 vendor
-   基线），固化 15 个差异文件的性质。
+2. **先建立可重复构建与精确基线**：基线已固化为 `eb20825`；下一步是恢复
+   版本历史（重新引入 `.git` 或 vendor 基线），并用 `eb20825..aa3f9c9`
+   的 7 个提交建立升级评估清单。
 3. **分模块替换**：按信令、媒体采集/编码、RTP/RTCP、拥塞控制、文件传输等
    边界逐块替换或重写，每块都保持对外行为不变。
 4. **不自研 ICE/DTLS/SRTP**：继续复用 libnice、libdatachannel/libsrtp 等成熟
@@ -112,3 +129,4 @@ ABI 冻结范围、许可证边界和后续接管策略。P0 阶段只做事实�
 | 日期 | 变更 |
 | --- | --- |
 | 2026-12-04 | 建立 P0 记录：上游候选、比对结果、协议冻结、许可证与依赖现状 |
+| 2026-12-04 | P1 基线固化：确认为 `eb20825` 原样（542 个文件逐字节一致），无本地源码补丁 |
