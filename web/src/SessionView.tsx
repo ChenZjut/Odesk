@@ -40,7 +40,7 @@ interface Props {
   onExit(): void;
 }
 
-// 与 CrossDesk 的 quality 0/1/2 及帧率 30/60/120/144 对齐。
+// 与 Odesk 的 quality 0/1/2 及帧率 30/60/120/144 对齐。
 const QUALITY_PRESETS = [
   { label: "流畅", quality: 0, fps: 30 },
   { label: "标准", quality: 1, fps: 60 },
@@ -57,7 +57,7 @@ const RESOLUTION_PRESETS = [
   { width: 1024, height: 768 },
 ];
 
-// Windows 虚拟键值，与 CrossDesk 键盘协议（remote_action.h）一致。
+// Windows 虚拟键值，与 Odesk 键盘协议（remote_action.h）一致。
 const VK = {
   Shift: 16,
   Control: 17,
@@ -81,7 +81,7 @@ const COMBOS: { label: string; keys?: number[]; sas?: boolean }[] = [
 ];
 
 const CLIPBOARD_AUTO_KEY = "odesk.clipboard.auto";
-// 悬浮控制球尺寸：参考 CrossDesk 的独立 orb，不常驻整条顶栏。
+// 悬浮控制球尺寸：参考 Odesk 的独立 orb，不常驻整条顶栏。
 const ORB_SIZE = 48;
 
 const STATE_TEXT: Record<SessionState, string> = {
@@ -102,7 +102,7 @@ interface VideoHealth {
   dot: string;
 }
 
-// 控制菜单里的图标磁贴，与 CrossDesk 的 session-tile 类似：图标在上、文字在下。
+// 控制菜单里的图标磁贴，与 Odesk 的 session-tile 类似：图标在上、文字在下。
 function MenuTile({
   label,
   active,

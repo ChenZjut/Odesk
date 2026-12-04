@@ -1,4 +1,4 @@
-// CrossDesk wire contract (single source of truth: .work/crossdesk/libs/wire).
+// Odesk wire contract (single source of truth: desktop/libs/wire).
 // This module mirrors the C++ constants used on the data channel. Keep it in
 // sync via `npm run check:wire`, which parses the C++ headers and fails on drift.
 
@@ -57,7 +57,7 @@ export const WebClipboard = {
 } as const;
 
 /**
- * Signaling error codes emitted by crossdesk-server.
+ * Signaling error codes emitted by odesk-server.
  * The server sends UPPER_SNAKE strings in `error_code`; treat any other value
  * as unknown instead of inventing new semantics.
  */

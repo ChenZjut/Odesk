@@ -1,4 +1,4 @@
-// Verifies that the TypeScript wire contract matches the CrossDesk C++ wire
+// Verifies that the TypeScript wire contract matches the Odesk C++ wire
 // headers. Run with: npm run check:wire
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -8,15 +8,15 @@ import {
   StreamName,
   FileTransfer,
   WebClipboard,
-} from "../src/wire/crossdeskWire.ts";
+} from "../src/wire/odeskWire.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const wireDir =
-  process.env.CROSSDESK_WIRE_DIR ?? join(repoRoot, "desktop/libs/wire/include");
+  process.env.ODESK_WIRE_DIR ?? join(repoRoot, "desktop/libs/wire/include");
 
 if (!existsSync(wireDir)) {
   console.log(`[skip] wire headers not found: ${wireDir}`);
-  console.log("       set CROSSDESK_WIRE_DIR to the crossdesk/libs/wire/include path");
+  console.log("       set ODESK_WIRE_DIR to the desktop/libs/wire/include path");
   process.exit(0);
 }
 

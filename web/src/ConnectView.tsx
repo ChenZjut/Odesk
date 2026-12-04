@@ -67,9 +67,9 @@ export default function ConnectView({
     () =>
       initialServer ||
       localStorage.getItem(SERVER_KEY) ||
-      // 页面由信令服务同端口托管时直接用同源地址；Vite 开发页回退到 9099。
+      // 生产环境固定走独立的信令域名；Vite 开发页回退到本机 9099。
       (location.protocol === "https:"
-        ? `wss://${location.host}`
+        ? "wss://signal.odesk.online"
         : `wss://${location.hostname}:9099`),
   );
   const [recent, setRecent] = useState<RecentDevice[]>([]);

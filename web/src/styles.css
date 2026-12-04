@@ -72,7 +72,7 @@
   }
 }
 
-/* 连接页：布局与间距对齐 CrossDesk，品牌色与文案替换为 Odesk。 */
+/* 连接页：布局与间距对齐 Odesk 设计基线，品牌色与文案使用 Odesk。 */
 .connect-root {
   --cv-ink: #19365b;
   --cv-muted: #526a87;

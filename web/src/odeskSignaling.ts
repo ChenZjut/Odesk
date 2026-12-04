@@ -1,4 +1,4 @@
-// CrossDesk 信令协议客户端：负责 WebSocket 连接、登录、心跳与自动重连。
+// Odesk 信令协议客户端：负责 WebSocket 连接、登录、心跳与自动重连。
 // 会话层（RemoteSession）只处理 join/offer/answer/ticket 等业务消息。
 
 export type SignalingState =
@@ -39,7 +39,7 @@ const TRANSIENT_LOGIN_ERRORS = new Set([
   "AUTHENTICATION_THROTTLED",
 ]);
 
-// 解析 CrossDesk 的 ice 配置（version: 1，servers 数组）。
+// 解析 Odesk 的 ice 配置（version: 1，servers 数组）。
 // 任何一项非法都整体丢弃，避免混用多次连接尝试的凭据。
 export function parseIceConfiguration(
   source: unknown,
@@ -112,7 +112,7 @@ export function parseTurnCredentials(turn: unknown): RTCIceServer | null {
   };
 }
 
-export class CrossDeskSignaling {
+export class OdeskSignaling {
   private ws?: WebSocket;
   private identity = "web";
   private isLoggedIn = false;

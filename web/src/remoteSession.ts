@@ -1,15 +1,15 @@
 import {
-  CrossDeskSignaling,
+  OdeskSignaling,
   parseIceConfiguration,
   type SignalingLogin,
-} from "./crossdeskSignaling";
+} from "./odeskSignaling";
 
 // Vite 开发态诊断开关；不引入 vite/client 类型，避免影响生产类型检查。
 const DEV_DIAGNOSTICS = Boolean(
   (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV,
 );
 
-// CrossDesk 控制协议，与 desktop/libs/wire/include/remote_action.h 保持一致。
+// Odesk 控制协议，与 desktop/libs/wire/include/remote_action.h 保持一致。
 const ControlType = {
   mouse: 0,
   keyboard: 1,
@@ -146,7 +146,7 @@ export interface SessionHandlers {
   onResume?(transmissionId: string, token: string): void;
 }
 
-// CrossDesk 文件协议：小端 FileChunkHeader / FileTransferAck，
+// Odesk 文件协议：小端 FileChunkHeader / FileTransferAck，
 // 与 desktop/libs/wire/include/file_transfer_format.h 保持一致。
 const FILE_CHUNK_MAGIC = 0x4a4e544d; // 'JNTM'
 const FILE_ACK_MAGIC = 0x4a4e5443; // 'JNTC'
@@ -157,7 +157,7 @@ const FILE_WINDOW = 1024 * 1024;
 const FILE_BUFFER_LIMIT = 256 * 1024;
 const FILE_BROWSER_TIMEOUT = 12000;
 
-// CrossDesk 剪贴板协议：16 字节小端头，与 web_clipboard_protocol.h 保持一致。
+// Odesk 剪贴板协议：16 字节小端头，与 web_clipboard_protocol.h 保持一致。
 const CLIPBOARD_HEADER = 16;
 const CLIPBOARD_CHUNK = 16 * 1024;
 const CLIPBOARD_LIMIT = 128 * 1024;
@@ -196,7 +196,7 @@ interface BrowserPending {
 }
 
 export class RemoteSession {
-  private signaling?: CrossDeskSignaling;
+  private signaling?: OdeskSignaling;
   private pc?: RTCPeerConnection;
   // 服务端下发的 TURN/STUN（登录消息或 offer 中的 ice / turn）。
   private iceServers: RTCIceServer[] = [];
@@ -238,7 +238,7 @@ export class RemoteSession {
   // 按 offer 中 m-line 顺序排列的视频流，索引对应主机显示器序号。
   private videoStreams: (MediaStream | undefined)[] = [];
   private selectedDisplay = 0;
-  // CrossDesk 输入协议：确认升级后每条输入都带 epoch/seq 屏障。
+  // Odesk 输入协议：确认升级后每条输入都带 epoch/seq 屏障。
   private inputProtocol = false;
   private inputEpoch = 0;
   private inputSequence = 0;
@@ -284,7 +284,7 @@ export class RemoteSession {
   ) {}
 
   async connect(): Promise<void> {
-    const signaling = new CrossDeskSignaling(this.url, {
+    const signaling = new OdeskSignaling(this.url, {
       onState: (state) => {
         if (state === "connecting") {
           this.handlers.onState("signaling");
@@ -354,7 +354,7 @@ export class RemoteSession {
     this.startAcceptTimer("会话恢复超时，请重新连接");
   }
 
-  // CrossDesk 键盘值是 Windows 虚拟键码；官方 Web 端直接使用 event.keyCode，
+  // Odesk 键盘值是 Windows 虚拟键码；官方 Web 端直接使用 event.keyCode，
   // 因此由调用方透传，组合键则显式给出键值。
   sendKey(code: string, down: boolean, keyValue?: number): boolean {
     let vk = keyValue ?? 0;
@@ -1845,7 +1845,7 @@ export class RemoteSession {
         } catch {
           // 浏览器不支持时忽略，不影响正常播放。
         }
-        // CrossDesk 每个显示器一条视频轨道，按 m-line 顺序对应显示器序号。
+        // Odesk 每个显示器一条视频轨道，按 m-line 顺序对应显示器序号。
         const index = this.videoStreams.length;
         this.videoStreams[index] = stream;
         const adopt = () => {
@@ -1982,7 +1982,7 @@ export class RemoteSession {
     return Math.min(1, Math.max(0, value));
   }
 
-  // 可靠流输入：升级为 CrossDesk 输入协议后，每条动作都要推进 epoch/seq，
+  // 可靠流输入：升级为 Odesk 输入协议后，每条动作都要推进 epoch/seq，
   // 被控端据此保证按键、点击不会被尚未发出的旧移动消息越过。
   private sendInput(action: Record<string, unknown>): boolean {
     const channel = this.control;
