@@ -12,7 +12,7 @@
 #include "private_file.h"
 #include "unattended_config.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 using Json = nlohmann::json;
 constexpr wchar_t kSnapshot[] = L"shared-identity.json";
@@ -375,4 +375,4 @@ bool SharedHostIdentity::Prepare(const std::filesystem::path& cache,
   } catch (const std::exception& failure) { error = failure.what(); return false; }
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

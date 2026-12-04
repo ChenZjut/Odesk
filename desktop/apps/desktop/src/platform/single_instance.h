@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <string>
 
-namespace crossdesk::platform {
+namespace odesk::platform {
 
 enum class InstanceRole { kLauncher, kClient, kServiceCli };
 enum class InstanceResult { kAcquired, kAlreadyRunning, kError };
@@ -48,6 +48,6 @@ inline bool ValidInstanceApplication(const std::string& application) {
              std::string::npos;
 }
 
-}  // namespace crossdesk::platform
+}  // namespace odesk::platform
 
 #endif

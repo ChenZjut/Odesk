@@ -5,7 +5,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 using namespace std::chrono_literals;
 
 UpdateChecker::UpdateChecker(std::string current_version, Fetch fetch)
@@ -90,4 +90,4 @@ void UpdateChecker::Stop() {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

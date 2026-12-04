@@ -6,7 +6,7 @@
 
 #include "common/private_file.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 constexpr std::uintmax_t kMaxStoreBytes = 8 * 1024 * 1024;
 }
@@ -75,4 +75,4 @@ bool RemoteResolutionStore::Remember(
   }
 }
 
-} // namespace crossdesk
+} // namespace odesk

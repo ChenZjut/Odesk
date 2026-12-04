@@ -14,7 +14,7 @@
 #include "libyuv.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 
 ScreenCapturerGdi::ScreenCapturerGdi(const std::atomic<int>* live_frame_rate)
     : live_frame_rate_(live_frame_rate) {}
@@ -220,4 +220,4 @@ void ScreenCapturerGdi::CaptureLoop() {
   if (screen_dc) ReleaseDC(nullptr, screen_dc);
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

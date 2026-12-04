@@ -12,7 +12,7 @@
 #include <optional>
 #include <string>
 
-namespace crossdesk::feedback {
+namespace odesk::feedback {
 
 enum class ExportError { none, no_logs, read_failed, write_failed, too_large };
 struct ExportResult {
@@ -30,6 +30,6 @@ ExportResult ExportDiagnostics(const std::filesystem::path& application_logs,
                                    std::nullopt);
 std::string DiagnosticFileName();
 
-}  // namespace crossdesk::feedback
+}  // namespace odesk::feedback
 
 #endif

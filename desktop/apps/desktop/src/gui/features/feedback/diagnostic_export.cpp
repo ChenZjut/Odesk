@@ -13,7 +13,7 @@
 #include "common/private_file.h"
 #include "build_identity.h"
 
-namespace crossdesk::feedback {
+namespace odesk::feedback {
 namespace {
 constexpr size_t kMaxSource = 8 * 1024 * 1024;
 
@@ -127,7 +127,7 @@ std::string Platform() {
 }  // namespace
 
 std::string DiagnosticFileName() {
-  return "CrossDesk-diagnostics-" +
+  return "Odesk-diagnostics-" +
          TimeText(std::time(nullptr), "%Y%m%d-%H%M%S") + ".zip";
 }
 
@@ -207,9 +207,9 @@ ExportResult ExportDiagnostics(const std::filesystem::path& application_logs,
   if (entries.empty()) return {ExportError::no_logs};
   const auto& identity = GetBuildIdentity();
   std::string info =
-      "CrossDesk diagnostics\nVersion: " + version +
-      "\nCrossDesk commit: " + identity.crossdesk_revision +
-      "\nCrossDesk source state: " + identity.crossdesk_state +
+      "Odesk diagnostics\nVersion: " + version +
+      "\nOdesk commit: " + identity.odesk_revision +
+      "\nOdesk source state: " + identity.odesk_state +
       "\nMiniRTC commit: " + identity.minirtc_revision +
       "\nMiniRTC source state: " + identity.minirtc_state +
       "\nPlatform: " + Platform() +
@@ -227,4 +227,4 @@ ExportResult ExportDiagnostics(const std::filesystem::path& application_logs,
   }
   return {};
 }
-}  // namespace crossdesk::feedback
+}  // namespace odesk::feedback

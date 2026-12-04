@@ -8,7 +8,7 @@
 #include "rd_log.h"
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace odesk {
 
 extern "C" {
 HRESULT __stdcall CreateDirect3D11DeviceFromDXGIDevice(
@@ -535,4 +535,4 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w_param,
 //   ::CloseWindow(hwnd_);
 //   ::DestroyWindow(hwnd_);
 // }
-}  // namespace crossdesk
+}  // namespace odesk

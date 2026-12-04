@@ -14,7 +14,7 @@
 
 #include "keyboard_state.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class CapturedKeyboardQueue {
  public:
@@ -70,6 +70,6 @@ class CapturedKeyboardQueue {
   PressedKeys pressed_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

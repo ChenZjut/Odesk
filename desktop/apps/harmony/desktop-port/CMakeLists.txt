@@ -1,16 +1,16 @@
 # Compile the desktop application itself. Harmony owns only platform services;
 # callbacks, settings, history, DeskHub and session state stay in apps/desktop.
-set(DESKTOP "${CROSSDESK_ROOT}/apps/desktop/src")
-set(HARMONY "${CROSSDESK_ROOT}/apps/harmony")
+set(DESKTOP "${ODESK_ROOT}/apps/desktop/src")
+set(HARMONY "${ODESK_ROOT}/apps/harmony")
 file(GLOB RUNTIME CONFIGURE_DEPENDS "${DESKTOP}/gui/runtime/*.cpp")
 file(GLOB_RECURSE FEATURES CONFIGURE_DEPENDS "${DESKTOP}/gui/features/*.cpp")
 file(GLOB LAN CONFIGURE_DEPENDS "${DESKTOP}/network/lan/*.cpp")
 file(GLOB COMMON CONFIGURE_DEPENDS "${DESKTOP}/common/*.cpp" "${DESKTOP}/thumbnail/*.cpp"
-    "${DESKTOP}/version_checker/*.cpp" "${CROSSDESK_ROOT}/libs/wire/src/*.cpp")
+    "${DESKTOP}/version_checker/*.cpp" "${ODESK_ROOT}/libs/wire/src/*.cpp")
 # Harmony does not advertise desktop automation and has no native backend for it.
 list(REMOVE_ITEM COMMON "${DESKTOP}/common/desktop_automation.cpp")
 target_sources(slint_desktop PRIVATE ${RUNTIME} ${FEATURES} ${COMMON} ${LAN}
-    "${CROSSDESK_ROOT}/libs/controller/src/file_browser.cpp"
+    "${ODESK_ROOT}/libs/controller/src/file_browser.cpp"
     "${DESKTOP}/gui/application/gui_application.cpp"
     "${DESKTOP}/gui/rendering/slint_video_presenter.cpp"
     "${DESKTOP}/platform/common/gui/service_status_runtime.cpp"
@@ -29,13 +29,13 @@ target_include_directories(slint_desktop PRIVATE "${CMAKE_CURRENT_LIST_DIR}/incl
     "${DESKTOP}/path_manager" "${DESKTOP}/log" "${DESKTOP}/tools"
     "${DESKTOP}/thumbnail" "${DESKTOP}/version_checker" "${DESKTOP}/privacy"
     "${DESKTOP}/device_controller" "${DESKTOP}/speaker_capturer" "${DESKTOP}/screen_capturer"
-    "${DESKTOP}/platform/common/input" "${CROSSDESK_ROOT}/libs/wire/include"
-    "${CROSSDESK_ROOT}/libs/controller/include"
-    "${CROSSDESK_ROOT}/deps/submodules/minirtc/src/api"
-    "${CROSSDESK_ROOT}/deps/submodules/minirtc/src/common"
-    "${CROSSDESK_ROOT}/deps/submodules/minirtc/src/ws"
-    "${CROSSDESK_ROOT}/deps/submodules/minirtc/src/pc"
-    "${CROSSDESK_ROOT}/deps/submodules/minirtc/src/media/resolution_adapter")
+    "${DESKTOP}/platform/common/input" "${ODESK_ROOT}/libs/wire/include"
+    "${ODESK_ROOT}/libs/controller/include"
+    "${ODESK_ROOT}/deps/submodules/minirtc/src/api"
+    "${ODESK_ROOT}/deps/submodules/minirtc/src/common"
+    "${ODESK_ROOT}/deps/submodules/minirtc/src/ws"
+    "${ODESK_ROOT}/deps/submodules/minirtc/src/pc"
+    "${ODESK_ROOT}/deps/submodules/minirtc/src/media/resolution_adapter")
 # xmake caches host tools alongside target dependencies. Only link packages
 # built for the same platform and architecture as libminirtc.
 file(GLOB PACKAGE_MANIFESTS CONFIGURE_DEPENDS "${HARMONY}/.native/packages/*/*/*/*/manifest.txt")
@@ -55,7 +55,7 @@ target_include_directories(slint_desktop SYSTEM PRIVATE ${PACKAGE_INCLUDES})
 file(GLOB QUEUE_INCLUDE "${HARMONY}/.native/packages/c/concurrentqueue/*/*/include/concurrentqueue/moodycamel")
 target_include_directories(slint_desktop SYSTEM PRIVATE ${QUEUE_INCLUDE} "${SLINT_DESKTOP_DEPS}")
 target_compile_definitions(slint_desktop PRIVATE FMT_CONSTEVAL= ASIO_STANDALONE CPPHTTPLIB_OPENSSL_SUPPORT
-    CROSSDESK_VERSION="${CROSSDESK_VERSION}" CROSSDESK_HARMONY_DESKTOP=1)
+    ODESK_VERSION="${ODESK_VERSION}" ODESK_HARMONY_DESKTOP=1)
 # Use exactly the native dependency versions built by scripts/build.py.
 set(NATIVE_LIB "${HARMONY}/.native/build/harmony/arm64-v8a/release/libminirtc.a")
 if(NOT EXISTS "${NATIVE_LIB}")

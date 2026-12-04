@@ -4,8 +4,8 @@
  * Copyright (c) 2026 by DI JUNKUN, All Rights Reserved.
  */
 
-#ifndef CROSSDESK_VIRTUAL_DISPLAY_PROVISIONER_H_
-#define CROSSDESK_VIRTUAL_DISPLAY_PROVISIONER_H_
+#ifndef ODESK_VIRTUAL_DISPLAY_PROVISIONER_H_
+#define ODESK_VIRTUAL_DISPLAY_PROVISIONER_H_
 
 #include <Windows.h>
 
@@ -14,7 +14,7 @@
 
 #include "usbmmidd_policy.h"
 
-namespace crossdesk {
+namespace odesk {
 
 // Session-scoped usbmmidd virtual display for a host without any monitor.
 // SYSTEM/elevated hosts provision directly with their existing token. Other
@@ -61,6 +61,6 @@ class VirtualDisplayProvisioner {
   int plugged_locally_ = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
-#endif  // CROSSDESK_VIRTUAL_DISPLAY_PROVISIONER_H_
+#endif  // ODESK_VIRTUAL_DISPLAY_PROVISIONER_H_

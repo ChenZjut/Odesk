@@ -29,7 +29,7 @@
 #include "platform/linux/runtime_daemon.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 
 struct ConfigCenter::IniStorage : CSimpleIniA {
   nlohmann::json stream_window_sizes = nlohmann::json::object();
@@ -929,4 +929,4 @@ std::string ConfigCenter::GetFileTransferSavePath() const {
   std::lock_guard<std::mutex> lock(file_path_mutex_);
   return file_transfer_save_path_;
 }
-}  // namespace crossdesk
+}  // namespace odesk

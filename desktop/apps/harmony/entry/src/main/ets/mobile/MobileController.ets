@@ -1,7 +1,7 @@
 import { tr } from './Localization';
 import { RemoteDisplayResolutions, RemoteResolutionStore, ResolutionDisplay, ResolutionMode, ResolutionRequest, ResolutionPreference, resolutionLabel } from './RemoteDisplayResolutions';
 import { RemotePrivacyScreen, PrivacyStatus } from './RemotePrivacyScreen';
-import bridge from 'libcrossdesk.so';
+import bridge from 'libodesk.so';
 import { common, bundleManager } from '@kit.AbilityKit';
 import { display, promptAction } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
@@ -477,7 +477,7 @@ export class MobileController {
   }
   sas(): void {
     if (this.state.platform !== 'windows') return;
-    if (!this.serviceAvailable) { this.toast(tr("请在远端启用 CrossDesk 系统服务后重试")); return; }
+    if (!this.serviceAvailable) { this.toast(tr("请在远端启用 Odesk 系统服务后重试")); return; }
     this.send({ op: 'sas' });
   }
   async chooseFile(): Promise<void> {

@@ -16,7 +16,7 @@
 #include <sys/stat.h>
 #include <thread>
 
-namespace crossdesk::cli {
+namespace odesk::cli {
 std::atomic<int> interrupted{0};
 namespace {
 int console_output = -1;
@@ -495,5 +495,5 @@ std::string Logs() {
   }
   throw std::runtime_error("cannot create private log directory");
 }
-} // namespace crossdesk::cli
+} // namespace odesk::cli
 #endif

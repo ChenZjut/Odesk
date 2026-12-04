@@ -12,7 +12,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 constexpr auto kDoubleClickInterval = std::chrono::milliseconds(500);
@@ -100,7 +100,7 @@ unsigned PlatformMouseController::ReleasePressedButtons(unsigned mask) {
     if (!(pressed & bit)) continue;
     const auto event = CGEventCreateMouseEvent(nullptr, types[i], point, buttons[i]);
     if (!event) continue;
-    CGEventSetIntegerValueField(event, kCGEventSourceUserData, kCrossDeskInjectedEvent);
+    CGEventSetIntegerValueField(event, kCGEventSourceUserData, kOdeskInjectedEvent);
     CGEventPost(kCGHIDEventTap, event);
     CFRelease(event);
     pressed_buttons_ &= ~bit;
@@ -264,7 +264,7 @@ int PlatformMouseController::SendMouseCommand(RemoteAction remote_action,
       CGEventSetIntegerValueField(mouse_event, kCGMouseEventDeltaY, dy);
     }
     CGEventSetIntegerValueField(mouse_event, kCGEventSourceUserData,
-                                kCrossDeskInjectedEvent);
+                                kOdeskInjectedEvent);
     CGEventPost(kCGHIDEventTap, mouse_event);
     CFRelease(mouse_event);
     const int flag = static_cast<int>(remote_action.m.flag);
@@ -281,4 +281,4 @@ int PlatformMouseController::SendMouseCommand(RemoteAction remote_action,
 
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace odesk

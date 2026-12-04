@@ -15,7 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace crossdesk {
+namespace odesk {
 // Accessed by the network callback and screen-capture callback. Legacy
 // controllers have no entry and continue receiving their normal stream.
 class PreviewSubscriptions {
@@ -109,6 +109,6 @@ private:
   std::unordered_map<std::string, State> states_;
   std::unordered_map<std::string, int> frame_rates_;
 };
-} // namespace crossdesk
+} // namespace odesk
 
 #endif

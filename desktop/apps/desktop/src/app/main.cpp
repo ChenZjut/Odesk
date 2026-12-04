@@ -1,5 +1,5 @@
 #ifdef _WIN32
-#ifdef CROSSDESK_DEBUG
+#ifdef ODESK_DEBUG
 #pragma comment(linker, "/subsystem:\"console\"")
 #else
 #pragma comment(linker, "/subsystem:\"windows\" /entry:\"mainCRTStartup\"")
@@ -35,7 +35,7 @@
 #include "platform/single_instance.h"
 #include "rd_log.h"
 #include "render.h"
-#if CROSSDESK_HAS_UPDATER
+#if ODESK_HAS_UPDATER
 #include "updater/update_platform.h"
 #endif
 
@@ -77,7 +77,7 @@ void EnsureConsoleForCli() {
 
 void PrintServiceCliUsage() {
   std::cout
-      << "CrossDesk service management commands\n"
+      << "Odesk service management commands\n"
       << "  --service-install    Install the sibling odesk_service.exe\n"
       << "  --service-repair     Update the service path and restart it\n"
       << "  --service-uninstall  Remove the installed Windows service\n"
@@ -97,7 +97,7 @@ void PrintServiceCliUsage() {
 }
 
 std::filesystem::path GetSiblingServiceExecutablePath() {
-  return crossdesk::platform::SiblingExecutablePath(L"odesk_service.exe");
+  return odesk::platform::SiblingExecutablePath(L"odesk_service.exe");
 }
 
 bool IsServiceCliCommand(const char* arg) {
@@ -126,16 +126,16 @@ void TryStartManagedWindowsService() {
     return;
   }
 
-  if (!crossdesk::IsOdeskServiceInstalled()) {
+  if (!odesk::IsOdeskServiceInstalled()) {
     return;
   }
 
-  if (crossdesk::IsUnattendedEnabled() && !crossdesk::IsSharedIdentityServiceConfigured()) {
-    if (!crossdesk::RepairOdeskService(service_path.wstring()))
-      crossdesk::get_logger()->warn("Could not prepare the service for shared-identity migration");
+  if (odesk::IsUnattendedEnabled() && !odesk::IsSharedIdentityServiceConfigured()) {
+    if (!odesk::RepairOdeskService(service_path.wstring()))
+      odesk::get_logger()->warn("Could not prepare the service for shared-identity migration");
     return;
   }
-  crossdesk::StartOdeskService();
+  odesk::StartOdeskService();
 }
 
 int HandleServiceCliCommand(const std::string& command) {
@@ -147,17 +147,17 @@ int HandleServiceCliCommand(const std::string& command) {
   }
 
   if (command.rfind("--unattended-", 0) == 0) {
-    if (!crossdesk::IsAdministratorProcess()) {
+    if (!odesk::IsAdministratorProcess()) {
       std::cerr << "Run this command from an administrator terminal.\n";
       return 1;
     }
     if (command == "--unattended-status") {
-      std::cout << crossdesk::ReadUnattendedStatus() << '\n';
+      std::cout << odesk::ReadUnattendedStatus() << '\n';
       return 0;
     }
     const bool enabled = command == "--unattended-enable";
     std::string error;
-    if (!crossdesk::SetServiceAutostart(enabled, error)) {
+    if (!odesk::SetServiceAutostart(enabled, error)) {
       std::cerr << error << '\n';
       return 1;
     }
@@ -180,59 +180,59 @@ int HandleServiceCliCommand(const std::string& command) {
     }
 
     bool success = command == "--service-repair"
-                       ? crossdesk::RepairOdeskService(service_path.wstring())
-                       : crossdesk::InstallOdeskService(service_path.wstring());
+                       ? odesk::RepairOdeskService(service_path.wstring())
+                       : odesk::InstallOdeskService(service_path.wstring());
     std::cout << (success ? "install ok" : "install failed") << std::endl;
     return success ? 0 : 1;
   }
 
   if (command == "--purge-unattended-profile") {
-    crossdesk::platform::SingleInstanceGuard gui;
+    odesk::platform::SingleInstanceGuard gui;
     std::string error;
-    if (gui.TryAcquire(crossdesk::platform::InstanceRole::kClient, error) !=
-            crossdesk::platform::InstanceResult::kAcquired ||
-        crossdesk::SharedHostIdentity::GuiPresent() ||
-        crossdesk::QueryOdeskServiceRegistration(GetSiblingServiceExecutablePath().wstring()) !=
-            crossdesk::ServiceRegistrationState::not_installed) {
-      std::cerr << "Close CrossDesk and remove its service before deleting the machine profile.\n";
+    if (gui.TryAcquire(odesk::platform::InstanceRole::kClient, error) !=
+            odesk::platform::InstanceResult::kAcquired ||
+        odesk::SharedHostIdentity::GuiPresent() ||
+        odesk::QueryOdeskServiceRegistration(GetSiblingServiceExecutablePath().wstring()) !=
+            odesk::ServiceRegistrationState::not_installed) {
+      std::cerr << "Close Odesk and remove its service before deleting the machine profile.\n";
       return 1;
     }
-    const auto result = crossdesk::unattended_detail::RemovePrivateDirectory(
-        crossdesk::UnattendedDataPath());
+    const auto result = odesk::unattended_detail::RemovePrivateDirectory(
+        odesk::UnattendedDataPath());
     if (result) std::cerr << "Could not delete the machine profile (Win32 " << result << ").\n";
     return result == ERROR_SUCCESS ? 0 : 1;
   }
 
   if (command == "--service-uninstall") {
-    bool success = crossdesk::UninstallOdeskService();
+    bool success = odesk::UninstallOdeskService();
     std::cout << (success ? "uninstall ok" : "uninstall failed") << std::endl;
     return success ? 0 : 1;
   }
 
   if (command == "--service-start") {
-    bool success = crossdesk::StartOdeskService();
+    bool success = odesk::StartOdeskService();
     std::cout << (success ? "start ok" : "start failed") << std::endl;
     return success ? 0 : 1;
   }
 
   if (command == "--service-stop") {
-    bool success = crossdesk::StopOdeskService();
+    bool success = odesk::StopOdeskService();
     std::cout << (success ? "stop ok" : "stop failed") << std::endl;
     return success ? 0 : 1;
   }
 
   if (command == "--service-sas") {
-    std::cout << crossdesk::QueryOdeskService("sas") << std::endl;
+    std::cout << odesk::QueryOdeskService("sas") << std::endl;
     return 0;
   }
 
   if (command == "--service-ping") {
-    std::cout << crossdesk::QueryOdeskService("ping") << std::endl;
+    std::cout << odesk::QueryOdeskService("ping") << std::endl;
     return 0;
   }
 
   if (command == "--service-status") {
-    std::cout << crossdesk::QueryOdeskService("status") << std::endl;
+    std::cout << odesk::QueryOdeskService("status") << std::endl;
     return 0;
   }
 
@@ -250,56 +250,56 @@ static bool HasArgument(int argc, char* argv[], const char* argument) {
   return false;
 }
 
-static crossdesk::platform::InstanceResult AcquireInstance(
-    crossdesk::platform::SingleInstanceGuard& guard,
-    crossdesk::platform::InstanceRole role) {
+static odesk::platform::InstanceResult AcquireInstance(
+    odesk::platform::SingleInstanceGuard& guard,
+    odesk::platform::InstanceRole role) {
   std::string error;
   const auto result = guard.TryAcquire(role, error);
-  if (result == crossdesk::platform::InstanceResult::kAlreadyRunning) {
-    std::cerr << "CrossDesk is already running for this user.\n";
-  } else if (result == crossdesk::platform::InstanceResult::kError) {
-    std::cerr << "CrossDesk cannot start: " << error << '\n';
+  if (result == odesk::platform::InstanceResult::kAlreadyRunning) {
+    std::cerr << "Odesk is already running for this user.\n";
+  } else if (result == odesk::platform::InstanceResult::kError) {
+    std::cerr << "Odesk cannot start: " << error << '\n';
   }
   return result;
 }
 
 static int ExitForExistingInstance(
-    crossdesk::platform::InstanceResult result, bool interactive_launch) {
+    odesk::platform::InstanceResult result, bool interactive_launch) {
   if (interactive_launch &&
-      result == crossdesk::platform::InstanceResult::kAlreadyRunning) {
+      result == odesk::platform::InstanceResult::kAlreadyRunning) {
     std::string error;
-    if (!crossdesk::platform::RequestInstanceActivation(error)) {
+    if (!odesk::platform::RequestInstanceActivation(error)) {
       std::cerr << error << '\n';
 #ifdef _WIN32
       MessageBoxW(nullptr,
-                  L"CrossDesk is already running, but its window could not be "
+                  L"Odesk is already running, but its window could not be "
                   L"activated.\n\nIt may still be starting or be running in "
                   L"another Windows session. Please check the system tray.",
                   L"Odesk", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
 #endif
     }
   }
-  return result == crossdesk::platform::InstanceResult::kAlreadyRunning ? 0 : 1;
+  return result == odesk::platform::InstanceResult::kAlreadyRunning ? 0 : 1;
 }
 
 static int RunApplication(int argc, char* argv[], bool login_launch) {
   // The instance guards are held before any configuration or logger is opened.
-  auto path_manager = std::make_unique<crossdesk::PathManager>("Odesk");
-  crossdesk::InitLogger(path_manager->GetLogPath().string());
+  auto path_manager = std::make_unique<odesk::PathManager>("Odesk");
+  odesk::InitLogger(path_manager->GetLogPath().string());
 
 #ifdef _WIN32
-#if CROSSDESK_PORTABLE
+#if ODESK_PORTABLE
   // The first configuration save runs before the GUI creates its cache.
   path_manager->CreateDirectories(path_manager->GetCachePath());
 #endif
-  crossdesk::get_logger()->info(
-      "CrossDesk executable: {}",
-      std::filesystem::path(crossdesk::platform::CurrentExecutablePath()).u8string());
+  odesk::get_logger()->info(
+      "Odesk executable: {}",
+      std::filesystem::path(odesk::platform::CurrentExecutablePath()).u8string());
 #endif
 
   if (HasArgument(argc, argv, "--child")) {
     // Compatibility with a supervisor from an older, still-running build.
-    crossdesk::Render render;
+    odesk::Render render;
     return render.Run(login_launch);
   }
 
@@ -310,11 +310,11 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   bool enable_daemon = false;
   if (path_manager) {
     std::string cache_path = path_manager->GetCachePath().string();
-    crossdesk::ConfigCenter config_center(cache_path + "/config.ini");
+    odesk::ConfigCenter config_center(cache_path + "/config.ini");
     enable_daemon = config_center.IsEnableDaemon();
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
     if (!config_center.MigrateAutostart()) {
-      crossdesk::get_logger()->warn(
+      odesk::get_logger()->warn(
           "Could not migrate the legacy autostart entry");
     }
 #endif
@@ -324,27 +324,27 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   // The headless supervisor owns the display and application lifetime. A
   // detached daemon would outlive its display; systemd can restart the whole
   // session instead.
-  if (std::getenv("CROSSDESK_HEADLESS_ACTIVE") ||
-      crossdesk::HeadlessConsole::Instance().active()) enable_daemon = false;
+  if (std::getenv("ODESK_HEADLESS_ACTIVE") ||
+      odesk::HeadlessConsole::Instance().active()) enable_daemon = false;
 
-  auto& runtime_daemon = crossdesk::platform::LinuxRuntimeDaemon::Instance();
+  auto& runtime_daemon = odesk::platform::LinuxRuntimeDaemon::Instance();
   runtime_daemon.Initialize(
-      argc, argv, !std::getenv("CROSSDESK_HEADLESS_ACTIVE") &&
-                      !crossdesk::HeadlessConsole::Instance().active());
+      argc, argv, !std::getenv("ODESK_HEADLESS_ACTIVE") &&
+                      !odesk::HeadlessConsole::Instance().active());
 #elif defined(_WIN32)
-  auto& runtime_daemon = crossdesk::platform::WindowsRuntimeDaemon::Instance();
+  auto& runtime_daemon = odesk::platform::WindowsRuntimeDaemon::Instance();
   runtime_daemon.Initialize();
 #elif defined(__APPLE__)
-  auto& runtime_daemon = crossdesk::platform::MacRuntimeDaemon::Instance();
+  auto& runtime_daemon = odesk::platform::MacRuntimeDaemon::Instance();
   runtime_daemon.Initialize(argc, argv);
 #endif
 #if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
   std::string daemon_error;
   if (!runtime_daemon.SetEnabled(enable_daemon, daemon_error)) {
-    crossdesk::get_logger()->warn("Could not start daemon: {}", daemon_error);
+    odesk::get_logger()->warn("Could not start daemon: {}", daemon_error);
   }
 #endif
-  crossdesk::Render render;
+  odesk::Render render;
   const int result = render.Run(login_launch);
 #if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
   runtime_daemon.Shutdown(result != 0);
@@ -355,36 +355,36 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 int main(int argc, char* argv[]) {
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (argc == 2 && std::strcmp(argv[1], "--autostart-migrate") == 0) {
-    crossdesk::PathManager paths("Odesk");
+    odesk::PathManager paths("Odesk");
     const auto config = paths.GetCachePath() / "config.ini";
     std::error_code error;
     if (!std::filesystem::exists(config, error))
-      return !error && crossdesk::platform::MigrateLegacyAutostart("Odesk") ? 0 : 1;
-    crossdesk::platform::SingleInstanceGuard client;
+      return !error && odesk::platform::MigrateLegacyAutostart("Odesk") ? 0 : 1;
+    odesk::platform::SingleInstanceGuard client;
     std::string reason;
-    const auto acquired = client.TryAcquire(crossdesk::platform::InstanceRole::kClient, reason);
-    if (acquired == crossdesk::platform::InstanceResult::kAlreadyRunning)
-      return crossdesk::ConfigCenter::MigrateAutostartWhileRunning(config.string()) ? 0 : 1;
-    if (acquired != crossdesk::platform::InstanceResult::kAcquired) return 1;
-    crossdesk::InitLogger(paths.GetLogPath().string(), "crossdesk-autostart-cli");
-    return crossdesk::ConfigCenter(config.string()).MigrateAutostart() ? 0 : 1;
+    const auto acquired = client.TryAcquire(odesk::platform::InstanceRole::kClient, reason);
+    if (acquired == odesk::platform::InstanceResult::kAlreadyRunning)
+      return odesk::ConfigCenter::MigrateAutostartWhileRunning(config.string()) ? 0 : 1;
+    if (acquired != odesk::platform::InstanceResult::kAcquired) return 1;
+    odesk::InitLogger(paths.GetLogPath().string(), "odesk-autostart-cli");
+    return odesk::ConfigCenter(config.string()).MigrateAutostart() ? 0 : 1;
   }
 #endif
 #ifdef __APPLE__
   if (argc >= 2 &&
-      std::strcmp(argv[1], crossdesk::platform::kMacDaemonArgument) == 0) {
-    return crossdesk::platform::RunMacRuntimeDaemon(argc, argv);
+      std::strcmp(argv[1], odesk::platform::kMacDaemonArgument) == 0) {
+    return odesk::platform::RunMacRuntimeDaemon(argc, argv);
   }
 #endif
 #ifdef _WIN32
   if (argc >= 2 &&
-      std::strcmp(argv[1], crossdesk::platform::kWindowsDaemonArgument) == 0) {
-    return crossdesk::platform::RunWindowsRuntimeDaemon();
+      std::strcmp(argv[1], odesk::platform::kWindowsDaemonArgument) == 0) {
+    return odesk::platform::RunWindowsRuntimeDaemon();
   }
   // Apply in every GUI process, including legacy --child launches. The watcher
   // keeps the default shutdown priority so it ends before this remote host.
-  const DWORD shutdown_error = crossdesk::ConfigureWindowsShutdownOrder(
-      crossdesk::WindowsShutdownRole::host);
+  const DWORD shutdown_error = odesk::ConfigureWindowsShutdownOrder(
+      odesk::WindowsShutdownRole::host);
   if (shutdown_error != ERROR_SUCCESS) {
     std::cerr << "Could not configure Windows host shutdown order, error="
               << shutdown_error << '\n';
@@ -393,22 +393,22 @@ int main(int argc, char* argv[]) {
 #ifdef __linux__
   // Run before GUI, configuration, logging or display initialization.
   if (argc >= 2 &&
-      std::strcmp(argv[1], crossdesk::platform::kLinuxDaemonArgument) == 0) {
-    return crossdesk::platform::RunLinuxRuntimeDaemon(argc, argv);
+      std::strcmp(argv[1], odesk::platform::kLinuxDaemonArgument) == 0) {
+    return odesk::platform::RunLinuxRuntimeDaemon(argc, argv);
   }
   if (argc == 2 &&
-      std::strcmp(argv[1], crossdesk::kLinuxPrivacyGuardArgument) == 0) {
-    return crossdesk::RunLinuxPrivacyGuard();
+      std::strcmp(argv[1], odesk::kLinuxPrivacyGuardArgument) == 0) {
+    return odesk::RunLinuxPrivacyGuard();
   }
-  auto& console = crossdesk::HeadlessConsole::Instance();
+  auto& console = odesk::HeadlessConsole::Instance();
   if (argc == 2 && std::strcmp(argv[1], "--headless-help") == 0) {
-    crossdesk::PathManager paths("Odesk");
+    odesk::PathManager paths("Odesk");
     CSimpleIniA config;
     config.SetUnicode(true);
     config.LoadFile((paths.GetCachePath() / "config.ini").string().c_str());
     const auto language = config.GetLongValue(
-        "Settings", "language", crossdesk::ConfigCenter::kSystemLanguageSetting);
-    console.SetLanguage(static_cast<int>(crossdesk::ConfigCenter::LanguageFromSetting(language)));
+        "Settings", "language", odesk::ConfigCenter::kSystemLanguageSetting);
+    console.SetLanguage(static_cast<int>(odesk::ConfigCenter::LanguageFromSetting(language)));
     std::cout << console.Text("console_cli_help");
     return 0;
   }
@@ -417,18 +417,18 @@ int main(int argc, char* argv[]) {
   if (argc > 1 && std::strcmp(argv[1], "--unattended-host") == 0) {
     // Internal service entry point: never elevate an ordinary invocation into
     // a SYSTEM host, and never open the GUI or the per-user daemon here.
-    if (argc != 4 || !crossdesk::IsLocalSystemProcess() ||
-        !crossdesk::RepairUnattendedDirectory(false) ||
-        (!crossdesk::IsUnattendedEnabled() &&
-         !crossdesk::SharedHostIdentity::GuiPresent()))
+    if (argc != 4 || !odesk::IsLocalSystemProcess() ||
+        !odesk::RepairUnattendedDirectory(false) ||
+        (!odesk::IsUnattendedEnabled() &&
+         !odesk::SharedHostIdentity::GuiPresent()))
       return 1;
     const std::string name(argv[2]);
-    if (name.rfind("Global\\CrossDeskUnattendedStop-", 0) != 0) return 1;
+    if (name.rfind("Global\\OdeskUnattendedStop-", 0) != 0) return 1;
     const std::wstring wide_name(name.begin(), name.end());
     HANDLE stop = OpenEventW(SYNCHRONIZE, FALSE, wide_name.c_str());
     if (!stop) return 1;
     const std::string lifetime_name(argv[3]);
-    crossdesk::ServiceLifetimeWatcher lifetime;
+    odesk::ServiceLifetimeWatcher lifetime;
     if (!lifetime.Start(
             std::wstring(lifetime_name.begin(), lifetime_name.end()))) {
       CloseHandle(stop);
@@ -436,13 +436,13 @@ int main(int argc, char* argv[]) {
     }
     // Runtime members can log during construction. Select the protected host
     // log before constructing Render, not after its logger has already opened.
-    const auto log_directory = crossdesk::UnattendedLogPath();
+    const auto log_directory = odesk::UnattendedLogPath();
     if (log_directory.empty()) {
       CloseHandle(stop);
       return 1;
     }
-    crossdesk::InitLogger(log_directory.string());
-    crossdesk::Render render;
+    odesk::InitLogger(log_directory.string());
+    odesk::Render render;
     // Older registered services do not provide a progress event.
     HANDLE heartbeat = OpenEventW(EVENT_MODIFY_STATE, FALSE,
                                   (wide_name + L".heartbeat").c_str());
@@ -454,49 +454,49 @@ int main(int argc, char* argv[]) {
   // Installer maintenance must not start the GUI or the process supervisor.
   if (argc == 2 && (std::strcmp(argv[1], "--autostart-migrate") == 0 ||
                     std::strcmp(argv[1], "--autostart-uninstall") == 0)) {
-    crossdesk::PathManager paths("Odesk");
-    crossdesk::InitLogger(paths.GetLogPath().string(),
-                          "crossdesk-autostart-cli");
+    odesk::PathManager paths("Odesk");
+    odesk::InitLogger(paths.GetLogPath().string(),
+                          "odesk-autostart-cli");
     const bool success =
         std::strcmp(argv[1], "--autostart-migrate") == 0
-            ? crossdesk::MigrateServiceAutostart(false)
-            : crossdesk::platform::RemoveInstalledAutostart("Odesk");
+            ? odesk::MigrateServiceAutostart(false)
+            : odesk::platform::RemoveInstalledAutostart("Odesk");
     return success ? 0 : 1;
   }
   if (argc == 2 &&
-      std::strcmp(argv[1], crossdesk::kSlintRendererProbeArgument) == 0) {
-    return crossdesk::RunSlintRendererProbe();
+      std::strcmp(argv[1], odesk::kSlintRendererProbeArgument) == 0) {
+    return odesk::RunSlintRendererProbe();
   }
   if (argc > 1 && IsServiceCliCommand(argv[1])) {
     EnsureConsoleForCli();
-    crossdesk::platform::SingleInstanceGuard cli_instance;
+    odesk::platform::SingleInstanceGuard cli_instance;
     // Unattended changes acquire this lease in the shared GUI/CLI entry point.
     const bool unattended_change = std::strcmp(argv[1], "--unattended-enable") == 0 ||
         std::strcmp(argv[1], "--unattended-disable") == 0;
     if (!unattended_change &&
-        AcquireInstance(cli_instance, crossdesk::platform::InstanceRole::kServiceCli) !=
-            crossdesk::platform::InstanceResult::kAcquired) return 1;
-    crossdesk::PathManager paths("Odesk");
-    crossdesk::InitLogger(paths.GetLogPath().string(), "crossdesk-service-cli");
+        AcquireInstance(cli_instance, odesk::platform::InstanceRole::kServiceCli) !=
+            odesk::platform::InstanceResult::kAcquired) return 1;
+    odesk::PathManager paths("Odesk");
+    odesk::InitLogger(paths.GetLogPath().string(), "odesk-service-cli");
     return HandleServiceCliCommand(argv[1]);
   }
 #endif
 
-  using crossdesk::platform::InstanceResult;
-#if CROSSDESK_HAS_UPDATER
+  using odesk::platform::InstanceResult;
+#if ODESK_HAS_UPDATER
   // Installer CLI commands above stay available during maintenance. Ordinary
   // launches (including daemon restarts) must not reopen the installation.
   try {
-    if (crossdesk::updater::MaintenanceActive(crossdesk::updater::ExecutablePath()))
+    if (odesk::updater::MaintenanceActive(odesk::updater::ExecutablePath()))
       return 0;
   } catch (const std::exception& error) {
     std::cerr << "Cannot check update maintenance: " << error.what() << '\n';
     return 1;
   }
 #endif
-  using crossdesk::platform::InstanceRole;
-  crossdesk::platform::SingleInstanceGuard launcher_instance;
-  crossdesk::platform::SingleInstanceGuard client_instance;
+  using odesk::platform::InstanceRole;
+  odesk::platform::SingleInstanceGuard launcher_instance;
+  odesk::platform::SingleInstanceGuard client_instance;
   const bool login_launch = HasArgument(argc, argv, "--autostart");
   const bool child = HasArgument(argc, argv, "--child");
   if (!child) {
@@ -509,9 +509,9 @@ int main(int argc, char* argv[]) {
     return ExitForExistingInstance(result, !child && !login_launch);
 
 #ifdef __linux__
-  const int exit_code = crossdesk::RunWithLinuxDisplay(
+  const int exit_code = odesk::RunWithLinuxDisplay(
       argc, argv, [&] { return RunApplication(argc, argv, login_launch); }, [&] {
-        crossdesk::PathManager paths("Odesk");
+        odesk::PathManager paths("Odesk");
         if (console.Enable(paths.GetLogPath(), paths.GetCachePath() / "config.ini")) return true;
         std::cerr << "无法初始化日志或控制台，启动失败。\n";
         return false;

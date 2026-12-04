@@ -9,29 +9,29 @@
 
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace odesk {
 class ScreenCapturer;
 }
 
-#if defined(_WIN32) && defined(CROSSDESK_WGC_PLUGIN_BUILD)
-#define CROSSDESK_WGC_PLUGIN_API __declspec(dllexport)
+#if defined(_WIN32) && defined(ODESK_WGC_PLUGIN_BUILD)
+#define ODESK_WGC_PLUGIN_API __declspec(dllexport)
 #else
-#define CROSSDESK_WGC_PLUGIN_API
+#define ODESK_WGC_PLUGIN_API
 #endif
 
 extern "C" {
-using CrossDeskWgcReadFrameRate = int (*)(const void* context);
-CROSSDESK_WGC_PLUGIN_API crossdesk::ScreenCapturer*
-CrossDeskCreateWgcCapturer();
-CROSSDESK_WGC_PLUGIN_API void CrossDeskDestroyWgcCapturer(
-    crossdesk::ScreenCapturer* capturer);
+using OdeskWgcReadFrameRate = int (*)(const void* context);
+ODESK_WGC_PLUGIN_API odesk::ScreenCapturer*
+OdeskCreateWgcCapturer();
+ODESK_WGC_PLUGIN_API void OdeskDestroyWgcCapturer(
+    odesk::ScreenCapturer* capturer);
 // Optional extensions; they do not change ScreenCapturer's virtual ABI.
-CROSSDESK_WGC_PLUGIN_API crossdesk::ScreenCapturer*
-CrossDeskCreateWgcCapturerWithFrameRate(CrossDeskWgcReadFrameRate read_rate,
+ODESK_WGC_PLUGIN_API odesk::ScreenCapturer*
+OdeskCreateWgcCapturerWithFrameRate(OdeskWgcReadFrameRate read_rate,
                                         const void* context);
-CROSSDESK_WGC_PLUGIN_API int CrossDeskSetWgcCursorCapture(
-    crossdesk::ScreenCapturer* capturer, bool enabled);
-CROSSDESK_WGC_PLUGIN_API bool CrossDeskWgcFrameCapturesCursor();
+ODESK_WGC_PLUGIN_API int OdeskSetWgcCursorCapture(
+    odesk::ScreenCapturer* capturer, bool enabled);
+ODESK_WGC_PLUGIN_API bool OdeskWgcFrameCapturesCursor();
 }
 
 #endif

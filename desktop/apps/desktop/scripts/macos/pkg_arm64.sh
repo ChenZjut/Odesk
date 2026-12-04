@@ -3,14 +3,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
-APP_NAME="crossdesk"
-APP_NAME_UPPER="CrossDesk"
-EXECUTABLE_PATH="${PROJECT_ROOT}/build/macosx/arm64/release/crossdesk"
+APP_NAME="odesk"
+APP_NAME_UPPER="Odesk"
+EXECUTABLE_PATH="${PROJECT_ROOT}/build/macosx/arm64/release/odesk"
 PLATFORM="macos"
 ARCH="arm64"
 BINARY_ARCH="arm64"
-IDENTIFIER="cn.crossdesk.app"
-ICON_PATH="${PROJECT_ROOT}/apps/desktop/resources/macos/crossdesk.icns"
+IDENTIFIER="cn.odesk.app"
+ICON_PATH="${PROJECT_ROOT}/apps/desktop/resources/macos/odesk.icns"
 MACOS_MIN_VERSION="14.0"
 
 if [[ $# -ne 1 ]]; then
@@ -19,22 +19,22 @@ if [[ $# -ne 1 ]]; then
 fi
 
 # For distribution, configure both full Developer ID certificate names.
-# Setting CROSSDESK_MACOS_NOTARY_PROFILE also notarizes and staples the pkg.
+# Setting ODESK_MACOS_NOTARY_PROFILE also notarizes and staples the pkg.
 PRODUCT_SIGN_ARGS=()
-if [[ -n "${CROSSDESK_MACOS_INSTALLER_IDENTITY:-}" || -n "${CROSSDESK_MACOS_NOTARY_PROFILE:-}" ||
-      "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ]]; then
-    if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:-}" != "Developer ID Application: "* ||
-          "${CROSSDESK_MACOS_INSTALLER_IDENTITY:-}" != "Developer ID Installer: "* ]]; then
-        echo "Signed packaging requires CROSSDESK_MACOS_SIGN_IDENTITY and CROSSDESK_MACOS_INSTALLER_IDENTITY." >&2
+if [[ -n "${ODESK_MACOS_INSTALLER_IDENTITY:-}" || -n "${ODESK_MACOS_NOTARY_PROFILE:-}" ||
+      "${ODESK_MACOS_SIGN_IDENTITY:--}" != "-" ]]; then
+    if [[ "${ODESK_MACOS_SIGN_IDENTITY:-}" != "Developer ID Application: "* ||
+          "${ODESK_MACOS_INSTALLER_IDENTITY:-}" != "Developer ID Installer: "* ]]; then
+        echo "Signed packaging requires ODESK_MACOS_SIGN_IDENTITY and ODESK_MACOS_INSTALLER_IDENTITY." >&2
         exit 1
     fi
-    if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY##* (}" != "${CROSSDESK_MACOS_INSTALLER_IDENTITY##* (}" ]]; then
+    if [[ "${ODESK_MACOS_SIGN_IDENTITY##* (}" != "${ODESK_MACOS_INSTALLER_IDENTITY##* (}" ]]; then
         echo "Application and installer certificates must belong to the same team." >&2
         exit 1
     fi
-    PRODUCT_SIGN_ARGS+=(--sign "$CROSSDESK_MACOS_INSTALLER_IDENTITY" --timestamp)
-    if [[ -n "${CROSSDESK_MACOS_KEYCHAIN:-}" ]]; then
-        PRODUCT_SIGN_ARGS+=(--keychain "$CROSSDESK_MACOS_KEYCHAIN")
+    PRODUCT_SIGN_ARGS+=(--sign "$ODESK_MACOS_INSTALLER_IDENTITY" --timestamp)
+    if [[ -n "${ODESK_MACOS_KEYCHAIN:-}" ]]; then
+        PRODUCT_SIGN_ARGS+=(--keychain "$ODESK_MACOS_KEYCHAIN")
     fi
 fi
 
@@ -70,14 +70,14 @@ DMG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.dmg"
 VOL_NAME="Install ${APP_NAME_UPPER}"
 
 echo "delete old files"
-rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_scripts CrossDesk_dmg_temp
+rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_scripts Odesk_dmg_temp
 
 mkdir -p build_pkg_temp
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 cp "${EXECUTABLE_PATH}" "${MACOS_DIR}/${APP_NAME_UPPER}"
-cp "$(dirname "${EXECUTABLE_PATH}")/crossdesk_updater" "${MACOS_DIR}/crossdesk_updater"
-chmod +x "${MACOS_DIR}/crossdesk_updater"
+cp "$(dirname "${EXECUTABLE_PATH}")/odesk_updater" "${MACOS_DIR}/odesk_updater"
+chmod +x "${MACOS_DIR}/odesk_updater"
 chmod +x "${MACOS_DIR}/${APP_NAME_UPPER}"
 
 if [ -f "${ICON_PATH}" ]; then
@@ -130,7 +130,7 @@ echo ".app created successfully."
 
 mkdir -p build_pkg_scripts
 install -m 0755 "${SCRIPT_DIR}/autostart_postinstall.sh" build_pkg_scripts/postinstall
-if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ]]; then
+if [[ "${ODESK_MACOS_SIGN_IDENTITY:--}" != "-" ]]; then
     install -m 0755 "${SCRIPT_DIR}/tcc_migration_preinstall.sh" build_pkg_scripts/preinstall
 fi
 
@@ -161,10 +161,10 @@ cat > build_pkg_resources/welcome.html <<EOF
 </head>
 <body>
     <h1>欢迎安装 ${INSTALLER_TITLE}</h1>
-    <p>CrossDesk 需要 macOS ${MACOS_MIN_VERSION} 或更高版本，将安装到“应用程序”文件夹。</p>
-    <p>首次启动时，CrossDesk 会引导你在系统设置中授予必要权限，包括辅助功能、录屏与系统录音等。</p>
+    <p>Odesk 需要 macOS ${MACOS_MIN_VERSION} 或更高版本，将安装到“应用程序”文件夹。</p>
+    <p>首次启动时，Odesk 会引导你在系统设置中授予必要权限，包括辅助功能、录屏与系统录音等。</p>
     <p>正式签名版本正常升级时会保留已有权限。从未签名或 ad-hoc 旧版升级后，请退出旧版并启动新版。新版会迁移当前用户的录屏与辅助功能授权，并引导你重新授权。遇到异常可在“设置 → 系统权限”中重试或稍后处理。</p>
-    <p>安装完成后，请从“应用程序”文件夹启动 CrossDesk。</p>
+    <p>安装完成后，请从“应用程序”文件夹启动 Odesk。</p>
 </body>
 </html>
 EOF
@@ -198,7 +198,7 @@ cat > build_pkg_temp/Distribution <<EOF
     <choice id="${IDENTIFIER}" title="${INSTALLER_TITLE}" visible="false">
         <pkg-ref id="${IDENTIFIER}"/>
     </choice>
-    <pkg-ref id="${IDENTIFIER}" version="${APP_VERSION}" onConclusion="none">crossdesk-component.pkg</pkg-ref>
+    <pkg-ref id="${IDENTIFIER}" version="${APP_VERSION}" onConclusion="none">odesk-component.pkg</pkg-ref>
 </installer-gui-script>
 EOF
 
@@ -211,13 +211,13 @@ productbuild \
 
 echo "PKG package created: ${PKG_NAME}"
 
-if [[ -n "${CROSSDESK_MACOS_INSTALLER_IDENTITY:-}" ]]; then
+if [[ -n "${ODESK_MACOS_INSTALLER_IDENTITY:-}" ]]; then
     pkgutil --check-signature "${PKG_NAME}"
 fi
-if [[ -n "${CROSSDESK_MACOS_NOTARY_PROFILE:-}" ]]; then
+if [[ -n "${ODESK_MACOS_NOTARY_PROFILE:-}" ]]; then
     bash "${SCRIPT_DIR}/notarize_pkg.sh" "${PKG_NAME}"
-elif [[ -n "${CROSSDESK_MACOS_INSTALLER_IDENTITY:-}" ]]; then
-    echo "Package is signed but not notarized. Set CROSSDESK_MACOS_NOTARY_PROFILE before public distribution."
+elif [[ -n "${ODESK_MACOS_INSTALLER_IDENTITY:-}" ]]; then
+    echo "Package is signed but not notarized. Set ODESK_MACOS_NOTARY_PROFILE before public distribution."
 fi
 
 # Set custom icon for PKG file

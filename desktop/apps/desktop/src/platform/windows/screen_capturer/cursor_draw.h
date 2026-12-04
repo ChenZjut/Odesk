@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace odesk {
 
 // ptScreenPos is the input hotspot; DrawIconEx expects the bitmap's top-left.
 inline bool CursorIntersectsCapture(const CURSORINFO& cursor, int left, int top,
@@ -51,6 +51,6 @@ inline bool DrawCursorInCapture(HDC dc, const CURSORINFO& cursor, int left,
                     DI_NORMAL) != FALSE;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

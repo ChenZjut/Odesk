@@ -26,10 +26,10 @@ def write_pages(output, catalog, additional, revision, minirtc):
     mini_source = f'https://github.com/kunkundi/minirtc/tree/{minirtc}'
     components = []
     for entry in catalog['components']:
-        if entry['id'] not in COMPONENTS | {'crossdesk'}:
+        if entry['id'] not in COMPONENTS | {'odesk'}:
             continue
         component = dict(entry)
-        if component['id'] == 'crossdesk':
+        if component['id'] == 'odesk':
             component['sourceURL'] = source
             component['documents'] = [
                 {'title': 'LICENSE', 'text': (ROOT / 'LICENSE').read_text()},
@@ -74,14 +74,14 @@ def write_pages(output, catalog, additional, revision, minirtc):
     (output / 'ThirdPartyLicenses.json').write_text(json.dumps(
         {'schemaVersion': 1, 'components': components}, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
     tags = git('tag', '--points-at', 'HEAD').splitlines()
-    tag = os.environ.get('CROSSDESK_SOURCE_TAG')
+    tag = os.environ.get('ODESK_SOURCE_TAG')
     if tag and tag not in tags:
         raise ValueError(f'Source tag {tag!r} does not point to the build commit')
     if not tag:
         versions = sorted(value for value in tags if value.startswith(('v', 'android-v')))
         tag = versions[0] if versions else None
     dirty = bool(git('status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'))
-    if os.environ.get('CROSSDESK_RELEASE_BUILD') == 'YES' and (dirty or not tag or not tag.startswith(('v', 'android-v'))):
+    if os.environ.get('ODESK_RELEASE_BUILD') == 'YES' and (dirty or not tag or not tag.startswith(('v', 'android-v'))):
         raise ValueError('Release source must be a clean checkout of a version tag, with matching submodules')
     metadata = {
         'schemaVersion': 1, 'revision': revision, 'tag': tag,
@@ -101,12 +101,12 @@ def main():
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     minirtc = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT / 'deps/submodules/minirtc', text=True).strip()
     parts = [
-        'CrossDesk Android — open-source notices\n',
-        'CrossDesk: GPL-3.0-only; MiniRTC: LGPL-3.0-only. Other components retain their own licenses.\n'
+        'Odesk Android — open-source notices\n',
+        'Odesk: GPL-3.0-only; MiniRTC: LGPL-3.0-only. Other components retain their own licenses.\n'
         'Open-source licenses govern use, modification and redistribution; their warranty limitations apply.\n'
         'You can rebuild/relink modified libraries and install an APK signed with your own key.\n',
         f'Application base revision: {revision}\nMiniRTC base revision: {minirtc}\n'
-        'This development build may contain local changes in CrossDesk and the MiniRTC submodule.\n'
+        'This development build may contain local changes in Odesk and the MiniRTC submodule.\n'
         'Source: https://github.com/kunkundi/crossdesk\n'
         'Build: apps/android/README.md; native source: deps/submodules/minirtc\n',
         (ROOT / 'LICENSE').read_text(),

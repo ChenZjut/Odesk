@@ -8,7 +8,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk::clipboard_detail {
+namespace odesk::clipboard_detail {
 namespace {
 
 decltype(&fuse_get_context) get_context = nullptr;
@@ -94,4 +94,4 @@ std::unique_ptr<FuseMount> MountFuse2(FileSystem& files, const std::string& path
   return mount;
 }
 
-}  // namespace crossdesk::clipboard_detail
+}  // namespace odesk::clipboard_detail

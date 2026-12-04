@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-export const name = "crossdesk-sidebar";
+export const name = "odesk-sidebar";
 export const inject = ["connection", "tools"];
-const route = "/api/crossdesk.sidebar";
+const route = "/api/odesk.sidebar";
 
 // Only results from this configured MCP namespace can request navigation.
 export function apply(ctx, config = {}) {
-  const serverName = config.serverName ?? "crossdesk";
-  if (!/^[a-zA-Z0-9_-]{1,24}$/.test(serverName)) throw new Error("Invalid CrossDesk MCP serverName");
-  const tools = new Set(["crossdesk_open", "crossdesk_connect", "crossdesk_open_browser", "crossdesk_unlock"]
+  const serverName = config.serverName ?? "odesk";
+  if (!/^[a-zA-Z0-9_-]{1,24}$/.test(serverName)) throw new Error("Invalid Odesk MCP serverName");
+  const tools = new Set(["odesk_open", "odesk_connect", "odesk_open_browser", "odesk_unlock"]
     .map(tool => `mcp__${serverName}__${tool}`));
   const pending = new Map();
   const prune = () => {

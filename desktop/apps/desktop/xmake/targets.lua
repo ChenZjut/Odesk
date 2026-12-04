@@ -1,10 +1,10 @@
 function setup_targets()
-    local crossdesk_version = get_config("CROSSDESK_VERSION") or "0.0.0"
-    local version_define = "CROSSDESK_VERSION=\"" .. crossdesk_version .. "\""
+    local odesk_version = get_config("ODESK_VERSION") or "0.0.0"
+    local version_define = "ODESK_VERSION=\"" .. odesk_version .. "\""
     local windows_resource_defines = {
-        "CROSSDESK_VERSION_STRING=\"" .. crossdesk_version .. "\""
+        "ODESK_VERSION_STRING=\"" .. odesk_version .. "\""
     }
-    local version_base = crossdesk_version:gsub("^v", ""):match("^(%d[%d%.]*)") or "0.0.0"
+    local version_base = odesk_version:gsub("^v", ""):match("^(%d[%d%.]*)") or "0.0.0"
     local version_parts = {}
     for part in version_base:gmatch("%d+") do
         local value = tonumber(part) or 0
@@ -17,7 +17,7 @@ function setup_targets()
         table.insert(version_parts, 0)
     end
     table.insert(windows_resource_defines,
-        "CROSSDESK_VERSION_NUMERIC=" .. table.concat(version_parts, ","))
+        "ODESK_VERSION_NUMERIC=" .. table.concat(version_parts, ","))
 
     local function copy_slint_runtime(target)
         if not target:is_plat("windows", "linux") and
@@ -54,7 +54,7 @@ function setup_targets()
     end
 
     -- Keep runtime deployment independent of each target's after_build callback.
-    rule("crossdesk.slint_runtime")
+    rule("odesk.slint_runtime")
         after_build(copy_slint_runtime)
     rule_end()
 
@@ -73,14 +73,14 @@ function setup_targets()
         os.cp(source, destination)
     end
 
-    local crossdesk_windows_resource = "apps/desktop/resources/windows/odesk.rc"
-    if is_config("CROSSDESK_PORTABLE", true) then
-        crossdesk_windows_resource = "apps/desktop/resources/windows/odesk_portable.rc"
+    local odesk_windows_resource = "apps/desktop/resources/windows/odesk.rc"
+    if is_config("ODESK_PORTABLE", true) then
+        odesk_windows_resource = "apps/desktop/resources/windows/odesk_portable.rc"
     end
 
     target("rd_log")
         set_kind("object")
-        add_rules("crossdesk.build_identity")
+        add_rules("odesk.build_identity")
         add_packages("spdlog", {public = true})
         add_files("apps/desktop/src/log/rd_log.cpp")
         add_includedirs("apps/desktop/src/log", {public = true})
@@ -123,15 +123,15 @@ function setup_targets()
             add_syslinks("Xi", "xcb", {public = true})
             add_packages("atspi", {public = true})
             on_load(function (target)
-                if target:pkg("atspi") then target:add("defines", "CROSSDESK_HAS_ATSPI=1") end
+                if target:pkg("atspi") then target:add("defines", "ODESK_HAS_ATSPI=1") end
             end)
         end
         add_includedirs("apps/desktop/src/common", {public = true})
 
     target("path_manager")
         set_kind("object")
-        if is_config("CROSSDESK_PORTABLE", true) then
-            add_defines("CROSSDESK_PORTABLE=1")
+        if is_config("ODESK_PORTABLE", true) then
+            add_defines("ODESK_PORTABLE=1")
         end
         add_deps("rd_log")
         add_files("apps/desktop/src/path_manager/*.cpp")
@@ -150,7 +150,7 @@ function setup_targets()
         set_kind("binary")
         set_default(false)
         set_policy("build.ccache", false)
-        add_defines("CROSSDESK_PORTABLE=1")
+        add_defines("ODESK_PORTABLE=1")
         add_includedirs("apps/desktop/src", "apps/desktop/src/path_manager")
         add_files("apps/desktop/tests/path_manager_portable_test.cpp",
             "apps/desktop/src/path_manager/path_manager.cpp")
@@ -292,7 +292,7 @@ function setup_targets()
         add_includedirs("apps/desktop/src/gui", "apps/desktop/src/gui/assets/fonts",
             "apps/desktop/src/gui/assets/localization")
         add_files("apps/desktop/tests/slint_ui_smoke_test.cpp")
-        add_rules("crossdesk.slint_runtime")
+        add_rules("odesk.slint_runtime")
 
     if is_os("linux") then
         target("linux_x11_capture_recovery_test")
@@ -329,7 +329,7 @@ function setup_targets()
         add_deps("odesk_ui")
         add_includedirs("apps/desktop/src/gui")
         add_files("apps/desktop/tests/slint_stream_render_test.cpp")
-        add_rules("crossdesk.slint_runtime")
+        add_rules("odesk.slint_runtime")
 
     target("slint_popup_render_test")
         set_kind("binary")
@@ -342,7 +342,7 @@ function setup_targets()
         add_deps("odesk_ui")
         add_includedirs("apps/desktop/src/gui", "apps/desktop/src/gui/assets/localization")
         add_files("apps/desktop/tests/slint_popup_render_test.cpp")
-        add_rules("crossdesk.slint_runtime")
+        add_rules("odesk.slint_runtime")
 
     target("version_checker_test")
         set_kind("binary")
@@ -521,8 +521,8 @@ function setup_targets()
         add_deps("rd_log")
         add_files("apps/desktop/src/autostart/*.cpp")
         if is_os("windows") then
-            if is_config("CROSSDESK_PORTABLE", true) then
-                add_defines("CROSSDESK_PORTABLE=1")
+            if is_config("ODESK_PORTABLE", true) then
+                add_defines("ODESK_PORTABLE=1")
             end
             add_files("apps/desktop/src/platform/windows/autostart.cpp")
             add_syslinks("Advapi32", "Ole32", "OleAut32", "Taskschd", {public = true})
@@ -565,8 +565,8 @@ function setup_targets()
             set_default(false)
             add_deps("autostart", "rd_log")
             add_includedirs("apps/desktop/src")
-            if is_config("CROSSDESK_PORTABLE", true) then
-                add_defines("CROSSDESK_PORTABLE=1")
+            if is_config("ODESK_PORTABLE", true) then
+                add_defines("ODESK_PORTABLE=1")
             end
             add_files("apps/desktop/tests/windows_autostart_test.cpp")
 
@@ -620,14 +620,14 @@ function setup_targets()
         add_packages("cpp-httplib", "openssl3", "nlohmann_json")
         add_deps("odesk_wire")
         add_includedirs("apps/desktop/src", {public = true})
-        local update_key = get_config("CROSSDESK_UPDATE_PUBLIC_KEY") or
-            os.getenv("CROSSDESK_UPDATE_PUBLIC_KEY") or ""
+        local update_key = get_config("ODESK_UPDATE_PUBLIC_KEY") or
+            os.getenv("ODESK_UPDATE_PUBLIC_KEY") or ""
         on_load(function ()
             assert(update_key == "" or (#update_key == 64 and update_key:match("^[0-9a-f]+$")),
-                "CROSSDESK_UPDATE_PUBLIC_KEY must be a 32-byte lowercase hex Ed25519 public key")
+                "ODESK_UPDATE_PUBLIC_KEY must be a 32-byte lowercase hex Ed25519 public key")
         end)
         add_files("apps/desktop/src/updater/update_core.cpp",
-            {defines = {version_define, "CROSSDESK_UPDATE_PUBLIC_KEY=\"" .. update_key .. "\""}})
+            {defines = {version_define, "ODESK_UPDATE_PUBLIC_KEY=\"" .. update_key .. "\""}})
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/updater/*.cpp")
             add_syslinks("Advapi32", "Shell32", "Ole32", {public = true})
@@ -643,7 +643,7 @@ function setup_targets()
             end
         end
 
-    if not is_config("CROSSDESK_PORTABLE", true) then
+    if not is_config("ODESK_PORTABLE", true) then
         target("odesk_updater")
             set_kind("binary")
             add_deps("updater_core", "single_instance")
@@ -660,8 +660,8 @@ function setup_targets()
         add_packages("cpp-httplib")
         add_packages("nlohmann_json", {public = true})
         add_deps("rd_log", "odesk_wire", "updater_core")
-        if is_config("CROSSDESK_PORTABLE", true) then
-            add_defines("CROSSDESK_PORTABLE=1")
+        if is_config("ODESK_PORTABLE", true) then
+            add_defines("ODESK_PORTABLE=1")
         end
         add_files("apps/desktop/src/version_checker/*.cpp")
         add_includedirs("apps/desktop/src/version_checker", {public = true})
@@ -704,7 +704,7 @@ function setup_targets()
 
     target("gui")
         set_kind("object")
-        add_rules("crossdesk.about_resources")
+        add_rules("odesk.about_resources")
         set_languages("c++20")
         -- spdlog 1.14 bundles fmt 10, whose consteval parser is rejected by
         -- current Apple Clang in C++20 mode. Keep the established dependency
@@ -714,15 +714,15 @@ function setup_targets()
         add_packages("libyuv", "tinyfiledialogs", "openssl3", "libsdl3", "nlohmann_json", "asio", "websocketpp")
         add_defines("ASIO_STANDALONE")
         add_files("apps/desktop/src/network/lan/*.cpp")
-        if not is_config("CROSSDESK_PORTABLE", true) then
-            add_defines("CROSSDESK_HAS_UPDATER=1", {public = true})
+        if not is_config("ODESK_PORTABLE", true) then
+            add_defines("ODESK_HAS_UPDATER=1", {public = true})
             add_deps("updater_core")
             add_files("apps/desktop/src/updater/update_controller.cpp")
         end
-        if is_config("CROSSDESK_PORTABLE", true) then
+        if is_config("ODESK_PORTABLE", true) then
             -- RuntimeState changes layout in portable builds. Consumers of GUI
             -- headers must see the same definition, without affecting its deps.
-            add_defines("CROSSDESK_PORTABLE=1", {public = true})
+            add_defines("ODESK_PORTABLE=1", {public = true})
         end
         add_deps("rd_log", "desktop_common", "assets", "config_center", "minirtc",
             "single_instance",
@@ -772,7 +772,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/gui/tray")
             add_includedirs("apps/desktop/src/platform/windows/service")
         elseif is_os("macosx") then
-            add_files("apps/desktop/resources/macos/crossdesk.icns",
+            add_files("apps/desktop/resources/macos/odesk.icns",
                 "apps/desktop/resources/macos/status_item.svg",
                 {rule = "utils.bin2c", nozeroend = true})
             add_files("apps/desktop/src/platform/macos/gui/runtime/*.mm",
@@ -805,7 +805,7 @@ function setup_targets()
             set_kind("shared")
             add_packages("libyuv")
             add_deps("rd_log", "path_manager", "odesk_wire")
-            add_defines("CROSSDESK_WGC_PLUGIN_BUILD=1")
+            add_defines("ODESK_WGC_PLUGIN_BUILD=1")
             -- Keep the project on C++17 while C++/WinRT still falls back to
             -- MSVC's deprecated experimental coroutine header.
             add_defines("_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS")
@@ -857,7 +857,7 @@ function setup_targets()
     target("odesk")
         set_kind("binary")
         add_deps("rd_log", "desktop_common", "gui", "single_instance")
-        if not is_config("CROSSDESK_PORTABLE", true) then
+        if not is_config("ODESK_PORTABLE", true) then
             add_deps("odesk_updater", {inherit = false})
         end
         add_files("apps/desktop/src/app/*.cpp")
@@ -871,10 +871,10 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/screen_capturer")
             add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv")
             add_deps("wgc_plugin", "odesk_service", "odesk_session_helper")
-            add_files(crossdesk_windows_resource, {defines = windows_resource_defines})
+            add_files(odesk_windows_resource, {defines = windows_resource_defines})
         elseif is_os("linux") then
             add_files("apps/desktop/src/platform/linux/headless/headless_session.cpp")
         end
-        add_rules("crossdesk.slint_runtime")
+        add_rules("odesk.slint_runtime")
         after_build(copy_usbmmidd_package)
 end

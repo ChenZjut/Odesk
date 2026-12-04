@@ -9,7 +9,7 @@
 
 #include "mouse_controller.h"
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
 #include <dbus/dbus.h>
 #endif
 
@@ -17,7 +17,7 @@
 #include "rd_log.h"
 #include "wayland_portal_shared.h"
 
-namespace crossdesk {
+namespace odesk {
 
 void PlatformMouseController::OnWaylandDisplayInfoListUpdated() {
   const uintptr_t stream0 =
@@ -53,7 +53,7 @@ void PlatformMouseController::OnWaylandDisplayInfoListUpdated() {
   }
 }
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
 namespace {
 
 constexpr const char* kPortalBusName = "org.freedesktop.portal.Desktop";
@@ -538,7 +538,7 @@ bool SendPortalRequestAndHandleResponse(
 #endif
 
 bool PlatformMouseController::InitWaylandPortal() {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   CleanupWaylandPortal();
 
   auto attach_shared_session =
@@ -633,7 +633,7 @@ bool PlatformMouseController::InitWaylandPortal() {
   }
   dbus_connection_set_exit_on_disconnect(dbus_connection_, FALSE);
 
-  const std::string session_handle_token = MakeToken("crossdesk_mouse_session");
+  const std::string session_handle_token = MakeToken("odesk_mouse_session");
   std::string request_path;
   const bool create_ok = SendPortalRequestAndHandleResponse(
       dbus_connection_, kPortalRemoteDesktopInterface, "CreateSession",
@@ -647,7 +647,7 @@ bool PlatformMouseController::InitWaylandPortal() {
         AppendDictEntryString(&options, "session_handle_token",
                               session_handle_token);
         AppendDictEntryString(&options, "handle_token",
-                              MakeToken("crossdesk_mouse_req"));
+                              MakeToken("odesk_mouse_req"));
         dbus_message_iter_close_container(&iter, &options);
         return true;
       },
@@ -716,7 +716,7 @@ bool PlatformMouseController::InitWaylandPortal() {
                                          &options);
         AppendDictEntryUint32(&options, "types", kRemoteDesktopDevicePointer);
         AppendDictEntryString(&options, "handle_token",
-                              MakeToken("crossdesk_mouse_req"));
+                              MakeToken("odesk_mouse_req"));
         dbus_message_iter_close_container(&iter, &options);
         return true;
       },
@@ -748,7 +748,7 @@ bool PlatformMouseController::InitWaylandPortal() {
         AppendDictEntryUint32(&options, "types", kScreenCastSourceMonitor);
         AppendDictEntryBool(&options, "multiple", false);
         AppendDictEntryString(&options, "handle_token",
-                              MakeToken("crossdesk_mouse_req"));
+                              MakeToken("odesk_mouse_req"));
         dbus_message_iter_close_container(&iter, &options);
         return true;
       },
@@ -780,7 +780,7 @@ bool PlatformMouseController::InitWaylandPortal() {
         dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "{sv}",
                                          &options);
         AppendDictEntryString(&options, "handle_token",
-                              MakeToken("crossdesk_mouse_req"));
+                              MakeToken("odesk_mouse_req"));
         dbus_message_iter_close_container(&iter, &options);
         return true;
       },
@@ -876,7 +876,7 @@ bool PlatformMouseController::InitWaylandPortal() {
 
 void PlatformMouseController::CleanupWaylandPortal() {
   wayland_touch_granted_ = false;
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   if (using_shared_wayland_session_) {
     DBusConnection* close_connection = nullptr;
     std::string close_session_handle;
@@ -914,7 +914,7 @@ void PlatformMouseController::CleanupWaylandPortal() {
 
 int PlatformMouseController::SendWaylandMouseCommand(const Mouse& mouse, int display_index,
                                                     bool require_absolute) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   if (!dbus_connection_ || wayland_session_handle_.empty()) {
     return -1;
   }
@@ -1109,7 +1109,7 @@ int PlatformMouseController::SendWaylandMouseCommand(const Mouse& mouse, int dis
 }
 
 bool PlatformMouseController::NotifyWaylandPointerMotion(double dx, double dy) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   return SendWaylandPortalVoidCall(
       "NotifyPointerMotion", [&](DBusMessageIter* iter) {
         const char* session_handle = wayland_session_handle_.c_str();
@@ -1128,7 +1128,7 @@ bool PlatformMouseController::NotifyWaylandPointerMotion(double dx, double dy) {
 
 bool PlatformMouseController::InjectWaylandTouch(const std::vector<TouchContact>& frame,
                                                 const DisplayInfo& display) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   if (!wayland_touch_granted_ || !using_shared_wayland_session_ ||
       reinterpret_cast<uintptr_t>(display.handle) != wayland_absolute_stream_id_) return false;
   const int width = wayland_portal_space_width_ > 0 ? wayland_portal_space_width_ : display.width;
@@ -1163,7 +1163,7 @@ bool PlatformMouseController::InjectWaylandTouch(const std::vector<TouchContact>
 
 bool PlatformMouseController::NotifyWaylandPointerMotionAbsolute(uint32_t stream,
                                                          double x, double y) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   return SendWaylandPortalVoidCall(
       "NotifyPointerMotionAbsolute", [&](DBusMessageIter* iter) {
         const char* session_handle = wayland_session_handle_.c_str();
@@ -1184,7 +1184,7 @@ bool PlatformMouseController::NotifyWaylandPointerMotionAbsolute(uint32_t stream
 }
 
 bool PlatformMouseController::NotifyWaylandPointerButton(int button, uint32_t state) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   return SendWaylandPortalVoidCall(
       "NotifyPointerButton", [&](DBusMessageIter* iter) {
         const char* session_handle = wayland_session_handle_.c_str();
@@ -1205,7 +1205,7 @@ bool PlatformMouseController::NotifyWaylandPointerButton(int button, uint32_t st
 
 bool PlatformMouseController::NotifyWaylandPointerAxisDiscrete(uint32_t axis,
                                                        int32_t steps) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   return SendWaylandPortalVoidCall(
       "NotifyPointerAxisDiscrete", [&](DBusMessageIter* iter) {
         const char* session_handle = wayland_session_handle_.c_str();
@@ -1227,7 +1227,7 @@ bool PlatformMouseController::NotifyWaylandPointerAxisDiscrete(uint32_t axis,
 bool PlatformMouseController::SendWaylandPortalVoidCall(
     const char* method_name,
     const std::function<void(DBusMessageIter*)>& append_args) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   if (!dbus_connection_ || !method_name || method_name[0] == '\0') {
     return false;
   }
@@ -1274,4 +1274,4 @@ bool PlatformMouseController::SendWaylandPortalVoidCall(
 #endif
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

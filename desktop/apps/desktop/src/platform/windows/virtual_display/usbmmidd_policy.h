@@ -4,8 +4,8 @@
  * Copyright (c) 2026 by DI JUNKUN, All Rights Reserved.
  */
 
-#ifndef CROSSDESK_USBMMIDD_POLICY_H_
-#define CROSSDESK_USBMMIDD_POLICY_H_
+#ifndef ODESK_USBMMIDD_POLICY_H_
+#define ODESK_USBMMIDD_POLICY_H_
 
 #include <algorithm>
 #include <cstddef>
@@ -14,16 +14,16 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace odesk {
 
 // Amyuni "USB Mobile Monitor" indirect display driver (usbmmidd_v2). The
 // package ships deviceinstaller64.exe, usbmmIdd.inf/.cat and usbmmIdd.dll. It
 // is bundled from apps/desktop/resources/windows/usbmmidd_v2 by the installer
 // and the portable archive; a user may also drop it next to the executables.
 inline constexpr wchar_t kUsbmmiddHardwareId[] = L"usbmmidd";
-// Set when CrossDesk itself installed the driver. The NSIS uninstaller reads
+// Set when Odesk itself installed the driver. The NSIS uninstaller reads
 // it (64-bit registry view) and removes the driver only in that case.
-inline constexpr wchar_t kUsbmmiddInstallMarkerKey[] = L"SOFTWARE\\CrossDesk";
+inline constexpr wchar_t kUsbmmiddInstallMarkerKey[] = L"SOFTWARE\\Odesk";
 inline constexpr wchar_t kUsbmmiddInstallMarkerValue[] =
     L"UsbmmiddDriverInstalled";
 inline constexpr wchar_t kUsbmmiddAdapterDescription[] =
@@ -41,11 +41,11 @@ inline constexpr int kUsbmmiddMaxMonitors = 4;
 
 // Session helper IPC sub-protocol (see session_helper_shared.h for the pipe).
 // Plug/unplug run asynchronously in the helper; poll the status command.
-inline constexpr char kCrossDeskVirtualDisplayStatusCommand[] =
+inline constexpr char kOdeskVirtualDisplayStatusCommand[] =
     "virtual-display-status";
-inline constexpr char kCrossDeskVirtualDisplayPlugCommandPrefix[] =
+inline constexpr char kOdeskVirtualDisplayPlugCommandPrefix[] =
     "virtual-display-plug:";
-inline constexpr char kCrossDeskVirtualDisplayUnplugCommand[] =
+inline constexpr char kOdeskVirtualDisplayUnplugCommand[] =
     "virtual-display-unplug";
 
 struct VirtualDisplayMode {
@@ -117,14 +117,14 @@ inline bool ChooseVirtualDisplayMode(
 
 // "virtual-display-plug:1920x1080"
 inline std::string BuildVirtualDisplayPlugCommand(VirtualDisplayMode mode) {
-  return std::string(kCrossDeskVirtualDisplayPlugCommandPrefix) +
+  return std::string(kOdeskVirtualDisplayPlugCommandPrefix) +
          std::to_string(mode.width) + "x" + std::to_string(mode.height);
 }
 
 inline bool ParseVirtualDisplayPlugCommand(const std::string& command,
                                            VirtualDisplayMode* mode) {
   if (mode == nullptr) return false;
-  const std::string prefix(kCrossDeskVirtualDisplayPlugCommandPrefix);
+  const std::string prefix(kOdeskVirtualDisplayPlugCommandPrefix);
   if (command.rfind(prefix, 0) != 0) return false;
   const std::string payload = command.substr(prefix.size());
   const size_t separator = payload.find('x');
@@ -143,6 +143,6 @@ inline bool ParseVirtualDisplayPlugCommand(const std::string& command,
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
-#endif  // CROSSDESK_USBMMIDD_POLICY_H_
+#endif  // ODESK_USBMMIDD_POLICY_H_

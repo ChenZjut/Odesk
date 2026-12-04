@@ -20,10 +20,10 @@
 
 #include "unattended_policy.h"
 
-namespace crossdesk {
+namespace odesk {
 
 inline constexpr wchar_t kOdeskServiceName[] = L"OdeskService";
-inline constexpr wchar_t kOdeskServiceDisplayName[] = L"CrossDesk Service";
+inline constexpr wchar_t kOdeskServiceDisplayName[] = L"Odesk Service";
 inline constexpr wchar_t kOdeskServicePipeName[] =
     L"\\\\.\\pipe\\OdeskService";
 
@@ -218,16 +218,16 @@ bool StartOdeskService();
 bool StopOdeskService(DWORD timeout_ms = 20000);
 std::string QueryOdeskService(const std::string& command,
                                   DWORD timeout_ms = 1000);
-std::string SendCrossDeskSecureDesktopKeyInput(int key_code, bool is_down,
+std::string SendOdeskSecureDesktopKeyInput(int key_code, bool is_down,
                                                uint32_t scan_code = 0,
                                                bool extended = false,
                                                DWORD timeout_ms = 1000);
-std::string SendCrossDeskSecureDesktopMouseInput(int x, int y, int wheel,
+std::string SendOdeskSecureDesktopMouseInput(int x, int y, int wheel,
                                                  int flag,
                                                  DWORD timeout_ms = 1000);
-std::string SendCrossDeskSecureDesktopTextInput(const std::string& text,
+std::string SendOdeskSecureDesktopTextInput(const std::string& text,
                                                 DWORD timeout_ms = 1000);
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

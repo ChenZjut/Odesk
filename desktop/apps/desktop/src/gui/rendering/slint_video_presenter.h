@@ -20,11 +20,11 @@ namespace slint {
 template <typename T> class ComponentHandle;
 }
 
-namespace crossdesk::ui {
+namespace odesk::ui {
 class StreamWindow;
 }
 
-namespace crossdesk {
+namespace odesk {
 
 class VideoRenderer;
 
@@ -74,6 +74,6 @@ private:
   std::shared_ptr<Impl> impl_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

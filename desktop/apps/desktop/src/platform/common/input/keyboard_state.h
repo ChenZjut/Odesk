@@ -12,7 +12,7 @@
 #include <map>
 #include <vector>
 
-namespace crossdesk {
+namespace odesk {
 
 struct KeyboardKey {
   int key_code = 0;
@@ -66,6 +66,6 @@ inline std::vector<KeyboardInput> ReconcileKeyboardState(
   return result;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

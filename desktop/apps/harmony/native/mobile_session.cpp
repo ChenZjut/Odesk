@@ -19,7 +19,7 @@
 #include <memory>
 #include <set>
 
-namespace crossdesk::harmony {
+namespace odesk::harmony {
 namespace {
 using json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
@@ -159,7 +159,7 @@ class MobileSession {
       if (status == MiniRtcConnectionConnected && !s->connected_) {
         s->connecting_ = false;
         s->connected_ = true;
-        auto info = MakeHostInformation("CrossDesk HarmonyOS Mobile", {}, true, s->version_, HostPlatform::HarmonyOS);
+        auto info = MakeHostInformation("Odesk HarmonyOS Mobile", {}, true, s->version_, HostPlatform::HarmonyOS);
         info.i.supports_video_codec_status = true;
         info.preferred_display_resolutions = s->preferred_display_resolutions_;
         const auto message = mobile_controller::DeviceTrustIdentity::Advertise(info.to_json());
@@ -207,7 +207,7 @@ class MobileSession {
       else if (name == kControlStream) {
         if (s->trust_) {
           if (auto proof = s->trust_->ChallengeResponse(bytes, s->login_.substr(0, s->login_.find('@')),
-                  "CrossDesk HarmonyOS Mobile")) {
+                  "Odesk HarmonyOS Mobile")) {
             if (!proof->empty()) MiniRtcSendReliableDataFrame(s->controller_, proof->data(), proof->size(), kControlStream);
             return;
           }
@@ -420,7 +420,7 @@ class MobileSession {
         RemoteAction a{}; a.type=audio_capture; a.a=!muted_; Send(a);
       } else if (op=="videoSettings") {
         const int q=v.at("quality"),fps=v.at("frameRate"),pref=v.at("preference");
-        if(q<0||q>2||!crossdesk::IsVideoFrameRate(fps)||pref<0||pref>2)return;
+        if(q<0||q>2||!odesk::IsVideoFrameRate(fps)||pref<0||pref>2)return;
         auto bytes=mobile_controller::VideoSettingsMessage(q,fps,pref,v.at("request").get<uint32_t>());
         if(MiniRtcSendReliableDataFrame(controller_,bytes.data(),bytes.size(),kControlStream)!=0)
           Event({{"type","settingsFailed"},{"request",v.at("request")}},true);
@@ -536,7 +536,7 @@ std::string MobileDirectEndpoint(const std::string& input, bool domain_only) {
 }
 std::string MobileTrustInfo(const std::string& seed, const std::string& device_id) {
   mobile_controller::DeviceTrustIdentity trust(seed);
-  return json{{"pairing", trust.PairingInfo(device_id.substr(0, device_id.find('@')), "CrossDesk HarmonyOS Mobile")},
+  return json{{"pairing", trust.PairingInfo(device_id.substr(0, device_id.find('@')), "Odesk HarmonyOS Mobile")},
               {"fingerprint", trust.Fingerprint()}}.dump();
 }
 }

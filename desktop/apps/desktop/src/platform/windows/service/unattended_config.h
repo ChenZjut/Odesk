@@ -8,7 +8,7 @@
 
 #include "unattended_security.h"
 
-namespace crossdesk {
+namespace odesk {
 
 // This directory is deliberately separate from every user's GUI profile.
 std::filesystem::path UnattendedDataPath();
@@ -35,4 +35,4 @@ bool WriteUnattendedStatus(const std::string& identity, bool online,
 std::string ReadUnattendedStatus();
 std::string ReadUnattendedHostPresence();
 
-}  // namespace crossdesk
+}  // namespace odesk

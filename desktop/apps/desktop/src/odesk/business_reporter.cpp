@@ -14,7 +14,7 @@
 namespace odesk {
 
 // rd_log 的日志宏展开为未限定的 get_logger()，这里把日志模块的实现引入本命名空间。
-using crossdesk::get_logger;
+using odesk::get_logger;
 
 namespace {
 

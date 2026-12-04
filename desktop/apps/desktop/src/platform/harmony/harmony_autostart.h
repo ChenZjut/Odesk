@@ -7,7 +7,7 @@
 #ifndef _HARMONY_AUTOSTART_H_
 #define _HARMONY_AUTOSTART_H_
 
-namespace crossdesk {
+namespace odesk {
 enum class HarmonyAutostartStatus { checking, enabled, disabled, unsupported, failed };
 
 // ArkTS publishes system state; the GUI reads it without waiting on a service.

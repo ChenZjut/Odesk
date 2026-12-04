@@ -1,16 +1,16 @@
-#ifndef CROSSDESK_PLATFORM_PATH_BACKEND_H_
-#define CROSSDESK_PLATFORM_PATH_BACKEND_H_
+#ifndef ODESK_PLATFORM_PATH_BACKEND_H_
+#define ODESK_PLATFORM_PATH_BACKEND_H_
 
 #include <filesystem>
 #include <string>
 
-namespace crossdesk::platform {
+namespace odesk::platform {
 
 std::filesystem::path GetExecutableDirectory();
 std::filesystem::path GetConfigPath(const std::string& app_name);
 std::filesystem::path GetCachePath(const std::string& app_name);
 std::filesystem::path GetLogPath(const std::string& app_name);
 
-}  // namespace crossdesk::platform
+}  // namespace odesk::platform
 
-#endif  // CROSSDESK_PLATFORM_PATH_BACKEND_H_
+#endif  // ODESK_PLATFORM_PATH_BACKEND_H_

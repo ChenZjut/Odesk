@@ -572,7 +572,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
         guard recognizer.state == .ended,
               let point = pointerPoint(for: location) else { return }
 #if DEBUG
-        NSLog("CrossDesk tap location=%@ normalized=(%.5f, %.5f) " +
+        NSLog("Odesk tap location=%@ normalized=(%.5f, %.5f) " +
               "render=%@ scale=%.4f offset=%@ mode=%@",
               String(describing: location), point.0, point.1,
               renderRect().map { String(describing: $0) } ?? "nil",

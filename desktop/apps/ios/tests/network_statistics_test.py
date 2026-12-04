@@ -11,7 +11,7 @@ import unittest
 class NetworkStatisticsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(prefix="crossdesk-network-statistics-")
+        cls.temp = tempfile.TemporaryDirectory(prefix="odesk-network-statistics-")
         cls.addClassCleanup(cls.temp.cleanup)
         root = Path(cls.temp.name)
         harness = root / "NetworkStatisticsTests.swift"

@@ -10,11 +10,11 @@
 #include <nlohmann/json_fwd.hpp>
 #include <app_version.h>
 
-namespace crossdesk {
+namespace odesk {
 
 std::optional<VersionInfo> ParseVersionInfo(const nlohmann::json& json);
 std::optional<VersionInfo> CheckUpdate();
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

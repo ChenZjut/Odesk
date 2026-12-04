@@ -11,7 +11,7 @@
 
 #include "screen_capture_method.h"
 
-namespace crossdesk {
+namespace odesk {
 
 inline constexpr std::array<ScreenCaptureMethod, 3> WindowsCaptureBackendOrder() {
   // One policy for physical/virtual outputs, headless and secure desktops.
@@ -19,6 +19,6 @@ inline constexpr std::array<ScreenCaptureMethod, 3> WindowsCaptureBackendOrder()
           ScreenCaptureMethod::Gdi};
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

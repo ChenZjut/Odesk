@@ -11,7 +11,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 
 ScreenLockState QueryScreenLock() {
   const auto session = CGSessionCopyCurrentDictionary();
@@ -44,4 +44,4 @@ bool LockScreen() {
   return result == 0;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

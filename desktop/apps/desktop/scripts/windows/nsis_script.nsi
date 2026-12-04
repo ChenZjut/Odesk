@@ -9,10 +9,10 @@
 !define PRODUCT_WEB_SITE "https://www.crossdesk.cn/"
 !define APP_NAME "Odesk"
 !define UNINSTALL_REG_KEY "Odesk"
-!define PRODUCT_SERVICE_NAME "CrossDeskService"
+!define PRODUCT_SERVICE_NAME "OdeskService"
 
 ; Installer icon path
-!define MUI_ICON "${__FILEDIR__}\..\..\resources\windows\crossdesk.ico"
+!define MUI_ICON "${__FILEDIR__}\..\..\resources\windows\odesk.ico"
 
 ; Compression settings
 SetCompressor /FINAL lzma
@@ -45,7 +45,7 @@ Var UpdateMode
 Function .onInit
     ${GetParameters} $0
     ClearErrors
-    ${GetOptions} $0 "/CROSSDESK_UPDATE" $1
+    ${GetOptions} $0 "/ODESK_UPDATE" $1
     StrCpy $UpdateMode 0
     ${IfNot} ${Errors}
         StrCpy $UpdateMode 1
@@ -53,16 +53,16 @@ Function .onInit
 FunctionEnd
 
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
-OutFile "crossdesk-win-x64-${PRODUCT_VERSION}.exe"
+OutFile "odesk-win-x64-${PRODUCT_VERSION}.exe"
 VIProductVersion "${PRODUCT_VERSION_NUMERIC}"
 VIAddVersionKey /LANG=2052 "CompanyName" "Odesk"
-VIAddVersionKey /LANG=2052 "FileDescription" "CrossDesk Installer"
+VIAddVersionKey /LANG=2052 "FileDescription" "Odesk Installer"
 VIAddVersionKey /LANG=2052 "FileVersion" "${PRODUCT_VERSION}"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "Copyright (C) CrossDesk contributors"
-VIAddVersionKey /LANG=2052 "OriginalFilename" "crossdesk-win-x64-${PRODUCT_VERSION}.exe"
+VIAddVersionKey /LANG=2052 "OriginalFilename" "odesk-win-x64-${PRODUCT_VERSION}.exe"
 VIAddVersionKey /LANG=2052 "ProductName" "${PRODUCT_NAME}"
 VIAddVersionKey /LANG=2052 "ProductVersion" "${PRODUCT_VERSION}"
-InstallDir "$PROGRAMFILES\CrossDesk"
+InstallDir "$PROGRAMFILES\Odesk"
 InstallDirRegKey HKCU "Software\${PRODUCT_NAME}" "InstallDir"
 ShowInstDetails show
 
@@ -72,13 +72,13 @@ Section "MainSection"
     ${If} $UpdateMode = 1
         Goto installApp
     ${EndIf}
-    ; Check if CrossDesk is running
+    ; Check if Odesk is running
     StrCpy $1 "Odesk.exe"
     
     nsProcess::_FindProcess "$1"
     Pop $R0
     ${If} $R0 = 0  ;
-        MessageBox MB_ICONQUESTION|MB_YESNO "CrossDesk is running. Do you want to close it and continue the installation?" IDYES closeApp IDNO cancelInstall
+        MessageBox MB_ICONQUESTION|MB_YESNO "Odesk is running. Do you want to close it and continue the installation?" IDYES closeApp IDNO cancelInstall
     ${Else}
         Goto installApp
     ${EndIf}
@@ -102,20 +102,20 @@ installApp:
     SetOverwrite on
 
     ; Main application executable path
-    File /oname=Odesk.exe "..\..\..\..\build\windows\x64\release\crossdesk.exe"
-    File "..\..\..\..\build\windows\x64\release\crossdesk_updater.exe"
+    File /oname=Odesk.exe "..\..\..\..\build\windows\x64\release\odesk.exe"
+    File "..\..\..\..\build\windows\x64\release\odesk_updater.exe"
     ; Bundle service-side binaries required by the Windows service flow
-    File "..\..\..\..\build\windows\x64\release\crossdesk_service.exe"
-    File "..\..\..\..\build\windows\x64\release\crossdesk_session_helper.exe"
-    File "..\..\..\..\build\windows\x64\release\crossdesk_privacy_cursor_helper.exe"
-    File "..\..\..\..\build\windows\x64\release\crossdesk_privacy_window.dll"
+    File "..\..\..\..\build\windows\x64\release\odesk_service.exe"
+    File "..\..\..\..\build\windows\x64\release\odesk_session_helper.exe"
+    File "..\..\..\..\build\windows\x64\release\odesk_privacy_cursor_helper.exe"
+    File "..\..\..\..\build\windows\x64\release\odesk_privacy_window.dll"
     ; Require the Slint runtime so an incomplete build cannot be packaged.
     File "..\..\..\..\build\windows\x64\release\slint_cpp.dll"
     ; Bundle the remaining runtime DLLs from the release output directory
-    File /x crossdesk_privacy_window.dll /x slint_cpp.dll "..\..\..\..\build\windows\x64\release\*.dll"
+    File /x odesk_privacy_window.dll /x slint_cpp.dll "..\..\..\..\build\windows\x64\release\*.dll"
     ; Amyuni usbmmidd_v2 virtual display driver for headless hosts. xmake
     ; copies apps\desktop\resources\windows\usbmmidd_v2 into the release
-    ; output directory after building crossdesk; its License.txt ships with it.
+    ; output directory after building odesk; its License.txt ships with it.
     File /r "..\..\..\..\build\windows\x64\release\usbmmidd_v2"
 
     Call RegisterInstalledService
@@ -126,9 +126,9 @@ installApp:
     ExecWait '"$INSTDIR\Odesk.exe" --autostart-migrate' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-        DetailPrint "CrossDesk will retry auto-start migration on the next launch."
+        DetailPrint "Odesk will retry auto-start migration on the next launch."
         IfSilent +2
-        MessageBox MB_ICONEXCLAMATION|MB_OK "CrossDesk will retry auto-start migration when you next open it."
+        MessageBox MB_ICONEXCLAMATION|MB_OK "Odesk will retry auto-start migration when you next open it."
     ${EndIf}
 
     ; Write uninstall information
@@ -155,13 +155,13 @@ Section -AdditionalIcons
 SectionEnd
 
 Section "Uninstall"
-    ; Check if CrossDesk is running
+    ; Check if Odesk is running
     StrCpy $1 "Odesk.exe"
     
     nsProcess::_FindProcess "$1"
     Pop $R0
     ${If} $R0 = 0
-        MessageBox MB_ICONQUESTION|MB_YESNO "CrossDesk is running. Do you want to close it and uninstall?" IDYES closeApp IDNO cancelUninstall
+        MessageBox MB_ICONQUESTION|MB_YESNO "Odesk is running. Do you want to close it and uninstall?" IDYES closeApp IDNO cancelUninstall
     ${Else}
         Goto uninstallApp
     ${EndIf}
@@ -182,17 +182,17 @@ uninstallApp:
     ExecWait '"$INSTDIR\Odesk.exe" --autostart-uninstall' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-        MessageBox MB_ICONEXCLAMATION|MB_OK "Could not remove CrossDesk auto-start. Remove any remaining CrossDesk Autostart tasks in Task Scheduler."
+        MessageBox MB_ICONEXCLAMATION|MB_OK "Could not remove Odesk auto-start. Remove any remaining Odesk Autostart tasks in Task Scheduler."
     ${EndIf}
     Call un.UnregisterInstalledService
     SetShellVarContext all
-    IfFileExists "$APPDATA\CrossDeskUnattended" 0 keepMachineProfile
+    IfFileExists "$APPDATA\OdeskUnattended" 0 keepMachineProfile
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete the machine device ID, saved password and trusted devices? Choose No to keep them for reinstallation." /SD IDNO IDNO keepMachineProfile
     ClearErrors
     ExecWait '"$INSTDIR\Odesk.exe" --purge-unattended-profile' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-        MessageBox MB_ICONSTOP|MB_OK "Could not delete the machine profile. Close all CrossDesk processes and retry the uninstall."
+        MessageBox MB_ICONSTOP|MB_OK "Could not delete the machine profile. Close all Odesk processes and retry the uninstall."
         Abort
     ${EndIf}
 keepMachineProfile:
@@ -201,11 +201,11 @@ keepMachineProfile:
 
     ; Delete main executable and uninstaller
     Delete "$INSTDIR\Odesk.exe"
-    Delete "$INSTDIR\crossdesk_updater.exe"
-    Delete "$INSTDIR\crossdesk_service.exe"
-    Delete "$INSTDIR\crossdesk_session_helper.exe"
-    Delete "$INSTDIR\crossdesk_privacy_cursor_helper.exe"
-    Delete "$INSTDIR\crossdesk_privacy_window.dll"
+    Delete "$INSTDIR\odesk_updater.exe"
+    Delete "$INSTDIR\odesk_service.exe"
+    Delete "$INSTDIR\odesk_session_helper.exe"
+    Delete "$INSTDIR\odesk_privacy_cursor_helper.exe"
+    Delete "$INSTDIR\odesk_privacy_window.dll"
     Delete "$INSTDIR\uninstall.exe"
 
     ; Leave the install directory before removing it
@@ -224,9 +224,9 @@ keepMachineProfile:
     ; Delete remembered install dir
     DeleteRegKey HKCU "Software\${PRODUCT_NAME}"
 
-    ; Recursively delete CrossDesk folder in user AppData
-    RMDir /r "$APPDATA\CrossDesk"
-    RMDir /r "$LOCALAPPDATA\CrossDesk"
+    ; Recursively delete Odesk folder in user AppData
+    RMDir /r "$APPDATA\Odesk"
+    RMDir /r "$LOCALAPPDATA\Odesk"
 SectionEnd
 
 ; ------ Functions ------
@@ -243,21 +243,21 @@ FunctionEnd
 
 Function StopInstalledService
     IfFileExists "$INSTDIR\Odesk.exe" 0 stop_with_sc
-    IfFileExists "$INSTDIR\crossdesk_service.exe" 0 stop_with_sc
+    IfFileExists "$INSTDIR\odesk_service.exe" 0 stop_with_sc
 
-    DetailPrint "Stopping existing CrossDesk service"
+    DetailPrint "Stopping existing Odesk service"
     ExecWait '"$INSTDIR\Odesk.exe" --service-stop' $0
     ${If} $0 = 0
         Return
     ${EndIf}
 
 stop_with_sc:
-    DetailPrint "Stopping existing CrossDesk service via Service Control Manager"
+    DetailPrint "Stopping existing Odesk service via Service Control Manager"
     ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
     ${If} $0 != 0
     ${AndIf} $0 != 1060
     ${AndIf} $0 != 1062
-        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the existing CrossDesk service. The installation will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the existing Odesk service. The installation will be aborted."
         Abort
     ${EndIf}
     Sleep 1500
@@ -265,20 +265,20 @@ FunctionEnd
 
 Function RegisterInstalledService
     IfFileExists "$INSTDIR\Odesk.exe" 0 missing_service_binary
-    IfFileExists "$INSTDIR\crossdesk_service.exe" 0 missing_service_binary
-    IfFileExists "$INSTDIR\crossdesk_session_helper.exe" 0 missing_service_binary
+    IfFileExists "$INSTDIR\odesk_service.exe" 0 missing_service_binary
+    IfFileExists "$INSTDIR\odesk_session_helper.exe" 0 missing_service_binary
 
-    DetailPrint "Registering CrossDesk service"
+    DetailPrint "Registering Odesk service"
     ExecWait '"$INSTDIR\Odesk.exe" --service-install' $0
     ${If} $0 != 0
-        MessageBox MB_ICONSTOP|MB_OK "Failed to register the CrossDesk service. The installation will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "Failed to register the Odesk service. The installation will be aborted."
         Abort
     ${EndIf}
 
     ; Preserve an existing unattended opt-in and resume it after upgrades.
     ; A fresh install still registers the ordinary on-demand lock-screen service.
     SetRegView 64
-    ReadRegDWORD $1 HKLM "Software\CrossDesk\Unattended" "Enabled"
+    ReadRegDWORD $1 HKLM "Software\Odesk\Unattended" "Enabled"
     SetRegView 32
     ${If} $1 = 1
         ExecWait '"$INSTDIR\Odesk.exe" --service-start' $0
@@ -286,26 +286,26 @@ Function RegisterInstalledService
             MessageBox MB_ICONEXCLAMATION|MB_OK "Could not restart the unattended host. Run Odesk.exe --service-start from an administrator terminal."
         ${EndIf}
     ${EndIf}
-    DetailPrint "CrossDesk service registered"
+    DetailPrint "Odesk service registered"
 
     Return
 
 missing_service_binary:
-    MessageBox MB_ICONSTOP|MB_OK "CrossDesk service files are missing from the installer package. The installation will be aborted."
+    MessageBox MB_ICONSTOP|MB_OK "Odesk service files are missing from the installer package. The installation will be aborted."
     Abort
 FunctionEnd
 
 Function un.UnregisterInstalledService
     ; Also disarm unattended startup when removal must fall back to sc.exe.
     SetRegView 64
-    DeleteRegKey HKLM "Software\CrossDesk\Unattended"
+    DeleteRegKey HKLM "Software\Odesk\Unattended"
     SetRegView 32
     IfFileExists "$INSTDIR\Odesk.exe" 0 unregister_with_sc
 
-    DetailPrint "Stopping CrossDesk service"
+    DetailPrint "Stopping Odesk service"
     ExecWait '"$INSTDIR\Odesk.exe" --service-stop' $0
     ${If} $0 = 0
-        DetailPrint "Removing CrossDesk service"
+        DetailPrint "Removing Odesk service"
         ExecWait '"$INSTDIR\Odesk.exe" --service-uninstall' $0
         ${If} $0 = 0
             Return
@@ -313,12 +313,12 @@ Function un.UnregisterInstalledService
     ${EndIf}
 
 unregister_with_sc:
-    DetailPrint "Removing CrossDesk service via Service Control Manager"
+    DetailPrint "Removing Odesk service via Service Control Manager"
     ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
     ${If} $0 != 0
     ${AndIf} $0 != 1060
     ${AndIf} $0 != 1062
-        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the CrossDesk service. Uninstall will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the Odesk service. Uninstall will be aborted."
         Abort
     ${EndIf}
     Sleep 1500
@@ -326,14 +326,14 @@ unregister_with_sc:
     ExecWait '"$SYSDIR\sc.exe" delete ${PRODUCT_SERVICE_NAME}' $0
     ${If} $0 != 0
     ${AndIf} $0 != 1060
-        MessageBox MB_ICONSTOP|MB_OK "Failed to remove the CrossDesk service. Uninstall will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "Failed to remove the Odesk service. Uninstall will be aborted."
         Abort
     ${EndIf}
 FunctionEnd
 
-; The session helper (or an elevated CrossDesk) installs the bundled usbmmidd
-; driver on first headless use and records HKLM\SOFTWARE\CrossDesk\
-; UsbmmiddDriverInstalled in the 64-bit registry view. Only a driver CrossDesk
+; The session helper (or an elevated Odesk) installs the bundled usbmmidd
+; driver on first headless use and records HKLM\SOFTWARE\Odesk\
+; UsbmmiddDriverInstalled in the 64-bit registry view. Only a driver Odesk
 ; installed is removed here; one set up by the user for other software stays.
 ; deviceinstaller64.exe resolves usbmmIdd.dll relative to the working
 ; directory, so run it from the driver folder. Failures are logged, not fatal:
@@ -350,7 +350,7 @@ Function un.RemoveUsbmmiddDriver
         Return
     ${EndIf}
 
-    DetailPrint "Removing the usbmmidd virtual display driver installed by CrossDesk"
+    DetailPrint "Removing the usbmmidd virtual display driver installed by Odesk"
     SetOutPath "$INSTDIR\usbmmidd_v2"
     ; Unplug every virtual monitor first (the driver allows up to four).
     StrCpy $1 0

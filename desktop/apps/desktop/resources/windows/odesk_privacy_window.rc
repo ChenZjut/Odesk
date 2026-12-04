@@ -4,10 +4,10 @@
  * Copyright (c) 2026 by DI JUNKUN, All Rights Reserved.
  */
 
-IDI_CROSSDESK_LOGO ICON "odesk.ico"
+IDI_ODESK_LOGO ICON "odesk.ico"
 
-#define CROSSDESK_FILE_DESCRIPTION "CrossDesk Privacy Window"
-#define CROSSDESK_ORIGINAL_FILENAME "odesk_privacy_window.dll"
-#define CROSSDESK_FILE_TYPE VFT_DLL
+#define ODESK_FILE_DESCRIPTION "Odesk Privacy Window"
+#define ODESK_ORIGINAL_FILENAME "odesk_privacy_window.dll"
+#define ODESK_FILE_TYPE VFT_DLL
 
 #include "version_info.rcinc"

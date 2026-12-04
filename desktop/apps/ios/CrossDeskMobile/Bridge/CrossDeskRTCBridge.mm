@@ -30,26 +30,26 @@
 
 namespace {
 
-using crossdesk::mobile_controller::DeviceTrustIdentity;
-using crossdesk::mobile_controller::DirectConnection;
+using odesk::mobile_controller::DeviceTrustIdentity;
+using odesk::mobile_controller::DirectConnection;
 
-using crossdesk::ControlType;
-using crossdesk::FileTransferAck;
-using crossdesk::KeyFlag;
-using crossdesk::MouseFlag;
-using crossdesk::RemoteAction;
-using crossdesk::ServiceCommandFlag;
-using crossdesk::kFileAckMagic;
-using crossdesk::kAudioStream;
-using crossdesk::kClipboardStream;
-using crossdesk::kControlStream;
-using crossdesk::kDataStream;
-using crossdesk::kFileChunkSize;
-using crossdesk::kFileFeedbackStream;
-using crossdesk::kFileStream;
-using crossdesk::kKeyboardStream;
-using crossdesk::kMaxClipboardBytes;
-using crossdesk::kMouseStream;
+using odesk::ControlType;
+using odesk::FileTransferAck;
+using odesk::KeyFlag;
+using odesk::MouseFlag;
+using odesk::RemoteAction;
+using odesk::ServiceCommandFlag;
+using odesk::kFileAckMagic;
+using odesk::kAudioStream;
+using odesk::kClipboardStream;
+using odesk::kControlStream;
+using odesk::kDataStream;
+using odesk::kFileChunkSize;
+using odesk::kFileFeedbackStream;
+using odesk::kFileStream;
+using odesk::kKeyboardStream;
+using odesk::kMaxClipboardBytes;
+using odesk::kMouseStream;
 
 struct IncomingFile {
   std::string name;
@@ -79,9 +79,9 @@ struct PresenceRequest {
 };
 
 struct RTCState {
-  crossdesk::mobile_controller::GameInput game;
-  crossdesk::mobile_controller::GamePointer game_pointer;
-  void GameEvent(crossdesk::mobile_controller::GameControl control, float x = 0,
+  odesk::mobile_controller::GameInput game;
+  odesk::mobile_controller::GamePointer game_pointer;
+  void GameEvent(odesk::mobile_controller::GameControl control, float x = 0,
                  float y = 0, int binding = 0) {
     game.Update(control, x, y, binding, game_pointer, [this](const RemoteAction& action) {
       if (!controller_peer) return;
@@ -107,7 +107,7 @@ struct RTCState {
   std::string identity_base;
   std::string controller_login;
   std::string pending_remote_id;
-  std::vector<crossdesk::DisplayResolutionPreference> preferred_display_resolutions;
+  std::vector<odesk::DisplayResolutionPreference> preferred_display_resolutions;
   uint64_t pending_controller_generation = 0;
   std::string pending_password, expected_host_key;
   bool using_saved_password = false;
@@ -137,7 +137,7 @@ std::string ProvisionedIdentityCredential(const std::string &received,
 
 NSString *IdentityCredentialAccount(NSString *host, NSInteger port) {
   // Preserve the old server-scoped key so upgrades retain the same identity.
-  return [NSString stringWithFormat:@"CrossDeskIdentity.%@.%ld", host, (long)port];
+  return [NSString stringWithFormat:@"OdeskIdentity.%@.%ld", host, (long)port];
 }
 
 NSMutableDictionary *IdentityCredentialQuery(NSString *account) {
@@ -215,7 +215,7 @@ OSStatus LoadIdentityCredential(NSString *account, NSString **value) {
 OSStatus MigrateLegacyIdentityCredentials() {
   OSStatus first_error = errSecSuccess;
   for (NSString *key in NSUserDefaults.standardUserDefaults.dictionaryRepresentation) {
-    if (![key hasPrefix:@"CrossDeskIdentity."]) continue;
+    if (![key hasPrefix:@"OdeskIdentity."]) continue;
     NSString *unused = nil;
     OSStatus status = LoadIdentityCredential(key, &unused);
     if (status != errSecSuccess && status != errSecItemNotFound &&
@@ -256,7 +256,7 @@ std::unique_ptr<DeviceTrustIdentity> LoadDeviceTrustIdentity() {
       NSData *data = object;
       seed.assign(static_cast<const char *>(data.bytes), data.length);
     } else if (status == errSecItemNotFound &&
-        ![NSUserDefaults.standardUserDefaults boolForKey:@"CrossDeskDeviceTrustInitialized.v1"]) {
+        ![NSUserDefaults.standardUserDefaults boolForKey:@"OdeskDeviceTrustInitialized.v1"]) {
       seed = DeviceTrustIdentity::GeneratePrivateKey();
       NSMutableDictionary *item = [query mutableCopy];
       item[(__bridge id)kSecValueData] = [NSData dataWithBytes:seed.data() length:seed.size()];
@@ -268,7 +268,7 @@ std::unique_ptr<DeviceTrustIdentity> LoadDeviceTrustIdentity() {
       throw std::runtime_error("Device signing identity unavailable");
     }
     auto identity = std::make_unique<DeviceTrustIdentity>(seed);
-    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"CrossDeskDeviceTrustInitialized.v1"];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"OdeskDeviceTrustInitialized.v1"];
     return identity;
   }
   throw std::runtime_error("Device signing identity unavailable");
@@ -370,7 +370,7 @@ void DispatchMain(dispatch_block_t block) {
 }  // namespace
 
 @interface CrossDeskRTCBridge ()
-- (void)handleSignalState:(CrossDeskSignalState)state
+- (void)handleSignalState:(OdeskSignalState)state
                      role:(PeerRole)role
                generation:(uint64_t)generation;
 - (void)handleSignalMessage:(const char *)message
@@ -379,10 +379,10 @@ void DispatchMain(dispatch_block_t block) {
                  generation:(uint64_t)generation;
 - (void)handleProvisionedIdentity:(const std::string &)identity
                        generation:(uint64_t)generation;
-- (void)handleConnectionState:(CrossDeskConnectionState)state
+- (void)handleConnectionState:(OdeskConnectionState)state
                       remoteID:(const std::string &)remoteID
                     generation:(uint64_t)generation;
-- (void)handleConnectionState:(CrossDeskConnectionState)state
+- (void)handleConnectionState:(OdeskConnectionState)state
                      remoteID:(const std::string &)remoteID
                    generation:(uint64_t)generation
                        detail:(NSString *)detail;
@@ -396,7 +396,7 @@ void DispatchMain(dispatch_block_t block) {
                           height:(NSInteger)height
                    captureUptime:(NSTimeInterval)captureUptime;
 - (void)resetVideoDelivery;
-- (void)notifyVideoSettings:(crossdesk::VideoSettings)settings
+- (void)notifyVideoSettings:(odesk::VideoSettings)settings
                 generation:(uint64_t)generation;
 - (void)handleAudio:(const char *)data size:(size_t)size;
 - (void)handleData:(const char *)data
@@ -463,7 +463,7 @@ void OnSignalState(MiniRtcSignalStatus status, const char *, size_t, void *user_
   if (owner &&
       (context->role == PeerRole::Identity ||
        [owner isControllerGenerationActive:context->generation])) {
-    [owner handleSignalState:static_cast<CrossDeskSignalState>(status)
+    [owner handleSignalState:static_cast<OdeskSignalState>(status)
                         role:context->role
                   generation:context->generation];
   }
@@ -488,7 +488,7 @@ void OnConnectionState(MiniRtcConnectionStatus status, const char *remote_id,
   }
   if (context->direct && context->direct->Status(status)) return;
   const std::string identifier(remote_id ? remote_id : "", remote_id_size);
-  [owner handleConnectionState:static_cast<CrossDeskConnectionState>(status)
+  [owner handleConnectionState:static_cast<OdeskConnectionState>(status)
                        remoteID:identifier
                      generation:context->generation];
 }
@@ -568,11 +568,11 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 }
 
 + (NSString *)gameLayout:(NSString *)request {
-  return [NSString stringWithUTF8String:crossdesk::mobile_controller::UpdateGameLayout(request.UTF8String ?: "").c_str()];
+  return [NSString stringWithUTF8String:odesk::mobile_controller::UpdateGameLayout(request.UTF8String ?: "").c_str()];
 }
 
 + (NSString *)historyEndpoint:(NSString *)host port:(NSInteger)port {
-  const auto endpoint = crossdesk::HistoryServerEndpoint(host.UTF8String ?: "", static_cast<int>(port));
+  const auto endpoint = odesk::HistoryServerEndpoint(host.UTF8String ?: "", static_cast<int>(port));
   return [NSString stringWithUTF8String:endpoint.c_str()];
 }
 
@@ -589,7 +589,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 + (nullable NSDictionary<NSString *, NSString *> *)deviceTrustInfoForDeviceID:(NSString *)deviceID {
   try {
     auto trust = LoadDeviceTrustIdentity();
-    auto pairing = trust->PairingInfo(BaseIdentity(deviceID.UTF8String ?: ""), "CrossDesk iOS");
+    auto pairing = trust->PairingInfo(BaseIdentity(deviceID.UTF8String ?: ""), "Odesk iOS");
     return @{@"pairing": [NSString stringWithUTF8String:pairing.c_str()],
              @"fingerprint": [NSString stringWithUTF8String:trust->Fingerprint().c_str()]};
   } catch (const std::exception&) { return nil; }
@@ -597,10 +597,10 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 
 + (nullable NSString *)availableUpdateForAppVersion:(NSString *)appVersion
                                        releaseJSON:(NSData *)releaseJSON {
-  const auto latest = crossdesk::ParseVersionInfoJSON(std::string_view(
+  const auto latest = odesk::ParseVersionInfoJSON(std::string_view(
       static_cast<const char *>(releaseJSON.bytes), releaseJSON.length));
   if (!latest) return nil;
-  const auto update = crossdesk::AvailableAppUpdate(appVersion.UTF8String ?: "",
+  const auto update = odesk::AvailableAppUpdate(appVersion.UTF8String ?: "",
                                                    *latest);
   return update ? [NSString stringWithUTF8String:update->c_str()] : nil;
 }
@@ -711,7 +711,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       self->_state->trust = LoadDeviceTrustIdentity();
     } catch (const std::exception&) {
       [self reportIdentityStorageStatus:errSecDecode];
-      [self handleSignalState:CrossDeskSignalStateCredentialUnavailable
+      [self handleSignalState:OdeskSignalStateCredentialUnavailable
                         role:PeerRole::Identity generation:self->_identityGeneration.load()];
       return;
     }
@@ -725,7 +725,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     } else if (load_status != errSecItemNotFound) {
       [self reportIdentityStorageStatus:load_status];
       // Locked/unavailable Keychain is not the same as a missing identity.
-      [self handleSignalState:CrossDeskSignalStateCredentialUnavailable
+      [self handleSignalState:OdeskSignalStateCredentialUnavailable
                          role:PeerRole::Identity
                    generation:self->_identityGeneration.load()];
       return;
@@ -746,18 +746,18 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   });
 }
 
-- (void)setVideoAdaptationPolicy:(CrossDeskVideoAdaptationPolicy)policy {
+- (void)setVideoAdaptationPolicy:(OdeskVideoAdaptationPolicy)policy {
   dispatch_async(_rtcQueue, ^{
     switch (policy) {
-      case CrossDeskVideoAdaptationPolicyFrameRatePriority:
+      case OdeskVideoAdaptationPolicyFrameRatePriority:
         self->_state->video_adaptation_policy =
             MiniRtcVideoDegradationPreference::MaintainFrameRate;
         break;
-      case CrossDeskVideoAdaptationPolicyBalanced:
+      case OdeskVideoAdaptationPolicyBalanced:
         self->_state->video_adaptation_policy =
             MiniRtcVideoDegradationPreference::Balanced;
         break;
-      case CrossDeskVideoAdaptationPolicyQualityPriority:
+      case OdeskVideoAdaptationPolicyQualityPriority:
       default:
         self->_state->video_adaptation_policy =
             MiniRtcVideoDegradationPreference::MaintainResolution;
@@ -800,7 +800,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
                           frameRate:(NSInteger)frameRate
                          preference:(NSInteger)preference
                           requestID:(uint32_t)requestID {
-  if (quality < 0 || quality > 2 || !crossdesk::IsVideoFrameRate(frameRate) ||
+  if (quality < 0 || quality > 2 || !odesk::IsVideoFrameRate(frameRate) ||
       preference < 0 || preference > 2) return;
   const uint64_t generation = _activeControllerGeneration.load();
   dispatch_async(_rtcQueue, ^{
@@ -823,7 +823,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
                        width:(NSInteger)width
                       height:(NSInteger)height
                    requestID:(uint32_t)requestID {
-  if (displayID < 0 || displayID >= crossdesk::kMaxResolutionDisplays ||
+  if (displayID < 0 || displayID >= odesk::kMaxResolutionDisplays ||
       width <= 0 || width > 32768 || height <= 0 || height > 32768 || !requestID) return;
   NSString *key = [displayKey copy];
   const uint64_t generation = _activeControllerGeneration.load();
@@ -847,7 +847,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   });
 }
 
-- (void)notifyVideoSettings:(crossdesk::VideoSettings)settings
+- (void)notifyVideoSettings:(odesk::VideoSettings)settings
                 generation:(uint64_t)generation {
   DispatchMain(^{
     if (![self isControllerGenerationActive:generation]) return;
@@ -912,10 +912,10 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
               expectedKey:(NSString *)expectedKey
                     saved:(BOOL)saved
        displayResolutions:(NSData *)displayResolutions {
-  std::vector<crossdesk::DisplayResolutionPreference> preferences;
+  std::vector<odesk::DisplayResolutionPreference> preferences;
   if (displayResolutions.length > 0 && displayResolutions.length <= 65536) {
     const auto *bytes = static_cast<const char *>(displayResolutions.bytes);
-    crossdesk::ParseDisplayResolutionPreferences(
+    odesk::ParseDisplayResolutionPreferences(
         std::string(bytes, displayResolutions.length), preferences);
   }
   NSString *cleanID = [remoteID
@@ -989,7 +989,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 - (void)requestKeyFrame {
   dispatch_async(_rtcQueue, ^{
     if (self->_state->controller_peer) {
-      const std::string stream = crossdesk::MakeDisplayStreamId(
+      const std::string stream = odesk::MakeDisplayStreamId(
           static_cast<size_t>(self->_selectedDisplay.load()));
       MiniRtcRequestVideoKeyFrame(self->_state->controller_peer, stream.c_str());
     }
@@ -1001,7 +1001,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   const auto generation = _activeControllerGeneration.load();
   dispatch_async(_rtcQueue, ^{
     if (![self isControllerGenerationActive:generation]) return;
-    const auto input = static_cast<crossdesk::mobile_controller::GameControl>(control);
+    const auto input = static_cast<odesk::mobile_controller::GameControl>(control);
     self->_state->game_pointer.x = pointerX;
     self->_state->game_pointer.y = pointerY;
     self->_state->GameEvent(input, x, y, static_cast<int>(binding));
@@ -1013,7 +1013,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   frame.type = ControlType::touch_frame;
   frame.touch_display = static_cast<int>(display);
   for (NSArray<NSNumber *> *point in contacts) {
-    frame.contacts.push_back({point[0].intValue, static_cast<crossdesk::TouchPhase>(point[1].intValue),
+    frame.contacts.push_back({point[0].intValue, static_cast<odesk::TouchPhase>(point[1].intValue),
                               point[2].floatValue, point[3].floatValue});
   }
   [self sendMessage:frame.to_json() reliable:YES stream:kMouseStream];
@@ -1021,13 +1021,13 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 
 - (void)sendPointerAtX:(float)x
                      y:(float)y
-                action:(CrossDeskPointerAction)action {
+                action:(OdeskPointerAction)action {
   const std::string message = MouseJSON(x, y, 0, static_cast<int>(action));
   // Keep movement, button transitions, and scrolling ordered on the reliable
   // mouse stream.
 #if DEBUG
-  if (action != CrossDeskPointerActionMove) {
-    NSLog(@"CrossDesk pointer action=%ld normalized=(%.5f, %.5f)",
+  if (action != OdeskPointerActionMove) {
+    NSLog(@"Odesk pointer action=%ld normalized=(%.5f, %.5f)",
           static_cast<long>(action), x, y);
   }
 #endif
@@ -1111,7 +1111,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 
 - (void)sendCommittedText:(NSString *)text {
   NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
-  if (!utf8.length || utf8.length > crossdesk::kMaxTextInputBytes ||
+  if (!utf8.length || utf8.length > odesk::kMaxTextInputBytes ||
       std::memchr(utf8.bytes, '\0', utf8.length)) return;
   RemoteAction action{};
   action.type = ControlType::text_input;
@@ -1219,7 +1219,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       }
       const bool last = offset + bytes_read >= total_size;
       const std::string* file_name_pointer = first ? &file_name : nullptr;
-      std::vector<char> chunk = crossdesk::EncodeFileChunk(
+      std::vector<char> chunk = odesk::EncodeFileChunk(
           file_id, offset, total_size, payload.data(),
           static_cast<uint32_t>(bytes_read), file_name_pointer, first, last);
       if (chunk.empty()) {
@@ -1251,9 +1251,9 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     if (![self isControllerGenerationActive:generation]) return;
     RemoteAction action{};
     action.type = ControlType::privacy_command;
-    action.pc = {lock ? crossdesk::PrivacyCommandFlag::lock
-                        : enable ? crossdesk::PrivacyCommandFlag::enable
-                        : crossdesk::PrivacyCommandFlag::disable,
+    action.pc = {lock ? odesk::PrivacyCommandFlag::lock
+                        : enable ? odesk::PrivacyCommandFlag::enable
+                        : odesk::PrivacyCommandFlag::disable,
                  static_cast<bool>(blockLocalInput)};
     const auto message = action.to_json();
     const BOOL success = self->_state->controller_peer &&
@@ -1315,7 +1315,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   const BOOL has_error = status != errSecSuccess;
   if (has_error) {
     // Log only the OSStatus, never an account, credential or Keychain payload.
-    NSLog(@"CrossDesk identity Keychain operation failed (%d)", (int)status);
+    NSLog(@"Odesk identity Keychain operation failed (%d)", (int)status);
   }
   DispatchMain(^{
     id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
@@ -1336,7 +1336,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       [cache stringByAppendingPathComponent:@"CrossDeskMobile/AnnouncementCatalog"].fileSystemRepresentation);
   if (!_state->identity_peer || MiniRtcInit(_state->identity_peer) != 0) {
     [self destroyIdentityPeer];
-    [self handleSignalState:CrossDeskSignalStateFailed
+    [self handleSignalState:OdeskSignalStateFailed
                        role:PeerRole::Identity
                  generation:_identityGeneration.load()];
   }
@@ -1358,7 +1358,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   _state->controller_peer = MiniRtcCreatePeer(&params);
   if (!_state->controller_peer) {
     _activeControllerGeneration.store(0);
-    [self handleConnectionState:CrossDeskConnectionStateFailed
+    [self handleConnectionState:OdeskConnectionStateFailed
                         remoteID:_state->pending_remote_id
                       generation:generation];
     return;
@@ -1386,7 +1386,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       const uint64_t attempt = generation;
       __weak CrossDeskRTCBridge *bridge = owner;
       dispatch_async(queue, ^{
-        [bridge handleConnectionState:static_cast<CrossDeskConnectionState>(status)
+        [bridge handleConnectionState:static_cast<OdeskConnectionState>(status)
                              remoteID:remote
                            generation:attempt
                                detail:info];
@@ -1401,7 +1401,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   }
   if (MiniRtcInit(_state->controller_peer) != 0) {
     [self destroyControllerPeer];
-    [self handleConnectionState:CrossDeskConnectionStateFailed
+    [self handleConnectionState:OdeskConnectionStateFailed
                         remoteID:_state->pending_remote_id
                       generation:generation];
     return;
@@ -1426,7 +1426,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 }
 
 - (void)destroyControllerPeer {
-  _state->GameEvent(crossdesk::mobile_controller::GameControl::reset);
+  _state->GameEvent(odesk::mobile_controller::GameControl::reset);
   _state->game_pointer = {};
   _activeControllerGeneration.store(0);
   if (_state->controller_peer) {
@@ -1452,7 +1452,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   [self resetVideoDelivery];
 }
 
-- (void)handleSignalState:(CrossDeskSignalState)state
+- (void)handleSignalState:(OdeskSignalState)state
                      role:(PeerRole)role
                generation:(uint64_t)generation {
   // Only the long-lived identity peer drives presence and the home indicator.
@@ -1466,7 +1466,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
         signal_generation != self->_signalGeneration.load()) return;
     self->_state->presence_requests.clear();
     if (role == PeerRole::Identity) {
-      self->_state->identity_ready = state == CrossDeskSignalStateConnected;
+      self->_state->identity_ready = state == OdeskSignalStateConnected;
       if (self->_state->identity_ready && self->_state->identity_peer) {
         // The server records client_info on the persistent identity peer,
         // before any remote session starts and again after reconnecting.
@@ -1476,7 +1476,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
         MiniRtcSendSignalMessage(self->_state->identity_peer, client_info,
                           sizeof(client_info) - 1);
       }
-      if (state == CrossDeskSignalStateFailed &&
+      if (state == OdeskSignalStateFailed &&
           !self->_state->identity_with_password.empty() &&
           !self->_state->identity_recovery_attempted) {
         // The saved credential can become invalid after a server-side reset or
@@ -1490,7 +1490,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
         [self reportIdentityStorageStatus:status];
         if (status != errSecSuccess) {
           [self destroyIdentityPeer];
-          [self handleSignalState:CrossDeskSignalStateCredentialUnavailable
+          [self handleSignalState:OdeskSignalStateCredentialUnavailable
                              role:PeerRole::Identity
                        generation:self->_identityGeneration.load()];
           return;
@@ -1662,20 +1662,20 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   });
 }
 
-- (void)handleConnectionState:(CrossDeskConnectionState)state
+- (void)handleConnectionState:(OdeskConnectionState)state
                       remoteID:(const std::string &)remoteID
                     generation:(uint64_t)generation {
   [self handleConnectionState:state remoteID:remoteID generation:generation detail:@""];
 }
-- (void)handleConnectionState:(CrossDeskConnectionState)state
+- (void)handleConnectionState:(OdeskConnectionState)state
                      remoteID:(const std::string &)remoteID
                    generation:(uint64_t)generation
                        detail:(NSString *)detail {
   if (![self isControllerGenerationCurrent:generation]) return;
-  if (state != CrossDeskConnectionStateFailed &&
+  if (state != OdeskConnectionStateFailed &&
       ![self isControllerGenerationActive:generation]) return;
   const std::string remote_copy = remoteID;
-  if (state == CrossDeskConnectionStateConnected) {
+  if (state == OdeskConnectionStateConnected) {
     dispatch_async(_rtcQueue, ^{
       if (![self isControllerGenerationActive:generation] ||
           !self->_state->controller_peer) {
@@ -1688,7 +1688,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       RemoteAction action{};
       action.type = ControlType::host_infomation;
       action.preferred_display_resolutions = self->_state->preferred_display_resolutions;
-      action.i.platform = crossdesk::HostPlatform::IOS;
+      action.i.platform = odesk::HostPlatform::IOS;
       action.i.supports_privacy_screen = true;
       action.i.supports_video_codec_status = true;
       CopyCString(action.i.host_name, sizeof(action.i.host_name),
@@ -1707,14 +1707,14 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       const std::string host_info = DeviceTrustIdentity::Advertise(action.to_json());
       MiniRtcSendReliableDataFrame(self->_state->controller_peer, host_info.data(),
                             host_info.size(), kControlStream);
-      const std::string stream = crossdesk::MakeDisplayStreamId(
+      const std::string stream = odesk::MakeDisplayStreamId(
           static_cast<size_t>(self->_selectedDisplay.load()));
       MiniRtcRequestVideoKeyFrame(self->_state->controller_peer, stream.c_str());
     });
   }
   DispatchMain(^{
     if (![self isControllerGenerationCurrent:generation]) return;
-    if (state != CrossDeskConnectionStateFailed &&
+    if (state != OdeskConnectionStateFailed &&
         ![self isControllerGenerationActive:generation]) {
       return;
     }
@@ -1748,7 +1748,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   if (!frame || frame->width == 0 || frame->height == 0) return;
   if (sourceID && sourceIDSize > 0) {
     const std::string source(sourceID, sourceIDSize);
-    const std::string expected = crossdesk::MakeDisplayStreamId(
+    const std::string expected = odesk::MakeDisplayStreamId(
         static_cast<size_t>(_selectedDisplay.load()));
     if (source != expected) return;
   }
@@ -1863,7 +1863,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
                                     ? static_cast<double>(luma_total) /
                                           static_cast<double>(luma_samples)
                                     : 0.0;
-    NSLog(@"CrossDesk first-frame luma min=%u max=%u average=%.1f",
+    NSLog(@"Odesk first-frame luma min=%u max=%u average=%.1f",
           minimum_luma, maximum_luma, average_luma);
   }
 
@@ -1922,7 +1922,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     if (!latest_buffer) return;
     const uint64_t frame_count = ++self->_receivedVideoFrames;
     if (frame_count == 1 || frame_count % 300 == 0) {
-      NSLog(@"CrossDesk delivered latest frame %llu (%ld x %ld)",
+      NSLog(@"Odesk delivered latest frame %llu (%ld x %ld)",
             static_cast<unsigned long long>(frame_count), (long)latest_width,
             (long)latest_height);
     }
@@ -1980,7 +1980,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
         if (![self isControllerGenerationActive:generation] || !self->_state->controller_peer ||
             !self->_state->trust) return;
         auto proof = self->_state->trust->ChallengeResponse(challenge,
-            self->_state->identity_base, "CrossDesk iOS");
+            self->_state->identity_base, "Odesk iOS");
         if (proof && !proof->empty())
           MiniRtcSendReliableDataFrame(self->_state->controller_peer, proof->data(), proof->size(), kControlStream);
       });
@@ -2048,12 +2048,12 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       self->_state->game_pointer.relative = supports_relative_mouse;
     });
     NSString *platform = [NSString stringWithUTF8String:
-        crossdesk::HostPlatformName(action.i.platform)];
+        odesk::HostPlatformName(action.i.platform)];
     NSString *host_name = [[NSString alloc]
         initWithBytes:action.i.host_name
                length:action.i.host_name_size
              encoding:NSUTF8StringEncoding];
-    NSString *app_version = crossdesk::IsValidAppVersion(action.i.app_version)
+    NSString *app_version = odesk::IsValidAppVersion(action.i.app_version)
         ? [NSString stringWithUTF8String:action.i.app_version] : nil;
     NSMutableArray<NSString *> *display_names =
         [NSMutableArray arrayWithCapacity:action.i.display_num];
@@ -2073,7 +2073,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       [display_sizes addObject:[NSValue valueWithCGSize:CGSizeMake(width,
                                                                   height)]];
     }
-    crossdesk::FreeRemoteAction(action);
+    odesk::FreeRemoteAction(action);
     DispatchMain(^{
       if (![self isControllerGenerationActive:generation]) return;
       id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
@@ -2153,7 +2153,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 
   if (source == kFileFeedbackStream) {
     FileTransferAck ack{};
-    if (!crossdesk::DecodeFileTransferAck(data, size, &ack)) return;
+    if (!odesk::DecodeFileTransferAck(data, size, &ack)) return;
 
     NSString *name = nil;
     double progress = 0;
@@ -2188,9 +2188,9 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   }
 
   if (source != kFileStream) return;
-  crossdesk::FileChunkView chunk;
-  if (!crossdesk::DecodeFileChunk(data, size, &chunk)) return;
-  const crossdesk::FileChunkHeader& header = chunk.header;
+  odesk::FileChunkView chunk;
+  if (!odesk::DecodeFileChunk(data, size, &chunk)) return;
+  const odesk::FileChunkHeader& header = chunk.header;
 
   NSURL *completed_url = nil;
   NSString *progress_name = nil;
@@ -2290,7 +2290,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   dispatch_async(_rtcQueue, ^{
     if ([self isControllerGenerationActive:generation] && self->_state->controller_peer) {
       const auto encoded_ack =
-          crossdesk::EncodeFileTransferAck(ack);
+          odesk::EncodeFileTransferAck(ack);
       MiniRtcSendReliableDataFrame(self->_state->controller_peer,
                             encoded_ack.data(), encoded_ack.size(),
                             kFileFeedbackStream);
@@ -2322,18 +2322,18 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   if (!stats) return;
   const auto traffic = [](const MiniRtcInboundStats &inbound,
                           const MiniRtcOutboundStats &outbound) {
-    return CrossDeskTrafficStats{inbound.bitrate, outbound.bitrate,
+    return OdeskTrafficStats{inbound.bitrate, outbound.bitrate,
                                  inbound.loss_rate};
   };
-  const CrossDeskNetworkStats snapshot{
+  const OdeskNetworkStats snapshot{
       traffic(stats->video_inbound_stats, stats->video_outbound_stats),
       traffic(stats->audio_inbound_stats, stats->audio_outbound_stats),
       traffic(stats->data_inbound_stats, stats->data_outbound_stats),
       traffic(stats->total_inbound_stats, stats->total_outbound_stats),
       stats->rtt_ms, static_cast<BOOL>(stats->srtp_active),
-      mode == MiniRtcTraversalMode::MiniRtcTraversalP2P ? CrossDeskTraversalModeDirect
-      : mode == MiniRtcTraversalMode::MiniRtcTraversalRelay ? CrossDeskTraversalModeRelay
-                                    : CrossDeskTraversalModeUnknown};
+      mode == MiniRtcTraversalMode::MiniRtcTraversalP2P ? OdeskTraversalModeDirect
+      : mode == MiniRtcTraversalMode::MiniRtcTraversalRelay ? OdeskTraversalModeRelay
+                                    : OdeskTraversalModeUnknown};
   NSString *decoder = [[NSString alloc]
       initWithBytes:stats->video_decoder
              length:strnlen(stats->video_decoder, sizeof(stats->video_decoder))

@@ -35,7 +35,7 @@
 #include "service_host.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 #if defined(_WIN32)
@@ -75,7 +75,7 @@ void PeerEventHandler::SendClientInfo(MiniRtcPeerPtr* peer,
   }
 
   const nlohmann::json message = {{"type", "client_info"},
-                                  {"version", CROSSDESK_VERSION},
+                                  {"version", ODESK_VERSION},
                                   {"platform", HostPlatformName(kClientPlatform)}};
   const std::string payload = message.dump();
   if (PeerSendSignalMessage(peer, payload.data(), payload.size()) != 0) {
@@ -249,7 +249,7 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
         binding.device_id = client_id;
         binding.device_name = GetHostName();
         binding.platform = HostPlatformName(kClientPlatform);
-        binding.app_version = CROSSDESK_VERSION;
+        binding.app_version = ODESK_VERSION;
         odesk::ReportDeviceBinding(std::move(binding));
       }
       std::lock_guard<std::mutex> lock(runtime->password_change_mutex_);
@@ -664,7 +664,7 @@ void PeerEventHandler::OnNetStatusReport(
 std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
     const std::vector<DisplayResolutionPreference>& preferences) {
   auto action = MakeHostInformation(GetHostName(), devices_.host_display_list(),
-      UserSessionFeaturesAvailable(), CROSSDESK_VERSION, kClientPlatform);
+      UserSessionFeaturesAvailable(), ODESK_VERSION, kClientPlatform);
   action.display_resolutions = QueryHostDisplayResolutions();
   action.preferred_display_resolutions = preferences;
   action.i.supports_video_settings = true;
@@ -700,4 +700,4 @@ void GuiRuntime::AnnounceHostCapabilities(const std::string& id) {
   if (ret != 0) LOG_WARN("Host information send failed, ret={}", ret);
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

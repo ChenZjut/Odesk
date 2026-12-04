@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk::harmony::desktop {
+namespace odesk::harmony::desktop {
 struct DesktopDisplay {
   int id;
   std::string name;

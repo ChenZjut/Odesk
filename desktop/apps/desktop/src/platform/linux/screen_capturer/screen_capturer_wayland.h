@@ -25,7 +25,7 @@ struct pw_thread_loop;
 
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class LinuxCursorThemeMatcher;
 
@@ -127,6 +127,6 @@ class ScreenCapturerWayland : public ScreenCapturer {
   std::vector<uint8_t> nv12_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

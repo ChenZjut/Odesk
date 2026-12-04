@@ -13,7 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 using json = nlohmann::json;
@@ -749,4 +749,4 @@ void FreeRemoteAction(RemoteAction& action) {
   ResetHostInfo(action.i);
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

@@ -21,7 +21,7 @@
 #include "rd_log.h"
 #include "../screen_capturer/display_presence.h"
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 
@@ -130,11 +130,11 @@ bool WaitUntil(DWORD timeout_ms, Predicate predicate) {
   }
 }
 
-// The uninstaller removes the driver only when CrossDesk installed it, so a
+// The uninstaller removes the driver only when Odesk installed it, so a
 // driver the user set up for other software is left alone. The helper runs as
 // SYSTEM and the in-process path is elevated, so HKLM is writable here; a
 // failure only costs a stale device node after uninstall.
-void MarkUsbmmiddDriverInstalledByCrossDesk() {
+void MarkUsbmmiddDriverInstalledByOdesk() {
   HKEY key = nullptr;
   const LONG open = RegCreateKeyExW(HKEY_LOCAL_MACHINE, kUsbmmiddInstallMarkerKey,
                                     0, nullptr, 0, KEY_SET_VALUE, nullptr, &key,
@@ -545,7 +545,7 @@ bool InstallUsbmmiddDriver(const UsbmmiddPackage& package, std::string* error) {
     SetError(error, "usbmmidd_driver_not_present_after_install");
     return false;
   }
-  MarkUsbmmiddDriverInstalledByCrossDesk();
+  MarkUsbmmiddDriverInstalledByOdesk();
   return true;
 }
 
@@ -669,4 +669,4 @@ bool ReleaseUsbmmiddDisplays(int count, std::string* error) {
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

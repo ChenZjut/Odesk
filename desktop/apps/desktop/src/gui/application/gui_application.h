@@ -22,7 +22,7 @@
 #include "runtime/cursor_state_provider.h"
 #include "runtime/gui_runtime.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class UpdateChecker;
 namespace updater { class Controller; }
@@ -141,7 +141,7 @@ private:
   bool SaveSettingsFromUi(bool gallery_window = false);
   bool PersistSettingsFromUi(bool gallery_window);
   void ApplySettingsFromConfig(bool reconnect);
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && ODESK_PORTABLE
   void CheckPortableWindowsService();
   void StartPortableWindowsServiceInstall();
   void JoinPortableWindowsServiceInstallThread();
@@ -168,7 +168,7 @@ private:
 
   std::unique_ptr<SlintUi> ui_;
   std::unique_ptr<UpdateChecker> update_checker_;
-#if CROSSDESK_HAS_UPDATER
+#if ODESK_HAS_UPDATER
   std::unique_ptr<updater::Controller> updater_;
 #endif
   CursorStateProvider cursor_state_provider_;
@@ -186,6 +186,6 @@ private:
 #endif
 };
 
-} // namespace crossdesk
+} // namespace odesk
 
 #endif

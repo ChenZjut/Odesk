@@ -4,8 +4,8 @@
  * Copyright (c) 2025 by DI JUNKUN, All Rights Reserved.
  */
 
-#ifndef CROSSDESK_SPEAKER_CAPTURER_LINUX_H_
-#define CROSSDESK_SPEAKER_CAPTURER_LINUX_H_
+#ifndef ODESK_SPEAKER_CAPTURER_LINUX_H_
+#define ODESK_SPEAKER_CAPTURER_LINUX_H_
 
 #include <pulse/pulseaudio.h>
 
@@ -19,7 +19,7 @@
 
 #include "speaker_capturer.h"
 
-namespace crossdesk {
+namespace odesk {
 class SpeakerCapturerLinux : public SpeakerCapturer {
  public:
   SpeakerCapturerLinux() = default;
@@ -58,5 +58,5 @@ class SpeakerCapturerLinux : public SpeakerCapturer {
   pa_stream* stream_ = nullptr;
   std::vector<uint8_t> frame_cache_;
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

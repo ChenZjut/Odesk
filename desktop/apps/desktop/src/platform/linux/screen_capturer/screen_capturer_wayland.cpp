@@ -2,7 +2,7 @@
 
 #include "screen_capturer_wayland_build.h"
 
-#if !CROSSDESK_WAYLAND_BUILD_ENABLED
+#if !ODESK_WAYLAND_BUILD_ENABLED
 #error \
     "Wayland capturer requires USE_WAYLAND=true and Wayland development headers"
 #endif
@@ -18,7 +18,7 @@
 #include "shared_cursor_state.h"
 #include "wayland_portal_shared.h"
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 
@@ -260,4 +260,4 @@ void ScreenCapturerWayland::Run() {
   CleanupDbus();
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

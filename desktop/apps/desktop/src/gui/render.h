@@ -9,7 +9,7 @@
 
 #include <memory>
 
-namespace crossdesk {
+namespace odesk {
 
 class GuiApplication;
 
@@ -32,6 +32,6 @@ private:
   std::unique_ptr<GuiApplication> application_;
 };
 
-} // namespace crossdesk
+} // namespace odesk
 
 #endif

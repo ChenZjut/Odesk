@@ -20,21 +20,21 @@
 #include "rd_log.h"
 
 // Input belongs to the Slint surface and the native window frame.
-@interface CrossDeskDecorationView : NSView
+@interface OdeskDecorationView : NSView
 @end
 
-@implementation CrossDeskDecorationView
+@implementation OdeskDecorationView
 - (NSView*)hitTest:(NSPoint)point {
   return nil;
 }
 @end
 
-@interface CrossDeskMetalVideoView : CrossDeskDecorationView
+@interface OdeskMetalVideoView : OdeskDecorationView
 @property(nonatomic, readonly) CAMetalLayer* surface;
 - (NSSize)updateViewport;
 @end
 
-@interface CrossDeskStreamTitleView : CrossDeskDecorationView
+@interface OdeskStreamTitleView : OdeskDecorationView
 @property(nonatomic, copy) BOOL (^windowLayoutHandler)(NSWindow* window);
 @property(nonatomic, copy) void (^surfaceInvalidationHandler)(void);
 @property(nonatomic, copy) void (^resizeVideoHandler)(NSWindow*);
@@ -42,7 +42,7 @@
 - (instancetype)initWithWindow:(NSWindow*)window;
 @end
 
-@implementation CrossDeskMetalVideoView
+@implementation OdeskMetalVideoView
 
 - (instancetype)initWithFrame:(NSRect)frame {
   self = [super initWithFrame:frame];
@@ -65,7 +65,7 @@
 - (NSSize)updateViewport {
   const NSSize content = self.window.contentView.bounds.size;
   bool transitioning = false;
-  const CGFloat inset = crossdesk::StreamWindowVideoTransitionInset(
+  const CGFloat inset = odesk::StreamWindowVideoTransitionInset(
       (__bridge void*)self, content.width, content.height, &transitioning);
   NSRect viewport = self.bounds;
   viewport.size.height = std::max<CGFloat>(1, NSHeight(viewport) - inset);
@@ -85,14 +85,14 @@
 
 @end
 
-@implementation CrossDeskStreamTitleView {
+@implementation OdeskStreamTitleView {
   NSTextField* _titleLabel;
   NSView* _titlebarBackground;
   __weak NSWindow* _streamWindow;
 }
 
 - (instancetype)initWithWindow:(NSWindow*)window {
-  NSString* title = window.title.length > 0 ? window.title : @"CrossDesk";
+  NSString* title = window.title.length > 0 ? window.title : @"Odesk";
   NSFont* font = [NSFont boldSystemFontOfSize:13.0];
   const CGFloat text_width =
       ceil([title sizeWithAttributes:@{NSFontAttributeName : font}].width);
@@ -108,7 +108,7 @@
     // backing behind the floating controls while it composites two Space sizes.
     NSView* content = window.contentView;
     NSView* frame = content.superview;
-    _titlebarBackground = [[CrossDeskDecorationView alloc] initWithFrame:NSZeroRect];
+    _titlebarBackground = [[OdeskDecorationView alloc] initWithFrame:NSZeroRect];
     _titlebarBackground.wantsLayer = YES;
     _titlebarBackground.layer.backgroundColor = NSColor.whiteColor.CGColor;
     _titlebarBackground.translatesAutoresizingMaskIntoConstraints = NO;
@@ -175,7 +175,7 @@
   if (self.resizeVideoHandler) self.resizeVideoHandler(notification.object);
   // The compositor scales the existing image during the Space animation.
   // The titlebar and cached frame only need refreshing at its final size.
-  if (crossdesk::IsStreamWindowFullscreenTransitioning(
+  if (odesk::IsStreamWindowFullscreenTransitioning(
           (__bridge void*)_streamWindow.contentView)) return;
   [self invalidateVideoSurface];
   self.windowLayoutPending = YES;
@@ -252,7 +252,7 @@
 
 @end
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 constexpr size_t kFrameSlotCount = 3;
@@ -564,7 +564,7 @@ struct MacMetalVideoRenderer::Impl {
   std::shared_ptr<SharedFrameState> frames =
       std::make_shared<SharedFrameState>();
   NSView* slint_view = nil;
-  CrossDeskMetalVideoView* video_view = nil;
+  OdeskMetalVideoView* video_view = nil;
   NSLayoutConstraint* video_top = nil;
   NSTitlebarAccessoryViewController* title_accessory_controller = nil;
   CAMetalLayer* metal_layer = nil;
@@ -694,7 +694,7 @@ struct MacMetalVideoRenderer::Impl {
       drawable_request.reset();
       drawable_ready = {};
       NSWindow* window = slint_view.window;
-      ((CrossDeskStreamTitleView*)title_accessory_controller.view).resizeVideoHandler = nil;
+      ((OdeskStreamTitleView*)title_accessory_controller.view).resizeVideoHandler = nil;
       if (video_view != nil) {
         [video_view removeFromSuperview];
       }
@@ -1114,7 +1114,7 @@ bool MacMetalVideoRenderer::Attach(void* opaque_slint_view,
     impl_->slint_view.layer.backgroundColor = NSColor.clearColor.CGColor;
 
     impl_->video_view =
-        [[CrossDeskMetalVideoView alloc] initWithFrame:requested_view.frame];
+        [[OdeskMetalVideoView alloc] initWithFrame:requested_view.frame];
     impl_->video_view.translatesAutoresizingMaskIntoConstraints = NO;
     impl_->metal_layer = impl_->video_view.surface;
     impl_->metal_layer.device = impl_->device;
@@ -1146,8 +1146,8 @@ bool MacMetalVideoRenderer::Attach(void* opaque_slint_view,
         [[NSTitlebarAccessoryViewController alloc] init];
     impl_->title_accessory_controller.layoutAttribute =
         NSLayoutAttributeLeading;
-    CrossDeskStreamTitleView* title_view =
-        [[CrossDeskStreamTitleView alloc] initWithWindow:window];
+    OdeskStreamTitleView* title_view =
+        [[OdeskStreamTitleView alloc] initWithWindow:window];
     const auto surface_dirty_flag = impl_->native_surface_needs_redraw;
     title_view.surfaceInvalidationHandler = ^{
       surface_dirty_flag->store(true, std::memory_order_release);
@@ -1513,4 +1513,4 @@ bool MacMetalVideoRenderer::CopyLatestNv12(
          0;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

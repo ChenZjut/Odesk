@@ -1,15 +1,15 @@
 plugins { id 'com.android.application' }
 
 android {
-    namespace = 'cn.crossdesk.mobile'
+    namespace = 'cn.odesk.mobile'
     compileSdk = 36
     ndkVersion = '28.2.13676358'
     defaultConfig {
-        applicationId = 'cn.crossdesk.mobile'
+        applicationId = 'cn.odesk.mobile'
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty('crossdeskVersionCode').get().toInteger()
-        versionName = providers.gradleProperty('crossdeskVersionName').get()
+        versionCode = providers.gradleProperty('odeskVersionCode').get().toInteger()
+        versionName = providers.gradleProperty('odeskVersionName').get()
         ndk { abiFilters 'arm64-v8a' }
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }

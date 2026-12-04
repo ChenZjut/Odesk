@@ -12,7 +12,7 @@
 #include "../mac_injected_event.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 
 static OnKeyAction g_on_key_action = nullptr;
 static void* g_user_ptr = nullptr;
@@ -111,7 +111,7 @@ CGEventRef eventCallback(CGEventTapProxy proxy, CGEventType type,
                          CGEventRef event, void* userInfo) {
   (void)proxy;
   if (CGEventGetIntegerValueField(event, kCGEventSourceUserData) ==
-      kCrossDeskInjectedEvent) {
+      kOdeskInjectedEvent) {
     return event;
   }
   if (!g_on_key_action) {
@@ -376,7 +376,7 @@ int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
     }
     CGEventSetFlags(event, flags);
     CGEventSetIntegerValueField(event, kCGEventSourceUserData,
-                               kCrossDeskInjectedEvent);
+                               kOdeskInjectedEvent);
     CGEventPost(kCGHIDEventTap, event);
     CFRelease(event);
 
@@ -390,7 +390,7 @@ int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
         return -1;
       }
       CGEventSetIntegerValueField(fn_release_event, kCGEventSourceUserData,
-                                 kCrossDeskInjectedEvent);
+                                 kOdeskInjectedEvent);
       CGEventPost(kCGHIDEventTap, fn_release_event);
       CFRelease(fn_release_event);
     }
@@ -433,7 +433,7 @@ int PlatformKeyboardCapturer::SendTextCommand(const std::string& text) {
       CGEventSetFlags(event, 0);
       CGEventKeyboardSetUnicodeString(event, count, characters.data() + index);
       CGEventSetIntegerValueField(event, kCGEventSourceUserData,
-                                 kCrossDeskInjectedEvent);
+                                 kOdeskInjectedEvent);
       CGEventPost(kCGHIDEventTap, event);
       CFRelease(event);
     }
@@ -442,4 +442,4 @@ int PlatformKeyboardCapturer::SendTextCommand(const std::string& text) {
   return 0;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

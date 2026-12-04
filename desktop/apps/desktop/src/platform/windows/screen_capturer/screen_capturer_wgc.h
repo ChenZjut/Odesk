@@ -13,12 +13,12 @@
 #include "wgc_plugin_api.h"
 #include "wgc_session_impl.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class ScreenCapturerWgc : public ScreenCapturer,
                           public WgcSession::wgc_session_observer {
  public:
-  ScreenCapturerWgc(CrossDeskWgcReadFrameRate read_rate = nullptr, const void* context = nullptr);
+  ScreenCapturerWgc(OdeskWgcReadFrameRate read_rate = nullptr, const void* context = nullptr);
   ~ScreenCapturerWgc();
 
  public:
@@ -69,7 +69,7 @@ class ScreenCapturerWgc : public ScreenCapturer,
   std::atomic_bool inited_{false};
 
   int fps_ = 60;
-  CrossDeskWgcReadFrameRate read_rate_;
+  OdeskWgcReadFrameRate read_rate_;
   const void* rate_context_;
   std::thread sampling_thread_;
   winrt::handle frame_event_{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
@@ -85,5 +85,5 @@ class ScreenCapturerWgc : public ScreenCapturer,
 
   std::mutex frame_mutex_;
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

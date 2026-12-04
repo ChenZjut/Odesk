@@ -8,7 +8,7 @@
 #include "shared_identity.h"
 #include "platform/windows/winrt_apartment.h"
 
-namespace crossdesk {
+namespace odesk {
 
 int GuiApplication::RunUnattended(void* stop_event, void* heartbeat) {
   if (!stop_event || !IsLocalSystemProcess() ||
@@ -120,4 +120,4 @@ int GuiApplication::RunUnattended(void* stop_event, void* heartbeat) {
   SDL_Quit();
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace odesk

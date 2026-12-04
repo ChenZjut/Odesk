@@ -12,7 +12,7 @@
 #include "rd_log.h"
 #include "platform/windows/screen_capturer/dxgi_cursor_state.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 using Json = nlohmann::json;
 Json DeviceInfo(const TrustedDevices::Device& device) {
@@ -513,4 +513,4 @@ void GuiApplication::TickLocalHost() {
     }
   }
 }
-}  // namespace crossdesk
+}  // namespace odesk

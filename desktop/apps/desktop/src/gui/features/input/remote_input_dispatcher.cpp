@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace crossdesk {
+namespace odesk {
 
 RemoteInputDispatcher::RemoteInputDispatcher(Apply apply, Release release,
                                              Report report,
@@ -371,4 +371,4 @@ void RemoteInputDispatcher::Run() {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

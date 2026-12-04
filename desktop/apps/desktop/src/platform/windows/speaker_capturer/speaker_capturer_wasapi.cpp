@@ -7,7 +7,7 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
-namespace crossdesk {
+namespace odesk {
 
 // Each attempt owns its device. A failed/old session must never uninitialize
 // a device belonging to another capturer or reuse already released storage.
@@ -92,4 +92,4 @@ bool SpeakerCapturerWasapi::IsRunning() const {
 }
 int SpeakerCapturerWasapi::Pause() { return Stop(); }
 int SpeakerCapturerWasapi::Resume() { return Start(); }
-}  // namespace crossdesk
+}  // namespace odesk

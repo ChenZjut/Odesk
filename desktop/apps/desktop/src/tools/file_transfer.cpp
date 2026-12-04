@@ -6,7 +6,7 @@
 #include "platform/path_backend.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 
 FileReceiver::FileReceiver() : FileReceiver(GetDefaultDesktopPath()) {}
 
@@ -51,4 +51,4 @@ std::filesystem::path FileReceiver::GetDefaultDesktopPath() {
   return desktop_path;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

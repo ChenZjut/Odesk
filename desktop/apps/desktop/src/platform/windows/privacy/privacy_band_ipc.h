@@ -11,14 +11,14 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace odesk {
 
 constexpr uint32_t kPrivacyBandMagic = 0x43534231;
 constexpr uint32_t kPrivacyBandVersion = 5;
 constexpr UINT kPrivacyTextChanged = WM_APP + 72;
 constexpr DWORD kPrivacyWindowBand = 18;  // ZBID_ABOVELOCK_UX, current desktop.
 constexpr size_t kPrivacyMaxMonitors = 64;
-constexpr wchar_t kPrivacyBandBootstrap[] = L"CROSSDESK_PRIVACY_BAND_BOOTSTRAP";
+constexpr wchar_t kPrivacyBandBootstrap[] = L"ODESK_PRIVACY_BAND_BOOTSTRAP";
 constexpr wchar_t kPrivacyBandDll[] = L"odesk_privacy_window.dll";
 
 struct PrivacyBandWindow {
@@ -54,6 +54,6 @@ using CreatePrivacyWindowInBand = HWND(WINAPI*)(DWORD, ATOM, LPCWSTR, DWORD,
                                                 HINSTANCE, LPVOID, DWORD);
 using GetPrivacyWindowBand = BOOL(WINAPI*)(HWND, DWORD*);
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif  // _PRIVACY_BAND_IPC_H_

@@ -13,9 +13,9 @@
 #include <string>
 #include <string_view>
 
-namespace crossdesk::web_clipboard {
+namespace odesk::web_clipboard {
 
-// CrossDesk application protocol, carried as opaque data by the RTC transport.
+// Odesk application protocol, carried as opaque data by the RTC transport.
 inline constexpr uint32_t kVersion = 1;
 inline constexpr char kStream[] = "web-clipboard";
 inline constexpr size_t kMaxTextBytes = 128 * 1024;
@@ -120,6 +120,6 @@ class Assembler {
   uint32_t id_ = 0, total_ = 0;
 };
 
-}  // namespace crossdesk::web_clipboard
+}  // namespace odesk::web_clipboard
 
 #endif

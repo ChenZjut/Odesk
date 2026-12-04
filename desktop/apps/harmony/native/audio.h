@@ -13,7 +13,7 @@
 #include <mutex>
 #include <ohaudio/native_audiorenderer.h>
 
-namespace crossdesk::harmony {
+namespace odesk::harmony {
 class AudioPlayer {
  public:
   ~AudioPlayer() { Stop(); }

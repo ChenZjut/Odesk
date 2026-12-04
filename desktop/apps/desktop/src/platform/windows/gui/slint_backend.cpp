@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 struct HandleCloser {
@@ -126,4 +126,4 @@ SlintBackendSelection ConfigureWindowsSlintBackend(uint32_t probe_timeout_ms) {
   return {true, "winit-software", error};
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

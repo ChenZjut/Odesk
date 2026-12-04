@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-final class CrossDeskAppDelegate: NSObject, UIApplicationDelegate {
+final class OdeskAppDelegate: NSObject, UIApplicationDelegate {
     static var supportedOrientations: UIInterfaceOrientationMask =
         UIDevice.current.userInterfaceIdiom == .pad ? .all : .portrait
 
@@ -14,7 +14,7 @@ final class CrossDeskAppDelegate: NSObject, UIApplicationDelegate {
 
 @MainActor
 enum AppOrientation {
-    nonisolated static let autoLandscapeKey = "crossdesk.mobile.auto-landscape"
+    nonisolated static let autoLandscapeKey = "odesk.mobile.auto-landscape"
     private static var sessionOrientations: UIInterfaceOrientationMask?
 
     nonisolated static func beginSession(autoLandscape: Bool) {
@@ -45,14 +45,14 @@ enum AppOrientation {
     private static func apply(to orientations: UIInterfaceOrientationMask) {
         // iPad keeps every orientation available, including in resizable windows.
         guard UIDevice.current.userInterfaceIdiom != .pad else { return }
-        CrossDeskAppDelegate.supportedOrientations = orientations
+        OdeskAppDelegate.supportedOrientations = orientations
         guard UIApplication.shared.applicationState == .active else { return }
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             scene.windows.forEach {
                 $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
             }
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { error in
-                NSLog("CrossDesk orientation update failed: %@", error.localizedDescription)
+                NSLog("Odesk orientation update failed: %@", error.localizedDescription)
             }
         }
     }
@@ -60,7 +60,7 @@ enum AppOrientation {
 
 @main
 struct CrossDeskMobileApp: App {
-    @UIApplicationDelegateAdaptor(CrossDeskAppDelegate.self) private var appDelegate
+    @UIApplicationDelegateAdaptor(OdeskAppDelegate.self) private var appDelegate
     @StateObject private var session = RemoteSessionModel()
 
     var body: some Scene {

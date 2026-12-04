@@ -9,7 +9,7 @@
 
 #include <Windows.h>
 
-namespace crossdesk {
+namespace odesk {
 
 // A separate cursor plane can remain visible above a capture-excluded HWND.
 // Magnification's documented cursor API hides that plane across input queues;
@@ -65,6 +65,6 @@ struct PrivacyCursorReady {
   volatile LONG error;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif  // _PRIVACY_CURSOR_API_H_

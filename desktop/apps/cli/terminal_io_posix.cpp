@@ -11,7 +11,7 @@
 #include <termios.h>
 #include <unistd.h>
 
-namespace crossdesk::cli {
+namespace odesk::cli {
 std::atomic<int> interrupted{0};
 namespace {
 void Signal(int value) { interrupted.store(value, std::memory_order_relaxed); }
@@ -224,5 +224,5 @@ std::string Logs() {
     throw std::runtime_error("cannot create private log directory");
   return dir;
 }
-} // namespace crossdesk::cli
+} // namespace odesk::cli
 #endif

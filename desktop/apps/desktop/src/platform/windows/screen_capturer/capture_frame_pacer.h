@@ -13,7 +13,7 @@
 #include <chrono>
 #include <thread>
 
-namespace crossdesk {
+namespace odesk {
 
 // Sleep's system-tick rounding can turn a 33ms frame into a 47ms frame.
 // Request precise waits only on this capture thread, without changing the
@@ -60,6 +60,6 @@ class CaptureFramePacer {
   Clock::time_point deadline_{};
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

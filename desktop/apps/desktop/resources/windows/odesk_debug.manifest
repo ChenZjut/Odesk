@@ -6,7 +6,7 @@
       name="Odesk"
       type="win32" />
 
-  <description>CrossDesk Application</description>
+  <description>Odesk Application</description>
 
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>

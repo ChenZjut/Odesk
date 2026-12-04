@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace odesk {
 
 // Called for a visible foreign window whose full bounds intersect a cover.
 // Inspect it on every check: an OSD helper can grow into a content window.
@@ -37,6 +37,6 @@ inline bool IsNonObstructingPrivacyWindow(HWND window, const RECT& bounds) {
   return (styles & helper_styles) == helper_styles && width == 1 && height == 1;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif  // _PRIVACY_WINDOW_VISIBILITY_H_

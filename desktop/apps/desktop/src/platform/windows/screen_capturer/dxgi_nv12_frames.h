@@ -19,7 +19,7 @@
 #include "minirtc.h"
 #include "d3d11_capture_feedback.h"
 
-namespace crossdesk {
+namespace odesk {
 
 struct DxgiNv12Scaler;
 
@@ -88,5 +88,5 @@ class DxgiNv12Frames {
   bool disabled_ = false;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

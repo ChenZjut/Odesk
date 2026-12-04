@@ -12,14 +12,14 @@
 #include <stdexcept>
 #include <vector>
 
-#ifndef CROSSDESK_UPDATE_PUBLIC_KEY
-#define CROSSDESK_UPDATE_PUBLIC_KEY ""
+#ifndef ODESK_UPDATE_PUBLIC_KEY
+#define ODESK_UPDATE_PUBLIC_KEY ""
 #endif
-#ifndef CROSSDESK_VERSION
-#define CROSSDESK_VERSION "0.0.0"
+#ifndef ODESK_VERSION
+#define ODESK_VERSION "0.0.0"
 #endif
 
-namespace crossdesk::updater {
+namespace odesk::updater {
 namespace {
 constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
 constexpr const char* kDownloadOrigin = "https://downloads.crossdesk.cn";
@@ -50,23 +50,23 @@ std::vector<unsigned char> Unhex(const std::string& value, std::size_t size) {
 std::string ExpectedFilename(const std::string& platform, const std::string& version) {
   if (version.empty() || version.find_first_not_of("0123456789.-") != std::string::npos)
     throw std::runtime_error("Invalid release filename version");
-  if (platform == "windows-x64") return "crossdesk-win-x64-v" + version + ".exe";
+  if (platform == "windows-x64") return "odesk-win-x64-v" + version + ".exe";
   if (platform == "windows-x64-portable")
-    return "crossdesk-win-x64-portable-v" + version + ".zip";
+    return "odesk-win-x64-portable-v" + version + ".zip";
   if (platform == "macos-x64" || platform == "macos-arm64")
-    return "crossdesk-" + platform + "-v" + version + ".pkg";
+    return "odesk-" + platform + "-v" + version + ".pkg";
   for (const std::string arch : {"amd64", "arm64"}) {
     if (platform == "linux-" + arch)
-      return "crossdesk-linux-" + arch + "-v" + version + ".deb";
+      return "odesk-linux-" + arch + "-v" + version + ".deb";
     if (platform == "linux-" + arch + "-virtual-desktop-xfce")
-      return "crossdesk-virtual-desktop-xfce-linux-" + arch + "-v" + version + ".deb";
+      return "odesk-virtual-desktop-xfce-linux-" + arch + "-v" + version + ".deb";
   }
   throw std::runtime_error("Unsupported update platform");
 }
 }  // namespace
 
-std::string PublicKey() { return CROSSDESK_UPDATE_PUBLIC_KEY; }
-std::string BuildVersion() { return CROSSDESK_VERSION; }
+std::string PublicKey() { return ODESK_UPDATE_PUBLIC_KEY; }
+std::string BuildVersion() { return ODESK_VERSION; }
 std::string PathUtf8(const fs::path& path) { return path.u8string(); }
 
 Artifact VerifyEnvelope(const std::string& envelope, const std::string& public_key,
@@ -129,8 +129,8 @@ std::string PlatformKey(const fs::path& executable, bool portable) {
   std::ifstream marker(executable.parent_path() / "package-name");
   std::string package;
   if (!std::getline(marker, package)) return {};
-  if (package == "crossdesk-virtual-desktop-xfce") key += "-virtual-desktop-xfce";
-  else if (package != "crossdesk") return {};
+  if (package == "odesk-virtual-desktop-xfce") key += "-virtual-desktop-xfce";
+  else if (package != "odesk") return {};
   return key;
 #else
   (void)executable; (void)portable;
@@ -264,4 +264,4 @@ void ExecuteInstall(const InstallActions& actions) {
   actions.wait_for_exit();
   actions.install();
 }
-}  // namespace crossdesk::updater
+}  // namespace odesk::updater

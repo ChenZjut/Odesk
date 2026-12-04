@@ -41,7 +41,7 @@
 #include "runtime/local_host_status.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 
 // Shared GUI runtime. It owns subsystem controllers and cross-cutting session
 // state, but no window lifecycle, UI view, or transport callback methods.
@@ -337,6 +337,6 @@ class GuiRuntime : protected gui_detail::GuiState {
   friend class PeerEventHandler;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

@@ -1,10 +1,10 @@
-#ifndef CROSSDESK_DXGI_CURSOR_STATE_H_
-#define CROSSDESK_DXGI_CURSOR_STATE_H_
+#ifndef ODESK_DXGI_CURSOR_STATE_H_
+#define ODESK_DXGI_CURSOR_STATE_H_
 
 #include <cstdint>
 #include <mutex>
 
-namespace crossdesk {
+namespace odesk {
 
 // DXGI's Visible flag describes the separate hardware pointer, not the
 // system cursor. When it is false, a visible system cursor can already be
@@ -122,6 +122,6 @@ inline DxgiCursorState& SharedDxgiCursorState() {
   return state;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
-#endif  // CROSSDESK_DXGI_CURSOR_STATE_H_
+#endif  // ODESK_DXGI_CURSOR_STATE_H_

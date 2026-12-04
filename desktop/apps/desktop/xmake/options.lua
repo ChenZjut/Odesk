@@ -1,13 +1,13 @@
 function setup_options_and_dependencies(enable_dependencies)
-    option("CROSSDESK_UPDATE_PUBLIC_KEY")
+    option("ODESK_UPDATE_PUBLIC_KEY")
         set_showmenu(true)
         set_description("Ed25519 public key (64 lowercase hex characters); empty disables automatic installation")
     option_end()
 
-    option("CROSSDESK_VERSION")
+    option("ODESK_VERSION")
         set_default("1.7.8")
         set_showmenu(true)
-        set_description("Set CROSSDESK_VERSION for build")
+        set_description("Set ODESK_VERSION for build")
     option_end()
 
     option("USE_CUDA")
@@ -28,10 +28,10 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Enable DRM capture on Linux (assumes dependencies are installed)")
     option_end()
 
-    option("CROSSDESK_PORTABLE")
+    option("ODESK_PORTABLE")
         set_default(false)
         set_showmenu(true)
-        set_description("Build CrossDesk as a portable package that stores data beside the executable")
+        set_description("Build Odesk as a portable package that stores data beside the executable")
     option_end()
 
     -- Keep options discoverable when switching back from a CLI-only build.
@@ -48,7 +48,7 @@ function setup_options_and_dependencies(enable_dependencies)
     add_defines("USE_WAYLAND=" .. (is_config("USE_WAYLAND", true) and "1" or "0"))
     add_defines("USE_DRM=" .. (is_config("USE_DRM", true) and "1" or "0"))
     if is_mode("debug") then
-        add_defines("CROSSDESK_DEBUG", "SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_DEBUG")
+        add_defines("ODESK_DEBUG", "SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_DEBUG")
     else
         add_defines("SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_INFO")
     end

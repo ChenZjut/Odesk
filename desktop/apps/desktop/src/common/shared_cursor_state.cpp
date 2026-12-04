@@ -4,7 +4,7 @@
 
 #include <mutex>
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 std::mutex g_cursor_state_mutex;
@@ -48,4 +48,4 @@ void ClearSharedCursorState() {
   g_cursor_state_available = false;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

@@ -9,7 +9,7 @@ IDI_ICON1 ICON "odesk.ico"
 // from starting with CreateProcessAsUserW in installed release builds (740).
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "odesk_session_helper.manifest"
 
-#define CROSSDESK_FILE_DESCRIPTION "CrossDesk Session Helper"
-#define CROSSDESK_ORIGINAL_FILENAME "odesk_session_helper.exe"
+#define ODESK_FILE_DESCRIPTION "Odesk Session Helper"
+#define ODESK_ORIGINAL_FILENAME "odesk_session_helper.exe"
 
 #include "version_info.rcinc"

@@ -5,7 +5,7 @@
 
 #include "filesystem_utf8.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
@@ -381,4 +381,4 @@ void ClipboardFileTransfer::Run() {
   { std::lock_guard lock(mutex_); stopping_ = true; }
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

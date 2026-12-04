@@ -7,7 +7,7 @@
 #include "shared_identity.h"
 #include "unattended_config.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 std::wstring ServiceExecutable() {
@@ -50,4 +50,4 @@ bool ServiceAutostartMatches(bool enabled) {
          start_type == SERVICE_AUTO_START && platform::IsAutostartEnabled("Odesk");
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

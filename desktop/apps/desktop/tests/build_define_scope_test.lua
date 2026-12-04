@@ -6,8 +6,8 @@ function main(plat, portable)
     config.load()
     config.set("plat", plat or "windows", {force = true})
     config.set("arch", plat == "macosx" and "arm64" or "x64", {force = true})
-    config.set("CROSSDESK_PORTABLE", portable == "true", {force = true})
-    config.set("CROSSDESK_VERSION", "v1.5.3-2-20260913", {force = true})
+    config.set("ODESK_PORTABLE", portable == "true", {force = true})
+    config.set("ODESK_VERSION", "v1.5.3-2-20260913", {force = true})
     local targets = project.targets()
     local function flatten(values)
         local result = {}
@@ -32,12 +32,12 @@ function main(plat, portable)
 
     for _, name in ipairs({"minirtc", "media", "common", "odesk_wire", "rd_log"}) do
         for _, define in ipairs(effective_defines(targets[name])) do
-            assert(not define:startswith("CROSSDESK_VERSION"), name .. " inherits version macros")
-            assert(not define:startswith("CROSSDESK_PORTABLE"), name .. " inherits portable macros")
+            assert(not define:startswith("ODESK_VERSION"), name .. " inherits version macros")
+            assert(not define:startswith("ODESK_PORTABLE"), name .. " inherits portable macros")
         end
     end
-    for _, name in ipairs({"gui", "crossdesk", "path_manager"}) do
-        assert(contains(effective_defines(targets[name]), "CROSSDESK_PORTABLE=1") ==
+    for _, name in ipairs({"gui", "odesk", "path_manager"}) do
+        assert(contains(effective_defines(targets[name]), "ODESK_PORTABLE=1") ==
             (portable == "true"), name .. " has inconsistent portable layout/configuration")
     end
 
@@ -52,7 +52,7 @@ function main(plat, portable)
         assert(not seen[normalized], "duplicate GUI source: " .. file)
         seen[normalized] = true
         local defines = (gui:fileconfig(file) or {}).defines
-        assert(contains(defines, 'CROSSDESK_VERSION="v1.5.3-2-20260913"') ==
+        assert(contains(defines, 'ODESK_VERSION="v1.5.3-2-20260913"') ==
             (version_files[normalized] == true), "unexpected version scope: " .. file)
     end
     for file in pairs(version_files) do
@@ -61,11 +61,11 @@ function main(plat, portable)
 
     if plat == "windows" then
         for _, name in ipairs({"autostart", "windows_autostart_test"}) do
-            assert(contains(effective_defines(targets[name]), "CROSSDESK_PORTABLE=1") ==
+            assert(contains(effective_defines(targets[name]), "ODESK_PORTABLE=1") ==
                 (portable == "true"), name .. " has inconsistent autostart privilege policy")
         end
         local resources = {
-            crossdesk = portable == "true" and "crossdesk_portable" or "crossdesk",
+            odesk = portable == "true" and "odesk_portable" or "odesk",
             odesk_service = "odesk_service",
             odesk_session_helper = "odesk_session_helper",
             odesk_privacy_window = "odesk_privacy_window",
@@ -74,9 +74,9 @@ function main(plat, portable)
         for name, resource in pairs(resources) do
             local defines = targets[name]:fileconfig(path.translate(
                 "apps/desktop/resources/windows/" .. resource .. ".rc")).defines
-            assert(contains(defines, 'CROSSDESK_VERSION_STRING="v1.5.3-2-20260913"'),
+            assert(contains(defines, 'ODESK_VERSION_STRING="v1.5.3-2-20260913"'),
                 name .. " resource has an incorrect version string")
-            assert(contains(defines, "CROSSDESK_VERSION_NUMERIC=1,5,3,0"),
+            assert(contains(defines, "ODESK_VERSION_NUMERIC=1,5,3,0"),
                 name .. " resource has an incorrect numeric version")
         end
     end

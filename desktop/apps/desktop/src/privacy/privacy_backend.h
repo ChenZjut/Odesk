@@ -10,7 +10,7 @@
 #include <memory>
 #include <string>
 
-namespace crossdesk {
+namespace odesk {
 
 struct PrivacyScreenText {
   std::string unlock_hint = "To turn off the privacy screen, press";
@@ -66,6 +66,6 @@ void FlushMacPrivacyTasks();
 std::unique_ptr<PrivacyBackend> CreateLinuxPrivacyBackend();
 #endif
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif  // _PRIVACY_BACKEND_H_

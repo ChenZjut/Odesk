@@ -5,7 +5,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 using Microsoft::WRL::ComPtr;
 
 bool IntelCaptureDemand::TryNative() {
@@ -269,4 +269,4 @@ ComPtr<DxgiNv12Frame> DxgiNv12Frames::Convert(ID3D11Texture2D* texture,
   return {};
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

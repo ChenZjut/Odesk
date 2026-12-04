@@ -9,7 +9,7 @@
 
 #include <string>
 
-namespace crossdesk::harmony {
+namespace odesk::harmony {
 // Commands execute on one worker. MiniRTC callbacks copy their borrowed data
 // before queuing it. Poll is the only bridge to the ArkTS thread.
 // Mobile uses an identity-only signaling peer and can never accept a guest.

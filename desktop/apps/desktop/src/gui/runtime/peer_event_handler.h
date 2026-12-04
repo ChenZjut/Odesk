@@ -17,7 +17,7 @@
 #include "runtime/session_lifecycle.h"
 #include "runtime/device_login.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class GuiRuntime;
 namespace lan {
@@ -95,6 +95,6 @@ private:
   gui_detail::SessionCallbackGate callbacks_;
 };
 
-} // namespace crossdesk
+} // namespace odesk
 
 #endif

@@ -14,7 +14,7 @@
 #include "platform/linux/screen_capturer/screen_capturer_x11.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 // Serialize native queries on transport threads with mode changes on the
 // application thread (EnumDisplaySettings also caches its enumeration).
@@ -253,4 +253,4 @@ void GuiRuntime::HandleDisplayResolutionChanges() {
   }
 }
 
-} // namespace crossdesk
+} // namespace odesk

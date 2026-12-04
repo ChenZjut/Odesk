@@ -8,7 +8,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 constexpr size_t kFrameSizeBytes = 480 * sizeof(int16_t);
 constexpr auto kStartupTimeout = std::chrono::seconds(2);
@@ -53,7 +53,7 @@ bool SpeakerCapturerLinux::Prepare() {
   mainloop_ = pa_mainloop_new();
   if (!mainloop_) return false;
   context_ =
-      pa_context_new(pa_mainloop_get_api(mainloop_), "CrossDesk system audio");
+      pa_context_new(pa_mainloop_get_api(mainloop_), "Odesk system audio");
   if (!context_ ||
       pa_context_connect(context_, nullptr, PA_CONTEXT_NOFLAGS, nullptr) < 0)
     return false;
@@ -239,4 +239,4 @@ int SpeakerCapturerLinux::Resume() {
   paused_ = false;
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace odesk

@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_COMMON_LINUX_CURSOR_SHAPE_H_
-#define CROSSDESK_COMMON_LINUX_CURSOR_SHAPE_H_
+#ifndef ODESK_COMMON_LINUX_CURSOR_SHAPE_H_
+#define ODESK_COMMON_LINUX_CURSOR_SHAPE_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -8,7 +8,7 @@
 
 #include <remote_cursor_shape.h>
 
-namespace crossdesk {
+namespace odesk {
 
 struct LinuxCursorAlias {
   const char* name;
@@ -44,6 +44,6 @@ class LinuxCursorThemeMatcher {
   std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
-#endif  // CROSSDESK_COMMON_LINUX_CURSOR_SHAPE_H_
+#endif  // ODESK_COMMON_LINUX_CURSOR_SHAPE_H_

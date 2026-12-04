@@ -15,7 +15,7 @@
 
 #include "mobile_game_layout.h"
 
-namespace crossdesk::mobile_controller {
+namespace odesk::mobile_controller {
 
 // Local UI controls shared by the three mobile bridges. Only ordinary mouse
 // and keyboard events leave the controller. All calls run on its RTC queue.
@@ -136,6 +136,6 @@ class GameInput {
   float remainder_y_ = 0;
 };
 
-}  // namespace crossdesk::mobile_controller
+}  // namespace odesk::mobile_controller
 
 #endif

@@ -103,7 +103,7 @@ int main() {
   bool ok = true;
   ok &= ExpectContains("odesk.rc", rc, "odesk.manifest");
   ok &= ExpectContains("odesk.rc", rc, "odesk_debug.manifest");
-  ok &= ExpectContains("odesk.rc", rc, "CROSSDESK_DEBUG");
+  ok &= ExpectContains("odesk.rc", rc, "ODESK_DEBUG");
   ok &= ExpectContains("odesk.rc", rc, "RT_MANIFEST");
   ok &= ExpectContains("odesk_portable.rc", portable_rc,
                        "odesk_portable.manifest");
@@ -134,7 +134,7 @@ int main() {
                        "apps/desktop/resources/windows/odesk_session_helper.rc");
   ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets,
                        "apps/desktop/resources/windows/wgc_plugin.rc");
-  ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets, "CROSSDESK_PORTABLE");
+  ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets, "ODESK_PORTABLE");
   ok &= ExpectContains("odesk.manifest", manifest,
                        "level=\"requireAdministrator\"");
   ok &= ExpectContains("odesk.manifest", manifest,

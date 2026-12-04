@@ -8,7 +8,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk::clipboard_detail {
+namespace odesk::clipboard_detail {
 namespace {
 
 // Only one clipboard mount is active. This pointer is installed before its
@@ -111,4 +111,4 @@ std::unique_ptr<FuseMount> MountFuse3(FileSystem& files, const std::string& path
   return mount;
 }
 
-}  // namespace crossdesk::clipboard_detail
+}  // namespace odesk::clipboard_detail

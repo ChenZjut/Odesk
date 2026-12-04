@@ -1,11 +1,11 @@
-#ifndef CROSSDESK_PLATFORM_LINUX_RUNTIME_DAEMON_H_
-#define CROSSDESK_PLATFORM_LINUX_RUNTIME_DAEMON_H_
+#ifndef ODESK_PLATFORM_LINUX_RUNTIME_DAEMON_H_
+#define ODESK_PLATFORM_LINUX_RUNTIME_DAEMON_H_
 
 #include <mutex>
 #include <string>
 #include <vector>
 
-namespace crossdesk::platform {
+namespace odesk::platform {
 
 inline constexpr char kLinuxDaemonArgument[] = "--linux-daemon";
 
@@ -35,6 +35,6 @@ class LinuxRuntimeDaemon {
 // Internal entry point, dispatched before logging, display or instance locks.
 int RunLinuxRuntimeDaemon(int argc, char* argv[]);
 
-}  // namespace crossdesk::platform
+}  // namespace odesk::platform
 
 #endif

@@ -1,4 +1,4 @@
-# CrossDesk Mobile (native iOS)
+# Odesk Mobile (native iOS)
 
 [App Store](https://apps.apple.com/app/id6828859211) · [User guide](../../docs/USER_GUIDE_EN.md#ios) · [Build and signing](#build) · [Licenses](#third-party-licenses)
 
@@ -82,7 +82,7 @@ directory where you want to place the checkout:
 
 ```sh
 git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
-cd crossdesk
+cd odesk
 ```
 
 For an existing checkout, run `git submodule update --init --recursive` from
@@ -115,7 +115,7 @@ with Xmake precompiled package downloads disabled.
    Developer Mode as prompted by Xcode, then build and run. See Apple's
    [device setup guide](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices).
 
-The first build phase builds MiniRTC and the CrossDesk wire library, downloads
+The first build phase builds MiniRTC and the Odesk wire library, downloads
 and builds their dependencies, then merges the iPhoneOS archives into a local library under
 `Vendor/`. OpenSSL is kept separate and packaged as a static framework with SDK
 privacy resources in the Xcode products directory. Device and simulator builds
@@ -214,7 +214,7 @@ The workflow builds with the minimum supported Xmake version (3.1.1) and retains
 the pinned Xcode/SDK, dependency cache, native input validation, unsigned arm64
 Release build, and app-bundle verification. Unit tests run locally as needed.
 It uploads
-`crossdesk-ios-arm64-unsigned-v<version>-<date>.zip`,
+`odesk-ios-arm64-unsigned-v<version>-<date>.zip`,
 including the app, source metadata, third-party source catalog, rights notice
 and any generated dSYM. For combined `v*` releases, the ZIP uses the same version,
 date and optional hotfix suffix as the desktop packages, and the app's
@@ -380,7 +380,7 @@ next automatic attempt for 15 minutes. There is no timer or automatic retry.
 request. Backgrounding or withdrawing consent cancels requests and ignores
 stale replies; failures retain an already discovered update.
 
-`CrossDeskAppStoreID` in `CrossDeskMobile/Info.plist` identifies the App Store
+`OdeskAppStoreID` in `CrossDeskMobile/Info.plist` identifies the App Store
 listing (`6828859211`). Forks must set their own App ID and bundle identifier;
 responses are accepted only when both identities match. Lookup uses the current
 StoreKit storefront, converting its three-letter country code to two letters.
@@ -397,7 +397,7 @@ requirement without an installable-update badge.
 Installable new releases show the existing red badge on the home Settings
 button and “新版本” with a red dot in Settings → About. About shows the version
 and **前往 App Store 更新**, linking directly to the application's App Store
-page. The remote desktop's separate upgrade check still uses the CrossDesk
+page. The remote desktop's separate upgrade check still uses the Odesk
 version manifest.
 
 ## Announcements
@@ -438,8 +438,8 @@ and rejects a build if they are present, including in cached archives.
 ## Third-party licenses
 
 **设置 → 关于** shows the app version and links to the application's
-license, open-source components, and source/build information. `crossdesk_wire`
-is part of CrossDesk's own source and is covered by its application license,
+license, open-source components, and source/build information. `odesk_wire`
+is part of Odesk's own source and is covered by its application license,
 not a separate third-party entry. OpenFEC is acknowledged at the top of the
 open-source components page, with its INRIA copyright, CeCILL-C terms and limited
 warranty/liability notice. Its embedded BSD and CC-BY-SA notices are preserved
@@ -448,7 +448,7 @@ in the source-notices document as well.
 `licenses/sources.json` pins the reviewed source archives (SHA-256), notice-review
 Git revisions, selected legal files and source-notice extraction rules.
 `CrossDeskMobile/Resources/ThirdPartyLicenses.json` is the generated resource
-bundled by Xcode. The catalog covers CrossDesk and 25 dependency entries for the default iOS build,
+bundled by Xcode. The catalog covers Odesk and 25 dependency entries for the default iOS build,
 including header-only dependencies, GLib's proxy-libintl, spdlog's bundled fmt,
 WebRTC-derived code, inih, and the applicable patent notices. Host build tools,
 OpenH264, desktop-only libraries, and the disabled UPnP dependency stack are excluded.
@@ -462,7 +462,7 @@ python3 apps/ios/scripts/generate_third_party_licenses.py --generate
 The collector uses original checksum-verified archives, including GLib's
 `COPYING` file even when Xmake excludes it from an extracted build directory.
 It reuses matching Xmake downloads or caches downloads outside the repository
-in `~/.cache/crossdesk/licenses/`. License text is preserved, with explicit
+in `~/.cache/odesk/licenses/`. License text is preserved, with explicit
 character decoding for the legacy OpenFEC files. Copyright comment blocks are
 collected from the reviewed runtime source directories; the catalog is an
 attribution superset, not a claim that every source file survives linker
@@ -639,8 +639,8 @@ shows the platform name. Existing history without platform metadata shows
 `未知` until host information is received from a subsequent connection.
 
 For black-screen diagnosis, keep Xcode's debug console open and look for
-`CrossDesk` and `VideoToolbox` messages. With VideoToolbox H.264 decoding selected, look for
-`VideoToolbox decoded frame` from MiniRTC and `CrossDesk delivered latest frame`
+`Odesk` and `VideoToolbox` messages. With VideoToolbox H.264 decoding selected, look for
+`VideoToolbox decoded frame` from MiniRTC and `Odesk delivered latest frame`
 from the iOS bridge. Other codec paths do not produce the VideoToolbox message.
 If decoded frames do not reach the bridge, check that the selected stream is
 named `Display1`, `Display2`, and so on. If no frames decode, check the selected
@@ -714,7 +714,7 @@ xcodebuild -project apps/ios/CrossDeskMobile.xcodeproj \
   -scheme CrossDeskMobile -configuration Release \
   -destination 'generic/platform=iOS' \
   -archivePath /tmp/CrossDeskMobile.xcarchive \
-  CROSSDESK_RELEASE_BUILD=YES archive
+  ODESK_RELEASE_BUILD=YES archive
 
 python3 apps/ios/scripts/verify_app_bundle.py \
   /tmp/CrossDeskMobile.xcarchive/Products/Applications/CrossDeskMobile.app \

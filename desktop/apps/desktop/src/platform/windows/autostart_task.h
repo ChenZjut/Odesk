@@ -1,14 +1,14 @@
-#ifndef CROSSDESK_WINDOWS_AUTOSTART_TASK_H_
-#define CROSSDESK_WINDOWS_AUTOSTART_TASK_H_
+#ifndef ODESK_WINDOWS_AUTOSTART_TASK_H_
+#define ODESK_WINDOWS_AUTOSTART_TASK_H_
 
 #include <string>
 
-namespace crossdesk::platform {
+namespace odesk::platform {
 
 // Keep this in sync with odesk.rc and odesk_portable.rc. Elevating a
 // portable build manually must not change its normal login startup policy.
-#if !defined(CROSSDESK_DEBUG) && \
-    (!defined(CROSSDESK_PORTABLE) || !CROSSDESK_PORTABLE)
+#if !defined(ODESK_DEBUG) && \
+    (!defined(ODESK_PORTABLE) || !ODESK_PORTABLE)
 inline constexpr bool kAutostartRequiresElevation = true;
 #else
 inline constexpr bool kAutostartRequiresElevation = false;
@@ -87,6 +87,6 @@ bool RemoveInstalledAutostart(const std::string& app_name);
 // False means either a matching registration remains or a query failed.
 bool IsInstalledAutostartAbsent(const std::string& app_name);
 
-}  // namespace crossdesk::platform
+}  // namespace odesk::platform
 
 #endif

@@ -9,12 +9,12 @@
 
 #include <string>
 
-namespace crossdesk {
+namespace odesk {
 
 // Windows startup preferences control the machine host and its GUI handoff.
 // Portable and Debug builds keep the existing unattended-mode restriction.
 // Evaluate in the application target: callers such as config_center do not
-// carry the application's CROSSDESK_PORTABLE define.
+// carry the application's ODESK_PORTABLE define.
 bool SupportsServiceAutostart();
 bool IsServiceAutostartEnabled();
 // True when the registration already matches `enabled`, so saving settings
@@ -28,6 +28,6 @@ bool SetServiceAutostart(bool enabled, std::string& error);
 // before importing the previous user's device identity.
 bool MigrateServiceAutostart(bool running_gui);
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

@@ -20,7 +20,7 @@
 #include "service_host.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 constexpr auto kPresenceProbeTimeout = std::chrono::seconds(5);
@@ -839,4 +839,4 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
 
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace odesk

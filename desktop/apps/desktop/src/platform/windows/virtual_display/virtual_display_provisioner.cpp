@@ -18,7 +18,7 @@
 #include "session_helper_shared.h"
 #include "usbmmidd_virtual_display.h"
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 
@@ -53,7 +53,7 @@ struct HelperVirtualDisplayStatus {
 std::wstring OwnSessionHelperPipeName() {
   DWORD session_id = 0xFFFFFFFF;
   if (!ProcessIdToSessionId(GetCurrentProcessId(), &session_id)) return {};
-  return GetCrossDeskSessionHelperPipeName(session_id);
+  return GetOdeskSessionHelperPipeName(session_id);
 }
 
 bool QueryHelper(const std::wstring& pipe, const std::string& command,
@@ -80,7 +80,7 @@ bool QueryHelper(const std::wstring& pipe, const std::string& command,
 HelperVirtualDisplayStatus QueryHelperStatus(const std::wstring& pipe) {
   HelperVirtualDisplayStatus status;
   Json json;
-  if (!QueryHelper(pipe, kCrossDeskVirtualDisplayStatusCommand,
+  if (!QueryHelper(pipe, kOdeskVirtualDisplayStatusCommand,
                    kHelperStatusTimeoutMs, &json, &status.error)) {
     return status;
   }
@@ -263,7 +263,7 @@ void VirtualDisplayProvisioner::Release() {
     Json json;
     HelperVirtualDisplayStatus status;
     ok = !pipe.empty() &&
-         QueryHelper(pipe, kCrossDeskVirtualDisplayUnplugCommand,
+         QueryHelper(pipe, kOdeskVirtualDisplayUnplugCommand,
                      kHelperCommandTimeoutMs, &json, &error);
     // Wait for the unplug so a Start() right after this Stop() probes the
     // desktop without the outgoing monitor. A plug still running in the helper
@@ -286,4 +286,4 @@ void VirtualDisplayProvisioner::Release() {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

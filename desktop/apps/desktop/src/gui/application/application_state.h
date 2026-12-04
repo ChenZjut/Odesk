@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <string>
 
-namespace crossdesk::gui_detail {
+namespace odesk::gui_detail {
 
 struct MainWindowState {
   bool exit_ = false;
@@ -70,6 +70,6 @@ struct ApplicationState : MainWindowState,
                           UpdateState,
                           UiState {};
 
-}  // namespace crossdesk::gui_detail
+}  // namespace odesk::gui_detail
 
 #endif

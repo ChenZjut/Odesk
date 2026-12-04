@@ -32,10 +32,10 @@
 @property(readonly) CGDirectDisplayID displayID;
 @end
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
-constexpr char kDisplayName[] = "CrossDesk Virtual Display";
+constexpr char kDisplayName[] = "Odesk Virtual Display";
 constexpr uint32_t kVendor = 0x4352;
 constexpr uint32_t kProduct = 1;
 constexpr uint32_t kMaxDisplayWidth = 3840;
@@ -176,4 +176,4 @@ void MacHeadlessDisplay::Update(bool enabled, bool capturing, int frame_rate) {
   next_check_ = now + std::chrono::seconds(8);
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

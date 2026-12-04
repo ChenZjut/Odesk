@@ -4,13 +4,13 @@ IDI_ICON1 ICON "odesk.ico"
 #define CREATEPROCESS_MANIFEST_RESOURCE_ID 1
 #define RT_MANIFEST 24
 
-#ifdef CROSSDESK_DEBUG
+#ifdef ODESK_DEBUG
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "odesk_debug.manifest"
 #else
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "odesk.manifest"
 #endif
 
-#define CROSSDESK_FILE_DESCRIPTION "Odesk"
-#define CROSSDESK_ORIGINAL_FILENAME "Odesk.exe"
+#define ODESK_FILE_DESCRIPTION "Odesk"
+#define ODESK_ORIGINAL_FILENAME "Odesk.exe"
 
 #include "version_info.rcinc"

@@ -10,7 +10,7 @@
 
 #include "wgc_session.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class WgcSessionImpl : public WgcSession {
   struct __declspec(uuid("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1"))
@@ -122,5 +122,5 @@ class WgcSessionImpl : public WgcSession {
 //       access->GetInterface(winrt::guid_of<T>(), result.put_void()));
 //   return result;
 // }
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

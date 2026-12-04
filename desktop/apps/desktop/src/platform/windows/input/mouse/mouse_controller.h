@@ -16,7 +16,7 @@
 #include "device_controller.h"
 #include "display_info.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class PlatformMouseController final : public MouseController {
  public:
@@ -39,5 +39,5 @@ class PlatformMouseController final : public MouseController {
   void* touch_device_ = nullptr;
   std::atomic<unsigned> pressed_buttons_{0};
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

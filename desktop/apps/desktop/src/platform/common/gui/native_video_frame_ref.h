@@ -12,7 +12,7 @@
 
 #include "minirtc.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class NativeVideoFrameRef {
 public:
@@ -99,6 +99,6 @@ inline const MiniRtcNativeVideoFrame *GetOpenGlNativeFrame(
   return nullptr;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

@@ -21,7 +21,7 @@
 #include "rdp_session_handoff.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 #if _WIN32
 struct WindowsServiceInteractiveStatus {
@@ -333,4 +333,4 @@ void GuiRuntime::ResetLocalWindowsServiceState(bool clear_pending_sas) {
 }
 #endif
 
-} // namespace crossdesk
+} // namespace odesk

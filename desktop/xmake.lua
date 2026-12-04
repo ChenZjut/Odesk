@@ -2,7 +2,7 @@ set_project("odesk")
 set_xmakever("3.1.1")
 set_license("GPL-3.0-only")
 
-local source_dir = os.getenv("CROSSDESK_SOURCE_DIR") or os.scriptdir()
+local source_dir = os.getenv("ODESK_SOURCE_DIR") or os.scriptdir()
 local desktop_platform = is_plat("windows", "macosx", "linux") or
     (not is_plat("iphoneos", "android", "harmony") and is_host("windows", "macosx", "linux"))
 
@@ -16,22 +16,22 @@ if is_plat("windows") then
 end
 add_requires("nlohmann_json 3.11.3")
 
-option("CROSSDESK_BUILD_DESKTOP")
+option("ODESK_BUILD_DESKTOP")
     set_default(desktop_platform)
     set_showmenu(true)
     set_description("Build the desktop client")
 option_end()
 
-option("CROSSDESK_BUILD_CLI")
+option("ODESK_BUILD_CLI")
     set_default(false)
     set_showmenu(true)
     set_description("Build the terminal controller")
 option_end()
 
-local build_desktop = desktop_platform and not is_config("CROSSDESK_BUILD_DESKTOP", false)
-local build_cli = has_config("CROSSDESK_BUILD_CLI")
+local build_desktop = desktop_platform and not is_config("ODESK_BUILD_DESKTOP", false)
+local build_cli = has_config("ODESK_BUILD_CLI")
 if build_cli and not desktop_platform then
-    raise("CrossDesk CLI supports Windows, macOS and Linux")
+    raise("Odesk CLI supports Windows, macOS and Linux")
 end
 
 if desktop_platform then
@@ -69,7 +69,7 @@ if is_plat("iphoneos") then
     includes(path.join(source_dir, "deps/submodules/minirtc/thirdparty/websocketpp"))
     includes(path.join(source_dir, "libs/controller/mobile_direct.lua"))
     add_requires("asio 1.32.0", "websocketpp 0.8.2", {system = false})
-    target("crossdesk_mobile_trust")
+    target("odesk_mobile_trust")
         add_mobile_direct_connection(source_dir)
         set_kind("static")
         add_packages("nlohmann_json", "openssl3")

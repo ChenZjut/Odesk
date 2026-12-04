@@ -13,7 +13,7 @@
 
 #include <display_resolution.h>
 
-namespace crossdesk {
+namespace odesk {
 
 class RemoteResolutionStore {
 public:
@@ -28,6 +28,6 @@ private:
   std::map<std::string, std::vector<DisplayResolutionPreference>> devices_;
 };
 
-} // namespace crossdesk
+} // namespace odesk
 
 #endif

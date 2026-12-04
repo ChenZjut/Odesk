@@ -1,13 +1,13 @@
-#ifndef CROSSDESK_PLATFORM_CLIPBOARD_BACKEND_H_
-#define CROSSDESK_PLATFORM_CLIPBOARD_BACKEND_H_
+#ifndef ODESK_PLATFORM_CLIPBOARD_BACKEND_H_
+#define ODESK_PLATFORM_CLIPBOARD_BACKEND_H_
 
-namespace crossdesk::platform {
+namespace odesk::platform {
 
 bool ClipboardMonitoring();
 void HandleClipboardChange();
 void RunClipboardMonitor(int check_interval_ms);
 void WakeClipboardMonitor();
 
-}  // namespace crossdesk::platform
+}  // namespace odesk::platform
 
-#endif  // CROSSDESK_PLATFORM_CLIPBOARD_BACKEND_H_
+#endif  // ODESK_PLATFORM_CLIPBOARD_BACKEND_H_

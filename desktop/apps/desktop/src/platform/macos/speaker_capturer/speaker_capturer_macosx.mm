@@ -63,7 +63,7 @@ struct StreamReply {
 };
 struct AudioCallbackState {
   std::mutex mutex;
-  crossdesk::SpeakerCapturer::speaker_data_cb callback;
+  odesk::SpeakerCapturer::speaker_data_cb callback;
   std::atomic<bool> running{false};
 };
 }  // namespace
@@ -83,7 +83,7 @@ struct AudioCallbackState {
 
 - (void)stream:(SCStream*)stream didStopWithError:(NSError*)error {
   state_->running = false;
-  SPDLOG_LOGGER_WARN(crossdesk::get_logger(), "System audio stream stopped: {}",
+  SPDLOG_LOGGER_WARN(odesk::get_logger(), "System audio stream stopped: {}",
                      NSErrorToString(error));
 }
 
@@ -177,7 +177,7 @@ struct AudioCallbackState {
 }
 @end
 
-namespace crossdesk {
+namespace odesk {
 class SpeakerCapturerMacosx::Impl {
  public:
   speaker_data_cb callback;
@@ -320,4 +320,4 @@ int SpeakerCapturerMacosx::Destroy() {
 }
 int SpeakerCapturerMacosx::Pause() { return Stop(); }
 int SpeakerCapturerMacosx::Resume() { return Start(); }
-}  // namespace crossdesk
+}  // namespace odesk

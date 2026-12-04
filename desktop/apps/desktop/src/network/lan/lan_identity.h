@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crossdesk::lan {
+namespace odesk::lan {
 struct Interface {
   std::string address;
   unsigned ipv6_index = 0;
@@ -91,6 +91,6 @@ class Identity {
   std::string id_;
   nlohmann::json state_;
 };
-}  // namespace crossdesk::lan
+}  // namespace odesk::lan
 
 #endif

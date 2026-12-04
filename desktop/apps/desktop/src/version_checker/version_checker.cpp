@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 
@@ -145,7 +145,7 @@ std::optional<VersionInfo> CheckUpdate() {
 #endif
 #ifndef __OHOS__
           const auto platform = updater::PlatformKey(updater::ExecutablePath(),
-#if CROSSDESK_PORTABLE
+#if ODESK_PORTABLE
                                                      true
 #else
                                                      false
@@ -154,7 +154,7 @@ std::optional<VersionInfo> CheckUpdate() {
 #if !defined(__linux__)
           info->download_url = updater::DownloadUrl(manifest.dump(), platform, info->version);
 #endif
-#if !CROSSDESK_PORTABLE
+#if !ODESK_PORTABLE
           if (updater::DownloadUrl(manifest.dump(), platform, info->version) != "https://crossdesk.cn")
             info->update_envelope = updater::SignedDownload(manifest.dump(), platform);
 #endif
@@ -179,4 +179,4 @@ std::optional<VersionInfo> CheckUpdate() {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

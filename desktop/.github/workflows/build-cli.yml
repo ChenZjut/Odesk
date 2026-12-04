@@ -170,6 +170,6 @@ jobs:
           npm --prefix apps/mcp run pack:npm -- --native-package-dir "$native_package_dir"
       - uses: actions/upload-artifact@v6
         with:
-          name: crossdesk-mcp-${{ matrix.target }}
+          name: odesk-mcp-${{ matrix.target }}
           path: build/npm-mcp/*.tgz
           if-no-files-found: error

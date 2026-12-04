@@ -13,7 +13,7 @@
 #include <functional>
 #include <string>
 
-namespace crossdesk::updater {
+namespace odesk::updater {
 namespace fs = std::filesystem;
 
 struct Artifact {
@@ -56,6 +56,6 @@ struct InstallActions {
   std::function<void()> install;
 };
 void ExecuteInstall(const InstallActions& actions);
-}  // namespace crossdesk::updater
+}  // namespace odesk::updater
 
 #endif

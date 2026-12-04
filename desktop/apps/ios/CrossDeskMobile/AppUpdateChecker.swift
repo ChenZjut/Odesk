@@ -27,7 +27,7 @@ final class AppUpdateChecker: ObservableObject {
 
     init(currentVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
          bundleIdentifier: String = Bundle.main.bundleIdentifier ?? "",
-         appStoreID: String = Bundle.main.object(forInfoDictionaryKey: "CrossDeskAppStoreID") as? String ?? "",
+         appStoreID: String = Bundle.main.object(forInfoDictionaryKey: "OdeskAppStoreID") as? String ?? "",
          systemVersion: String = AppUpdateChecker.currentSystemVersion,
          fetch: Fetch? = nil,
          now: @escaping () -> Date = Date.init) {

@@ -32,7 +32,7 @@
 #include "shared_identity.h"
 #include "rdp_session_handoff.h"
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 
@@ -40,9 +40,9 @@ using Json = nlohmann::json;
 
 constexpr char kSecureDesktopKeyboardIpcCommandPrefix[] = "secure-input-key:";
 constexpr char kSecureDesktopMouseIpcCommandPrefix[] = "secure-input-mouse:";
-constexpr wchar_t kCrossDeskClientProcessName[] = L"odesk.exe";
-constexpr DWORD kCrossDeskClientMonitorIntervalMs = 1000;
-constexpr ULONGLONG kCrossDeskClientMonitorStartupGraceMs = 5000;
+constexpr wchar_t kOdeskClientProcessName[] = L"odesk.exe";
+constexpr DWORD kOdeskClientMonitorIntervalMs = 1000;
+constexpr ULONGLONG kOdeskClientMonitorStartupGraceMs = 5000;
 constexpr ULONGLONG kSasSecureDesktopGraceMs = 15000;
 constexpr ULONGLONG kUserDesktopInputIdleMs = 5000;
 constexpr DWORD kActiveSessionPollMs = 250;
@@ -201,7 +201,7 @@ std::string BuildErrorJson(const char* error, DWORD error_code = 0) {
   return stream.str();
 }
 
-bool HasRunningCrossDeskClientProcess() {
+bool HasRunningOdeskClientProcess() {
   HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snapshot == INVALID_HANDLE_VALUE) {
     LOG_ERROR("CreateToolhelp32Snapshot failed, error={}", GetLastError());
@@ -221,7 +221,7 @@ bool HasRunningCrossDeskClientProcess() {
   }
 
   do {
-    if (_wcsicmp(entry.szExeFile, kCrossDeskClientProcessName) == 0) {
+    if (_wcsicmp(entry.szExeFile, kOdeskClientProcessName) == 0) {
       CloseHandle(snapshot);
       return true;
     }
@@ -328,7 +328,7 @@ std::string BuildSecureInputHelperKeyboardCommand(
     const std::string& interactive_stage,
     const std::string& interactive_desktop) {
   std::ostringstream stream;
-  stream << kCrossDeskSecureInputKeyboardCommandPrefix << key_code << ":"
+  stream << kOdeskSecureInputKeyboardCommandPrefix << key_code << ":"
          << (is_down ? 1 : 0) << ":" << scan_code << ":" << (extended ? 1 : 0);
   if (!interactive_stage.empty()) {
     stream << ":" << interactive_stage;
@@ -344,7 +344,7 @@ std::string BuildSecureInputHelperMouseCommand(
     const std::string& interactive_stage,
     const std::string& interactive_desktop) {
   std::ostringstream stream;
-  stream << kCrossDeskSecureInputMouseCommandPrefix << x << ":" << y << ":"
+  stream << kOdeskSecureInputMouseCommandPrefix << x << ":" << y << ":"
          << wheel << ":" << flag;
   if (!interactive_stage.empty()) {
     stream << ":" << interactive_stage;
@@ -1097,7 +1097,7 @@ int OdeskServiceHost::InitializeRuntime() {
     client_process_monitor_thread_ =
         std::thread(&OdeskServiceHost::ClientProcessMonitorLoop, this);
   }
-  LOG_INFO("CrossDesk service runtime initialized, session_id={}",
+  LOG_INFO("Odesk service runtime initialized, session_id={}",
            active_session_id_);
   return 0;
 }
@@ -1146,7 +1146,7 @@ void OdeskServiceHost::ClientProcessMonitorLoop() {
 
   while (stop_event_ != nullptr) {
     DWORD wait_result =
-        WaitForSingleObject(stop_event_, kCrossDeskClientMonitorIntervalMs);
+        WaitForSingleObject(stop_event_, kOdeskClientMonitorIntervalMs);
     if (wait_result == WAIT_OBJECT_0) {
       return;
     }
@@ -1171,10 +1171,10 @@ void OdeskServiceHost::ClientProcessMonitorLoop() {
       // Count observed monitor intervals so suspend does not consume the grace
       // period. An offline signaling server still has a responsive host loop.
       const bool progressed = WaitForSingleObject(unattended_heartbeat_, 0) == WAIT_OBJECT_0;
-      if (unattended_health_.Expired(progressed, kCrossDeskClientMonitorIntervalMs)) {
+      if (unattended_health_.Expired(progressed, kOdeskClientMonitorIntervalMs)) {
         const DWORD pid = GetProcessId(unattended_process_);
         if (HasRecentHostStatus(pid, unattended_session_)) {
-          unattended_health_.Expired(true, kCrossDeskClientMonitorIntervalMs);
+          unattended_health_.Expired(true, kOdeskClientMonitorIntervalMs);
         } else {
           LOG_WARN("Unattended host main loop stopped responding; restarting pid={}", pid);
           StopUnattendedHost();
@@ -1198,15 +1198,15 @@ void OdeskServiceHost::ClientProcessMonitorLoop() {
     if (enabled) continue;
 
     if (GetTickCount64() - monitor_started_at <
-        kCrossDeskClientMonitorStartupGraceMs) {
+        kOdeskClientMonitorStartupGraceMs) {
       continue;
     }
 
-    if (HasRunningCrossDeskClientProcess()) {
+    if (HasRunningOdeskClientProcess()) {
       continue;
     }
 
-    LOG_INFO("No crossdesk client process detected, stopping service");
+    LOG_INFO("No odesk client process detected, stopping service");
     RequestStop();
     return;
   }
@@ -1237,7 +1237,7 @@ bool OdeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
   if (FAILED(CoCreateGuid(&nonce)) || !StringFromGUID2(nonce, guid, 40))
     return false;
   const std::wstring event_name =
-      L"Global\\CrossDeskUnattendedStop-" + std::wstring(guid);
+      L"Global\\OdeskUnattendedStop-" + std::wstring(guid);
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
           L"D:P(A;;GA;;;SY)", SDDL_REVISION_1, &descriptor, nullptr))
@@ -1364,7 +1364,7 @@ int OdeskServiceHost::RunServiceLoop(bool as_service) {
 
   if (console_mode_) {
     SetConsoleCtrlHandler(&OdeskServiceHost::ConsoleControlHandler, TRUE);
-    std::cout << "CrossDesk service running in console mode. Press "
+    std::cout << "Odesk service running in console mode. Press "
                  "Ctrl+C to stop."
               << std::endl;
   }
@@ -1707,7 +1707,7 @@ std::wstring OdeskServiceHost::GetSessionHelperPath() const {
 
 std::wstring OdeskServiceHost::GetSessionHelperStopEventName(
     DWORD session_id) const {
-  return L"Global\\CrossDeskSessionHelperStop-" + std::to_wstring(session_id);
+  return L"Global\\OdeskSessionHelperStop-" + std::to_wstring(session_id);
 }
 
 std::wstring OdeskServiceHost::GetSecureInputHelperPath() const {
@@ -1716,7 +1716,7 @@ std::wstring OdeskServiceHost::GetSecureInputHelperPath() const {
 
 std::wstring OdeskServiceHost::GetSecureInputHelperStopEventName(
     DWORD session_id) const {
-  return L"Global\\CrossDeskSecureInputHelperStop-" +
+  return L"Global\\OdeskSecureInputHelperStop-" +
          std::to_wstring(session_id);
 }
 
@@ -2140,8 +2140,8 @@ void OdeskServiceHost::RefreshSessionHelperReportedState() {
   }
 
   std::string response = QueryNamedPipeMessage(
-      GetCrossDeskSessionHelperPipeName(target_session_id),
-      kCrossDeskSessionHelperStatusCommand, 300);
+      GetOdeskSessionHelperPipeName(target_session_id),
+      kOdeskSessionHelperStatusCommand, 300);
   Json json = Json::parse(response, nullptr, false);
   if (json.is_discarded()) {
     std::lock_guard<std::mutex> lock(state_mutex_);
@@ -2669,7 +2669,7 @@ std::string OdeskServiceHost::SendSecureDesktopKeyboardInput(
   if (!error.empty()) return error;
 
   return QueryNamedPipeMessage(
-      GetCrossDeskSecureInputHelperPipeName(target.session_id),
+      GetOdeskSecureInputHelperPipeName(target.session_id),
       BuildSecureInputHelperKeyboardCommand(key_code, is_down, scan_code,
                                             extended, target.stage,
                                             target.desktop),
@@ -2683,7 +2683,7 @@ std::string OdeskServiceHost::SendSecureDesktopMouseInput(
   if (!error.empty()) return error;
 
   return QueryNamedPipeMessage(
-      GetCrossDeskSecureInputHelperPipeName(target.session_id),
+      GetOdeskSecureInputHelperPipeName(target.session_id),
       BuildSecureInputHelperMouseCommand(x, y, wheel, flag, target.stage,
                                          target.desktop),
       1000);
@@ -2695,7 +2695,7 @@ std::string OdeskServiceHost::SendSecureDesktopTextInput(
   const auto error = ResolveSecureInputTarget(client_session_id, target);
   if (!error.empty()) return error;
   return QueryNamedPipeMessage(
-      GetCrossDeskSecureInputHelperPipeName(target.session_id),
+      GetOdeskSecureInputHelperPipeName(target.session_id),
       BuildSecureTextInputCommand(text, target.stage, target.desktop), 1000);
 }
 
@@ -3077,7 +3077,7 @@ std::string QueryDesktopInput(const std::string& command, DWORD timeout_ms) {
 }
 }  // namespace
 
-std::string SendCrossDeskSecureDesktopKeyInput(int key_code, bool is_down,
+std::string SendOdeskSecureDesktopKeyInput(int key_code, bool is_down,
                                                uint32_t scan_code,
                                                bool extended,
                                                DWORD timeout_ms) {
@@ -3086,15 +3086,15 @@ std::string SendCrossDeskSecureDesktopKeyInput(int key_code, bool is_down,
                                timeout_ms);
 }
 
-std::string SendCrossDeskSecureDesktopMouseInput(int x, int y, int wheel,
+std::string SendOdeskSecureDesktopMouseInput(int x, int y, int wheel,
                                                  int flag, DWORD timeout_ms) {
   return QueryDesktopInput(
       BuildSecureDesktopMouseIpcCommand(x, y, wheel, flag), timeout_ms);
 }
 
-std::string SendCrossDeskSecureDesktopTextInput(const std::string& text,
+std::string SendOdeskSecureDesktopTextInput(const std::string& text,
                                                 DWORD timeout_ms) {
   return QueryDesktopInput(BuildSecureTextInputCommand(text), timeout_ms);
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

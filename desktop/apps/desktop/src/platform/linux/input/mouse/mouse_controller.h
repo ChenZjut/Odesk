@@ -21,7 +21,7 @@ struct DBusConnection;
 struct DBusMessageIter;
 struct _XDisplay;
 
-namespace crossdesk {
+namespace odesk {
 
 class PlatformMouseController final : public MouseController {
  public:
@@ -87,5 +87,5 @@ class PlatformMouseController final : public MouseController {
   int wayland_portal_space_height_ = 0;
   bool using_shared_wayland_session_ = false;
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

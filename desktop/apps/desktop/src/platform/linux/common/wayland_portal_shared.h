@@ -11,7 +11,7 @@
 
 struct DBusConnection;
 
-namespace crossdesk {
+namespace odesk {
 
 struct SharedWaylandPortalSessionInfo {
   DBusConnection* connection = nullptr;
@@ -34,6 +34,6 @@ void CloseWaylandPortalSessionAndConnection(DBusConnection* connection,
                                             const std::string& session_handle,
                                             const char* close_action);
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

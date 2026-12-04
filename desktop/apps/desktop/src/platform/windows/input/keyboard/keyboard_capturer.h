@@ -19,7 +19,7 @@
 #include "keyboard_state.h"
 #include "windows_raw_keyboard_guard.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class PlatformKeyboardCapturer final : public KeyboardCapturer {
  public:
@@ -67,6 +67,6 @@ class PlatformKeyboardCapturer final : public KeyboardCapturer {
   std::mutex capture_state_mutex_;
   std::condition_variable capture_start_condition_;
 };
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

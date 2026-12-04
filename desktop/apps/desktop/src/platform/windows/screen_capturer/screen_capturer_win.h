@@ -27,7 +27,7 @@
 #include "../service/shared_capture_configuration.h"
 #include "headless_recovery.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class CapturedNv12FramePool;
 class PrivacyCursorGuard;
@@ -190,5 +190,5 @@ class ScreenCapturerWin : public ScreenCapturer {
                                     std::string* error_out);
   void CloseSecureDesktopSharedFrame();
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

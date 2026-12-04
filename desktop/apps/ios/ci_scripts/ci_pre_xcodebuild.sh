@@ -80,6 +80,6 @@ MONITOR_PID=$!
 
 echo "Prebuilding iOS native dependencies for Release / iphoneos / arm64"
 CONFIGURATION=Release PLATFORM_NAME=iphoneos CURRENT_ARCH=arm64 \
-    CROSSDESK_NATIVE_VERBOSE=1 \
+    ODESK_NATIVE_VERBOSE=1 \
     "${IOS_DIR}/scripts/build_minirtc_ios.sh" 2>&1 | tee "${LOG_DIR}/ios-native-build.log"
 echo "iOS native prebuild finished; Archive will reuse the native build products"

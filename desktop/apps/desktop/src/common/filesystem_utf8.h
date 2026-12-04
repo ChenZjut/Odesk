@@ -1,11 +1,11 @@
-#ifndef CROSSDESK_COMMON_FILESYSTEM_UTF8_H_
-#define CROSSDESK_COMMON_FILESYSTEM_UTF8_H_
+#ifndef ODESK_COMMON_FILESYSTEM_UTF8_H_
+#define ODESK_COMMON_FILESYSTEM_UTF8_H_
 
 #include <filesystem>
 #include <string>
 #include <string_view>
 
-namespace crossdesk {
+namespace odesk {
 
 inline std::filesystem::path PathFromUtf8(std::string_view value) {
 #if defined(__cpp_char8_t)
@@ -16,6 +16,6 @@ inline std::filesystem::path PathFromUtf8(std::string_view value) {
 #endif
 }
 
-} // namespace crossdesk
+} // namespace odesk
 
-#endif // CROSSDESK_COMMON_FILESYSTEM_UTF8_H_
+#endif // ODESK_COMMON_FILESYSTEM_UTF8_H_

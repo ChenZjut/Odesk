@@ -16,7 +16,7 @@
 
 #include "spdlog/spdlog.h"
 
-namespace crossdesk {
+namespace odesk {
 
 constexpr auto LOGGER_NAME = "odesk";
 
@@ -31,5 +31,5 @@ std::shared_ptr<spdlog::logger> get_logger();
 #define LOG_WARN(...) SPDLOG_LOGGER_WARN(get_logger(), __VA_ARGS__)
 #define LOG_ERROR(...) SPDLOG_LOGGER_ERROR(get_logger(), __VA_ARGS__)
 #define LOG_FATAL(...) SPDLOG_LOGGER_CRITICAL(get_logger(), __VA_ARGS__)
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

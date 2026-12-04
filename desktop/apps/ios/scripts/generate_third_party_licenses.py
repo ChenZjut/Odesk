@@ -51,7 +51,7 @@ def archive_path(component, cache):
             if digest(data) == source["sha256"]:
                 target.write_bytes(data)
                 return target
-    request = urllib.request.Request(source["url"], headers={"User-Agent": "CrossDesk-license-collector"})
+    request = urllib.request.Request(source["url"], headers={"User-Agent": "Odesk-license-collector"})
     with urllib.request.urlopen(request, timeout=90) as response:
         data = checked(response.read(), source["sha256"], component["id"])
     target.write_bytes(data)
@@ -137,7 +137,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--generate", action="store_true", required=True,
                         help="download pinned sources and regenerate the bundled JSON")
-    parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/crossdesk/licenses")
+    parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/odesk/licenses")
     args = parser.parse_args()
     lock = json.loads(LOCK.read_text())
     data = generate(lock, args.cache)

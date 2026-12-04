@@ -13,7 +13,7 @@
 #include "web_clipboard_protocol.h"
 #include "clipboard.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 // Keep a reliable clipboard message within MiniRTC/KCP's single-message
@@ -172,7 +172,7 @@ int ClipboardController::SendToController(const std::string& remote_id,
   if (!session) return owner_.SendControllerData(
       remote_id, text.data(), text.size(), owner_.clipboard_label_.c_str());
   if (!session->ready.load(std::memory_order_acquire)) return 0;
-  // Framing belongs to CrossDesk. Keep each complete packet within 16 KiB.
+  // Framing belongs to Odesk. Keep each complete packet within 16 KiB.
   return web_clipboard::SendText(text, 0, 16 * 1024,
       [this, &remote_id, &session](const std::string& frame) {
         return WebSessionActive(remote_id, session) &&
@@ -494,4 +494,4 @@ int ClipboardController::SendToPeers(const std::string &text) {
   return 0;
 }
 
-} // namespace crossdesk
+} // namespace odesk

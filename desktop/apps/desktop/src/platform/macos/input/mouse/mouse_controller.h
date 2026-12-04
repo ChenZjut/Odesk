@@ -15,7 +15,7 @@
 #include "device_controller.h"
 #include "display_info.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class PlatformMouseController final : public MouseController {
  public:
@@ -51,5 +51,5 @@ class PlatformMouseController final : public MouseController {
   ClickTracker right_click_tracker_;
   ClickTracker middle_click_tracker_;
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

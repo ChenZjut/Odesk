@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_GUI_FILE_TRANSFER_MANAGER_H_
-#define CROSSDESK_GUI_FILE_TRANSFER_MANAGER_H_
+#ifndef ODESK_GUI_FILE_TRANSFER_MANAGER_H_
+#define ODESK_GUI_FILE_TRANSFER_MANAGER_H_
 
 #include <atomic>
 #include <chrono>
@@ -16,7 +16,7 @@
 #include <file_browser.h>
 #include "runtime/remote_session.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class GuiRuntime;
 class PeerEventHandler;
@@ -95,6 +95,6 @@ class FileTransferManager {
   FileBrowser browser_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

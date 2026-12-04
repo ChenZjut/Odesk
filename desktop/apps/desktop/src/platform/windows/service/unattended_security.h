@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace odesk {
 
 bool IsLocalSystemProcess();
 bool IsAdministratorProcess();
@@ -76,6 +76,6 @@ bool WritePrivateMachineFile(const std::filesystem::path& root,
                              FileDurability durability = FileDurability::WriteThrough);
 
 }  // namespace unattended_detail
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

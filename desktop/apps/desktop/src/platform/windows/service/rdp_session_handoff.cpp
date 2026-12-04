@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <vector>
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 struct Handle {
   HANDLE value = nullptr;
@@ -145,4 +145,4 @@ RdpHandoffResult HandoffDisconnectedRdpSession(HANDLE pipe, DWORD client_session
     return {"rdp_handoff_connect_failed", GetLastError()};
   return {};
 }
-}  // namespace crossdesk
+}  // namespace odesk

@@ -29,7 +29,7 @@
 #include "rd_log.h"
 #include "stb_image.h"
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 
@@ -280,22 +280,22 @@ std::vector<std::filesystem::path> BuildIconCandidatePaths() {
       "apps/desktop/resources/linux/odesk_128x128.png",
       "apps/desktop/resources/linux/odesk_256x256.png",
       "apps/desktop/resources/linux/odesk_512x512.png",
-      "/usr/share/icons/hicolor/32x32/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/24x24/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/48x48/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/64x64/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/96x96/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/128x128/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/512x512/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/256x256/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/32x32/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/24x24/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/48x48/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/64x64/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/96x96/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/128x128/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/512x512/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/256x256/apps/crossdesk.png"};
+      "/usr/share/icons/hicolor/32x32/apps/odesk.png",
+      "/usr/share/icons/hicolor/24x24/apps/odesk.png",
+      "/usr/share/icons/hicolor/48x48/apps/odesk.png",
+      "/usr/share/icons/hicolor/64x64/apps/odesk.png",
+      "/usr/share/icons/hicolor/96x96/apps/odesk.png",
+      "/usr/share/icons/hicolor/128x128/apps/odesk.png",
+      "/usr/share/icons/hicolor/512x512/apps/odesk.png",
+      "/usr/share/icons/hicolor/256x256/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/32x32/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/24x24/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/48x48/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/64x64/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/96x96/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/128x128/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/512x512/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/256x256/apps/odesk.png"};
 
   const char* base_path = SDL_GetBasePath();
   if (base_path && base_path[0] != '\0') {
@@ -307,7 +307,7 @@ std::vector<std::filesystem::path> BuildIconCandidatePaths() {
                        std::string(size) + "x" + size + ".png"));
       paths.push_back(base_dir /
                       ("../share/icons/hicolor/" + std::string(size) + "x" +
-                       size + "/apps/crossdesk.png"));
+                       size + "/apps/odesk.png"));
     }
   }
 
@@ -327,7 +327,7 @@ std::pair<std::string, std::string> ResolveDesktopIndicatorIcon() {
               absolute_path.parent_path().string()};
     }
   }
-  return {"crossdesk", {}};
+  return {"odesk", {}};
 }
 
 int CountMaskBits(unsigned long mask) {
@@ -561,7 +561,7 @@ struct LinuxTrayImpl {
 
     const auto [icon_name, icon_path] = ResolveDesktopIndicatorIcon();
     desktop_indicator = desktop_indicator_api.indicator_new_with_path(
-        "crossdesk", icon_name.c_str(),
+        "odesk", icon_name.c_str(),
         kAppIndicatorCategoryApplicationStatus,
         icon_path.empty() ? nullptr : icon_path.c_str());
     if (!desktop_indicator) {
@@ -819,7 +819,7 @@ struct LinuxTrayImpl {
     XSetWMNormalHints(display, icon_window, &size_hints);
 
     XClassHint class_hint{};
-    class_hint.res_name = const_cast<char*>("crossdesk");
+    class_hint.res_name = const_cast<char*>("odesk");
     class_hint.res_class = const_cast<char*>("Odesk");
     XSetClassHint(display, icon_window, &class_hint);
 
@@ -1520,6 +1520,6 @@ void LinuxTray::RemoveTrayIcon() { impl_->RemoveTrayIcon(); }
 
 void LinuxTray::ProcessEvents() { impl_->ProcessEvents(); }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif  // defined(__linux__) && !defined(__APPLE__)

@@ -7,7 +7,7 @@
 #include "odesk_ui.h"
 #include "platform/windows/gui/slint_backend.h"
 
-namespace crossdesk {
+namespace odesk {
 
 int RunSlintRendererProbe() {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -57,4 +57,4 @@ int RunSlintRendererProbe() {
   return result;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

@@ -10,7 +10,7 @@
 #include <cstdlib>
 #include <string>
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 constexpr uint32_t kPermissionRefreshIntervalVisibleMs = 500;
@@ -139,4 +139,4 @@ bool GuiRuntime::EnsureMacAccessibilityPermission() {
   return false;
 }
 
-} // namespace crossdesk
+} // namespace odesk

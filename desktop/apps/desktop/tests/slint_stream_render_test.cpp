@@ -44,15 +44,15 @@ int main() {
   auto platform = std::make_unique<TestPlatform>();
   auto* backend = platform.get();
   slint::platform::set_platform(std::move(platform));
-  auto stream = crossdesk::ui::StreamWindow::create();
+  auto stream = odesk::ui::StreamWindow::create();
   auto& adapter = *backend->adapter;
   stream->window().dispatch_resize_event(slint::LogicalSize({1280, 720}));
   stream->show();
   stream->set_secure_attention_supported(false);
   stream->set_privacy_visible(true);
-  auto rows = std::make_shared<slint::VectorModel<crossdesk::ui::NetworkStatsRow>>();
+  auto rows = std::make_shared<slint::VectorModel<odesk::ui::NetworkStatsRow>>();
   stream->set_stats_rows(rows);
-  std::vector<crossdesk::ui::NetworkStatsRow> stats(4);
+  std::vector<odesk::ui::NetworkStatsRow> stats(4);
   unsigned samples = 0;
   bool stats_visible = false;
   stream->on_toggle_stats([&] { stats_visible = !stats_visible; });
@@ -63,7 +63,7 @@ int main() {
     stream->set_stats_visible(stats_visible);
     // Keep values changing while the panel animates, as during a live session.
     stats[0].inbound = slint::SharedString(std::to_string(++samples) + " kbps");
-    crossdesk::ui::UpdateModelRows(*rows, stats);
+    odesk::ui::UpdateModelRows(*rows, stats);
   });
   const auto tick = [&] {
     slint::platform::update_timers_and_animations();

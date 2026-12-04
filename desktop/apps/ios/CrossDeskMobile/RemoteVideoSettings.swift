@@ -1,6 +1,6 @@
 import Foundation
 
-// Values match crossdesk::VideoSettings on the reliable control stream.
+// Values match odesk::VideoSettings on the reliable control stream.
 struct RemoteVideoSettings: Equatable {
     var quality = 2
     var frameRate = 60
@@ -97,7 +97,7 @@ enum RemoteDisplayResolutionStore {
     static func key(host: String, port: Int, remoteID: String) -> String {
         let scope = [host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), String(port), remoteID]
         guard !remoteID.isEmpty, let data = try? JSONEncoder().encode(scope) else { return "" }
-        return "crossdesk.remoteDisplayResolutions.v1." + data.base64EncodedString()
+        return "odesk.remoteDisplayResolutions.v1." + data.base64EncodedString()
     }
     static func load(key: String, defaults: UserDefaults = .standard) -> [RemoteDisplayResolutionPreference] {
         guard !key.isEmpty, let data = defaults.data(forKey: key), data.count <= 65536,

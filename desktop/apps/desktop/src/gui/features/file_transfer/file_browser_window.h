@@ -12,7 +12,7 @@
 #include <optional>
 #include <set>
 
-namespace crossdesk {
+namespace odesk {
 
 class FileBrowserWindow {
  public:
@@ -97,6 +97,6 @@ class FileBrowserWindow {
   std::chrono::steady_clock::time_point next_sync_{}, refresh_at_{};
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

@@ -15,7 +15,7 @@
 
 #include <string>
 
-namespace crossdesk::platform {
+namespace odesk::platform {
 
 // Created only by the interactive GUI, on its event-loop thread. Requests can
 // arrive during startup and remain pending until the UI is ready to show
@@ -54,6 +54,6 @@ class InstanceActivationReceiver {
 bool RequestInstanceActivation(std::string& error,
                                const std::string& application = "Odesk");
 
-}  // namespace crossdesk::platform
+}  // namespace odesk::platform
 
 #endif

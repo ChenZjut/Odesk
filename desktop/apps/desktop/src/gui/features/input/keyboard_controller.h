@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_GUI_KEYBOARD_CONTROLLER_H_
-#define CROSSDESK_GUI_KEYBOARD_CONTROLLER_H_
+#ifndef ODESK_GUI_KEYBOARD_CONTROLLER_H_
+#define ODESK_GUI_KEYBOARD_CONTROLLER_H_
 
 #include <cstdint>
 #include <mutex>
@@ -13,7 +13,7 @@
 #include "pending_key_releases.h"
 #include "window_shift_state.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class GuiRuntime;
 
@@ -71,6 +71,6 @@ private:
   uint32_t last_release_retry_tick_ = 0;
 };
 
-} // namespace crossdesk
+} // namespace odesk
 
-#endif // CROSSDESK_GUI_KEYBOARD_CONTROLLER_H_
+#endif // ODESK_GUI_KEYBOARD_CONTROLLER_H_

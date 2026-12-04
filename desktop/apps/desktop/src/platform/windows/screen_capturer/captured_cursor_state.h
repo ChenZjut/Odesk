@@ -9,7 +9,7 @@
 
 #include <atomic>
 
-namespace crossdesk {
+namespace odesk {
 
 // Metadata belongs to the frame callback, not to the requested capture mode.
 // WGC's DLL adapter copies its frame metadata into this executable-local scope.
@@ -50,6 +50,6 @@ inline CapturedCursorState& SharedCapturedCursorState() {
   return state;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

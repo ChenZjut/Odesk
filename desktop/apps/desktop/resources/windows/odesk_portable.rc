@@ -7,7 +7,7 @@ IDI_ICON1 ICON "odesk.ico"
 
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "odesk_portable.manifest"
 
-#define CROSSDESK_FILE_DESCRIPTION "CrossDesk Portable"
-#define CROSSDESK_ORIGINAL_FILENAME "Odesk.exe"
+#define ODESK_FILE_DESCRIPTION "Odesk Portable"
+#define ODESK_ORIGINAL_FILENAME "Odesk.exe"
 
 #include "version_info.rcinc"

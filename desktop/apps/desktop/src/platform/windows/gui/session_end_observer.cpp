@@ -2,9 +2,9 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
-constexpr wchar_t kSessionWindowClass[] = L"CrossDesk.SessionEndObserver";
+constexpr wchar_t kSessionWindowClass[] = L"Odesk.SessionEndObserver";
 }
 
 SessionEndObserver::~SessionEndObserver() {
@@ -69,4 +69,4 @@ LRESULT CALLBACK SessionEndObserver::WindowProc(
   return DefWindowProcW(window, message, wparam, lparam);
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

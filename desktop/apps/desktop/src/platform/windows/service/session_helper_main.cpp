@@ -47,9 +47,9 @@
 
 namespace {
 
-using crossdesk::get_logger;
-using crossdesk::InitLogger;
-using crossdesk::ScopedInteractiveDesktop;
+using odesk::get_logger;
+using odesk::InitLogger;
+using odesk::ScopedInteractiveDesktop;
 using Json = nlohmann::json;
 
 constexpr DWORD kSessionHelperStatePollMs = 1000;
@@ -79,7 +79,7 @@ struct HelperState {
   ULONGLONG last_update_tick = 0;
 };
 
-struct SecureCaptureRequest : crossdesk::SharedCaptureConfiguration {
+struct SecureCaptureRequest : odesk::SharedCaptureConfiguration {
   std::string interactive_stage;
   std::string interactive_desktop;
   std::shared_ptr<void> owner_process;
@@ -105,7 +105,7 @@ struct SecureSharedCaptureState {
   std::atomic<ULONGLONG> last_owner_refresh{0};
   std::atomic<int> frame_rate{30};
   // Last member: joins/cleans the producer before any captured state is destroyed.
-  crossdesk::SharedCaptureLifecycle lifecycle;
+  odesk::SharedCaptureLifecycle lifecycle;
 };
 
 struct IpcSecurityAttributes {
@@ -139,7 +139,7 @@ struct IpcSecurityAttributes {
 void InitializeHelperLogger() {
   static std::once_flag once_flag;
   std::call_once(once_flag, []() {
-    crossdesk::PathManager path_manager("Odesk");
+    odesk::PathManager path_manager("Odesk");
     const auto initialize = [&](const std::filesystem::path& log_path) {
       if (log_path.empty() || !path_manager.CreateDirectories(log_path)) return false;
       try {
@@ -155,7 +155,7 @@ void InitializeHelperLogger() {
     if (initialize(path_manager.GetLogPath() / "session_helper")) return;
     // The ordinary session helper uses the user's token. A portable helper
     // installed in Program Files cannot append to a SYSTEM-owned capture log.
-    if (initialize(crossdesk::platform::GetLogPath("Odesk") /
+    if (initialize(odesk::platform::GetLogPath("Odesk") /
                    "session_helper")) return;
     InitLogger("logs/session_helper");
   });
@@ -356,11 +356,11 @@ void UpdateHelperState(HelperState* helper_state) {
   }
 
   const ULONGLONG sample_started = GetTickCount64();
-  const auto processes = crossdesk::QuerySessionUiProcesses(helper_state->session_id);
+  const auto processes = odesk::QuerySessionUiProcesses(helper_state->session_id);
   // Process enumeration can straddle an unlock. Observe the input desktop
   // afterwards, and expose the sample's start time for service-side rejection.
   InputDesktopInfo desktop_info = GetInputDesktopInfo();
-  const bool secure_desktop_active = crossdesk::IsSecureInputDesktop(
+  const bool secure_desktop_active = odesk::IsSecureInputDesktop(
       desktop_info.available, desktop_info.name, desktop_info.error_code);
   bool session_locked = false;
   if (!QuerySessionLockState(helper_state->session_id, &session_locked)) {
@@ -446,7 +446,7 @@ struct VirtualDisplayJobState {
 // The helper pipe grants read/write to every authenticated user so that the
 // GUI can poll status without elevation. Plug/unplug install a driver and
 // change the interactive desktop's topology as SYSTEM, so those commands are
-// accepted only from a CrossDesk executable in this helper's own directory.
+// accepted only from a Odesk executable in this helper's own directory.
 bool IsTrustedVirtualDisplayClient(HANDLE pipe) {
   ULONG client_pid = 0;
   if (!GetNamedPipeClientProcessId(pipe, &client_pid)) return false;
@@ -474,7 +474,7 @@ bool IsTrustedVirtualDisplayClient(HANDLE pipe) {
 }
 
 std::string BuildVirtualDisplayStatusResponse(VirtualDisplayJobState* job) {
-  const crossdesk::UsbmmiddStatus status = crossdesk::QueryUsbmmiddStatus();
+  const odesk::UsbmmiddStatus status = odesk::QueryUsbmmiddStatus();
   Json json;
   json["ok"] = true;
   json["package_available"] = status.package_available;
@@ -523,12 +523,12 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
                                        VirtualDisplayJobState* job,
                                        bool* handled) {
   *handled = true;
-  if (command == crossdesk::kCrossDeskVirtualDisplayStatusCommand) {
+  if (command == odesk::kOdeskVirtualDisplayStatusCommand) {
     return BuildVirtualDisplayStatusResponse(job);
   }
   const bool mutating =
-      command == crossdesk::kCrossDeskVirtualDisplayUnplugCommand ||
-      command.rfind(crossdesk::kCrossDeskVirtualDisplayPlugCommandPrefix, 0) ==
+      command == odesk::kOdeskVirtualDisplayUnplugCommand ||
+      command.rfind(odesk::kOdeskVirtualDisplayPlugCommandPrefix, 0) ==
           0;
   if (mutating && !IsTrustedVirtualDisplayClient(pipe)) {
     LOG_WARN("Session helper rejected virtual display command '{}' from an "
@@ -537,7 +537,7 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
     return BuildErrorJson("virtual_display_client_not_allowed",
                           ERROR_ACCESS_DENIED);
   }
-  if (command == crossdesk::kCrossDeskVirtualDisplayUnplugCommand) {
+  if (command == odesk::kOdeskVirtualDisplayUnplugCommand) {
     {
       std::lock_guard<std::mutex> lock(job->mutex);
       if (job->busy && job->last_action == "plug") {
@@ -555,14 +555,14 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
         std::lock_guard<std::mutex> lock(job->mutex);
         count = job->plugged_by_helper;
       }
-      if (!crossdesk::ReleaseUsbmmiddDisplays(count, error)) return false;
+      if (!odesk::ReleaseUsbmmiddDisplays(count, error)) return false;
       std::lock_guard<std::mutex> lock(job->mutex);
       job->plugged_by_helper = 0;
       return true;
     });
   }
-  crossdesk::VirtualDisplayMode mode;
-  if (crossdesk::ParseVirtualDisplayPlugCommand(command, &mode)) {
+  odesk::VirtualDisplayMode mode;
+  if (odesk::ParseVirtualDisplayPlugCommand(command, &mode)) {
     return StartVirtualDisplayJob(job, "plug", [job, mode](std::string* error) {
       {
         // This job only starts when no other job runs, so any unplug queued
@@ -571,7 +571,7 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
         job->unplug_queued = false;
       }
       int plugged = 0;
-      const bool ok = crossdesk::ProvisionUsbmmiddDisplay(mode, &plugged, error);
+      const bool ok = odesk::ProvisionUsbmmiddDisplay(mode, &plugged, error);
       int to_release = 0;
       {
         std::lock_guard<std::mutex> lock(job->mutex);
@@ -586,7 +586,7 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
                  "for an unplug queued during the plug",
                  to_release);
         std::string release_error;
-        if (crossdesk::ReleaseUsbmmiddDisplays(to_release, &release_error)) {
+        if (odesk::ReleaseUsbmmiddDisplays(to_release, &release_error)) {
           std::lock_guard<std::mutex> lock(job->mutex);
           job->plugged_by_helper = 0;
         } else {
@@ -598,7 +598,7 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
       return ok;
     });
   }
-  if (command.rfind(crossdesk::kCrossDeskVirtualDisplayPlugCommandPrefix, 0) ==
+  if (command.rfind(odesk::kOdeskVirtualDisplayPlugCommandPrefix, 0) ==
       0) {
     return BuildErrorJson("invalid_virtual_display_mode");
   }
@@ -616,7 +616,7 @@ void HelperIpcServerLoop(HANDLE stop_event, DWORD session_id,
   }
 
   std::wstring pipe_name =
-      crossdesk::GetCrossDeskSessionHelperPipeName(session_id);
+      odesk::GetOdeskSessionHelperPipeName(session_id);
   while (stop_event == nullptr ||
          WaitForSingleObject(stop_event, 0) != WAIT_OBJECT_0) {
     HANDLE pipe = CreateNamedPipeW(
@@ -678,7 +678,7 @@ void HelperIpcServerLoop(HANDLE stop_event, DWORD session_id,
       std::string command(buffer, buffer + bytes_read);
       std::string response;
       bool handled = false;
-      if (command == crossdesk::kCrossDeskSessionHelperStatusCommand) {
+      if (command == odesk::kOdeskSessionHelperStatusCommand) {
         response = BuildHelperStatusResponse(helper_state);
       } else if (command == "ping") {
         response = "{\"ok\":true,\"reply\":\"pong\"}";
@@ -701,7 +701,7 @@ void HelperIpcServerLoop(HANDLE stop_event, DWORD session_id,
 }
 
 std::wstring GetCurrentThreadDesktopNameW() {
-  return crossdesk::GetDesktopNameW(GetThreadDesktop(GetCurrentThreadId()));
+  return odesk::GetDesktopNameW(GetThreadDesktop(GetCurrentThreadId()));
 }
 
 std::wstring DesktopNameForInteractiveStage(
@@ -858,10 +858,10 @@ InputInjectionResult InjectKeyboardInput(
   INPUT input = {0};
   input.type = INPUT_KEYBOARD;
   input.ki.dwExtraInfo = static_cast<ULONG_PTR>(
-      crossdesk::kInjectedKeyboardInputMarker);
+      odesk::kInjectedKeyboardInputMarker);
 
   if (scan_code == 0) {
-    crossdesk::LookupWindowsKeyMetadataFromVk(key_code, &scan_code, &extended);
+    odesk::LookupWindowsKeyMetadataFromVk(key_code, &scan_code, &extended);
   }
   const bool prefer_vk = PreferSideSpecificVkInjection(key_code);
   const UINT resolved_scan_code =
@@ -910,9 +910,9 @@ InputInjectionResult InjectKeyboardInput(
 }
 
 InputInjectionResult InjectTextInput(
-    const crossdesk::SecureTextInputRequest& request) {
+    const odesk::SecureTextInputRequest& request) {
   std::vector<INPUT> inputs;
-  if (!crossdesk::BuildWindowsTextInputs(request.text, inputs)) {
+  if (!odesk::BuildWindowsTextInputs(request.text, inputs)) {
     return BuildInputFailure("invalid_text_input", ERROR_INVALID_PARAMETER,
                             BuildDesktopSwitchDetails(request.stage,
                                                        request.desktop));
@@ -924,7 +924,7 @@ InputInjectionResult InjectTextInput(
     return BuildInputFailure("switch_interactive_desktop_failed", GetLastError(),
                              desktop_switch);
   }
-  const UINT sent = crossdesk::SendWindowsTextInputs(
+  const UINT sent = odesk::SendWindowsTextInputs(
       inputs, [](INPUT* batch, UINT count) {
         return SendInput(count, batch, sizeof(INPUT));
       });
@@ -980,13 +980,13 @@ bool ParseSecureInputKeyboardCommand(const std::string& command,
     interactive_desktop_out->clear();
   }
 
-  if (command.rfind(crossdesk::kCrossDeskSecureInputKeyboardCommandPrefix, 0) !=
+  if (command.rfind(odesk::kOdeskSecureInputKeyboardCommandPrefix, 0) !=
       0) {
     return false;
   }
 
   const size_t key_begin =
-      std::strlen(crossdesk::kCrossDeskSecureInputKeyboardCommandPrefix);
+      std::strlen(odesk::kOdeskSecureInputKeyboardCommandPrefix);
   const size_t separator = command.find(':', key_begin);
   if (separator == std::string::npos) {
     return false;
@@ -1059,7 +1059,7 @@ bool ParseSecureInputMouseCommand(const std::string& command,
     return false;
   }
 
-  if (command.rfind(crossdesk::kCrossDeskSecureInputMouseCommandPrefix, 0) !=
+  if (command.rfind(odesk::kOdeskSecureInputMouseCommandPrefix, 0) !=
       0) {
     return false;
   }
@@ -1067,7 +1067,7 @@ bool ParseSecureInputMouseCommand(const std::string& command,
   request_out->interactive_desktop.clear();
 
   const size_t x_begin =
-      std::strlen(crossdesk::kCrossDeskSecureInputMouseCommandPrefix);
+      std::strlen(odesk::kOdeskSecureInputMouseCommandPrefix);
   size_t separator = command.find(':', x_begin);
   if (separator == std::string::npos) {
     return false;
@@ -1124,7 +1124,7 @@ bool ParseSecureInputCaptureCommand(const std::string& command,
     return false;
   }
 
-  if (command.rfind(crossdesk::kCrossDeskSecureInputCaptureCommandPrefix, 0) !=
+  if (command.rfind(odesk::kOdeskSecureInputCaptureCommandPrefix, 0) !=
       0) {
     return false;
   }
@@ -1132,7 +1132,7 @@ bool ParseSecureInputCaptureCommand(const std::string& command,
   request_out->interactive_desktop.clear();
 
   const size_t values_begin =
-      std::strlen(crossdesk::kCrossDeskSecureInputCaptureCommandPrefix);
+      std::strlen(odesk::kOdeskSecureInputCaptureCommandPrefix);
   int parsed_values[5] = {0};
   size_t token_begin = values_begin;
   size_t separator = std::string::npos;
@@ -1174,14 +1174,14 @@ bool ParseSecureInputCaptureStartCommand(const std::string& command,
   }
 
   if (command.rfind(
-          crossdesk::kCrossDeskSecureInputCaptureStartCommandPrefix, 0) != 0) {
+          odesk::kOdeskSecureInputCaptureStartCommandPrefix, 0) != 0) {
     return false;
   }
   request_out->interactive_stage.clear();
   request_out->interactive_desktop.clear();
 
   const size_t values_begin = std::strlen(
-      crossdesk::kCrossDeskSecureInputCaptureStartCommandPrefix);
+      odesk::kOdeskSecureInputCaptureStartCommandPrefix);
   int parsed_values[6] = {0};
   size_t token_begin = values_begin;
   size_t separator = std::string::npos;
@@ -1232,7 +1232,7 @@ LONG NormalizeAbsoluteMouseCoordinate(int value, int origin, int size) {
 INPUT BuildAbsoluteMouseMoveInput(int x, int y) {
   INPUT input = {0};
   input.type = INPUT_MOUSE;
-  input.mi.dwExtraInfo = crossdesk::kInjectedMouseInputMarker;
+  input.mi.dwExtraInfo = odesk::kInjectedMouseInputMarker;
 
   const int virtual_left = GetSystemMetrics(SM_XVIRTUALSCREEN);
   const int virtual_top = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -1266,7 +1266,7 @@ InputInjectionResult InjectMouseInput(const SecureMouseRequest& request) {
 
   INPUT action_input = {0};
   action_input.type = INPUT_MOUSE;
-  action_input.mi.dwExtraInfo = crossdesk::kInjectedMouseInputMarker;
+  action_input.mi.dwExtraInfo = odesk::kInjectedMouseInputMarker;
   switch (request.flag) {
     case 0:
       break;
@@ -1335,9 +1335,9 @@ struct SecureDesktopCaptureResources {
   void* bits = nullptr;
   const char* error = nullptr;
   DWORD error_code = ERROR_SUCCESS;
-  crossdesk::SecureDesktopCursorSnapshot cursor_snapshot{};
-  std::unique_ptr<crossdesk::SecureDesktopDxgiCapture> dxgi;
-  std::unique_ptr<crossdesk::SecureDesktopWgcCapture> wgc;
+  odesk::SecureDesktopCursorSnapshot cursor_snapshot{};
+  std::unique_ptr<odesk::SecureDesktopDxgiCapture> dxgi;
+  std::unique_ptr<odesk::SecureDesktopWgcCapture> wgc;
   ULONGLONG next_gpu_attempt = 0, dxgi_started = 0, wgc_started = 0;
   bool wgc_attempted = false;
   bool using_dxgi = false;
@@ -1346,7 +1346,7 @@ struct SecureDesktopCaptureResources {
   const uint8_t* frame_bits = nullptr;
   int frame_stride = 0;
   const std::vector<uint8_t>* frame_nv12 = nullptr;
-  crossdesk::SecureDesktopNv12Cache nv12;
+  odesk::SecureDesktopNv12Cache nv12;
 
   ~SecureDesktopCaptureResources() {
     if (old_bitmap != nullptr && old_bitmap != HGDI_ERROR) {
@@ -1410,10 +1410,10 @@ struct SecureDesktopCaptureResources {
     using_dxgi = using_wgc = false;
     frame_nv12 = nullptr;
     frame_bits = nullptr;
-    for (const auto backend : crossdesk::WindowsCaptureBackendOrder()) {
-      if (backend == crossdesk::ScreenCaptureMethod::Dxgi) {
+    for (const auto backend : odesk::WindowsCaptureBackendOrder()) {
+      if (backend == odesk::ScreenCaptureMethod::Dxgi) {
         if (!dxgi && retry_gpu) {
-          auto candidate = std::make_unique<crossdesk::SecureDesktopDxgiCapture>();
+          auto candidate = std::make_unique<odesk::SecureDesktopDxgiCapture>();
           const HRESULT result = candidate->Initialize(request.left, request.top,
                                                         request.width, request.height);
           if (SUCCEEDED(result)) {
@@ -1443,10 +1443,10 @@ struct SecureDesktopCaptureResources {
           dxgi.reset();
           next_gpu_attempt = now + 5000;
         }
-      } else if (backend == crossdesk::ScreenCaptureMethod::Wgc) {
+      } else if (backend == odesk::ScreenCaptureMethod::Wgc) {
         if (!wgc && !wgc_attempted) {
           wgc_attempted = true;
-          auto candidate = std::make_unique<crossdesk::SecureDesktopWgcCapture>(live_frame_rate);
+          auto candidate = std::make_unique<odesk::SecureDesktopWgcCapture>(live_frame_rate);
           const int result = candidate->Initialize(request.left, request.top, request.width,
                   request.height, request.fps, request.show_cursor);
           if (result == 0) {
@@ -1487,8 +1487,8 @@ struct SecureDesktopCaptureResources {
     CURSORINFO cursor{};
     cursor.cbSize = sizeof(cursor);
     if (GetCursorInfo(&cursor)) {
-      static thread_local crossdesk::WindowsCursorState cursor_state;
-      crossdesk::CursorState state{};
+      static thread_local odesk::WindowsCursorState cursor_state;
+      odesk::CursorState state{};
       // Preserve the host's pointer on UAC and sign-in screens. Suppress the
       // controller's pointer only when the backend already includes it.
       const bool embedded = (using_dxgi && dxgi->CursorEmbedded(cursor)) ||
@@ -1524,12 +1524,12 @@ struct SecureDesktopCaptureResources {
         frame_stride = request.width * 4;
       }
       if (request.show_cursor && !embedded && mem_dc &&
-          crossdesk::DrawCursorInCapture(mem_dc, cursor, request.left,
+          odesk::DrawCursorInCapture(mem_dc, cursor, request.left,
                                         request.top, request.width,
                                         request.height)) {
         cursor_snapshot.visible = 0;
         cursor_snapshot.render_mode =
-            static_cast<uint32_t>(crossdesk::CursorRenderMode::embedded);
+            static_cast<uint32_t>(odesk::CursorRenderMode::embedded);
       }
     }
     // Complete GDI writes before libyuv reads the DIB's pixel memory.
@@ -1548,7 +1548,7 @@ std::vector<uint8_t> CaptureSecureDesktopFrame(
 
   const size_t nv12_size =
       static_cast<size_t>(request.width) * request.height * 3 / 2;
-  crossdesk::CrossDeskSecureDesktopFrameHeader header{};
+  odesk::OdeskSecureDesktopFrameHeader header{};
   // Each pipe client handles one command, so an intermediate capture buffer
   // cannot be reused. Convert straight into the response payload.
   std::vector<uint8_t> response(sizeof(header) + nv12_size);
@@ -1564,8 +1564,8 @@ std::vector<uint8_t> CaptureSecureDesktopFrame(
     return BuildTextResponseBytes(BuildErrorJson("argb_to_nv12_failed"));
   }
 
-  header.magic = crossdesk::kCrossDeskSecureDesktopFrameMagic;
-  header.version = crossdesk::kCrossDeskSecureDesktopFrameVersion;
+  header.magic = odesk::kOdeskSecureDesktopFrameMagic;
+  header.version = odesk::kOdeskSecureDesktopFrameVersion;
   header.left = request.left;
   header.top = request.top;
   header.width = static_cast<uint32_t>(request.width);
@@ -1614,8 +1614,8 @@ void SecureDesktopSharedCaptureThread(SecureSharedCaptureState* capture_state) {
     return;
   }
 
-  crossdesk::ScopedWindowsPhysicalCoordinates physical_coordinates;
-  crossdesk::CaptureFramePacer pacer;
+  odesk::ScopedWindowsPhysicalCoordinates physical_coordinates;
+  odesk::CaptureFramePacer pacer;
   std::unique_ptr<SecureDesktopCaptureResources> capture;
   ULONGLONG last_error_tick = 0;
   auto stats_started = std::chrono::steady_clock::now();
@@ -1693,12 +1693,12 @@ void SecureDesktopSharedCaptureThread(SecureSharedCaptureState* capture_state) {
         const bool pixels_updated = capture->frame_nv12 ? capture->wgc->updated() : capture->nv12.updated();
         const auto converted_at = std::chrono::steady_clock::now();
         auto* header = reinterpret_cast<
-            crossdesk::CrossDeskSecureDesktopSharedFrameHeader*>(frame_view);
+            odesk::OdeskSecureDesktopSharedFrameHeader*>(frame_view);
         uint8_t* payload = frame_view + sizeof(*header);
         header->writing = 1;
         MemoryBarrier();
-        header->magic = crossdesk::kCrossDeskSecureDesktopFrameMagic;
-        header->version = crossdesk::kCrossDeskSecureDesktopFrameVersion;
+        header->magic = odesk::kOdeskSecureDesktopFrameMagic;
+        header->version = odesk::kOdeskSecureDesktopFrameVersion;
         header->left = request.left;
         header->top = request.top;
         header->width = static_cast<uint32_t>(request.width);
@@ -1771,7 +1771,7 @@ std::vector<uint8_t> PrepareSecureDesktopSharedCapture(
   const size_t payload_size =
       static_cast<size_t>(request.width) * request.height * 3 / 2;
   const size_t mapping_size =
-      sizeof(crossdesk::CrossDeskSecureDesktopSharedFrameHeader) + payload_size;
+      sizeof(odesk::OdeskSecureDesktopSharedFrameHeader) + payload_size;
   if (payload_size == 0 || mapping_size > MAXDWORD) {
     return BuildTextResponseBytes(BuildErrorJson("invalid_capture_size"));
   }
@@ -1792,10 +1792,10 @@ std::vector<uint8_t> PrepareSecureDesktopSharedCapture(
   }
 
   const std::wstring mapping_name =
-      crossdesk::GetCrossDeskSecureDesktopFrameMappingName(
+      odesk::GetOdeskSecureDesktopFrameMappingName(
           capture_state->session_id);
   const std::wstring event_name =
-      crossdesk::GetCrossDeskSecureDesktopFrameReadyEventName(
+      odesk::GetOdeskSecureDesktopFrameReadyEventName(
           capture_state->session_id);
 
   HANDLE frame_mapping =
@@ -1829,10 +1829,10 @@ std::vector<uint8_t> PrepareSecureDesktopSharedCapture(
 
   std::memset(frame_view, 0, mapping_size);
   auto* header =
-      reinterpret_cast<crossdesk::CrossDeskSecureDesktopSharedFrameHeader*>(
+      reinterpret_cast<odesk::OdeskSecureDesktopSharedFrameHeader*>(
           frame_view);
-  header->magic = crossdesk::kCrossDeskSecureDesktopFrameMagic;
-  header->version = crossdesk::kCrossDeskSecureDesktopFrameVersion;
+  header->magic = odesk::kOdeskSecureDesktopFrameMagic;
+  header->version = odesk::kOdeskSecureDesktopFrameVersion;
   header->left = request.left;
   header->top = request.top;
   header->width = static_cast<uint32_t>(request.width);
@@ -1880,10 +1880,10 @@ std::vector<uint8_t> StartSecureDesktopSharedCapture(
         }
         return reuse;
       });
-  if (result == crossdesk::SharedCaptureLifecycle::StartResult::ShuttingDown) {
+  if (result == odesk::SharedCaptureLifecycle::StartResult::ShuttingDown) {
     return BuildTextResponseBytes(BuildErrorJson("capture_shutting_down"));
   }
-  if (result != crossdesk::SharedCaptureLifecycle::StartResult::Started) {
+  if (result != odesk::SharedCaptureLifecycle::StartResult::Started) {
     return error.empty()
                ? BuildTextResponseBytes(BuildErrorJson("capture_start_failed"))
                : error;
@@ -1902,9 +1902,9 @@ std::vector<uint8_t> HandleSecureInputHelperCommand(
     const std::string& command,
     SecureSharedCaptureState* capture_state,
     const std::shared_ptr<void>& owner_process, DWORD owner_pid) {
-  if (command.rfind(crossdesk::kSecureTextInputCommandPrefix, 0) == 0) {
-    crossdesk::SecureTextInputRequest request;
-    if (!crossdesk::ParseSecureTextInputCommand(command, request))
+  if (command.rfind(odesk::kSecureTextInputCommandPrefix, 0) == 0) {
+    odesk::SecureTextInputRequest request;
+    if (!odesk::ParseSecureTextInputCommand(command, request))
       return BuildTextResponseBytes(BuildErrorJson("invalid_text_input"));
     const auto result = InjectTextInput(request);
     if (!result.ok) {
@@ -1921,7 +1921,7 @@ std::vector<uint8_t> HandleSecureInputHelperCommand(
     return BuildTextResponseBytes("{\"ok\":true,\"reply\":\"pong\"}");
   }
 
-  if (command == crossdesk::kCrossDeskSecureInputCaptureStopCommand) {
+  if (command == odesk::kOdeskSecureInputCaptureStopCommand) {
     return StopSecureDesktopSharedCapture(capture_state);
   }
 
@@ -2010,10 +2010,10 @@ std::vector<uint8_t> HandleSecureInputHelperCommand(
 void HandleSecureInputHelperPipeClient(
     HANDLE pipe, HANDLE event_handle,
     std::shared_ptr<SecureSharedCaptureState> capture_state) {
-  char buffer[crossdesk::kSecureInputCommandBufferBytes] = {0};
+  char buffer[odesk::kSecureInputCommandBufferBytes] = {0};
   DWORD bytes_read = 0;
   DWORD error = ERROR_SUCCESS;
-  if (crossdesk::pipe_deadline_detail::Transfer(
+  if (odesk::pipe_deadline_detail::Transfer(
           pipe, event_handle, false, buffer, sizeof(buffer) - 1,
           GetTickCount64() + 1000, &bytes_read, &error) &&
       bytes_read > 0) {
@@ -2032,7 +2032,7 @@ void HandleSecureInputHelperPipeClient(
         owner_process, owner_pid);
     DWORD bytes_written = 0;
     if (!response.empty()) {
-      if (crossdesk::pipe_deadline_detail::Transfer(
+      if (odesk::pipe_deadline_detail::Transfer(
               pipe, event_handle, true, response.data(),
               static_cast<DWORD>(response.size()), GetTickCount64() + 1000,
               &bytes_written, &error)) {
@@ -2059,14 +2059,14 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
   }
 
   std::wstring pipe_name =
-      crossdesk::GetCrossDeskSecureInputHelperPipeName(session_id);
+      odesk::GetOdeskSecureInputHelperPipeName(session_id);
   while (stop_event == nullptr ||
          WaitForSingleObject(stop_event, 0) != WAIT_OBJECT_0) {
     HANDLE pipe = CreateNamedPipeW(
         pipe_name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
         PIPE_UNLIMITED_INSTANCES,
-        crossdesk::kCrossDeskSecureInputPipeBufferBytes, 4096, 0,
+        odesk::kOdeskSecureInputPipeBufferBytes, 4096, 0,
         pipe_attributes);
     if (pipe == INVALID_HANDLE_VALUE) {
       LOG_ERROR("CreateNamedPipeW failed in secure input helper, error={}",
@@ -2128,7 +2128,7 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
 }
 
 void PrintUsage() {
-  std::cout << "CrossDesk session helper\n"
+  std::cout << "Odesk session helper\n"
             << "  --session-helper             Run helper loop\n"
             << "  --secure-input-helper        Run Winlogon input helper\n"
             << "  --session-id <id>            Expected target session id\n"
@@ -2138,8 +2138,8 @@ void PrintUsage() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-  const DWORD shutdown_error = crossdesk::ConfigureWindowsShutdownOrder(
-      crossdesk::WindowsShutdownRole::helper);
+  const DWORD shutdown_error = odesk::ConfigureWindowsShutdownOrder(
+      odesk::WindowsShutdownRole::helper);
   EnablePerMonitorDpiAwareness();
 
   InitializeHelperLogger();
@@ -2183,7 +2183,7 @@ int main(int argc, char* argv[]) {
   }
 
   DWORD current_session_id = 0xFFFFFFFF;
-  crossdesk::ServiceLifetimeWatcher lifetime;
+  odesk::ServiceLifetimeWatcher lifetime;
   if (!service_lifetime_name.empty() && !lifetime.Start(service_lifetime_name))
     return 1;
   ProcessIdToSessionId(GetCurrentProcessId(), &current_session_id);

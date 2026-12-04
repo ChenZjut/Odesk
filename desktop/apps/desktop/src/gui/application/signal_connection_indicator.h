@@ -1,10 +1,10 @@
-#ifndef CROSSDESK_SIGNAL_CONNECTION_INDICATOR_H_
-#define CROSSDESK_SIGNAL_CONNECTION_INDICATOR_H_
+#ifndef ODESK_SIGNAL_CONNECTION_INDICATOR_H_
+#define ODESK_SIGNAL_CONNECTION_INDICATOR_H_
 
 #include <chrono>
 #include <optional>
 
-namespace crossdesk {
+namespace odesk {
 
 // Presentation state only. The actual connected flag remains authoritative
 // for actions and other UI consumers, including the announcement inbox.
@@ -33,6 +33,6 @@ class SignalConnectionIndicator {
   std::optional<Clock::time_point> disconnected_at_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

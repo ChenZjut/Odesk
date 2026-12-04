@@ -16,7 +16,7 @@
 #include "libyuv.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 
 static std::vector<DisplayInfo> gs_display_list;
 
@@ -56,7 +56,7 @@ HMONITOR GetPrimaryMonitor() {
   return hmonitor;
 }
 
-ScreenCapturerWgc::ScreenCapturerWgc(CrossDeskWgcReadFrameRate read_rate, const void* context)
+ScreenCapturerWgc::ScreenCapturerWgc(OdeskWgcReadFrameRate read_rate, const void* context)
     : monitor_(nullptr), read_rate_(read_rate), rate_context_(context) {}
 
 int ScreenCapturerWgc::SetCursorCapture(bool enabled) {
@@ -453,4 +453,4 @@ void ScreenCapturerWgc::CleanUp() {
   monitor_ = nullptr;
   inited_ = false;
 }
-}  // namespace crossdesk
+}  // namespace odesk

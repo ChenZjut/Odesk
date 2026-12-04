@@ -108,13 +108,13 @@
 #include "ui/release_notes_text.h"
 #include "ui/ui_localization.h"
 #include "update_checker.h"
-#if CROSSDESK_HAS_UPDATER
+#if ODESK_HAS_UPDATER
 #include "updater/update_controller.h"
 #endif
 #include "window_geometry.h"
 #include "window_presentation.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 using namespace std::chrono_literals;
@@ -1302,7 +1302,7 @@ int GuiApplication::Run(bool login_launch) {
       platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
       if (!login_launch) {
         std::wstring text =
-            L"CrossDesk could not attach to the shared machine identity.\n\n";
+            L"Odesk could not attach to the shared machine identity.\n\n";
         if (!identity_error.empty()) {
           const int needed = MultiByteToWideChar(
               CP_UTF8, 0, identity_error.data(),
@@ -1315,7 +1315,7 @@ int GuiApplication::Run(bool login_launch) {
             text += L"Reason: " + wide_error + L"\n\n";
           }
         }
-        text += L"Correct the reported problem, then open CrossDesk again.";
+        text += L"Correct the reported problem, then open Odesk again.";
         MessageBoxW(nullptr, text.c_str(), L"Odesk",
                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
       }
@@ -1328,7 +1328,7 @@ int GuiApplication::Run(bool login_launch) {
   StartMacPermissionMigration(false);
 #endif
 
-  LOG_INFO("CrossDesk version: {} (Slint UI)", CROSSDESK_VERSION);
+  LOG_INFO("Odesk version: {} (Slint UI)", ODESK_VERSION);
 
   strncpy(signal_server_ip_self_, config_center_->GetSignalServerHost().c_str(),
           sizeof(signal_server_ip_self_) - 1);
@@ -1387,8 +1387,8 @@ int GuiApplication::Run(bool login_launch) {
   LOG_INFO("Slint backend: {}; {}", backend.backend, backend.diagnostic);
 #endif
   InitializeModules();
-  update_checker_ = std::make_unique<UpdateChecker>(CROSSDESK_VERSION);
-#if CROSSDESK_HAS_UPDATER
+  update_checker_ = std::make_unique<UpdateChecker>(ODESK_VERSION);
+#if ODESK_HAS_UPDATER
   updater_ = std::make_unique<updater::Controller>(path_manager_->GetCachePath());
 #endif
   InitializeUi();
@@ -1528,9 +1528,9 @@ void GuiApplication::InitializeUi() {
     wayland_display_guard.emplace("WAYLAND_DISPLAY");
     wayland_socket_guard.emplace("WAYLAND_SOCKET");
   }
-  // Match crossdesk.desktop even when the Debian launcher runs crossdesk-bin.
+  // Match odesk.desktop even when the Debian launcher runs odesk-bin.
   // Set this before creating any windows so X11 and Wayland share the same id.
-  slint::set_xdg_app_id("crossdesk");
+  slint::set_xdg_app_id("odesk");
 #endif
   ui_ = std::make_unique<SlintUi>();
   for (const auto& window : {ui_->main, ui_->wall})
@@ -1542,7 +1542,7 @@ void GuiApplication::InitializeUi() {
 #endif
   const auto last_presented = config_center_->GetLastPresentedRelease();
   ui_->main->set_release_welcome_pending(
-      last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION));
+      last_presented.empty() || IsNewerVersion(last_presented, ODESK_VERSION));
 #if defined(__APPLE__)
   ui_->video_scheduler.Start([this](double queued_ms) {
     for (auto& [_, view] : ui_->streams)
@@ -2276,7 +2276,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
                                    : slint::SharedString{});
   });
   main->on_cancel_update([this] {
-#if CROSSDESK_HAS_UPDATER
+#if ODESK_HAS_UPDATER
     if (updater_ && updater_->busy()) updater_->Cancel();
 #endif
   });
@@ -2286,7 +2286,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
                                                    : "https://crossdesk.cn");
   });
   main->on_open_download([this, main] {
-#if CROSSDESK_HAS_UPDATER
+#if ODESK_HAS_UPDATER
     const auto& latest = update_checker_->latest();
     if (updater_ && updater_->busy()) return;
     if (updater_ && latest && updater_->Available(latest->update_envelope)) {
@@ -2302,7 +2302,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (!main->get_update_confirm_open()) return;
     for (const auto& window : {ui_->main, ui_->wall})
       window->set_update_confirm_open(false);
-#if CROSSDESK_HAS_UPDATER
+#if ODESK_HAS_UPDATER
     const auto& latest = update_checker_->latest();
     if (!updater_ || updater_->busy() || !latest ||
         !updater_->Available(latest->update_envelope)) return;
@@ -2342,8 +2342,8 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_dismiss_release_welcome([this] {
     ui_->main->set_release_welcome_open(false);
     // Retry if the initial write failed while the dialog was on screen.
-    if (config_center_->GetLastPresentedRelease() != CROSSDESK_VERSION &&
-        config_center_->SetLastPresentedRelease(CROSSDESK_VERSION) != 0) {
+    if (config_center_->GetLastPresentedRelease() != ODESK_VERSION &&
+        config_center_->SetLastPresentedRelease(ODESK_VERSION) != 0) {
       LOG_WARN("Could not persist the displayed release version");
     }
   });
@@ -2422,7 +2422,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_open_portable_service([this] {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && ODESK_PORTABLE
     if (portable_service_install_state_.load(std::memory_order_acquire) ==
         PortableServiceInstallState::installing) return;
     JoinPortableWindowsServiceInstallThread();
@@ -2437,7 +2437,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_install_portable_service([this, main] {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && ODESK_PORTABLE
     portable_service_do_not_remind_ = false;
     main->set_portable_service_do_not_remind(false);
     if (main->get_gallery_mode()) ui_->main->show();
@@ -2445,7 +2445,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_cancel_portable_service([this, main] {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && ODESK_PORTABLE
     if (portable_service_install_state_.load(std::memory_order_acquire) ==
         PortableServiceInstallState::installing) {
       return;
@@ -2461,7 +2461,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_acknowledge_portable_service([this] {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && ODESK_PORTABLE
     show_portable_service_install_window_ = false;
     portable_service_installed_ =
         portable_service_install_state_.load(std::memory_order_acquire) ==
@@ -2470,7 +2470,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_acknowledge_portable_service_suppressed([this] {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && ODESK_PORTABLE
     show_portable_service_prompt_suppressed_window_ = false;
 #endif
   });
@@ -3073,7 +3073,7 @@ void GuiApplication::Tick() {
       !ui_->file_dialog_open && !HasActiveSession()) {
     ui_->main->set_release_welcome_open(true);
     ui_->main->set_release_welcome_pending(false);
-    if (config_center_->SetLastPresentedRelease(CROSSDESK_VERSION) != 0) {
+    if (config_center_->SetLastPresentedRelease(ODESK_VERSION) != 0) {
       LOG_WARN("Could not persist the displayed release version");
     }
   }
@@ -3101,7 +3101,7 @@ void GuiApplication::Tick() {
 }
 
 void GuiApplication::PollUpdateCheck() {
-#if CROSSDESK_HAS_UPDATER
+#if ODESK_HAS_UPDATER
   if (updater_) {
     // The event loop is running and initialization has completed.
     static bool startup_confirmed = false;
@@ -3766,7 +3766,7 @@ void GuiApplication::SyncMainWindow() {
         main->set_update_check_status(ui::UpdateCheckStatus::Failed);
         break;
     }
-    main->set_current_version(CROSSDESK_VERSION);
+    main->set_current_version(ODESK_VERSION);
     main->set_latest_version(UiText(latest_version_));
     main->set_release_name(UiText(release_name_));
     main->set_release_date(UiText(release_date_));
@@ -4004,7 +4004,7 @@ void GuiApplication::SyncConnectionDialog() {
 }
 
 void GuiApplication::SyncPlatformDialogs() {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && ODESK_PORTABLE
   CheckPortableWindowsService();
   const PortableServiceInstallState state =
       portable_service_install_state_.load(std::memory_order_acquire);
@@ -4224,7 +4224,7 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
     view.endpoint = FormatPeerId(view.session->remote_id_.c_str());
   }
 #if defined(__linux__) && !defined(__OHOS__)
-  stream->window().set_xdg_app_id("crossdesk-remote-control");
+  stream->window().set_xdg_app_id("odesk-remote-control");
   stream->set_custom_titlebar(use_xwayland_gui_);
 #endif
   stream->set_control_hand_cursor_supported(SupportsControlHandCursor(ui_->main->window()));
@@ -4249,7 +4249,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   auto& stream = view.window;
   const auto& props = view.session;
   const auto name = SessionDisplayName(props->remote_id_);
-  auto title = "CrossDesk — " + (name.empty() ? view.endpoint : name + " (" + view.endpoint + ")");
+  auto title = "Odesk — " + (name.empty() ? view.endpoint : name + " (" + view.endpoint + ")");
   if (view.endpoint_window_number > 1) title += " #" + std::to_string(view.endpoint_window_number);
   stream->set_session_title(UiText(title));
 #if _WIN32
@@ -5975,7 +5975,7 @@ void GuiApplication::ExportDiagnosticLogs() {
 #endif
       ui_->diagnostic_export = std::async(std::launch::async,
           [logs = path_manager_->GetLogPath(), destination, host_logs] {
-            return feedback::ExportDiagnostics(logs, logs, destination, CROSSDESK_VERSION,
+            return feedback::ExportDiagnostics(logs, logs, destination, ODESK_VERSION,
                                                std::time(nullptr), host_logs);
           });
     } catch (...) {
@@ -7703,7 +7703,7 @@ void GuiApplication::Cleanup() {
   ui_->clipboard_notification.reset();
   ui_->timer.stop();
   ui_->video_timer.stop();
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && ODESK_PORTABLE
   JoinPortableWindowsServiceInstallThread();
 #endif
   privacy_.Disable();
@@ -7729,10 +7729,10 @@ void GuiApplication::Cleanup() {
   if (update_checker_) {
     update_checker_->Stop();
   }
-#if CROSSDESK_HAS_UPDATER
+#if ODESK_HAS_UPDATER
   updater_.reset();
 #endif
   SDL_Quit();
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

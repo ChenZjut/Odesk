@@ -12,7 +12,7 @@
 #include <cmath>
 #include <optional>
 
-namespace crossdesk {
+namespace odesk {
 
 class ScrollAccumulator {
  public:
@@ -68,6 +68,6 @@ class ScrollAccumulator {
   Axis vertical_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

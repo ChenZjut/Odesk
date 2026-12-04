@@ -9,7 +9,7 @@
 
 #include <functional>
 
-namespace crossdesk {
+namespace odesk {
 
 class SpeakerCapturer {
  public:
@@ -27,5 +27,5 @@ class SpeakerCapturer {
   // Called on the same control worker as Init/Start/Stop. Must not block.
   virtual bool IsRunning() const = 0;
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

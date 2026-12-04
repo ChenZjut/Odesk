@@ -15,7 +15,7 @@
 
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class ScreenCapturerDrm : public ScreenCapturer {
  public:
@@ -85,6 +85,6 @@ class ScreenCapturerDrm : public ScreenCapturer {
   std::vector<uint8_t> nv12_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

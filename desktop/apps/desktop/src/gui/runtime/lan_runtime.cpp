@@ -6,7 +6,7 @@
 #include "platform/linux/headless/headless_console.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 void GuiRuntime::RegisterStreams(MiniRtcPeerPtr* peer, size_t displays) {
   for (size_t i = 0; i < displays; ++i) {
     const auto id = MakeDisplayStreamId(i);
@@ -267,4 +267,4 @@ bool GuiRuntime::ShutdownDrained() {
   }
   return drained;
 }
-}  // namespace crossdesk
+}  // namespace odesk

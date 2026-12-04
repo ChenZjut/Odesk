@@ -14,7 +14,7 @@
 
 #include "display_info.h"
 
-namespace crossdesk {
+namespace odesk {
 
 // Samples the cursor that is currently displayed by the controlled desktop
 // and converts platform-specific cursor handles to protocol cursor shapes.
@@ -34,6 +34,6 @@ class CursorStateProvider {
   std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

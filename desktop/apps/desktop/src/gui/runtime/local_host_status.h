@@ -9,7 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace crossdesk {
+namespace odesk {
 
 // Pending sections survive deferred settings and failed local persistence.
 // Clear each flag only after its section has been applied successfully.
@@ -38,6 +38,6 @@ struct LocalHostStatus {
   }
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

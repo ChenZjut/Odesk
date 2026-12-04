@@ -12,7 +12,7 @@
 #include <nlohmann/json.hpp>
 #include <string>
 
-namespace crossdesk {
+namespace odesk {
 class ControllerFiles {
 public:
   using Send = std::function<bool(const char *, const std::string &)>;
@@ -26,6 +26,6 @@ private:
   struct State;
   std::unique_ptr<State> state_;
 };
-} // namespace crossdesk
+} // namespace odesk
 
 #endif

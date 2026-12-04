@@ -32,11 +32,11 @@ def main():
         fsSelection=0xC0,  # Regular, use typographic metrics.
     )
     font.setupNameTable({
-        "familyName": "CrossDesk Message Spacing",
+        "familyName": "Odesk Message Spacing",
         "styleName": "Regular",
-        "uniqueFontIdentifier": "CrossDesk-Message-Spacing-1.0",
-        "fullName": "CrossDesk Message Spacing",
-        "psName": "CrossDeskMessageSpacing-Regular",
+        "uniqueFontIdentifier": "Odesk-Message-Spacing-1.0",
+        "fullName": "Odesk Message Spacing",
+        "psName": "OdeskMessageSpacing-Regular",
         "version": "Version 1.0",
         "copyright": "Copyright (c) 2026 by DI JUNKUN, All Rights Reserved.",
     })

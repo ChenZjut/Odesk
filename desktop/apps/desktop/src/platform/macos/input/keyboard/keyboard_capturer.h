@@ -12,7 +12,7 @@
 #include "device_controller.h"
 #include "macos_keyboard_modifier_state.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class PlatformKeyboardCapturer final : public KeyboardCapturer {
  public:
@@ -45,5 +45,5 @@ class PlatformKeyboardCapturer final : public KeyboardCapturer {
   int fn_key_code_ = 0x3F;
   MacKeyboardModifierState injected_modifier_state_;
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

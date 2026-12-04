@@ -14,10 +14,10 @@
 #include <thread>
 #include <utility>
 
-namespace crossdesk::updater {
+namespace odesk::updater {
 namespace {
 std::string LockPrefix(const fs::path& application) {
-  return "/var/run/crossdesk-update-" + Sha256(fs::weakly_canonical(application).string());
+  return "/var/run/odesk-update-" + Sha256(fs::weakly_canonical(application).string());
 }
 
 struct ScopedFd {
@@ -46,7 +46,7 @@ bool OwnedJobDirectory(const fs::path& job) {
 fs::path PrivateDirectory() {
   // Ignore TMPDIR in privileged processes. mkdtemp creates a private 0700
   // directory; installation only consumes a verified copy inside this directory.
-  std::string pattern = "/tmp/crossdesk-update-XXXXXX";
+  std::string pattern = "/tmp/odesk-update-XXXXXX";
   if (!mkdtemp(pattern.data())) throw std::runtime_error("Cannot create private update directory");
   return fs::path(pattern);
 }
@@ -157,4 +157,4 @@ bool MaintenanceActive(const fs::path& application) {
     throw std::runtime_error("Invalid update maintenance status");
   return true;
 }
-}  // namespace crossdesk::updater
+}  // namespace odesk::updater

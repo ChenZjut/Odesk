@@ -4,7 +4,7 @@
 
 #include "application/gui_application.h"
 
-namespace crossdesk {
+namespace odesk {
 
 Render::Render() : application_(std::make_unique<GuiApplication>()) {}
 
@@ -17,4 +17,4 @@ int Render::RunUnattended(void* stop_event, void* heartbeat) {
 }
 #endif
 
-} // namespace crossdesk
+} // namespace odesk

@@ -21,7 +21,7 @@
 #include "lan_transport.h"
 #include "minirtc.h"
 
-namespace crossdesk::lan {
+namespace odesk::lan {
 struct Session {
   enum Phase {
     Connecting,
@@ -156,6 +156,6 @@ class SessionManager {
   std::future<std::pair<std::string, nlohmann::json>> reset_job_;
   std::string new_password_, access_password_;
 };
-}  // namespace crossdesk::lan
+}  // namespace odesk::lan
 
 #endif

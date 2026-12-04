@@ -21,11 +21,11 @@
 #include "clipboard.h"
 #include "clipboard_file_transfer.h"
 
-namespace crossdesk::gui_detail {
+namespace odesk::gui_detail {
 struct RemoteSession;
 }
 
-namespace crossdesk {
+namespace odesk {
 
 class GuiRuntime;
 class PeerEventHandler;
@@ -126,6 +126,6 @@ private:
   std::weak_ptr<FileSession> file_progress_session_;
 };
 
-} // namespace crossdesk
+} // namespace odesk
 
 #endif // _CLIPBOARD_CONTROLLER_H_

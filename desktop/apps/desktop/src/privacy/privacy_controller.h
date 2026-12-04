@@ -10,7 +10,7 @@
 #include <thread>
 #include "privacy_backend.h"
 
-namespace crossdesk {
+namespace odesk {
 
 // Privacy is optional: it must never gate desktop video, audio or remote input.
 // A failed backend is recovered automatically while the session keeps running.
@@ -69,5 +69,5 @@ class PrivacyController {
   uint64_t started_ = 0;
   uint64_t last_capability_check_ = 0;
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

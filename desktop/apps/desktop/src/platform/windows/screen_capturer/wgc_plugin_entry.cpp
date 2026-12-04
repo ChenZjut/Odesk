@@ -11,8 +11,8 @@ namespace {
 void InitializePluginLogger() {
   static std::once_flag once;
   std::call_once(once, []() {
-    crossdesk::PathManager path_manager("Odesk");
-    crossdesk::InitLogger(path_manager.GetLogPath().string(), "crossdesk-wgc");
+    odesk::PathManager path_manager("Odesk");
+    odesk::InitLogger(path_manager.GetLogPath().string(), "odesk-wgc");
   });
 }
 
@@ -20,25 +20,25 @@ void InitializePluginLogger() {
 
 extern "C" {
 
-crossdesk::ScreenCapturer* CrossDeskCreateWgcCapturer() {
-  return CrossDeskCreateWgcCapturerWithFrameRate(nullptr, nullptr);
+odesk::ScreenCapturer* OdeskCreateWgcCapturer() {
+  return OdeskCreateWgcCapturerWithFrameRate(nullptr, nullptr);
 }
 
-crossdesk::ScreenCapturer* CrossDeskCreateWgcCapturerWithFrameRate(
-    CrossDeskWgcReadFrameRate read_rate, const void* context) {
+odesk::ScreenCapturer* OdeskCreateWgcCapturerWithFrameRate(
+    OdeskWgcReadFrameRate read_rate, const void* context) {
   InitializePluginLogger();
-  return new crossdesk::ScreenCapturerWgc(read_rate, context);
+  return new odesk::ScreenCapturerWgc(read_rate, context);
 }
 
-void CrossDeskDestroyWgcCapturer(crossdesk::ScreenCapturer* capturer) {
+void OdeskDestroyWgcCapturer(odesk::ScreenCapturer* capturer) {
   delete capturer;
 }
 
-int CrossDeskSetWgcCursorCapture(crossdesk::ScreenCapturer* capturer, bool enabled) {
-  return static_cast<crossdesk::ScreenCapturerWgc*>(capturer)->SetCursorCapture(enabled);
+int OdeskSetWgcCursorCapture(odesk::ScreenCapturer* capturer, bool enabled) {
+  return static_cast<odesk::ScreenCapturerWgc*>(capturer)->SetCursorCapture(enabled);
 }
 
-bool CrossDeskWgcFrameCapturesCursor() {
-  return crossdesk::current_frame_has_cursor;
+bool OdeskWgcFrameCapturesCursor() {
+  return odesk::current_frame_has_cursor;
 }
 }

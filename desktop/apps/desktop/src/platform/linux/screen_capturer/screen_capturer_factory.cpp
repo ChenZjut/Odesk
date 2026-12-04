@@ -2,10 +2,10 @@
 
 #include "screen_capturer_linux.h"
 
-namespace crossdesk {
+namespace odesk {
 
 ScreenCapturer* ScreenCapturerFactory::Create() {
   return new ScreenCapturerLinux();
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

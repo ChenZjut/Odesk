@@ -35,16 +35,16 @@
 #include "runtime/connection_auth_state.h"
 #include "runtime/confirmed_video_frame_rate.h"
 
-namespace crossdesk {
+namespace odesk {
 class PeerEventHandler;
 class Thumbnail;
 class VideoRenderer;
 namespace lan {
 struct Session;
 }
-}  // namespace crossdesk
+}  // namespace odesk
 
-namespace crossdesk::gui_detail {
+namespace odesk::gui_detail {
 
 struct FileTransferState {
   std::atomic<bool> file_sending_ = false;
@@ -285,6 +285,6 @@ struct RemoteSession {
 
 using RemoteSessionPtr = std::shared_ptr<RemoteSession>;
 
-}  // namespace crossdesk::gui_detail
+}  // namespace odesk::gui_detail
 
 #endif

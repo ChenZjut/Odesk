@@ -14,7 +14,7 @@
 #include "privacy_cursor_process.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 struct Handle {
   HANDLE value = nullptr;
@@ -206,4 +206,4 @@ bool PrivacyCursorGuard::Stop(std::string& error) {
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

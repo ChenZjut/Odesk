@@ -18,7 +18,7 @@ std::wstring GetExecutablePath() {
 
 void PrintUsage() {
   std::cout
-      << "CrossDesk Windows service skeleton\n"
+      << "Odesk Windows service skeleton\n"
       << "  --service    Run under the Windows Service Control Manager\n"
       << "  --console    Run the service loop in console mode\n"
       << "  --install    Install the service for the current executable\n"
@@ -33,7 +33,7 @@ void PrintUsage() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-  crossdesk::OdeskServiceHost host;
+  odesk::OdeskServiceHost host;
 
   if (argc <= 1) {
     PrintUsage();
@@ -50,35 +50,35 @@ int main(int argc, char* argv[]) {
   if (command == "--install") {
     std::wstring executable_path = GetExecutablePath();
     bool success = !executable_path.empty() &&
-                   crossdesk::InstallOdeskService(executable_path);
+                   odesk::InstallOdeskService(executable_path);
     std::cout << (success ? "install ok" : "install failed") << std::endl;
     return success ? 0 : 1;
   }
   if (command == "--uninstall") {
-    bool success = crossdesk::UninstallOdeskService();
+    bool success = odesk::UninstallOdeskService();
     std::cout << (success ? "uninstall ok" : "uninstall failed") << std::endl;
     return success ? 0 : 1;
   }
   if (command == "--start") {
-    bool success = crossdesk::StartOdeskService();
+    bool success = odesk::StartOdeskService();
     std::cout << (success ? "start ok" : "start failed") << std::endl;
     return success ? 0 : 1;
   }
   if (command == "--stop") {
-    bool success = crossdesk::StopOdeskService();
+    bool success = odesk::StopOdeskService();
     std::cout << (success ? "stop ok" : "stop failed") << std::endl;
     return success ? 0 : 1;
   }
   if (command == "--sas") {
-    std::cout << crossdesk::QueryOdeskService("sas") << std::endl;
+    std::cout << odesk::QueryOdeskService("sas") << std::endl;
     return 0;
   }
   if (command == "--ping") {
-    std::cout << crossdesk::QueryOdeskService("ping") << std::endl;
+    std::cout << odesk::QueryOdeskService("ping") << std::endl;
     return 0;
   }
   if (command == "--status") {
-    std::cout << crossdesk::QueryOdeskService("status") << std::endl;
+    std::cout << odesk::QueryOdeskService("status") << std::endl;
     return 0;
   }
 

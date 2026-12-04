@@ -3,13 +3,13 @@
 #include <chrono>
 #include <mutex>
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
 #include <dbus/dbus.h>
 #endif
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 
@@ -33,7 +33,7 @@ int& SharedSessionRefs() {
   return refs;
 }
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
 constexpr const char* kPortalBusName = "org.freedesktop.portal.Desktop";
 constexpr const char* kPortalSessionInterface =
     "org.freedesktop.portal.Session";
@@ -140,7 +140,7 @@ void WaitForSessionClosed(DBusConnection* connection, SessionClosedState* state,
 
 uint32_t WaylandPointerDeviceTypes(DBusConnection* connection) {
   uint32_t devices = 2;  // Preserve pointer-only requests on older portals.
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   auto* request = dbus_message_new_method_call(kPortalBusName, "/org/freedesktop/portal/desktop",
       "org.freedesktop.DBus.Properties", "Get");
   if (!request) return devices;
@@ -250,7 +250,7 @@ bool ReleaseSharedWaylandPortalSession(DBusConnection** connection_out,
 void CloseWaylandPortalSessionAndConnection(DBusConnection* connection,
                                             const std::string& session_handle,
                                             const char* close_action) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(ODESK_HAS_WAYLAND_CAPTURER) && ODESK_HAS_WAYLAND_CAPTURER
   if (!connection) {
     return;
   }
@@ -303,4 +303,4 @@ void CloseWaylandPortalSessionAndConnection(DBusConnection* connection,
 #endif
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

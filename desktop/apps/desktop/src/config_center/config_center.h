@@ -19,7 +19,7 @@
 #include <string>
 
 
-namespace crossdesk {
+namespace odesk {
 
 class ConfigCenter {
  public:
@@ -179,5 +179,5 @@ class ConfigCenter {
   std::string last_presented_release_;
   std::string file_transfer_save_path_ = "";
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

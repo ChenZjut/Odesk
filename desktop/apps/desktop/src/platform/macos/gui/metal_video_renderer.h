@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_GUI_PLATFORM_METAL_VIDEO_RENDERER_H_
-#define CROSSDESK_GUI_PLATFORM_METAL_VIDEO_RENDERER_H_
+#ifndef ODESK_GUI_PLATFORM_METAL_VIDEO_RENDERER_H_
+#define ODESK_GUI_PLATFORM_METAL_VIDEO_RENDERER_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -11,9 +11,9 @@
 
 #include "platform/video_renderer.h"
 
-namespace crossdesk {
+namespace odesk {
 
-// macOS video compositor used by CrossDesk only. VideoToolbox CVPixelBuffers
+// macOS video compositor used by Odesk only. VideoToolbox CVPixelBuffers
 // are sampled directly through CVMetalTextureCache; packed CPU NV12 remains a
 // fallback for software decoding and cached snapshots. AppKit attachment and
 // rendering are main-thread operations, while frame submission is safe from
@@ -87,6 +87,6 @@ class MacMetalVideoRenderer final : public VideoRenderer {
   std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
-#endif  // CROSSDESK_GUI_PLATFORM_METAL_VIDEO_RENDERER_H_
+#endif  // ODESK_GUI_PLATFORM_METAL_VIDEO_RENDERER_H_

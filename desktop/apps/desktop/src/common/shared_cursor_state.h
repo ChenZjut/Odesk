@@ -1,11 +1,11 @@
-#ifndef CROSSDESK_COMMON_SHARED_CURSOR_STATE_H_
-#define CROSSDESK_COMMON_SHARED_CURSOR_STATE_H_
+#ifndef ODESK_COMMON_SHARED_CURSOR_STATE_H_
+#define ODESK_COMMON_SHARED_CURSOR_STATE_H_
 
 #include <cstdint>
 
 #include <remote_action.h>
 
-namespace crossdesk {
+namespace odesk {
 
 struct SharedCursorState {
   uint64_t generation = 0;
@@ -19,6 +19,6 @@ void PublishSharedCursorState(CursorRenderMode mode, RemoteCursorShape shape);
 bool GetSharedCursorState(SharedCursorState* state);
 void ClearSharedCursorState();
 
-}  // namespace crossdesk
+}  // namespace odesk
 
-#endif  // CROSSDESK_COMMON_SHARED_CURSOR_STATE_H_
+#endif  // ODESK_COMMON_SHARED_CURSOR_STATE_H_

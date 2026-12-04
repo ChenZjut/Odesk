@@ -18,7 +18,7 @@
 #include <Windows.h>
 #endif
 
-namespace crossdesk {
+namespace odesk {
 namespace localization {
 
 struct LanguageOption {
@@ -105,10 +105,10 @@ inline std::string FormatDisplayLabel(size_t display_index,
   return label;
 }
 
-#define CROSSDESK_DECLARE_LOCALIZED_STRING(name) \
+#define ODESK_DECLARE_LOCALIZED_STRING(name) \
   inline const LocalizedString name(#name);
-CROSSDESK_LOCALIZATION_ALL(CROSSDESK_DECLARE_LOCALIZED_STRING)
-#undef CROSSDESK_DECLARE_LOCALIZED_STRING
+ODESK_LOCALIZATION_ALL(ODESK_DECLARE_LOCALIZED_STRING)
+#undef ODESK_DECLARE_LOCALIZED_STRING
 
 #if _WIN32
 inline const wchar_t* GetWindowsLocalizedLabel(
@@ -164,6 +164,6 @@ inline const wchar_t* GetExitProgramLabel(int language_index) {
 #endif
 
 }  // namespace localization
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

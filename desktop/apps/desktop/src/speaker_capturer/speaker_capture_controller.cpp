@@ -10,7 +10,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 
 struct SpeakerCaptureController::State {
   Factory factory;
@@ -162,4 +162,4 @@ void SpeakerCaptureController::Run(const std::shared_ptr<State>& state) {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

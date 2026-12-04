@@ -11,7 +11,7 @@
 #include <cmath>
 #include <optional>
 
-namespace crossdesk {
+namespace odesk {
 
 struct VideoPoint {
   float x;
@@ -46,6 +46,6 @@ inline std::optional<VideoPoint> MapVideoPoint(float x, float y,
                     static_cast<float>((y - top) / height)};
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

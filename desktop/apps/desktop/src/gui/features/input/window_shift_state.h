@@ -9,7 +9,7 @@
 
 #include "keyboard_state.h"
 
-namespace crossdesk {
+namespace odesk {
 
 // A window can gain focus after Shift was pressed. Slint then reports Shift
 // on a character without having delivered the corresponding modifier key-down.
@@ -64,6 +64,6 @@ class WindowShiftState {
   bool inferred_left_ = false;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

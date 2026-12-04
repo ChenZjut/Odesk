@@ -18,7 +18,7 @@
 
 #include "secure_desktop_dxgi_cursor_state.h"
 
-namespace crossdesk {
+namespace odesk {
 
 // Owned by the SYSTEM helper's capture thread, after binding its input desktop.
 // Destroy before switching desktops. The uncomposited pixels stay valid on a
@@ -155,6 +155,6 @@ class SecureDesktopDxgiCapture {
   std::vector<uint8_t> pixels_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif  // _SECURE_DESKTOP_DXGI_CAPTURE_H_

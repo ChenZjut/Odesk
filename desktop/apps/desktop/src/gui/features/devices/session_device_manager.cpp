@@ -28,7 +28,7 @@
 #include "service_host.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 constexpr auto kFrameDeadlineTolerance = std::chrono::milliseconds(1);
@@ -391,7 +391,7 @@ unsigned SessionDeviceManager::ReleaseMouseButtonMask(unsigned mask) {
   for (int button = 0; button < 3; ++button) {
     const unsigned bit = 1u << button;
     if (!(service_mouse_buttons_ & mask & bit)) continue;
-    const auto response = SendCrossDeskSecureDesktopMouseInput(
+    const auto response = SendOdeskSecureDesktopMouseInput(
         service_mouse_x_, service_mouse_y_, 0, (button + 1) * 2, 1000);
     const auto json = nlohmann::json::parse(response, nullptr, false);
     if (json.is_object() && json.value("ok", false)) {
@@ -417,7 +417,7 @@ std::string SessionDeviceManager::SendServiceMouseCommand(int x, int y,
   // A timeout can follow successful injection. Keep downs for disconnect
   // cleanup even if the reply was lost; only clear a confirmed release.
   if (flag % 2 == 1) service_mouse_buttons_ |= bit;
-  const auto response = SendCrossDeskSecureDesktopMouseInput(x, y, wheel, flag,
+  const auto response = SendOdeskSecureDesktopMouseInput(x, y, wheel, flag,
                                                            1000);
   if (!bit) return response;
   const auto json = nlohmann::json::parse(response, nullptr, false);
@@ -1029,4 +1029,4 @@ void SessionDeviceManager::DestroyFactories() {
   device_controller_factory_ = nullptr;
 }
 
-} // namespace crossdesk
+} // namespace odesk

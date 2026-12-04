@@ -543,7 +543,7 @@ struct RemoteSessionView: View {
                 .frame(width: containerSize.width, height: containerSize.height)
                 .allowsHitTesting(statusMenuVisible)
 
-                CrossDeskStatusOrb(isExpanded: statusMenuVisible)
+                OdeskStatusOrb(isExpanded: statusMenuVisible)
                     .frame(width: Self.orbDiameter, height: Self.orbDiameter)
                     .contentShape(Circle())
                     .onHover { statusOrbHovered = $0 }
@@ -1184,7 +1184,7 @@ private struct RemoteComputerKeyboardRow: View {
     }
 }
 
-private struct CrossDeskStatusOrb: View {
+private struct OdeskStatusOrb: View {
     let isExpanded: Bool
 
     private static let appIcon: UIImage? = {

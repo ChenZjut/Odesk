@@ -5,9 +5,9 @@
 #include <ctime>
 #include <nlohmann/json.hpp>
 
-namespace crossdesk {
+namespace odesk {
 namespace {
-constexpr wchar_t kRegistryKey[] = L"SOFTWARE\\CrossDesk\\Unattended";
+constexpr wchar_t kRegistryKey[] = L"SOFTWARE\\Odesk\\Unattended";
 std::filesystem::path KnownFolder(REFKNOWNFOLDERID id) {
   PWSTR value = nullptr;
   if (FAILED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &value)))
@@ -20,7 +20,7 @@ std::filesystem::path KnownFolder(REFKNOWNFOLDERID id) {
 
 std::filesystem::path UnattendedDataPath() {
   const auto base = KnownFolder(FOLDERID_ProgramData);
-  return base.empty() ? base : base / L"CrossDeskUnattended";
+  return base.empty() ? base : base / L"OdeskUnattended";
 }
 
 std::filesystem::path UnattendedLogPath() {
@@ -203,4 +203,4 @@ std::string ReadUnattendedStatus() {
   }
   return status.dump(2);
 }
-}  // namespace crossdesk
+}  // namespace odesk

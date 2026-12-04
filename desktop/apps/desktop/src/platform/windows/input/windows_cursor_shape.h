@@ -1,11 +1,11 @@
-#ifndef CROSSDESK_WINDOWS_CURSOR_SHAPE_H_
-#define CROSSDESK_WINDOWS_CURSOR_SHAPE_H_
+#ifndef ODESK_WINDOWS_CURSOR_SHAPE_H_
+#define ODESK_WINDOWS_CURSOR_SHAPE_H_
 
 #include <windows.h>
 
 #include <remote_cursor_shape.h>
 
-namespace crossdesk {
+namespace odesk {
 
 inline RemoteCursorShape ShapeFromWindowsCursor(HCURSOR cursor) {
   const auto is_system_cursor = [cursor](LPCWSTR resource) {
@@ -27,6 +27,6 @@ inline RemoteCursorShape ShapeFromWindowsCursor(HCURSOR cursor) {
   return RemoteCursorShape::default_cursor;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
-#endif  // CROSSDESK_WINDOWS_CURSOR_SHAPE_H_
+#endif  // ODESK_WINDOWS_CURSOR_SHAPE_H_

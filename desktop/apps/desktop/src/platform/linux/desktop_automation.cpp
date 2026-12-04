@@ -14,13 +14,13 @@
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef ODESK_HAS_ATSPI
 #include <atspi/atspi.h>
 #include <dlfcn.h>
 #endif
 extern char** environ;
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 using nlohmann::json;
 class LaunchedProcesses {
@@ -102,7 +102,7 @@ struct XConnection {
     return DesktopText(std::move(text));
   }
 };
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef ODESK_HAS_ATSPI
 // AT-SPI objects and its event loop belong to the system GLib, not MiniRTC's
 // private static copy. Keep the handle for the lifetime of these objects.
 struct AtspiGlib {
@@ -230,7 +230,7 @@ DesktopSnapshot Tree(Accessible root, int limit, int depth) {
 } // namespace
 nlohmann::json DesktopCapabilities() {
   bool accessibility = false;
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef ODESK_HAS_ATSPI
   try { accessibility = bool(Desktop()); } catch (...) {}
 #endif
   return {{"available", true}, {"backend", accessibility ? "linux-atspi" : "linux-x11"},
@@ -238,7 +238,7 @@ nlohmann::json DesktopCapabilities() {
     {"launch", true}, {"open_url", access("/usr/bin/xdg-open", X_OK) == 0}};
 }
 DesktopSnapshot DesktopWindows() {
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef ODESK_HAS_ATSPI
   try { return Tree(Desktop(), 128, 2); }
   catch (const std::runtime_error&) { /* X11 remains usable when the accessibility bus is unavailable. */ }
 #endif
@@ -275,7 +275,7 @@ DesktopSnapshot DesktopWindows() {
   return result;
 }
 DesktopSnapshot DesktopTree(int pid, int limit, int depth) {
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef ODESK_HAS_ATSPI
   auto desktop = Desktop();
   if (!pid) return Tree(desktop, limit, depth);
   const int count = std::min(256, atspi_accessible_get_child_count(desktop.get(), nullptr));
@@ -297,4 +297,4 @@ nlohmann::json DesktopLaunch(const std::string& application) {
   return Spawn(application);
 }
 nlohmann::json DesktopOpenUrl(const std::string& url) { return Spawn("/usr/bin/xdg-open", url); }
-} // namespace crossdesk
+} // namespace odesk

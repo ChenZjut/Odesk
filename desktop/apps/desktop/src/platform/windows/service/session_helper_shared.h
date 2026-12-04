@@ -14,33 +14,33 @@
 
 #include "secure_desktop_cursor_state.h"
 
-namespace crossdesk {
+namespace odesk {
 
-inline constexpr wchar_t kCrossDeskSessionHelperPipePrefix[] =
-    L"\\\\.\\pipe\\CrossDeskSessionHelper-";
-inline constexpr wchar_t kCrossDeskSecureInputHelperPipePrefix[] =
-    L"\\\\.\\pipe\\CrossDeskSecureInputHelper-";
-inline constexpr char kCrossDeskSessionHelperStatusCommand[] = "status";
-inline constexpr char kCrossDeskSecureInputKeyboardCommandPrefix[] =
+inline constexpr wchar_t kOdeskSessionHelperPipePrefix[] =
+    L"\\\\.\\pipe\\OdeskSessionHelper-";
+inline constexpr wchar_t kOdeskSecureInputHelperPipePrefix[] =
+    L"\\\\.\\pipe\\OdeskSecureInputHelper-";
+inline constexpr char kOdeskSessionHelperStatusCommand[] = "status";
+inline constexpr char kOdeskSecureInputKeyboardCommandPrefix[] =
     "keyboard:";
-inline constexpr char kCrossDeskSecureInputMouseCommandPrefix[] = "mouse:";
-inline constexpr char kCrossDeskSecureInputCaptureCommandPrefix[] = "capture:";
-inline constexpr char kCrossDeskSecureInputCaptureStartCommandPrefix[] =
+inline constexpr char kOdeskSecureInputMouseCommandPrefix[] = "mouse:";
+inline constexpr char kOdeskSecureInputCaptureCommandPrefix[] = "capture:";
+inline constexpr char kOdeskSecureInputCaptureStartCommandPrefix[] =
     "capture-start:";
-inline constexpr char kCrossDeskSecureInputCaptureStopCommand[] =
+inline constexpr char kOdeskSecureInputCaptureStopCommand[] =
     "capture-stop";
-inline constexpr DWORD kCrossDeskSecureInputPipeBufferBytes = 16 * 1024 * 1024;
-inline constexpr wchar_t kCrossDeskSecureDesktopFrameMappingPrefix[] =
-    L"Global\\CrossDeskSecureDesktopFrame-";
-inline constexpr wchar_t kCrossDeskSecureDesktopFrameReadyEventPrefix[] =
-    L"Global\\CrossDeskSecureDesktopFrameReady-";
-inline constexpr uint32_t kCrossDeskSecureDesktopFrameMagic = 0x50444358;
+inline constexpr DWORD kOdeskSecureInputPipeBufferBytes = 16 * 1024 * 1024;
+inline constexpr wchar_t kOdeskSecureDesktopFrameMappingPrefix[] =
+    L"Global\\OdeskSecureDesktopFrame-";
+inline constexpr wchar_t kOdeskSecureDesktopFrameReadyEventPrefix[] =
+    L"Global\\OdeskSecureDesktopFrameReady-";
+inline constexpr uint32_t kOdeskSecureDesktopFrameMagic = 0x50444358;
 // Version 3 distinguishes embedded, hidden and unavailable cursor states.
 // The GUI and local session helper must be deployed together.
-inline constexpr uint32_t kCrossDeskSecureDesktopFrameVersion = 3;
+inline constexpr uint32_t kOdeskSecureDesktopFrameVersion = 3;
 
 #pragma pack(push, 1)
-struct CrossDeskSecureDesktopFrameHeader {
+struct OdeskSecureDesktopFrameHeader {
   uint32_t magic;
   uint32_t version;
   int32_t left;
@@ -51,7 +51,7 @@ struct CrossDeskSecureDesktopFrameHeader {
   SecureDesktopCursorSnapshot cursor;
 };
 
-struct CrossDeskSecureDesktopSharedFrameHeader {
+struct OdeskSecureDesktopSharedFrameHeader {
   uint32_t magic;
   uint32_t version;
   volatile uint32_t writing;
@@ -66,28 +66,28 @@ struct CrossDeskSecureDesktopSharedFrameHeader {
 };
 #pragma pack(pop)
 
-inline std::wstring GetCrossDeskSessionHelperPipeName(DWORD session_id) {
-  return std::wstring(kCrossDeskSessionHelperPipePrefix) +
+inline std::wstring GetOdeskSessionHelperPipeName(DWORD session_id) {
+  return std::wstring(kOdeskSessionHelperPipePrefix) +
          std::to_wstring(session_id);
 }
 
-inline std::wstring GetCrossDeskSecureInputHelperPipeName(DWORD session_id) {
-  return std::wstring(kCrossDeskSecureInputHelperPipePrefix) +
+inline std::wstring GetOdeskSecureInputHelperPipeName(DWORD session_id) {
+  return std::wstring(kOdeskSecureInputHelperPipePrefix) +
          std::to_wstring(session_id);
 }
 
-inline std::wstring GetCrossDeskSecureDesktopFrameMappingName(
+inline std::wstring GetOdeskSecureDesktopFrameMappingName(
     DWORD session_id) {
-  return std::wstring(kCrossDeskSecureDesktopFrameMappingPrefix) +
+  return std::wstring(kOdeskSecureDesktopFrameMappingPrefix) +
          std::to_wstring(session_id);
 }
 
-inline std::wstring GetCrossDeskSecureDesktopFrameReadyEventName(
+inline std::wstring GetOdeskSecureDesktopFrameReadyEventName(
     DWORD session_id) {
-  return std::wstring(kCrossDeskSecureDesktopFrameReadyEventPrefix) +
+  return std::wstring(kOdeskSecureDesktopFrameReadyEventPrefix) +
          std::to_wstring(session_id);
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

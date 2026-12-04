@@ -11,7 +11,7 @@ import unittest
 class RecentConnectionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(prefix="crossdesk-recent-connections-")
+        cls.temp = tempfile.TemporaryDirectory(prefix="odesk-recent-connections-")
         cls.addClassCleanup(cls.temp.cleanup)
         root = Path(cls.temp.name)
         harness = root / "RecentConnectionTests.swift"

@@ -14,7 +14,7 @@
 
 #include "display_info.h"
 
-namespace crossdesk {
+namespace odesk {
 
 // int key_code, bool is_down, uint32_t scan_code, bool extended
 using OnKeyAction = void (*)(int, bool, uint32_t, bool, void*);
@@ -61,6 +61,6 @@ class KeyboardCapturer : public DeviceController {
                                   bool extended = false) = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

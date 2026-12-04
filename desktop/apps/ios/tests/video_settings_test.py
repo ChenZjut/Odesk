@@ -11,7 +11,7 @@ import unittest
 class VideoSettingsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(prefix="crossdesk-video-settings-tests-")
+        cls.temp = tempfile.TemporaryDirectory(prefix="odesk-video-settings-tests-")
         cls.addClassCleanup(cls.temp.cleanup)
         root = Path(cls.temp.name)
         harness = root / "VideoSettingsTests.swift"

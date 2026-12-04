@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace odesk {
 struct AudioFrame {
   uint64_t generation = 0, sequence = 0;
   std::vector<uint8_t> pcm;
@@ -175,6 +175,6 @@ private:
 };
 nlohmann::json ParseBoundedJson(const std::string &text);
 std::string SafeText(const std::string &text, size_t limit = 160);
-} // namespace crossdesk
+} // namespace odesk
 
 #endif

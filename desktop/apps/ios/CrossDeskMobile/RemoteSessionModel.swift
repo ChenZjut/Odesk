@@ -10,7 +10,7 @@ enum MouseControlMode: String, CaseIterable, Identifiable {
     case relative
     case absolute
 
-    private static let defaultsKey = "crossdesk.mobile.mouse-control-mode"
+    private static let defaultsKey = "odesk.mobile.mouse-control-mode"
 
     var id: String { rawValue }
 
@@ -48,7 +48,7 @@ enum VideoAdaptationPolicy: String, CaseIterable, Identifiable {
     case qualityPriority
     case balanced
 
-    private static let defaultsKey = "crossdesk.mobile.video-adaptation-policy"
+    private static let defaultsKey = "odesk.mobile.video-adaptation-policy"
 
     var id: String { rawValue }
 
@@ -71,7 +71,7 @@ enum VideoAdaptationPolicy: String, CaseIterable, Identifiable {
         }
     }
 
-    var bridgeValue: CrossDeskVideoAdaptationPolicy {
+    var bridgeValue: OdeskVideoAdaptationPolicy {
         switch self {
         case .frameRatePriority: return .frameRatePriority
         case .qualityPriority: return .qualityPriority
@@ -278,7 +278,7 @@ struct SignalServerConfiguration: Equatable {
     var history: ConnectionHistory { ConnectionHistory(endpoint: historyEndpoint) }
 
     static let official = Self(host: "api.crossdesk.cn", signalPort: 9099)
-    private static let customServerKey = "crossdesk.mobile.custom-signal-server"
+    private static let customServerKey = "odesk.mobile.custom-signal-server"
 
     static func loadCustom() -> Self? {
         guard let saved = UserDefaults.standard.dictionary(forKey: customServerKey),
@@ -459,7 +459,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
                 self.bridge.verifySignaling()
             }
         }
-        networkPath.start(queue: DispatchQueue(label: "crossdesk.signaling.path"))
+        networkPath.start(queue: DispatchQueue(label: "odesk.signaling.path"))
         pictureInPicture.requestFrame = { [weak self] in
             guard let self, self.isConnected else { return }
             self.bridge.requestKeyFrame()
@@ -993,7 +993,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         guard isConnected, sessionVisible else { return }
 
         cancelVideoRecovery()
-        NSLog("CrossDesk resuming foreground video, requesting key frame")
+        NSLog("Odesk resuming foreground video, requesting key frame")
         bridge.requestKeyFrame()
         // The first request can race transport resumption. Retry briefly until
         // a decoded frame arrives, and never carry retries into another session.
@@ -1404,7 +1404,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     }
 
     func rtcBridge(_ bridge: CrossDeskRTCBridge,
-                   didChange state: CrossDeskSignalState) {
+                   didChange state: OdeskSignalState) {
         guard hasNetworkConsent else { return }
         signalConnected = state.rawValue == 1
         announcements.setConnected(signalConnected)
@@ -1443,7 +1443,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     }
 
     func rtcBridge(_ bridge: CrossDeskRTCBridge,
-                   didChange state: CrossDeskConnectionState,
+                   didChange state: OdeskConnectionState,
                    remoteID: String, detail: String) {
         guard isConnecting || isConnected || sessionVisible,
               remoteID.isEmpty || remoteID == activeRemoteID else {
@@ -1734,10 +1734,10 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     }
 
     func rtcBridge(_ bridge: CrossDeskRTCBridge,
-                   didUpdateNetworkStats stats: CrossDeskNetworkStats,
+                   didUpdateNetworkStats stats: OdeskNetworkStats,
                    localDecoder: String, localEndpoint: String, remoteEndpoint: String) {
         guard hasNetworkConsent, isConnected else { return }
-        func traffic(_ value: CrossDeskTrafficStats) -> RemoteTrafficStatistics {
+        func traffic(_ value: OdeskTrafficStats) -> RemoteTrafficStatistics {
             RemoteTrafficStatistics(inboundBitrate: value.inboundBitrate,
                                     outboundBitrate: value.outboundBitrate,
                                     lossRate: value.lossRate)

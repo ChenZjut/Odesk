@@ -20,7 +20,7 @@ extern "C" NTSYSAPI NTSTATUS NTAPI NtSetSecurityObject(
 #include <memory>
 #include <vector>
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 struct ScopedHandle {
@@ -727,4 +727,4 @@ bool WritePrivateMachineFile(const std::filesystem::path& root,
 }
 
 }  // namespace unattended_detail
-}  // namespace crossdesk
+}  // namespace odesk

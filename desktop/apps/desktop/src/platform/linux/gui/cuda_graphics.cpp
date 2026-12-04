@@ -12,7 +12,7 @@
 
 #include "platform/common/gui/cuda_opengl_interop.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 #if USE_CUDA && (defined(__x86_64__) || defined(__amd64__))
@@ -99,4 +99,4 @@ void ConfigureLinuxCudaGraphics() {
 #endif
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

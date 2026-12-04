@@ -1,14 +1,14 @@
-#ifndef CROSSDESK_WINDOWS_WINDOW_ICONS_H_
-#define CROSSDESK_WINDOWS_WINDOW_ICONS_H_
+#ifndef ODESK_WINDOWS_WINDOW_ICONS_H_
+#define ODESK_WINDOWS_WINDOW_ICONS_H_
 
 #include <windows.h>
 
-namespace crossdesk {
+namespace odesk {
 
 // Call on the window's UI thread once its native handle exists. Repeated calls
 // are harmless. Icons follow DPI changes and are released with the window.
 bool ConfigureWindowsWindowIcons(HWND window);
 
-}  // namespace crossdesk
+}  // namespace odesk
 
-#endif  // CROSSDESK_WINDOWS_WINDOW_ICONS_H_
+#endif  // ODESK_WINDOWS_WINDOW_ICONS_H_

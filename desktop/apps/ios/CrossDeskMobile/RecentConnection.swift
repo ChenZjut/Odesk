@@ -80,9 +80,9 @@ struct RecentConnection: Codable, Identifiable, Equatable {
 
 
 struct ConnectionHistory: Equatable {
-    private static let prefix = "crossdesk.mobile.recent-connections.v2."
-    private static let legacyKey = "crossdesk.mobile.recent-connections.v1"
-    private static let legacyOwnerKey = "crossdesk.mobile.recent-connections.first-server"
+    private static let prefix = "odesk.mobile.recent-connections.v2."
+    private static let legacyKey = "odesk.mobile.recent-connections.v1"
+    private static let legacyOwnerKey = "odesk.mobile.recent-connections.first-server"
     let key: String
 
     private init(key: String) { self.key = key }

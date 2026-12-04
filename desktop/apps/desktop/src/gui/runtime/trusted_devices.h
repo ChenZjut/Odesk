@@ -19,7 +19,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crossdesk {
+namespace odesk {
 
 class TrustedDevices {
  public:
@@ -72,6 +72,6 @@ class TrustedDevices {
   std::map<std::string, Device> devices_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

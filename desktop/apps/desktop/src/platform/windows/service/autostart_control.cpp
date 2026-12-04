@@ -18,7 +18,7 @@
 #include "shared_identity.h"
 #include "unattended_config.h"
 
-namespace crossdesk {
+namespace odesk {
 
 bool SupportsServiceAutostart() {
   return platform::kAutostartRequiresElevation;
@@ -91,7 +91,7 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error) {
     CSimpleIniA legacy;
     legacy.SetUnicode(true);
     if (legacy.LoadFile(config.c_str()) < 0) {
-      error = "Could not read the previous CrossDesk settings";
+      error = "Could not read the previous Odesk settings";
       return false;
     }
     // SimpleIni's generic boolean reader also accepts truncated or malformed
@@ -166,4 +166,4 @@ bool MigrateServiceAutostart(bool running_gui) {
   return false;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

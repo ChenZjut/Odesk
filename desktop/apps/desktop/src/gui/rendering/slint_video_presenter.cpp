@@ -24,7 +24,7 @@
 #include "platform/common/gui/opengl_video_renderer.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 #if !defined(__APPLE__) && !defined(__OHOS__)
@@ -557,4 +557,4 @@ void SlintVideoPresenter::Detach() {
   impl_->dirty_callback = {};
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

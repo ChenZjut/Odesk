@@ -1,6 +1,6 @@
 #include "runtime/gui_runtime.h"
 
-namespace crossdesk {
+namespace odesk {
 
 void GuiRuntime::ResetRemoteServiceStatus(RemoteSession& props) {
   {
@@ -53,4 +53,4 @@ GuiRuntime::RemoteUnlockState GuiRuntime::GetRemoteUnlockState(
 void GuiRuntime::HandleWindowsServiceIntegration() {}
 #endif
 
-}  // namespace crossdesk
+}  // namespace odesk

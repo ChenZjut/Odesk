@@ -9,7 +9,7 @@
 
 #include <string>
 
-namespace crossdesk {
+namespace odesk {
 
 class DisplayInfo {
  public:
@@ -48,5 +48,5 @@ class DisplayInfo {
   int width = 0;
   int height = 0;
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

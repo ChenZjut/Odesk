@@ -17,7 +17,7 @@ private struct LicensedComponent: Decodable, Identifiable {
     let documents: [LicenseDocument]
 
     var displayVersion: String {
-        if id == "crossdesk" {
+        if id == "odesk" {
             return Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         }
         let currentVersion = SourceMetadata.bundled?.componentSources[id]?.version ?? version
@@ -25,7 +25,7 @@ private struct LicensedComponent: Decodable, Identifiable {
     }
 
     var resolvedSourceURL: URL {
-        if id == "crossdesk" {
+        if id == "odesk" {
             return SourceMetadata.bundled?.sourceURL ?? sourceURL
         }
         return SourceMetadata.bundled?.componentSources[id]?.sourceURL ?? sourceURL
@@ -45,7 +45,7 @@ private struct LicenseCatalog: Decodable {
             throw CocoaError(.fileNoSuchFile)
         }
         let catalog = try JSONDecoder().decode(LicenseCatalog.self, from: Data(contentsOf: url))
-        let requiredComponents: Set<String> = ["crossdesk", "openfec"]
+        let requiredComponents: Set<String> = ["odesk", "openfec"]
         guard catalog.schemaVersion == 1,
               requiredComponents.isSubset(of: Set(catalog.components.map(\.id))) else {
             throw CocoaError(.fileReadCorruptFile)
@@ -119,7 +119,7 @@ struct ThirdPartyLicensesView: View {
             }
             switch LicenseCatalog.bundled {
             case .success(let catalog):
-                if let application = catalog.components.first(where: { $0.id == "crossdesk" }) {
+                if let application = catalog.components.first(where: { $0.id == "odesk" }) {
                     Section {
                         NavigationLink(NSLocalizedString("软件许可", comment: "")) {
                             ComponentLicenseView(component: application)
@@ -149,7 +149,7 @@ struct ThirdPartyLicensesView: View {
         }
         .readableContentWidth()
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle(NSLocalizedString("关于 CrossDesk", comment: ""))
+        .navigationTitle(NSLocalizedString("关于 Odesk", comment: ""))
         .navigationBarTitleDisplayMode(.inline)
         .onValueChange(of: session.hasNetworkConsent) { allowed in
             if allowed { appUpdates.checkIfNeeded() }
@@ -184,7 +184,7 @@ private struct OpenSourceComponentsView: View {
                 }
             }
             Section {
-                ForEach(catalog.components.filter { $0.id != "crossdesk" && $0.id != "openfec" }) { component in
+                ForEach(catalog.components.filter { $0.id != "odesk" && $0.id != "openfec" }) { component in
                     NavigationLink {
                         ComponentLicenseView(component: component)
                     } label: {
@@ -274,7 +274,7 @@ private struct ComponentLicenseView: View {
         switch title {
         case "Source copyright and license notices": return NSLocalizedString("版权与许可声明", comment: "")
         case "apps/ios/licenses/OPEN_SOURCE_NOTICE.txt": return NSLocalizedString("开源软件权利说明", comment: "")
-        case "LICENSE" where component.id == "crossdesk": return NSLocalizedString("GNU GPL 第 3 版", comment: "")
+        case "LICENSE" where component.id == "odesk": return NSLocalizedString("GNU GPL 第 3 版", comment: "")
         default: return title
         }
     }

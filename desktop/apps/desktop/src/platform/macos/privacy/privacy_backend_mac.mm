@@ -22,14 +22,14 @@
 
 // These windows never take keyboard focus. Remote clicks pass through them;
 // physical input is intercepted independently on the controller's run loop.
-@interface CrossDeskPrivacyPanel : NSPanel
+@interface OdeskPrivacyPanel : NSPanel
 @end
-@implementation CrossDeskPrivacyPanel
+@implementation OdeskPrivacyPanel
 - (BOOL)canBecomeKeyWindow { return NO; }
 - (BOOL)canBecomeMainWindow { return NO; }
 @end
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 using Clock = std::chrono::steady_clock;
 std::mutex tasks_mutex;
@@ -58,7 +58,7 @@ void PublishCovers(std::vector<uint32_t> windows, uint32_t cursor_window = 0) {
     RequireNewFilterLocked();
   }
   dispatch_async(dispatch_get_main_queue(), ^{
-    [NSNotificationCenter.defaultCenter postNotificationName:@"CrossDeskPrivacyCoversChanged"
+    [NSNotificationCenter.defaultCenter postNotificationName:@"OdeskPrivacyCoversChanged"
                                                      object:nil];
   });
 }
@@ -67,7 +67,7 @@ struct Monitor {
   CGDirectDisplayID id = 0;
   CGRect bounds{};  // CoreGraphics desktop coordinates (points).
   NSRect frame{};   // AppKit desktop coordinates (bottom left).
-  CrossDeskPrivacyPanel* __strong cover = nil;
+  OdeskPrivacyPanel* __strong cover = nil;
 };
 struct WindowState {
   std::mutex mutex;
@@ -83,8 +83,8 @@ struct WindowState {
   Clock::time_point checked = Clock::now();
 };
 
-CrossDeskPrivacyPanel* MakePanel(NSRect frame, NSInteger level) {
-  auto* panel = [[CrossDeskPrivacyPanel alloc]
+OdeskPrivacyPanel* MakePanel(NSRect frame, NSInteger level) {
+  auto* panel = [[OdeskPrivacyPanel alloc]
       initWithContentRect:frame
                 styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
                   backing:NSBackingStoreBuffered defer:NO];
@@ -134,7 +134,7 @@ void SyncPrivacyDisplays(WindowState& state, NSArray<NSScreen*>* screens) {
         [NSString stringWithUTF8String:(text.allow_local_unlock ? text.unlock_hint : text.locked_hint).c_str()],
         text.allow_local_unlock, text.black_screen);
     if (!content) {
-      state.failure = "Could not load the CrossDesk privacy screen logo";
+      state.failure = "Could not load the Odesk privacy screen logo";
       return;
     }
     auto* cover = MakePanel(frame, CGWindowLevelForKey(kCGScreenSaverWindowLevelKey) + 1);
@@ -323,7 +323,7 @@ class MacPrivacyBackend final : public PrivacyBackend {
         if (!UpdateMacPrivacyCoverView(monitor.cover.contentView,
             [NSString stringWithUTF8String:(text.allow_local_unlock ? text.unlock_hint : text.locked_hint).c_str()],
             text.allow_local_unlock, text.black_screen)) {
-          state->failure = "Could not load the CrossDesk privacy screen logo";
+          state->failure = "Could not load the Odesk privacy screen logo";
           break;
         }
       }
@@ -429,7 +429,7 @@ class MacPrivacyBackend final : public PrivacyBackend {
       return event;
     }
     if (!event) return event;
-    if (CGEventGetIntegerValueField(event, kCGEventSourceUserData) == kCrossDeskInjectedEvent &&
+    if (CGEventGetIntegerValueField(event, kCGEventSourceUserData) == kOdeskInjectedEvent &&
         CGEventGetIntegerValueField(event, kCGEventSourceUnixProcessID) == getpid()) return event;
     const auto flags = CGEventGetFlags(event);
     const auto chord = kCGEventFlagMaskControl | kCGEventFlagMaskAlternate | kCGEventFlagMaskShift;
@@ -478,4 +478,4 @@ bool AcknowledgeMacPrivacyCapture(uint64_t revision) {
 std::unique_ptr<PrivacyBackend> CreateMacPrivacyBackend() {
   return std::make_unique<MacPrivacyBackend>();
 }
-}  // namespace crossdesk
+}  // namespace odesk

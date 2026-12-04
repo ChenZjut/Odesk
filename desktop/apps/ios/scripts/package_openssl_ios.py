@@ -66,7 +66,7 @@ def package(inputs, output, platform="iphoneos"):
             "OpenSSL": binary.read_bytes(),
             "PrivacyInfo.xcprivacy": PRIVACY.read_bytes(),
             "Info.plist": plistlib.dumps({
-                "CFBundleIdentifier": "cn.crossdesk.OpenSSL",
+                "CFBundleIdentifier": "cn.odesk.OpenSSL",
                 "CFBundleName": "OpenSSL",
                 "CFBundleExecutable": "OpenSSL",
                 "CFBundlePackageType": "FMWK",

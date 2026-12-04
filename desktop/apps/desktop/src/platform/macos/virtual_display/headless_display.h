@@ -11,7 +11,7 @@
 
 #include <chrono>
 
-namespace crossdesk {
+namespace odesk {
 
 // Owned by the desktop device manager. All operations run on its UI thread.
 class MacHeadlessDisplay {
@@ -31,6 +31,6 @@ class MacHeadlessDisplay {
   std::chrono::steady_clock::time_point release_after_{};
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

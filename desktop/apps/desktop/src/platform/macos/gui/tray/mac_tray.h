@@ -13,7 +13,7 @@
 
 struct SDL_Window;
 
-namespace crossdesk {
+namespace odesk {
 
 struct MacTrayImpl;
 
@@ -43,6 +43,6 @@ class MacTray {
   std::unique_ptr<MacTrayImpl> impl_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif  // _MAC_TRAY_H_

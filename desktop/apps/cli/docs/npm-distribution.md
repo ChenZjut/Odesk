@@ -116,11 +116,11 @@ npx --yes --offline \
 
 也可先 `npm install --ignore-scripts` 安装这两个本地 tarball，再使用安装目录中的 `odesk-cli`。验证交互观看需要真实 TTY 与授权的被控端，doctor 不会建立远程连接。
 
-Pi 等宿主应直接启动原生程序以可靠控制进程和专用密码描述符。全局安装后，用 `odesk-cli --print-binary-path` 获取路径，再将该路径设为 `CROSSDESK_CLI`；不要把整条 npx 命令放进此变量。
+Pi 等宿主应直接启动原生程序以可靠控制进程和专用密码描述符。全局安装后，用 `odesk-cli --print-binary-path` 获取路径，再将该路径设为 `ODESK_CLI`；不要把整条 npx 命令放进此变量。
 
 ## CI 与发布
 
-`.github/workflows/build-cli.yml` 配置五个平台的原生 release 构建、doctor 和打包，并上传 tarball。普通 push、PR 和手动构建只生成 artifact；`.github/workflows/release-cli.yml` 复用同一构建流程，再汇总并发布六个 npm 包。`cli-v*` 标签只进入 CLI 发布工作流，不重复触发独立 CLI 构建或桌面发布。更新 MiniRTC 引用时，必须先将对应提交推送到子模块远端，再推送 CrossDesk，否则全新检出和 CI 会在拉取子模块时失败。
+`.github/workflows/build-cli.yml` 配置五个平台的原生 release 构建、doctor 和打包，并上传 tarball。普通 push、PR 和手动构建只生成 artifact；`.github/workflows/release-cli.yml` 复用同一构建流程，再汇总并发布六个 npm 包。`cli-v*` 标签只进入 CLI 发布工作流，不重复触发独立 CLI 构建或桌面发布。更新 MiniRTC 引用时，必须先将对应提交推送到子模块远端，再推送 Odesk，否则全新检出和 CI 会在拉取子模块时失败。
 
 ### GitHub Actions 自动发布
 
@@ -163,7 +163,7 @@ git push origin cli-v0.2.1
 | npm 字段 | 值 |
 | --- | --- |
 | Organization or user | `kunkundi`（GitHub 仓库所有者，不是 npm scope） |
-| Repository | `crossdesk` |
+| Repository | `odesk` |
 | Workflow filename | `release-cli.yml`（只填写文件名） |
 | Environment name | `npm` |
 | Allowed actions | 勾选 **Allow npm publish**；本流程不需要 **Allow npm dist-tag** |

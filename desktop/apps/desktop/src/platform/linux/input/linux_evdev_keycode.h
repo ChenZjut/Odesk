@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace odesk {
 
 inline int LinuxEvdevKeycodeFromWindowsScanCode(uint32_t scan_code,
                                                 bool extended) {
@@ -290,6 +290,6 @@ inline int ResolveLinuxEvdevKeycodeFromWindowsKey(int key_code,
   return LinuxEvdevKeycodeFromWindowsVk(key_code);
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

@@ -1,6 +1,6 @@
-# CrossDesk CLI
+# Odesk CLI
 
-CrossDesk 的终端主控客户端，源码位于本仓库的 `apps/cli`。通过真实 MiniRTC ID 会话观看远程桌面；默认只读、静音。包含 ANSI 象限字符画面、局部放大和平移、Kitty / Sixel 图形后端，以及 Pi 自定义 TUI 扩展。
+Odesk 的终端主控客户端，源码位于本仓库的 `apps/cli`。通过真实 MiniRTC ID 会话观看远程桌面；默认只读、静音。包含 ANSI 象限字符画面、局部放大和平移、Kitty / Sixel 图形后端，以及 Pi 自定义 TUI 扩展。
 
 ## 画面预览
 
@@ -10,8 +10,8 @@ CrossDesk 的终端主控客户端，源码位于本仓库的 `apps/cli`。通�
     <th width="50%">Kitty 协议像素画面</th>
   </tr>
   <tr>
-    <td><img src="../../docs/images/cli-ansi-overview.png" width="480" alt="CrossDesk CLI 的 ANSI 全景输出，包含只读状态栏与快捷键提示" /></td>
-    <td><img src="../../docs/images/cli-kitty-overview.png" width="480" alt="CrossDesk CLI 的 Kitty 像素全景输出，显示同一远程桌面" /></td>
+    <td><img src="../../docs/images/cli-ansi-overview.png" width="480" alt="Odesk CLI 的 ANSI 全景输出，包含只读状态栏与快捷键提示" /></td>
+    <td><img src="../../docs/images/cli-kitty-overview.png" width="480" alt="Odesk CLI 的 Kitty 像素全景输出，显示同一远程桌面" /></td>
   </tr>
 </table>
 
@@ -42,11 +42,11 @@ npx @chunkdash/odesk-cli@latest 123456789
 
 ### 从源码构建
 
-在 CrossDesk 仓库根目录执行以下命令构建 CLI：
+在 Odesk 仓库根目录执行以下命令构建 CLI：
 
 ```sh
 ./apps/cli/scripts/prepare-deps.sh
-xmake f -y --CROSSDESK_BUILD_DESKTOP=n --CROSSDESK_BUILD_CLI=y --USE_CUDA=n -m release
+xmake f -y --ODESK_BUILD_DESKTOP=n --ODESK_BUILD_CLI=y --USE_CUDA=n -m release
 xmake build odesk-cli
 xmake run odesk-cli doctor --json
 xmake run odesk-cli 123456789 --quality high --zoom native

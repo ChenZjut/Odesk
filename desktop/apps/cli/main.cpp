@@ -9,9 +9,9 @@
 #include <stdexcept>
 #include <terminal_renderer.h>
 
-using namespace crossdesk;
-using namespace crossdesk::terminal;
-using namespace crossdesk::cli;
+using namespace odesk;
+using namespace odesk::terminal;
+using namespace odesk::cli;
 using nlohmann::json;
 using Clock = std::chrono::steady_clock;
 namespace {
@@ -1055,7 +1055,7 @@ Auto rendering prefers Kitty, then Sixel, then ANSI. Explicit pixel renderers re
 Explicit --fps keeps a fixed preview request. Kitty transport fallback keeps the local target unchanged.
 Preview requests above 15 use the negotiated interactive 30 FPS stream; lower requests use 1/8/15 FPS.
 bridge: private NDJSON v1, default 8 FPS, credentials on a separate inherited descriptor.
-agent: crossdesk-automation/1, structured actions and PNG screenshots; no terminal required.
+agent: odesk-automation/1, structured actions and PNG screenshots; no terminal required.
 No IP direct connection, audio playback, clipboard or file transfer support.
 )";
 } // namespace
@@ -1092,7 +1092,7 @@ int main(int argc, char **argv) {
                 {"audio_playback", false},
                 {"bridge_version", 1},
                 {"automation_terminal_protocol", "ansi/1"},
-                {"automation_protocol", "crossdesk-automation/1"},
+                {"automation_protocol", "odesk-automation/1"},
                 {"automation_unlock_protocol", "password/1"},
                 {"automation_video", "h264-annexb/1"},
                 {"automation_video_transport", "loopback-websocket/1"},

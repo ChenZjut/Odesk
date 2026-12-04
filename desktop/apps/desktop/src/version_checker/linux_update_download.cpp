@@ -3,7 +3,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 
-namespace crossdesk {
+namespace odesk {
 
 std::string LinuxUpdateDownloadUrl(const nlohmann::json& manifest,
                                    const VersionInfo& latest,
@@ -15,7 +15,7 @@ std::string LinuxUpdateDownloadUrl(const nlohmann::json& manifest,
     return fallback;
   }
 
-  std::string package_name = "crossdesk";
+  std::string package_name = "odesk";
   const auto marker = executable_dir / "package-name";
   std::error_code error;
   const bool has_marker = std::filesystem::exists(marker, error);
@@ -25,9 +25,9 @@ std::string LinuxUpdateDownloadUrl(const nlohmann::json& manifest,
     if (!std::getline(file, package_name)) return fallback;
   }
   std::string key = "linux-" + architecture;
-  if (package_name == "crossdesk-virtual-desktop-xfce") {
+  if (package_name == "odesk-virtual-desktop-xfce") {
     key += "-virtual-desktop-xfce";
-  } else if (package_name != "crossdesk") {
+  } else if (package_name != "odesk") {
     return fallback;
   }
 
@@ -52,4 +52,4 @@ std::string LinuxUpdateDownloadUrl(const nlohmann::json& manifest,
   return fallback;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

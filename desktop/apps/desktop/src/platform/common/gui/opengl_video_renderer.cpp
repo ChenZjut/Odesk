@@ -33,16 +33,16 @@
 #if defined(USE_CUDA) && USE_CUDA &&                                      \
     (defined(_WIN32) ||                                                  \
      (defined(__linux__) && (defined(__x86_64__) || defined(__amd64__))))
-#define CROSSDESK_OPENGL_CUDA_INTEROP 1
+#define ODESK_OPENGL_CUDA_INTEROP 1
 #else
-#define CROSSDESK_OPENGL_CUDA_INTEROP 0
+#define ODESK_OPENGL_CUDA_INTEROP 0
 #endif
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 constexpr size_t kFrameSlotCount = 3;
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
 constexpr size_t kCudaUploadSlotCount = 3;
 
 #endif
@@ -132,7 +132,7 @@ struct OpenGlFunctions {
   PFNGLBINDFRAMEBUFFERPROC bind_framebuffer = nullptr;
   PFNGLFRAMEBUFFERTEXTURE2DPROC framebuffer_texture_2d = nullptr;
   PFNGLCHECKFRAMEBUFFERSTATUSPROC check_framebuffer_status = nullptr;
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
   PFNGLFENCESYNCPROC fence_sync = nullptr;
   PFNGLCLIENTWAITSYNCPROC client_wait_sync = nullptr;
   PFNGLDELETESYNCPROC delete_sync = nullptr;
@@ -188,7 +188,7 @@ struct OpenGlFunctions {
            LoadOpenGlFunction(&bind_vertex_array, "glBindVertexArray");
   }
 
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
   bool LoadSyncFunctions() {
     return LoadOpenGlFunction(&fence_sync, "glFenceSync") &&
            LoadOpenGlFunction(&client_wait_sync, "glClientWaitSync") &&
@@ -341,7 +341,7 @@ struct OpenGlVideoRenderer::Impl {
   uint64_t uploaded_sequence = 0;
   VideoLatencyFrame uploaded_timing;
 
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
   enum class CudaUploadResult {
     ready,
     busy,
@@ -694,7 +694,7 @@ struct OpenGlVideoRenderer::Impl {
     cpu_texture_height = 0;
     uploaded_stream.clear();
     uploaded_sequence = 0;
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
     displayed_cuda_upload_slot = kCudaUploadSlotCount;
 #endif
   }
@@ -741,7 +741,7 @@ bool OpenGlVideoRenderer::Setup() {
   impl_->framebuffer_target = major >= 3 ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER;
   impl_->framebuffer_binding =
       major >= 3 ? GL_DRAW_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING;
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
   // GLX may return entry points even if the current GLES 2 context cannot
   // use them. Gate CUDA interop on context capabilities as well as symbols.
   const bool sync_available = is_gles ? major >= 3
@@ -1037,7 +1037,7 @@ void OpenGlVideoRenderer::Teardown() {
   }
   glDeleteTextures(static_cast<GLsizei>(impl_->scale_textures.size()),
                     impl_->scale_textures.data());
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
   impl_->ReleaseCudaInterop();
 #endif
   if (impl_->y_texture != 0)
@@ -1243,7 +1243,7 @@ OpenGlVideoRenderer::SubmitResult OpenGlVideoRenderer::SubmitNativeFrame(
   materialize = native->type == MiniRtcNativeVideoFrameD3D11DecodedNv12 &&
                 impl_->d3d_cpu_fallback.load(std::memory_order_acquire);
 #endif
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
   materialize |= native->type == MiniRtcNativeVideoFrameCudaNv12 &&
                  impl_->cuda_cpu_fallback.load(std::memory_order_acquire);
 #endif
@@ -1428,7 +1428,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
         if (d3d_texture) {
           if (!impl_->displayed_d3d_texture)
             LOG_INFO("Rendering native D3D11 decoder textures through WGL");
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
           impl_->displayed_cuda_upload_slot = kCudaUploadSlotCount;
 #endif
           should_upload = false;
@@ -1438,7 +1438,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
         }
 #endif
       } else if (native->type == MiniRtcNativeVideoFrameCudaNv12) {
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
         const auto cuda_result = impl_->CopyCudaFrameToUploadBuffer(
             active_native_frame, &cuda_upload_slot);
         use_pixel_unpack_buffer =
@@ -1474,7 +1474,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
 
     GLuint upload_y_texture = impl_->y_texture;
     GLuint upload_uv_texture = impl_->uv_texture;
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
     if (should_upload && upload_succeeded && use_pixel_unpack_buffer) {
       auto &cuda_slot = impl_->cuda_upload_slots[cuda_upload_slot];
       upload_succeeded = impl_->PrepareCudaTextures(cuda_slot);
@@ -1492,7 +1492,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
       impl_->gl.active_texture(GL_TEXTURE1);
       glBindTexture(GL_TEXTURE_2D, upload_uv_texture);
       if (use_pixel_unpack_buffer) {
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
         impl_->gl.bind_buffer(
             GL_PIXEL_UNPACK_BUFFER,
             impl_->cuda_upload_slots[cuda_upload_slot].buffer);
@@ -1507,7 +1507,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
               : static_cast<const void *>(uv_data);
       int uploaded_texture_width = impl_->cpu_texture_width;
       int uploaded_texture_height = impl_->cpu_texture_height;
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
       if (use_pixel_unpack_buffer) {
         uploaded_texture_width =
             impl_->cuda_upload_slots[cuda_upload_slot].texture_width;
@@ -1547,7 +1547,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
           impl_->cpu_texture_width = source_width;
           impl_->cpu_texture_height = source_height;
         }
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
         if (use_pixel_unpack_buffer) {
           auto &cuda_slot = impl_->cuda_upload_slots[cuda_upload_slot];
           cuda_slot.texture_width = source_width;
@@ -1559,7 +1559,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
 #endif
       } else {
         LOG_WARN("OpenGL NV12 texture upload failed, error={}", upload_error);
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
         if (use_pixel_unpack_buffer) {
           // No draw fence will cover this failed upload. The upload handle retains its source
           // until the upload handle is destroyed.
@@ -1625,7 +1625,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
   }
   GLuint displayed_y_texture = impl_->y_texture;
   GLuint displayed_uv_texture = impl_->uv_texture;
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
   if (impl_->displayed_cuda_upload_slot < impl_->cuda_upload_slots.size()) {
     const auto &cuda_slot =
         impl_->cuda_upload_slots[impl_->displayed_cuda_upload_slot];
@@ -1674,7 +1674,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
              video_height, downscaled ? "Lanczos2" : "linear");
     impl_->logged_render_size = render_size;
   }
-#if CROSSDESK_OPENGL_CUDA_INTEROP
+#if ODESK_OPENGL_CUDA_INTEROP
   if (impl_->displayed_cuda_upload_slot < impl_->cuda_upload_slots.size()) {
     auto &cuda_slot =
         impl_->cuda_upload_slots[impl_->displayed_cuda_upload_slot];
@@ -1801,4 +1801,4 @@ bool OpenGlVideoRenderer::CopyLatestNv12(
   return false;
 }
 
-} // namespace crossdesk
+} // namespace odesk

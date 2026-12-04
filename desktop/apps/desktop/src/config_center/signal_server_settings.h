@@ -11,7 +11,7 @@
 
 #include "config_center.h"
 
-namespace crossdesk {
+namespace odesk {
 
 // Include the identity namespace as well as the effective endpoint. Editing
 // an inactive self-hosted endpoint must not disconnect the public server.
@@ -24,6 +24,6 @@ inline auto GetSignalServerSettings(const ConfigCenter& config) {
                   : config.GetDefaultSignalServerPort());
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

@@ -13,7 +13,7 @@
 #include "localization.h"
 #include "runtime/gui_runtime.h"
 
-namespace crossdesk {
+namespace odesk {
 
 bool GuiRuntime::IsAuthorizedController(const std::string& remote_id) {
   if (!TrustedControllerAllowed(remote_id)) return false;
@@ -160,4 +160,4 @@ void GuiRuntime::HandlePrivacy() {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

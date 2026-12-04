@@ -3,80 +3,80 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef NS_ENUM(NSInteger, CrossDeskSignalState) {
-  CrossDeskSignalStateConnecting = 0,
-  CrossDeskSignalStateConnected,
-  CrossDeskSignalStateFailed,
-  CrossDeskSignalStateClosed,
-  CrossDeskSignalStateReconnecting,
-  CrossDeskSignalStateServerClosed,
-  CrossDeskSignalStateTLSCertificateError,
-  CrossDeskSignalStateCredentialUnavailable,
+typedef NS_ENUM(NSInteger, OdeskSignalState) {
+  OdeskSignalStateConnecting = 0,
+  OdeskSignalStateConnected,
+  OdeskSignalStateFailed,
+  OdeskSignalStateClosed,
+  OdeskSignalStateReconnecting,
+  OdeskSignalStateServerClosed,
+  OdeskSignalStateTLSCertificateError,
+  OdeskSignalStateCredentialUnavailable,
 };
 
-typedef NS_ENUM(NSInteger, CrossDeskConnectionState) {
-  CrossDeskConnectionStateConnecting = 0,
-  CrossDeskConnectionStateConnected,
-  CrossDeskConnectionStateGathering,
-  CrossDeskConnectionStateDisconnected,
-  CrossDeskConnectionStateFailed,
-  CrossDeskConnectionStateClosed,
-  CrossDeskConnectionStateIncorrectPassword,
-  CrossDeskConnectionStateNoSuchID,
-  CrossDeskConnectionStateRemoteUnavailable,
+typedef NS_ENUM(NSInteger, OdeskConnectionState) {
+  OdeskConnectionStateConnecting = 0,
+  OdeskConnectionStateConnected,
+  OdeskConnectionStateGathering,
+  OdeskConnectionStateDisconnected,
+  OdeskConnectionStateFailed,
+  OdeskConnectionStateClosed,
+  OdeskConnectionStateIncorrectPassword,
+  OdeskConnectionStateNoSuchID,
+  OdeskConnectionStateRemoteUnavailable,
 };
 
-typedef NS_ENUM(NSInteger, CrossDeskPointerAction) {
-  CrossDeskPointerActionMove = 0,
-  CrossDeskPointerActionLeftDown,
-  CrossDeskPointerActionLeftUp,
-  CrossDeskPointerActionRightDown,
-  CrossDeskPointerActionRightUp,
-  CrossDeskPointerActionMiddleDown,
-  CrossDeskPointerActionMiddleUp,
+typedef NS_ENUM(NSInteger, OdeskPointerAction) {
+  OdeskPointerActionMove = 0,
+  OdeskPointerActionLeftDown,
+  OdeskPointerActionLeftUp,
+  OdeskPointerActionRightDown,
+  OdeskPointerActionRightUp,
+  OdeskPointerActionMiddleDown,
+  OdeskPointerActionMiddleUp,
 };
 
-typedef NS_ENUM(NSInteger, CrossDeskVideoAdaptationPolicy) {
-  CrossDeskVideoAdaptationPolicyFrameRatePriority = 0,
-  CrossDeskVideoAdaptationPolicyQualityPriority,
-  CrossDeskVideoAdaptationPolicyBalanced,
+typedef NS_ENUM(NSInteger, OdeskVideoAdaptationPolicy) {
+  OdeskVideoAdaptationPolicyFrameRatePriority = 0,
+  OdeskVideoAdaptationPolicyQualityPriority,
+  OdeskVideoAdaptationPolicyBalanced,
 };
 
 @class CrossDeskRTCBridge;
 
-typedef NS_ENUM(NSInteger, CrossDeskTraversalMode) {
-  CrossDeskTraversalModeUnknown = 0,
-  CrossDeskTraversalModeDirect,
-  CrossDeskTraversalModeRelay,
+typedef NS_ENUM(NSInteger, OdeskTraversalMode) {
+  OdeskTraversalModeUnknown = 0,
+  OdeskTraversalModeDirect,
+  OdeskTraversalModeRelay,
 };
 
 typedef struct {
   uint32_t inboundBitrate;
   uint32_t outboundBitrate;
   float lossRate;
-} CrossDeskTrafficStats;
+} OdeskTrafficStats;
 
 /// Value snapshot: no MiniRTC callback-owned memory crosses the main queue.
 typedef struct {
-  CrossDeskTrafficStats video;
-  CrossDeskTrafficStats audio;
-  CrossDeskTrafficStats data;
-  CrossDeskTrafficStats total;
+  OdeskTrafficStats video;
+  OdeskTrafficStats audio;
+  OdeskTrafficStats data;
+  OdeskTrafficStats total;
   double rttMilliseconds;
   BOOL srtpActive;
-  CrossDeskTraversalMode traversalMode;
-} CrossDeskNetworkStats;
+  OdeskTraversalMode traversalMode;
+} OdeskNetworkStats;
 
 @protocol CrossDeskRTCBridgeDelegate <NSObject>
 @optional
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
-    didChangeSignalState:(CrossDeskSignalState)state;
+    didChangeSignalState:(OdeskSignalState)state;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didChangeIdentityStorageError:(BOOL)hasError;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     joinDelivery:(NSString *)status remoteID:(NSString *)remoteID;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
-    didChangeConnectionState:(CrossDeskConnectionState)state
+    didChangeConnectionState:(OdeskConnectionState)state
                     remoteID:(NSString *)remoteID
                       detail:(NSString *)detail
     NS_SWIFT_NAME(rtcBridge(_:didChange:remoteID:detail:));
@@ -146,7 +146,7 @@ typedef struct {
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveFileAtURL:(NSURL *)fileURL;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
-    didUpdateNetworkStats:(CrossDeskNetworkStats)stats
+    didUpdateNetworkStats:(OdeskNetworkStats)stats
              localDecoder:(NSString *)decoder
             localEndpoint:(NSString *)localEndpoint
            remoteEndpoint:(NSString *)remoteEndpoint
@@ -175,7 +175,7 @@ typedef struct {
 
 - (void)configureWithSignalHost:(NSString *)host
                      signalPort:(NSInteger)signalPort;
-- (void)setVideoAdaptationPolicy:(CrossDeskVideoAdaptationPolicy)policy;
+- (void)setVideoAdaptationPolicy:(OdeskVideoAdaptationPolicy)policy;
 - (void)sendVideoSettingsWithQuality:(NSInteger)quality
                           frameRate:(NSInteger)frameRate
                          preference:(NSInteger)preference
@@ -212,7 +212,7 @@ typedef struct {
     NS_SWIFT_NAME(sendTouch(contacts:display:));
 - (void)sendPointerAtX:(float)x
                      y:(float)y
-                action:(CrossDeskPointerAction)action
+                action:(OdeskPointerAction)action
     NS_SWIFT_NAME(sendPointer(x:y:action:));
 - (void)sendScrollX:(float)x y:(float)y deltaX:(NSInteger)deltaX
               deltaY:(NSInteger)deltaY;

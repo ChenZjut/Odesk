@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace crossdesk {
+namespace odesk {
 
 struct SlintBackendSelection {
   bool success = true;
@@ -32,6 +32,6 @@ void ConfigureWindowsSlintFontFallback(std::string_view locale);
 // Internal child-process entry point; never call in the main application.
 int RunSlintRendererProbe();
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

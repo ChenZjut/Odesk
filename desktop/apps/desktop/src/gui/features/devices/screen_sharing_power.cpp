@@ -18,7 +18,7 @@
 #include <SDL3/SDL.h>
 #endif
 
-namespace crossdesk {
+namespace odesk {
 
 #if defined(__linux__) && !defined(__OHOS__)
 namespace {
@@ -135,7 +135,7 @@ struct ScreenSharingPower::Impl {
     // console session. The handle-based requests below cover the session lifetime.
     if (!SetThreadExecutionState(ES_DISPLAY_REQUIRED))
       LOG_WARN("Cannot wake the display for screen sharing");
-    wchar_t reason_text[] = L"CrossDesk is sharing the desktop";
+    wchar_t reason_text[] = L"Odesk is sharing the desktop";
     REASON_CONTEXT reason{};
     reason.Version = POWER_REQUEST_CONTEXT_VERSION;
     reason.Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING;
@@ -169,7 +169,7 @@ struct ScreenSharingPower::Impl {
   IOPMAssertionID user_activity = kIOPMNullAssertionID;
 
   void Start() {
-    const auto reason = CFSTR("CrossDesk is sharing the desktop");
+    const auto reason = CFSTR("Odesk is sharing the desktop");
     auto result = IOPMAssertionCreateWithName(
         kIOPMAssertionTypePreventUserIdleSystemSleep, kIOPMAssertionLevelOn,
         reason, &system);
@@ -184,7 +184,7 @@ struct ScreenSharingPower::Impl {
     // The idle-sleep assertion cannot turn an already sleeping display on.
     // Wake it so ScreenCaptureKit can enumerate it on a locked reconnect.
     result = IOPMAssertionDeclareUserActivity(
-        CFSTR("CrossDesk remote controller connected"), kIOPMUserActiveRemote,
+        CFSTR("Odesk remote controller connected"), kIOPMUserActiveRemote,
         &user_activity);
     if (result != kIOReturnSuccess)
       LOG_WARN("Cannot wake the display for screen sharing: {}", result);
@@ -331,4 +331,4 @@ void ScreenSharingPower::SetSharing(bool sharing) {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

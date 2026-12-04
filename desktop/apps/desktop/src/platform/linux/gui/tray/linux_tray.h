@@ -16,7 +16,7 @@
 
 struct SDL_Window;
 
-namespace crossdesk {
+namespace odesk {
 
 struct LinuxTrayImpl;
 
@@ -39,7 +39,7 @@ class LinuxTray {
   std::unique_ptr<LinuxTrayImpl> impl_;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif  // defined(__linux__) && !defined(__APPLE__)
 

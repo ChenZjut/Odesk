@@ -10,7 +10,7 @@ import unittest
 class AppUpdateCheckerTest(unittest.TestCase):
     def test_visit_session_end_failures_and_lifecycle(self):
         source = Path(__file__).resolve().parents[1] / "CrossDeskMobile/AppUpdateChecker.swift"
-        with tempfile.TemporaryDirectory(prefix="crossdesk-app-update-tests-") as directory:
+        with tempfile.TemporaryDirectory(prefix="odesk-app-update-tests-") as directory:
             harness = Path(directory) / "Tests.swift"
             harness.write_text(r'''
 import Foundation

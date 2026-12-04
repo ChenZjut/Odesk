@@ -11,7 +11,7 @@
 
 #include "rendering/video_geometry.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class PointerMotion {
  public:
@@ -36,6 +36,6 @@ class PointerMotion {
   double x_ = 0, y_ = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

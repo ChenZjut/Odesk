@@ -38,7 +38,7 @@
 #include "unattended_config.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 #if _WIN32
@@ -759,4 +759,4 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const RemoteAction& remote_action,
       ? InputOutcome::applied : InputOutcome::failed;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

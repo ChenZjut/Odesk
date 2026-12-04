@@ -17,11 +17,11 @@ bool Expect(bool condition, const char* message) {
 }  // namespace
 
 int main() {
-  const std::vector<crossdesk::DisplayInfo> displays = {
-      crossdesk::DisplayInfo("Test Display", 0, 0, 1920, 1080)};
-  crossdesk::CursorState normalized_cursor{};
+  const std::vector<odesk::DisplayInfo> displays = {
+      odesk::DisplayInfo("Test Display", 0, 0, 1920, 1080)};
+  odesk::CursorState normalized_cursor{};
   const bool ok = Expect(
-      crossdesk::NormalizeCursorPosition(960.0, 540.0, displays, 0,
+      odesk::NormalizeCursorPosition(960.0, 540.0, displays, 0,
                                          &normalized_cursor) &&
           normalized_cursor.position_valid &&
           normalized_cursor.x == 0.5f && normalized_cursor.y == 0.5f,

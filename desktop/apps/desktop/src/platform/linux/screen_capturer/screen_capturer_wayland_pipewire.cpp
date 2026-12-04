@@ -4,7 +4,7 @@
 #include <video_frame_rates.h>
 #include "screen_capturer_wayland_build.h"
 
-#if CROSSDESK_WAYLAND_BUILD_ENABLED
+#if ODESK_WAYLAND_BUILD_ENABLED
 
 #include <dlfcn.h>
 #include <unistd.h>
@@ -24,7 +24,7 @@
 #include "rd_log.h"
 #include "shared_cursor_state.h"
 
-namespace crossdesk {
+namespace odesk {
 
 namespace {
 
@@ -497,7 +497,7 @@ bool ScreenCapturerWayland::SetupPipeWireStream(bool relaxed_connect,
   }
 
   pw_thread_loop_ =
-      pipewire->thread_loop_new("crossdesk-wayland-capture", nullptr);
+      pipewire->thread_loop_new("odesk-wayland-capture", nullptr);
   if (!pw_thread_loop_) {
     LOG_ERROR("Failed to create PipeWire thread loop");
     return false;
@@ -559,7 +559,7 @@ bool ScreenCapturerWayland::SetupPipeWireStream(bool relaxed_connect,
   }
 
   pw_stream_ =
-      pipewire->stream_new(pw_core_, "CrossDesk Wayland Capture", stream_props);
+      pipewire->stream_new(pw_core_, "Odesk Wayland Capture", stream_props);
   if (!pw_stream_) {
     LOG_ERROR("Failed to create PipeWire stream");
     pipewire->thread_loop_unlock(pw_thread_loop_);
@@ -655,31 +655,31 @@ bool ScreenCapturerWayland::SetupPipeWireStream(bool relaxed_connect,
       params[param_count++] =
           reinterpret_cast<const spa_pod*>(spa_pod_builder_add_object(
               &builder, SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
-              CROSSDESK_SPA_PARAM_BUFFERS_BUFFERS,
+              ODESK_SPA_PARAM_BUFFERS_BUFFERS,
               SPA_POD_CHOICE_RANGE_Int(8, 4, 16),
-              CROSSDESK_SPA_PARAM_BUFFERS_BLOCKS, SPA_POD_Int(1),
-              CROSSDESK_SPA_PARAM_BUFFERS_SIZE,
+              ODESK_SPA_PARAM_BUFFERS_BLOCKS, SPA_POD_Int(1),
+              ODESK_SPA_PARAM_BUFFERS_SIZE,
               SPA_POD_CHOICE_RANGE_Int(
                   self->frame_stride_ * self->frame_height_,
                   self->frame_stride_ * self->frame_height_,
                   self->frame_stride_ * self->frame_height_),
-              CROSSDESK_SPA_PARAM_BUFFERS_STRIDE,
+              ODESK_SPA_PARAM_BUFFERS_STRIDE,
               SPA_POD_CHOICE_RANGE_Int(self->frame_stride_, self->frame_stride_,
                                        self->frame_stride_)));
 
       params[param_count++] =
           reinterpret_cast<const spa_pod*>(spa_pod_builder_add_object(
               &builder, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
-              CROSSDESK_SPA_PARAM_META_TYPE, SPA_POD_Id(SPA_META_Header),
-              CROSSDESK_SPA_PARAM_META_SIZE,
+              ODESK_SPA_PARAM_META_TYPE, SPA_POD_Id(SPA_META_Header),
+              ODESK_SPA_PARAM_META_SIZE,
               SPA_POD_Int(sizeof(struct spa_meta_header))));
 
       if (self->cursor_metadata_enabled_) {
         params[param_count++] =
             reinterpret_cast<const spa_pod*>(spa_pod_builder_add_object(
                 &builder, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
-                CROSSDESK_SPA_PARAM_META_TYPE, SPA_POD_Id(SPA_META_Cursor),
-                CROSSDESK_SPA_PARAM_META_SIZE,
+                ODESK_SPA_PARAM_META_TYPE, SPA_POD_Id(SPA_META_Cursor),
+                ODESK_SPA_PARAM_META_SIZE,
                 SPA_POD_CHOICE_RANGE_Int(
                     kCursorMetadataSize,
                     static_cast<int>(sizeof(struct spa_meta_cursor)),
@@ -1124,6 +1124,6 @@ void ScreenCapturerWayland::UpdateDisplayGeometry(int width, int height) {
   display.height = height;
 }
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

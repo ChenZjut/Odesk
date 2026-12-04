@@ -3,7 +3,7 @@
 
 #include <Windows.h>
 
-namespace crossdesk {
+namespace odesk {
 
 class WgcSession {
  public:
@@ -42,5 +42,5 @@ class WgcSession {
 
   virtual ~WgcSession() {};
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

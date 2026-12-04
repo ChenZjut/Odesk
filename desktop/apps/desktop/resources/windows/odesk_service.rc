@@ -1,7 +1,7 @@
 // Service icon and version resources.
 IDI_ICON1 ICON "odesk.ico"
 
-#define CROSSDESK_FILE_DESCRIPTION "CrossDesk Service"
-#define CROSSDESK_ORIGINAL_FILENAME "odesk_service.exe"
+#define ODESK_FILE_DESCRIPTION "Odesk Service"
+#define ODESK_ORIGINAL_FILENAME "odesk_service.exe"
 
 #include "version_info.rcinc"

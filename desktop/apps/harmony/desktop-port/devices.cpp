@@ -20,7 +20,7 @@
 #include <map>
 #include <mutex>
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 std::mutex input_mutex;
 harmony::Input input;

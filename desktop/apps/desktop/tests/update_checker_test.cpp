@@ -7,8 +7,8 @@
 
 namespace {
 using namespace std::chrono_literals;
-using crossdesk::UpdateChecker;
-using crossdesk::VersionInfo;
+using odesk::UpdateChecker;
+using odesk::VersionInfo;
 using Status = UpdateChecker::Status;
 using TimePoint = UpdateChecker::TimePoint;
 

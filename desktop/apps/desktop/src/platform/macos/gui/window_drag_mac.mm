@@ -35,7 +35,7 @@ static void AnimateStreamWindowFrame(NSWindow* window, NSRect start,
   } completionHandler:nil];
 }
 
-@interface CrossDeskStreamTransitionDelegate : NSObject <NSWindowDelegate>
+@interface OdeskStreamTransitionDelegate : NSObject <NSWindowDelegate>
 @property(nonatomic, weak) id<NSWindowDelegate> backendDelegate;
 @property(nonatomic, copy) bool (^transitionChanged)(bool active);
 @property(nonatomic, readonly) BOOL transitioning;
@@ -46,7 +46,7 @@ static void AnimateStreamWindowFrame(NSWindow* window, NSRect start,
 - (CGFloat)videoInsetForContentSize:(NSSize)size inWindow:(NSWindow*)window;
 @end
 
-@implementation CrossDeskStreamTransitionDelegate {
+@implementation OdeskStreamTransitionDelegate {
   NSRect _windowedFrame;
   NSRect _windowedScreenFrame;
   NSRect _fullscreenFrame;
@@ -256,7 +256,7 @@ static void AnimateStreamWindowFrame(NSWindow* window, NSRect start,
 }
 @end
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 __weak NSWindow *gallery_window = nil;
@@ -493,10 +493,10 @@ bool ConfigureStreamWindowLiveResize(void *opaque_slint_view,
 
     // Customize the fullscreen animations. Winit still handles native
     // fullscreen state, closing, input and resizing.
-    auto* delegate = (CrossDeskStreamTransitionDelegate*)
+    auto* delegate = (OdeskStreamTransitionDelegate*)
         objc_getAssociatedObject(window, &stream_transition_key);
     if (!delegate) {
-      delegate = [[CrossDeskStreamTransitionDelegate alloc] init];
+      delegate = [[OdeskStreamTransitionDelegate alloc] init];
       objc_setAssociatedObject(window, &stream_transition_key, delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
       NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
       [center addObserver:delegate selector:@selector(recordActivation:)
@@ -539,7 +539,7 @@ bool ConfigureStreamWindowLiveResize(void *opaque_slint_view,
 
 bool IsStreamWindowFullscreenTransitioning(void* opaque_view) {
   NSView* view = (__bridge NSView*)opaque_view;
-  auto* delegate = (CrossDeskStreamTransitionDelegate*)
+  auto* delegate = (OdeskStreamTransitionDelegate*)
       objc_getAssociatedObject(view.window, &stream_transition_key);
   return delegate.transitioning;
 }
@@ -547,7 +547,7 @@ bool IsStreamWindowFullscreenTransitioning(void* opaque_view) {
 float StreamWindowVideoTransitionInset(void* opaque_view, float width, float height,
                                       bool* transitioning) {
   NSView* view = (__bridge NSView*)opaque_view;
-  auto* delegate = (CrossDeskStreamTransitionDelegate*)
+  auto* delegate = (OdeskStreamTransitionDelegate*)
       objc_getAssociatedObject(view.window, &stream_transition_key);
   if (transitioning) *transitioning = delegate.animatingVideo;
   return [delegate videoInsetForContentSize:NSMakeSize(width, height) inWindow:view.window];
@@ -560,7 +560,7 @@ bool IsStreamWindowActive(void *opaque_slint_view) {
 
 std::uint64_t StreamWindowActivationOrder(void* opaque_view) {
   NSView* view = (__bridge NSView*)opaque_view;
-  auto* delegate = (CrossDeskStreamTransitionDelegate*)
+  auto* delegate = (OdeskStreamTransitionDelegate*)
       objc_getAssociatedObject(view.window, &stream_transition_key);
   return delegate.activationOrder;
 }
@@ -609,7 +609,7 @@ bool IsStreamWindowFullscreen(void *opaque_slint_view) {
 void MinimizeMacStreamWindow(void* slint_view) {
   NSWindow* window = ((__bridge NSView*)slint_view).window;
   if (window.styleMask & NSWindowStyleMaskFullScreen) {
-    auto* delegate = (CrossDeskStreamTransitionDelegate*)
+    auto* delegate = (OdeskStreamTransitionDelegate*)
         objc_getAssociatedObject(window, &stream_transition_key);
     [delegate minimizeFullscreenWindow:window];
   } else {
@@ -680,7 +680,7 @@ void OpenNativeFileDialog(const std::string& title,
 
     // tinyfiledialogs uses an external osascript process on macOS, so its
     // chooser can appear without becoming the active window. Keep the picker
-    // inside CrossDesk and explicitly activate both the app and panel.
+    // inside Odesk and explicitly activate both the app and panel.
     [NSApp activateIgnoringOtherApps:YES];
     NSWindow *owner = NSApp.keyWindow ?: NSApp.mainWindow;
     if (owner != nil) {
@@ -757,4 +757,4 @@ void CancelNativeFileDialog() {
   finished({});
 }
 
-} // namespace crossdesk
+} // namespace odesk

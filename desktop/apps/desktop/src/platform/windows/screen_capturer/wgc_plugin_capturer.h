@@ -15,13 +15,13 @@
 #include "captured_cursor_state.h"
 #include "wgc_plugin_api.h"
 
-namespace crossdesk {
+namespace odesk {
 class WgcPluginCapturer final : public ScreenCapturer {
  public:
   using CreateFn = ScreenCapturer* (*)();
   using DestroyFn = void (*)(ScreenCapturer*);
-  using SetCursorFn = decltype(&CrossDeskSetWgcCursorCapture);
-  using FrameCursorFn = decltype(&CrossDeskWgcFrameCapturesCursor);
+  using SetCursorFn = decltype(&OdeskSetWgcCursorCapture);
+  using FrameCursorFn = decltype(&OdeskWgcFrameCapturesCursor);
 
   // The rate source, when supplied, outlives the plugin instance.
   static std::unique_ptr<ScreenCapturer> Create(const std::atomic<int>* frame_rate = nullptr) {
@@ -39,16 +39,16 @@ class WgcPluginCapturer final : public ScreenCapturer {
     }
 
     auto create_fn = reinterpret_cast<CreateFn>(
-        GetProcAddress(module, "CrossDeskCreateWgcCapturer"));
+        GetProcAddress(module, "OdeskCreateWgcCapturer"));
     auto destroy_fn = reinterpret_cast<DestroyFn>(
-        GetProcAddress(module, "CrossDeskDestroyWgcCapturer"));
+        GetProcAddress(module, "OdeskDestroyWgcCapturer"));
     if (!create_fn || !destroy_fn) {
       FreeLibrary(module);
       return nullptr;
     }
 
-    auto create_with_rate = reinterpret_cast<decltype(&CrossDeskCreateWgcCapturerWithFrameRate)>(
-        GetProcAddress(module, "CrossDeskCreateWgcCapturerWithFrameRate"));
+    auto create_with_rate = reinterpret_cast<decltype(&OdeskCreateWgcCapturerWithFrameRate)>(
+        GetProcAddress(module, "OdeskCreateWgcCapturerWithFrameRate"));
     const auto read_rate = [](const void* context) {
       return static_cast<const std::atomic<int>*>(context)->load(std::memory_order_relaxed);
     };
@@ -120,9 +120,9 @@ class WgcPluginCapturer final : public ScreenCapturer {
   WgcPluginCapturer(HMODULE module, ScreenCapturer* impl, DestroyFn destroy_fn)
       : module_(module), impl_(impl), destroy_fn_(destroy_fn) {
     set_cursor_fn_ = reinterpret_cast<SetCursorFn>(
-        GetProcAddress(module, "CrossDeskSetWgcCursorCapture"));
+        GetProcAddress(module, "OdeskSetWgcCursorCapture"));
     frame_cursor_fn_ = reinterpret_cast<FrameCursorFn>(
-        GetProcAddress(module, "CrossDeskWgcFrameCapturesCursor"));
+        GetProcAddress(module, "OdeskWgcFrameCapturesCursor"));
     // Use the legacy restart path unless both parts of the extension exist.
     if (!frame_cursor_fn_) set_cursor_fn_ = nullptr;
   }
@@ -136,6 +136,6 @@ class WgcPluginCapturer final : public ScreenCapturer {
   std::atomic<bool> legacy_capture_cursor_{false};
 };
 
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

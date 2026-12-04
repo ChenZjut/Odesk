@@ -7,7 +7,7 @@
 #include "rd_log.h"
 #include "runtime/gui_runtime.h"
 
-namespace crossdesk {
+namespace odesk {
 
 struct ClipboardController::FileSession {
   std::weak_ptr<PeerEventHandler> events;
@@ -273,4 +273,4 @@ void ClipboardController::DismissFileReceive(uint64_t id) {
   file_progress_.reset(); file_progress_session_.reset();
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

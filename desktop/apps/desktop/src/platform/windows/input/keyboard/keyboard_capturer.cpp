@@ -9,7 +9,7 @@
 #include "windows_key_metadata.h"
 #include "windows_text_input.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 constexpr UINT kHookRenewIntervalMs = 500;
@@ -431,4 +431,4 @@ int PlatformKeyboardCapturer::SendTextCommand(const std::string& text) {
   }
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace odesk

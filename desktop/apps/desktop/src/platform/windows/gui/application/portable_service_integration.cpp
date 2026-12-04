@@ -1,6 +1,6 @@
 #include "application/gui_application.h"
 
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && ODESK_PORTABLE
 
 #include <Windows.h>
 #include <shellapi.h>
@@ -11,7 +11,7 @@
 #include "rd_log.h"
 #include "service_host.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
 std::filesystem::path GetCurrentExecutablePath() {
@@ -156,6 +156,6 @@ void GuiApplication::JoinPortableWindowsServiceInstallThread() {
   }
 }
 
-} // namespace crossdesk
+} // namespace odesk
 
 #endif

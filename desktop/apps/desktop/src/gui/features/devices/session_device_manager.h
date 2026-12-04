@@ -32,7 +32,7 @@
 
 struct SDL_AudioStream;
 
-namespace crossdesk {
+namespace odesk {
 
 class GuiRuntime;
 class DeviceControllerFactory;
@@ -177,6 +177,6 @@ private:
   bool invalid_video_stream_id_logged_ = false;
 };
 
-} // namespace crossdesk
+} // namespace odesk
 
 #endif

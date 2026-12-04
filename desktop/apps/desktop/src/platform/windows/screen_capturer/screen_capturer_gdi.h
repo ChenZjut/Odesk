@@ -19,7 +19,7 @@
 #include "rd_log.h"
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class ScreenCapturerGdi : public ScreenCapturer {
  public:
@@ -70,6 +70,6 @@ class ScreenCapturerGdi : public ScreenCapturer {
   int nv12_width_ = 0;
   int nv12_height_ = 0;
 };
-}  // namespace crossdesk
+}  // namespace odesk
 
 #endif

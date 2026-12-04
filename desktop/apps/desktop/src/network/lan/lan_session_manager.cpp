@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <thread>
 
-namespace crossdesk::lan {
+namespace odesk::lan {
 namespace {
 using Clock = std::chrono::steady_clock;
 using Json = nlohmann::json;
@@ -895,4 +895,4 @@ void SessionManager::Tick() {
     network_drained_ = true;
   }
 }
-}  // namespace crossdesk::lan
+}  // namespace odesk::lan

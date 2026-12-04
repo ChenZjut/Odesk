@@ -1,5 +1,5 @@
-#define CROSSDESK_FILE_DESCRIPTION "CrossDesk Windows Graphics Capture Plugin"
-#define CROSSDESK_ORIGINAL_FILENAME "wgc_plugin.dll"
-#define CROSSDESK_FILE_TYPE VFT_DLL
+#define ODESK_FILE_DESCRIPTION "Odesk Windows Graphics Capture Plugin"
+#define ODESK_ORIGINAL_FILENAME "wgc_plugin.dll"
+#define ODESK_FILE_TYPE VFT_DLL
 
 #include "version_info.rcinc"

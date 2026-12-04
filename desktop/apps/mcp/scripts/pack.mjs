@@ -36,7 +36,7 @@ if (!nativeVersion || native.NATIVE_VERSION !== nativeVersion)
   throw new Error("Built MCP native version differs from source. Run npm run build first.");
 for (const file of ["main.js", "viewer-browser.html", "viewer-apps.html", "harness.js", "harness-client.js"])
   await access(join(root, "dist", file));
-const staging = await mkdtemp(join(tmpdir(), "crossdesk-mcp-pack-"));
+const staging = await mkdtemp(join(tmpdir(), "odesk-mcp-pack-"));
 try {
   for (const entry of [
     "dist",
@@ -93,7 +93,7 @@ try {
         JSON.stringify(bundled.os) !== JSON.stringify([platform.os]) ||
         JSON.stringify(bundled.cpu) !== JSON.stringify([platform.cpu]) ||
         (platform.libc && JSON.stringify(bundled.libc) !== JSON.stringify([platform.libc])))
-      throw new Error("Expected a compatible CrossDesk native platform package.");
+      throw new Error("Expected a compatible Odesk native platform package.");
     for (const entry of ["bin", "source", "LICENSE", "build-info.json"])
       await access(join(directory, entry));
     const binary = join(directory, "bin", platform.os === "win32" ? "crossdesk-cli.exe" : "crossdesk-cli");

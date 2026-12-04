@@ -17,7 +17,7 @@
 
 #include "remote_action.h"
 
-namespace crossdesk {
+namespace odesk {
 
 class Thumbnail {
  public:
@@ -120,5 +120,5 @@ class Thumbnail {
   unsigned char ciphertext_[64];
   unsigned char decryptedtext_[64];
 };
-}  // namespace crossdesk
+}  // namespace odesk
 #endif

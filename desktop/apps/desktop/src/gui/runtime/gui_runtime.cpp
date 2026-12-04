@@ -25,7 +25,7 @@
 #include "platform/linux/headless/headless_console.h"
 #endif
 
-namespace crossdesk {
+namespace odesk {
 
 GuiRuntime::GuiRuntime()
     : clipboard_(*this), devices_(*this), transfers_(*this), settings_(*this),
@@ -535,4 +535,4 @@ void GuiRuntime::SdlCaptureAudioOut([[maybe_unused]] void *userdata,
                                     [[maybe_unused]] int len) {
 }
 
-} // namespace crossdesk
+} // namespace odesk

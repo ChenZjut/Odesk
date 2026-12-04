@@ -16,7 +16,7 @@
 #include "localization.h"
 #include "spdlog/sinks/rotating_file_sink.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 bool ValidPassword(const std::string& password) {
   if (password.size() != 6) return false;
@@ -355,4 +355,4 @@ void HeadlessConsole::Poll(
     }
   }
 }
-}  // namespace crossdesk
+}  // namespace odesk

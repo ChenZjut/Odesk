@@ -23,10 +23,10 @@
 #include "privacy_window_visibility.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace odesk {
 namespace {
 
-constexpr wchar_t kClassName[] = L"CrossDesk.PrivacyWindow";
+constexpr wchar_t kClassName[] = L"Odesk.PrivacyWindow";
 constexpr UINT kEmergency = WM_APP + 71;
 constexpr int kHotkeyId = 0x4353;
 
@@ -578,4 +578,4 @@ std::unique_ptr<PrivacyBackend> CreateWindowsPrivacyBackend() {
   return std::make_unique<WindowsPrivacyBackend>();
 }
 
-}  // namespace crossdesk
+}  // namespace odesk

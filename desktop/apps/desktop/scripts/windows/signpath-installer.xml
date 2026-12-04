@@ -3,13 +3,13 @@
   <parameters>
     <parameter name="version" required="true" />
   </parameters>
-  <pe-file path="crossdesk-win-x64-${version}.exe"
-           product-name="CrossDesk"
+  <pe-file path="odesk-win-x64-${version}.exe"
+           product-name="Odesk"
            product-version="${version}"
            file-version="${version}"
-           company-name="CrossDesk"
+           company-name="Odesk"
            copyright="Copyright (C) CrossDesk contributors"
-           original-filename="crossdesk-win-x64-${version}.exe">
+           original-filename="odesk-win-x64-${version}.exe">
     <authenticode-sign />
   </pe-file>
 </artifact-configuration>

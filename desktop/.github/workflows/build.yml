@@ -39,8 +39,8 @@ permissions:
 env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   XMAKE_MIN_VERSION: "3.1.1"
-  CROSSDESK_UPDATE_PUBLIC_KEY: ${{ vars.CROSSDESK_UPDATE_PUBLIC_KEY }}
-  CROSSDESK_DESKTOP_VERSION: ${{ inputs.desktop_version }}
+  ODESK_UPDATE_PUBLIC_KEY: ${{ vars.ODESK_UPDATE_PUBLIC_KEY }}
+  ODESK_DESKTOP_VERSION: ${{ inputs.desktop_version }}
 
 jobs:
   prepare-version:
@@ -61,12 +61,12 @@ jobs:
         run: |
           VERSION_REF="${GITHUB_REF##*/}"
           if [[ "${GITHUB_REF}" == refs/heads/* ]]; then
-            VERSION_REF="${CROSSDESK_DESKTOP_VERSION:-$(python3 scripts/version.py show desktop --field version)}"
+            VERSION_REF="${ODESK_DESKTOP_VERSION:-$(python3 scripts/version.py show desktop --field version)}"
             if [[ ! "${VERSION_REF}" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]]; then
               echo "::error::desktop_version must be a numeric version such as 1.7.2"
               exit 1
             fi
-          elif [[ -n "${CROSSDESK_DESKTOP_VERSION}" ]]; then
+          elif [[ -n "${ODESK_DESKTOP_VERSION}" ]]; then
             echo "::error::desktop_version is only supported for branch builds; tags determine release versions"
             exit 1
           fi
@@ -114,12 +114,12 @@ jobs:
           - arch: amd64
             runner: ubuntu-24.04
             # Keep using the published dependency image; upgrade Xmake if needed.
-            image: crossdesk/ubuntu20.04:buildenv-cuda12.6.3-gcc10-cmake3.31.6-pipewire0.3.48-xmake3.0.9-rust1.92.0
+            image: odesk/ubuntu20.04:buildenv-cuda12.6.3-gcc10-cmake3.31.6-pipewire0.3.48-xmake3.0.9-rust1.92.0
             package_script: ./apps/desktop/scripts/linux/pkg_amd64.sh
 
           - arch: arm64
             runner: ubuntu-24.04-arm
-            image: crossdesk/ubuntu20.04:buildenv-cuda12.6.3-gcc10-cmake3.31.6-pipewire0.3.48-xmake3.0.9-rust1.92.0
+            image: odesk/ubuntu20.04:buildenv-cuda12.6.3-gcc10-cmake3.31.6-pipewire0.3.48-xmake3.0.9-rust1.92.0
             package_script: ./apps/desktop/scripts/linux/pkg_arm64.sh
 
     container:
@@ -153,24 +153,24 @@ jobs:
               libdbus-1-dev libfribidi-dev libdrm-dev libfuse-dev libfuse3-dev
             rm -rf /var/lib/apt/lists/*
           fi
-          if [[ ! -f /opt/crossdesk-pipewire-sdk/include/pipewire-0.3/pipewire/pipewire.h ||
-                ! -f /opt/crossdesk-pipewire-sdk/include/spa-0.2/spa/param/video/format-utils.h ]]; then
-            install-crossdesk-pipewire-sdk
+          if [[ ! -f /opt/odesk-pipewire-sdk/include/pipewire-0.3/pipewire/pipewire.h ||
+                ! -f /opt/odesk-pipewire-sdk/include/spa-0.2/spa/param/video/format-utils.h ]]; then
+            install-odesk-pipewire-sdk
           fi
           pkg-config --exists dbus-1 fribidi libdrm fuse fuse3
-          test -f /opt/crossdesk-pipewire-sdk/include/pipewire-0.3/pipewire/pipewire.h
-          test -f /opt/crossdesk-pipewire-sdk/include/spa-0.2/spa/param/video/format-utils.h
+          test -f /opt/odesk-pipewire-sdk/include/pipewire-0.3/pipewire/pipewire.h
+          test -f /opt/odesk-pipewire-sdk/include/spa-0.2/spa/param/video/format-utils.h
 
-      - name: Build CrossDesk
+      - name: Build Odesk
         env:
           CUDA_PATH: /usr/local/cuda
           XMAKE_GLOBALDIR: /data
         run: |
           # Verbose mode serializes dependency installs in Xmake 3.1.1, avoiding
           # meson/meson~host self-test directory races and preserving full errors.
-          xmake f -v --CROSSDESK_VERSION=${LEGAL_VERSION} --USE_CUDA=true --USE_WAYLAND=true \
+          xmake f -v --ODESK_VERSION=${LEGAL_VERSION} --USE_CUDA=true --USE_WAYLAND=true \
             --cc=gcc-10 --cxx=g++-10 --root -y
-          xmake b -vy --root crossdesk
+          xmake b -vy --root odesk
 
       - name: Install Linux headless runtime dependencies
         run: |
@@ -185,25 +185,25 @@ jobs:
       - name: Verify Ubuntu 20.04 package dependency resolution
         run: |
           apt-get update
-          for PACKAGE in crossdesk crossdesk-virtual-desktop-xfce; do
+          for PACKAGE in odesk odesk-virtual-desktop-xfce; do
             apt-get install --simulate "${GITHUB_WORKSPACE}/${PACKAGE}-linux-${{ matrix.arch }}-${LEGAL_VERSION}.deb"
           done
 
       - name: Verify packaged Ubuntu 20.04 glibc baseline
         run: |
-          for PACKAGE in crossdesk crossdesk-virtual-desktop-xfce; do
+          for PACKAGE in odesk odesk-virtual-desktop-xfce; do
             PACKAGE_FILE="${GITHUB_WORKSPACE}/${PACKAGE}-linux-${{ matrix.arch }}-${LEGAL_VERSION}.deb"
             VERIFY_DIR="${RUNNER_TEMP}/${PACKAGE}-glibc-${{ matrix.arch }}"
             install -d "${VERIFY_DIR}"
             dpkg-deb --extract "${PACKAGE_FILE}" "${VERIFY_DIR}"
-            verify-crossdesk-glibc-baseline "${VERIFY_DIR}" 2.31
+            verify-odesk-glibc-baseline "${VERIFY_DIR}" 2.31
           done
 
       - name: Stage Linux release artifacts
         shell: bash
         run: |
           mkdir -p linux-artifacts
-          for PACKAGE in crossdesk crossdesk-virtual-desktop-xfce; do
+          for PACKAGE in odesk odesk-virtual-desktop-xfce; do
             FILE="${PACKAGE}-linux-${{ matrix.arch }}-${LEGAL_VERSION}.deb"
             if [[ ! -s "${FILE}" ]]; then
               echo "::error::Missing or empty Linux package: ${FILE}"
@@ -215,7 +215,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
-          name: crossdesk-linux-${{ matrix.arch }}-${{ env.LEGAL_VERSION }}
+          name: odesk-linux-${{ matrix.arch }}-${{ env.LEGAL_VERSION }}
           # A single relative directory avoids container translation of multiline
           # absolute paths and keeps both package filenames at the artifact root.
           path: linux-artifacts/
@@ -239,13 +239,13 @@ jobs:
             binary_arch: x86_64
             runner: macos-26-intel
             cache-key: intel-macos26-xcode26.6-min14
-            out-dir: ./build/macosx/x86_64/release/crossdesk
+            out-dir: ./build/macosx/x86_64/release/odesk
             package_script: ./apps/desktop/scripts/macos/pkg_x64.sh
           - arch: arm64
             binary_arch: arm64
             runner: macos-26
             cache-key: arm-macos26-xcode26.6-min14
-            out-dir: ./build/macosx/arm64/release/crossdesk
+            out-dir: ./build/macosx/arm64/release/odesk
             package_script: ./apps/desktop/scripts/macos/pkg_arm64.sh
 
     steps:
@@ -303,10 +303,10 @@ jobs:
       - name: Update xmake repositories
         run: xmake repo -u
 
-      - name: Build CrossDesk
+      - name: Build Odesk
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
-          xmake b -vy crossdesk
+          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --ODESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
+          xmake b -vy odesk
 
       - name: Import Developer ID certificates and notarization credentials
         id: macos_signing
@@ -321,7 +321,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash .github/scripts/setup_macos_signing.sh
 
-      - name: Package CrossDesk app
+      - name: Package Odesk app
         id: macos_package
         run: |
           chmod +x ${{ matrix.package_script }}
@@ -330,14 +330,14 @@ jobs:
       - name: Verify packaged app
         shell: bash
         run: |
-          PACKAGE_FILE="${GITHUB_WORKSPACE}/crossdesk-macos-${{ matrix.arch }}-${VERSION_NUM}.pkg"
-          VERIFY_DIR="$(mktemp -d "${RUNNER_TEMP}/crossdesk-macos-pkg.XXXXXX")"
+          PACKAGE_FILE="${GITHUB_WORKSPACE}/odesk-macos-${{ matrix.arch }}-${VERSION_NUM}.pkg"
+          VERIFY_DIR="$(mktemp -d "${RUNNER_TEMP}/odesk-macos-pkg.XXXXXX")"
           trap 'rm -rf "${VERIFY_DIR}"' EXIT
 
           pkgutil --expand-full "${PACKAGE_FILE}" "${VERIFY_DIR}/expanded"
-          APP_PATH="$(find "${VERIFY_DIR}/expanded" -type d -name 'CrossDesk.app' -print -quit)"
+          APP_PATH="$(find "${VERIFY_DIR}/expanded" -type d -name 'Odesk.app' -print -quit)"
           if [[ -z "${APP_PATH}" ]]; then
-            echo "CrossDesk.app is missing from ${PACKAGE_FILE}" >&2
+            echo "Odesk.app is missing from ${PACKAGE_FILE}" >&2
             exit 1
           fi
 
@@ -349,19 +349,19 @@ jobs:
         timeout-minutes: 65
         shell: bash
         env:
-          CROSSDESK_MACOS_NOTARY_PROFILE: ${{ steps.macos_signing.outputs.notary_profile }}
-          CROSSDESK_MACOS_NOTARY_TIMEOUT: 60m
-          CROSSDESK_MACOS_NOTARY_S3_ACCELERATION: "false"
+          ODESK_MACOS_NOTARY_PROFILE: ${{ steps.macos_signing.outputs.notary_profile }}
+          ODESK_MACOS_NOTARY_TIMEOUT: 60m
+          ODESK_MACOS_NOTARY_S3_ACCELERATION: "false"
         run: |
           bash ./apps/desktop/scripts/macos/notarize_pkg.sh \
-            "crossdesk-macos-${{ matrix.arch }}-${VERSION_NUM}.pkg"
+            "odesk-macos-${{ matrix.arch }}-${VERSION_NUM}.pkg"
 
       - name: Upload macOS notarization diagnostics
         if: always() && env.MACOS_SIGNING_REQUIRED == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: macos-notarization-${{ matrix.arch }}-${{ env.VERSION_NUM }}
-          path: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg.notary*.json
+          path: odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg.notary*.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -370,28 +370,28 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: macos-pending-notarization-${{ matrix.arch }}-${{ env.VERSION_NUM }}
-          path: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
+          path: odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
           if-no-files-found: error
           retention-days: 14
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}
-          path: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
+          name: odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}
+          path: odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
           if-no-files-found: error
 
       - name: Move files to release dir
         run: |
           mkdir -p release
-          cp crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg release/
+          cp odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg release/
 
       - name: Remove macOS signing credentials
         if: always() && env.MACOS_SIGNING_REQUIRED == 'true'
         shell: bash
         run: |
-          security delete-keychain "${RUNNER_TEMP}/crossdesk-macos-signing/signing.keychain-db" 2>/dev/null || true
-          rm -rf "${RUNNER_TEMP:?}/crossdesk-macos-signing"
+          security delete-keychain "${RUNNER_TEMP}/odesk-macos-signing/signing.keychain-db" 2>/dev/null || true
+          rm -rf "${RUNNER_TEMP:?}/odesk-macos-signing"
 
   # iOS (also available as a standalone workflow)
   build-ios:
@@ -488,10 +488,10 @@ jobs:
           $nsisPluginDir = "C:\Program Files (x86)\NSIS\Plugins\x86-unicode"
           copy "${{ github.workspace }}\apps\desktop\scripts\windows\nsProcess.dll" $nsisPluginDir
 
-      - name: Build CrossDesk
+      - name: Build Odesk
         run: |
-          xmake f --CROSSDESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true -y
-          xmake b -vy crossdesk
+          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true -y
+          xmake b -vy odesk
 
       - name: Package
         shell: pwsh
@@ -503,7 +503,7 @@ jobs:
         id: upload-unsigned-windows-installer
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-x64-${{ env.VERSION_NUM }}.exe
+          path: ${{ github.workspace }}/apps/desktop/scripts/windows/odesk-win-x64-${{ env.VERSION_NUM }}.exe
           archive: false
           if-no-files-found: error
           retention-days: 1
@@ -514,7 +514,7 @@ jobs:
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: crossdesk
+          project-slug: odesk
           signing-policy-slug: test-signing
           github-artifact-id: ${{ steps.upload-unsigned-windows-installer.outputs.artifact-id }}
           wait-for-completion: true
@@ -527,7 +527,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.sign_windows_test
         shell: pwsh
         run: |
-          $installerName = "crossdesk-win-x64-${{ env.VERSION_NUM }}.exe"
+          $installerName = "odesk-win-x64-${{ env.VERSION_NUM }}.exe"
           $signedInstaller = Join-Path "${{ github.workspace }}\signpath\signed-installer" $installerName
           $destination = Join-Path "${{ github.workspace }}\apps\desktop\scripts\windows" $installerName
 
@@ -544,10 +544,10 @@ jobs:
           Write-Host "Signature status: $($signature.Status)"
           Copy-Item $signedInstaller $destination -Force
 
-      - name: Build Portable CrossDesk
+      - name: Build Portable Odesk
         run: |
-          xmake f --CROSSDESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --CROSSDESK_PORTABLE=true -y
-          xmake b -vy crossdesk
+          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --ODESK_PORTABLE=true -y
+          xmake b -vy odesk
 
       - name: Package Portable
         shell: pwsh
@@ -557,11 +557,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path $portableDir
 
           $portableFiles = @(
-            @("crossdesk.exe", "CrossDesk.exe"),
-            @("crossdesk_service.exe", "crossdesk_service.exe"),
-            @("crossdesk_session_helper.exe", "crossdesk_session_helper.exe"),
-            @("crossdesk_privacy_cursor_helper.exe", "crossdesk_privacy_cursor_helper.exe"),
-            @("crossdesk_privacy_window.dll", "crossdesk_privacy_window.dll"),
+            @("odesk.exe", "Odesk.exe"),
+            @("odesk_service.exe", "odesk_service.exe"),
+            @("odesk_session_helper.exe", "odesk_session_helper.exe"),
+            @("odesk_privacy_cursor_helper.exe", "odesk_privacy_cursor_helper.exe"),
+            @("odesk_privacy_window.dll", "odesk_privacy_window.dll"),
             @("slint_cpp.dll", "slint_cpp.dll")
           )
 
@@ -590,19 +590,19 @@ jobs:
             }
           }
 
-          Compress-Archive -Path "$portableDir\*" -DestinationPath "${{ github.workspace }}\crossdesk-win-x64-portable-${{ env.VERSION_NUM }}.zip"
+          Compress-Archive -Path "$portableDir\*" -DestinationPath "${{ github.workspace }}\odesk-win-x64-portable-${{ env.VERSION_NUM }}.zip"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
-          name: crossdesk-win-x64-${{ env.VERSION_NUM }}
-          path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-x64-${{ env.VERSION_NUM }}.exe
+          name: odesk-win-x64-${{ env.VERSION_NUM }}
+          path: ${{ github.workspace }}/apps/desktop/scripts/windows/odesk-win-x64-${{ env.VERSION_NUM }}.exe
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v6
         with:
-          name: crossdesk-win-x64-portable-${{ env.VERSION_NUM }}
-          path: ${{ github.workspace }}/crossdesk-win-x64-portable-${{ env.VERSION_NUM }}.zip
+          name: odesk-win-x64-portable-${{ env.VERSION_NUM }}
+          path: ${{ github.workspace }}/odesk-win-x64-portable-${{ env.VERSION_NUM }}.zip
 
   sign-android:
     name: Sign Android release
@@ -648,14 +648,14 @@ jobs:
           [iOS source, modification and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/apps/ios/README.md).
           The iOS archive also contains the exact source revision and third-party source catalog with archive checksums.
           [Android source and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/apps/android/README.md).
-          The Android arm64 Release APK is signed with the CrossDesk publishing key and can be installed directly.
+          The Android arm64 Release APK is signed with the Odesk publishing key and can be installed directly.
           It includes the exact application and MiniRTC revisions, license documents and native build recipes.
 
           ## Linux packages
 
-          Choose one package for your architecture; both contain the complete CrossDesk application:
-          - Standard (recommended): crossdesk-linux-ARCH-VERSION.deb, for existing desktops.
-          - Virtual desktop: crossdesk-virtual-desktop-xfce-linux-ARCH-VERSION.deb, which additionally installs Xfce, Xvfb and D-Bus session tools through APT.
+          Choose one package for your architecture; both contain the complete Odesk application:
+          - Standard (recommended): odesk-linux-ARCH-VERSION.deb, for existing desktops.
+          - Virtual desktop: odesk-virtual-desktop-xfce-linux-ARCH-VERSION.deb, which additionally installs Xfce, Xvfb and D-Bus session tools through APT.
           The packages replace each other and preserve user settings. Installation does not switch your default desktop or start a virtual session.
           [Linux setup and switching packages](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/docs/HEADLESS_EN.md).
 
@@ -667,18 +667,18 @@ jobs:
       - name: Rename artifacts
         run: |
           mkdir -p release
-          cp artifacts/crossdesk-macos-x64-${{ needs.prepare-version.outputs.version }}/* release/crossdesk-macos-x64-${{ needs.prepare-version.outputs.version }}.pkg
-          cp artifacts/crossdesk-macos-arm64-${{ needs.prepare-version.outputs.version }}/* release/crossdesk-macos-arm64-${{ needs.prepare-version.outputs.version }}.pkg
+          cp artifacts/odesk-macos-x64-${{ needs.prepare-version.outputs.version }}/* release/odesk-macos-x64-${{ needs.prepare-version.outputs.version }}.pkg
+          cp artifacts/odesk-macos-arm64-${{ needs.prepare-version.outputs.version }}/* release/odesk-macos-arm64-${{ needs.prepare-version.outputs.version }}.pkg
           for ARCH in amd64 arm64; do
-            for PACKAGE in crossdesk crossdesk-virtual-desktop-xfce; do
+            for PACKAGE in odesk odesk-virtual-desktop-xfce; do
               FILE="${PACKAGE}-linux-${ARCH}-${{ needs.prepare-version.outputs.version }}.deb"
-              cp "artifacts/crossdesk-linux-${ARCH}-${{ needs.prepare-version.outputs.version }}/${FILE}" "release/${FILE}"
+              cp "artifacts/odesk-linux-${ARCH}-${{ needs.prepare-version.outputs.version }}/${FILE}" "release/${FILE}"
             done
           done
-          cp artifacts/crossdesk-ios-arm64-unsigned-${{ needs.build-ios.outputs.version }}/* release/crossdesk-ios-arm64-unsigned-${{ needs.build-ios.outputs.version }}.zip
-          cp artifacts/crossdesk-android-arm64-${{ needs.build-android.outputs.version }}/*.apk release/crossdesk-android-arm64-${{ needs.build-android.outputs.version }}.apk
-          cp artifacts/crossdesk-win-x64-${{ needs.prepare-version.outputs.version }}/* release/crossdesk-win-x64-${{ needs.prepare-version.outputs.version }}.exe
-          cp artifacts/crossdesk-win-x64-portable-${{ needs.prepare-version.outputs.version }}/* release/crossdesk-win-x64-portable-${{ needs.prepare-version.outputs.version }}.zip
+          cp artifacts/odesk-ios-arm64-unsigned-${{ needs.build-ios.outputs.version }}/* release/odesk-ios-arm64-unsigned-${{ needs.build-ios.outputs.version }}.zip
+          cp artifacts/odesk-android-arm64-${{ needs.build-android.outputs.version }}/*.apk release/odesk-android-arm64-${{ needs.build-android.outputs.version }}.apk
+          cp artifacts/odesk-win-x64-${{ needs.prepare-version.outputs.version }}/* release/odesk-win-x64-${{ needs.prepare-version.outputs.version }}.exe
+          cp artifacts/odesk-win-x64-portable-${{ needs.prepare-version.outputs.version }}/* release/odesk-win-x64-portable-${{ needs.prepare-version.outputs.version }}.zip
 
       - name: List release files
         run: ls -lh release/
@@ -733,7 +733,7 @@ jobs:
       - name: Generate version.json for all platforms
         env:
           RELEASE_TAG: ${{ needs.prepare-version.outputs.version }}
-          CROSSDESK_UPDATE_PRIVATE_KEY: ${{ secrets.CROSSDESK_UPDATE_PRIVATE_KEY }}
+          ODESK_UPDATE_PRIVATE_KEY: ${{ secrets.ODESK_UPDATE_PRIVATE_KEY }}
         run: |
           python3 .github/scripts/update_version_manifest.py \
             --current current-version.json --output version.json --artifacts release \
