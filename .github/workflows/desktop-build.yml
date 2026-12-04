@@ -730,17 +730,18 @@ jobs:
       - name: Upload to Versioned GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ needs.prepare-version.outputs.version }}
-          # The pushed tag already determines the release source commit.
-          target_commitish: ${{ github.event.repository.default_branch }}
-          name: Release ${{ needs.prepare-version.outputs.version }}
+          tag_name: ${{ github.ref_name }}
+          # Bind the release to the commit that the pushed tag points at.
+          target_commitish: ${{ github.sha }}
+          name: Release ${{ github.ref_name }}
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: desktop/release/*
           generate_release_notes: false
           body_path: ${{ runner.temp }}/release-notes.md
 
       - name: Create or update 'latest' tag
+        if: ${{ !contains(github.ref_name, '-') }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -748,6 +749,7 @@ jobs:
           git push origin latest --force
 
       - name: Upload to GitHub Release (latest)
+        if: ${{ !contains(github.ref_name, '-') }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest

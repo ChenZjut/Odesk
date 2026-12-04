@@ -3,7 +3,7 @@ name: Build Odesk Server
 on:
   push:
     branches: ["**"]
-    tags: ["*"]
+    tags: ["server-v*"]
     paths:
       - "server/**"
       - ".github/workflows/server-build.yml"
