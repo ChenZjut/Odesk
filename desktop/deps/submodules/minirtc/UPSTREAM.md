@@ -29,12 +29,15 @@ ABI 冻结范围、许可证边界和后续接管策略。P0 阶段只做事实�
 
 固化结论（2026-12-04 复核）：
 
-- 本地快照共 543 个文件，其中 542 个与 `eb20825` 的原始 Git blob 逐字节一致
-  （SHA-256 全部相同），唯一多出的文件是本说明 `UPSTREAM.md`。
-- 因此快照就是 `eb20825` 原样，**不存在本地源码补丁**。
+- 固化时本地快照共 543 个文件，其中 542 个与 `eb20825` 的原始 Git blob 逐字节
+  一致（SHA-256 全部相同），唯一多出的文件是本说明 `UPSTREAM.md`；基线本身
+  **不存在本地源码补丁**。
 - 早先“15 个文件差异”的结论来自工作区换行/导出方式造成的比对误差，已用
   `git archive` 导出的原始 blob 重新校验并推翻。
 - `eb20825` 是 `mcp` 分支 HEAD `aa3f9c9` 的祖先，落后 7 个提交。
+- 基线固化之后新增了 1 处 Odesk 构建补丁：`xmake.lua` 的 `minirtc` 目标改为
+  可按 `MINIRTC_SHARED` 切换静态/共享库（见第 6 节）。除该行与 `UPSTREAM.md`
+  外，其余 541 个文件仍与 `eb20825` 一致。
 
 复核方法：
 
@@ -91,7 +94,23 @@ mkdir base && tar -xf eb20825.tar -C base
   方式不足以改变桌面壳的 GPL 义务；需要另行决定桌面壳的许可路线或替换方案。
 - 在完成上述边界设计前，不对 MiniRTC 做影响链接方式的改动。
 
-## 5. 依赖锁定
+## 5. 依赖镜像与锁定
+
+已落地：
+
+- `desktop/xmake.lua` 在桌面平台（Windows/macOS/Linux）开启
+  `set_policy("package.requires_lock", true)`，解析结果写入
+  `desktop/xmake-requires.lock`。锁文件记录每个包的版本、包名哈希，以及
+  xmake-repo 的提交（当前为 `dc36fed2...`）。
+- 当前锁文件覆盖 `windows|x64`。Linux、macOS 首次在对应 CI 配置时会追加各自
+  平台的条目，提交后即固定。移动端（Android/iOS/Harmony）暂不启用锁定，避免
+  首次配置因缺少平台条目而中断。
+- 通过环境变量 `ODESK_XMAKE_REPO` 可注入内部镜像仓库：
+  `ODESK_XMAKE_REPO=<repo-url>`，配置阶段会执行
+  `add_repositories("odesk-mirror <repo-url>")`。镜像需提供与 xmake-repo 相同
+  的包定义和源码归档。
+- 升级依赖时必须显式更新锁文件，否则构建会因锁定校验失败；这样可避免 CI
+  静默漂移。
 
 `xmake.lua` 当前声明的直接依赖及版本：
 
@@ -121,8 +140,18 @@ mkdir base && tar -xf eb20825.tar -C base
    边界逐块替换或重写，每块都保持对外行为不变。
 4. **不自研 ICE/DTLS/SRTP**：继续复用 libnice、libdatachannel/libsrtp 等成熟
    实现，把研发投入放在差异化能力上。
-5. **共享库构建**：为满足 LGPL 动态链接与可替换要求，后续将 MiniRTC 改为
-   明确导出、可独立替换的共享库，同时保持桌面端链接方式可控。
+5. **共享库构建**：已提供 `MINIRTC_SHARED` 构建选项。
+   - 默认关闭，保持静态链接；`xmake f --MINIRTC_SHARED=true` 后 `minirtc`
+     目标切换为 `shared`，生成可独立替换的动态库。
+   - `minirtc.h` 的 `MINIRTC_API` 已按平台导出符号，公开 API 只使用 C 类型，
+     因此 Windows 共享库可继续使用静态 CRT（`/MT`），不会出现跨 CRT 的 C++
+     对象所有权问题。
+   - 桌面端与 CLI 均通过 `add_deps("minirtc")` 链接，共享模式下自动链接导入库；
+     发布包需把 `minirtc.dll`/`libminirtc.so`/`libminirtc.dylib` 与主程序一起
+     分发。
+   - Windows 暂不切换到 `/MD`：现有第三方静态依赖均按 `/MT` 构建，单独切换
+     MiniRTC 会引入 CRT 混用风险。若未来需要跨模块共享 CRT，应作为独立任务
+     统一调整。
 
 ## 7. 变更记录
 
@@ -130,3 +159,4 @@ mkdir base && tar -xf eb20825.tar -C base
 | --- | --- |
 | 2026-12-04 | 建立 P0 记录：上游候选、比对结果、协议冻结、许可证与依赖现状 |
 | 2026-12-04 | P1 基线固化：确认为 `eb20825` 原样（542 个文件逐字节一致），无本地源码补丁 |
+| 2026-12-04 | P1 构建：加入依赖锁 `xmake-requires.lock` 与 `ODESK_XMAKE_REPO` 镜像入口；新增 `MINIRTC_SHARED` 共享库选项（唯一构建补丁） |

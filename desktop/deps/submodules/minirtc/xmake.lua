@@ -390,7 +390,9 @@ target("pc")
     add_includedirs("src/pc", "src/api", {public = true})
 
 target("minirtc")
-    set_kind("static")
+    -- Odesk build patch: MINIRTC_SHARED switches the library kind for LGPL
+    -- dynamic-linking/replaceability. Standalone MiniRTC builds stay static.
+    set_kind(has_config("MINIRTC_SHARED") and "shared" or "static")
     add_deps("log", "pc")
     add_files("src/rtc/*.cpp")
     add_includedirs("src/rtc", "src/api")

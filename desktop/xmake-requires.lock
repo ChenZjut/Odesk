@@ -1,0 +1,350 @@
+{
+    __meta__ = {
+        version = "1.0"
+    },
+    ["windows|x64"] = {
+        ["asio 1.32.0#a0c24696"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "1.32.0"
+        },
+        ["ca-certificates#0b3b0fcf"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "20250131"
+        },
+        ["cmake#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "4.3.4"
+        },
+        ["cmake~host >=3.21 <4.0#b6cc4156"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "3.30.2"
+        },
+        ["cmake~host#b6cc4156"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "4.3.4"
+        },
+        ["cmake~slint >=3.21 <4.0#7cfc67a0"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "3.30.2"
+        },
+        ["concurrentqueue 1.0.4#a0c24696"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "v1.0.4"
+        },
+        ["cpp-httplib v0.26.0#4d762bac"] = {
+            version = "v0.26.0"
+        },
+        ["cpuinfo#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "2025.03.28"
+        },
+        ["dav1d 1.4.3#a0c24696"] = {
+            version = "1.4.3"
+        },
+        ["egl-headers#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "2023.12.16"
+        },
+        ["glib 2.84.1#f56260b5"] = {
+            version = "2.84.1"
+        },
+        ["gssdp 1.6.4#a0c24696"] = {
+            version = "1.6.4"
+        },
+        ["gupnp 1.6.9#a0c24696"] = {
+            version = "1.6.9"
+        },
+        ["gupnp-igd 1.6.0#a0c24696"] = {
+            version = "1.6.0"
+        },
+        ["jom#0b3b0fcf"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "1.1.4"
+        },
+        ["kcp 1.7#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "1.7"
+        },
+        ["libdatachannel 0.24.5#89ecda2a"] = {
+            version = "v0.24.5"
+        },
+        ["libffi#a0c24696"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "3.4.8"
+        },
+        ["libintl#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "1.0"
+        },
+        ["libnice 0.1.24#59d4c0cb"] = {
+            version = "0.1.24"
+        },
+        ["libopus 1.5.1#a0c24696"] = {
+            version = "1.5.1"
+        },
+        ["libsdl3 3.2.26#a0c24696"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "3.2.26"
+        },
+        ["libsoup 3.6.5#a0c24696"] = {
+            version = "3.6.5"
+        },
+        ["libsrtp v2.7.0#a0c24696"] = {
+            version = "v2.7.0"
+        },
+        ["libyuv 2025.8.14#a0c24696"] = {
+            version = "2025.8.14"
+        },
+        ["meson#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "1.12.1"
+        },
+        ["meson~host#b6cc4156"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "1.12.1"
+        },
+        ["miniaudio 0.11.21#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "0.11.21"
+        },
+        ["nasm#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "2.16.03"
+        },
+        ["nasm~host#b6cc4156"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "2.16.03"
+        },
+        ["nghttp2 1.68.0#a0c24696"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "1.68.0"
+        },
+        ["ninja#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "v1.13.2"
+        },
+        ["ninja~host#b6cc4156"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "v1.13.2"
+        },
+        ["nlohmann_json 3.11.3#a0c24696"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "v3.11.3"
+        },
+        ["openfec 1.4.2#a0c24696"] = {
+            version = "1.4.2"
+        },
+        ["opengl-headers#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "2024.01.04"
+        },
+        ["openh264 2.6.0#a0c24696"] = {
+            version = "v2.6.0"
+        },
+        ["openssl3 3.3.2#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "3.3.2"
+        },
+        ["pcre2#a0c24696"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "10.47"
+        },
+        ["pkgconf#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "2.5.1"
+        },
+        ["plog#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "1.1.11"
+        },
+        ["python 3.x#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "3.12.10"
+        },
+        ["rust 1.92.0#0b3b0fcf"] = {
+            version = "1.92.0"
+        },
+        ["rustup#0b3b0fcf"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "1.28.1"
+        },
+        ["slint 1.17.1#16fb575b"] = {
+            version = "1.17.1"
+        },
+        ["spdlog 1.14.1#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "v1.14.1"
+        },
+        ["sqlite3 3.50.0+400#a0c24696"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "3.50.0+400"
+        },
+        ["strawberry-perl#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "5.32.0+1"
+        },
+        ["svt-av1 v3.0.2#c2ef1ab0"] = {
+            version = "v3.0.2"
+        },
+        ["tinyfiledialogs 3.15.1#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "3.15.1"
+        },
+        ["upnp-libpsl 0.21.5#a0c24696"] = {
+            version = "0.21.5"
+        },
+        ["upnp-libxml2 2.14.6#a0c24696"] = {
+            version = "2.14.6"
+        },
+        ["usrsctp#f56260b5"] = {
+            version = "0.9.5+0"
+        },
+        ["websocketpp 0.8.2#a0c24696"] = {
+            version = "0.8.2"
+        },
+        ["zlib#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "v1.4"
+        }
+    }
+}
