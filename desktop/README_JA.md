@@ -18,52 +18,11 @@
 
 </div>
 
-<p align="center">
-  <a href="https://trendshift.io/repositories/17514?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-17514" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/17514" alt="kunkundi%2Fcrossdesk | Trendshift" width="250" height="55"/></a>
-</p>
-
-<p align="center">
-  <a href="https://trendshift.io/repositories/17514?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-17514" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/17514/daily?language=C%2B%2B" alt="kunkundi%2Fcrossdesk | Trendshift" width="250" height="55"/></a>
-  <a href="https://trendshift.io/repositories/17514?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-17514" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/17514/weekly?language=C%2B%2B" alt="kunkundi%2Fcrossdesk | Trendshift" width="250" height="55"/></a>
-  <a href="https://trendshift.io/repositories/17514?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-17514" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/17514/monthly?language=C%2B%2B" alt="kunkundi%2Fcrossdesk | Trendshift" width="250" height="55"/></a>
-</p>
-
-## スペシャルスポンサー
-
-<table border="1">
-<tbody>
-  <tr>
-    <td align="center" valign="middle" width="160">
-      <a href="https://crossdesk.hualong-ai.com/">
-        <img src="apps/desktop/src/gui/ui/icons/sponsors/hualongai.png" width="128" height="128" alt="HuaLongAI 华龙算力" />
-      </a>
-    </td>
-    <td valign="middle">
-      <p><strong><a href="https://crossdesk.hualong-ai.com/">HuaLongAI 华龙算力</a></strong></p>
-      <p>Codex、インジェクションなしの Kiro、Claude モデル向けの、安定した効率的な API リレーです。HuaLongAI はモデルを 100% 公式プロバイダーから直接調達しており、代替品は一切使用していません。高可用性を備え、平均 SLA は 99.2% 以上と公表されています。トークン単位の課金により、請求を 1 件ずつ確認できます。法人契約と請求書の発行にも対応しています。</p>
-    </td>
-  </tr>
-</tbody>
-<tbody>
-  <tr>
-    <td align="center" valign="middle" width="160">
-      <a href="https://zhenapi.ai/p/crossdesk">
-        <img src="apps/desktop/src/gui/ui/icons/sponsors/zhenapi.png" width="128" height="128" alt="ZhenAPI.AI 真API" />
-      </a>
-    </td>
-    <td valign="middle">
-      <p><strong><a href="https://zhenapi.ai/p/crossdesk">ZhenAPI.AI 真API</a></strong></p>
-      <p>透明性と信頼性を兼ね備えたエンタープライズ向けLLM API中継プラットフォーム。Claude、Codex、GPT、Gemini、DeepSeekなどの全モデルに対応しています。100%公式フルスペック直結・劣化なし。透明な従量課金で残高は無期限、新規登録で無料クレジットを進呈し、法人契約および請求書発行にも対応しています。</p>
-    </td>
-  </tr>
-</tbody>
-</table>
-
 ## 概要
 
 Odesk は、デスクトップ、ブラウザ、モバイル、ターミナルのクライアントからコンピューターに接続でき、デスクトップウォールで複数のデバイスをまとめて表示・操作できます。[MiniRTC](https://github.com/kunkundi/minirtc) をベースに構築されており、セルフホスティングに対応しています。
 
-[機能](#features) · [ダウンロードと対応プラットフォーム](#download) · [ビルドガイド](#build) · [クイックスタート](#quick-start) · [ターミナル CLI](#cli) · [Agent / MCP](#mcp) · [IP 直接接続](#lan-direct) · [信頼済みデバイス](#trusted-devices) · [プレビュー](#preview) · [ユーザーガイド](docs/USER_GUIDE_EN.md) · [セルフホスティング](#self-hosting) · [ドキュメントとフィードバック](#development) · [スポンサー](#sponsor)
+[機能](#features) · [ダウンロードと対応プラットフォーム](#download) · [ビルドガイド](#build) · [クイックスタート](#quick-start) · [ターミナル CLI](#cli) · [Agent / MCP](#mcp) · [IP 直接接続](#lan-direct) · [信頼済みデバイス](#trusted-devices) · [プレビュー](#preview) · [ユーザーガイド](docs/USER_GUIDE_EN.md) · [セルフホスティング](#self-hosting) · [ドキュメントとフィードバック](#development)
 
 <a id="features"></a>
 
@@ -364,53 +323,10 @@ PC 版クライアントは操作側とホストの両方として動作し、�
 
 デスクトップのメインメニューから **フィードバック・ご提案** を開くと、診断ログをエクスポートして [Issue を報告](https://github.com/ZUFE-EMC/Odesk/issues) できます。両方のオペレーティングシステム、クライアントのバージョン、接続モード、エラーメッセージ、再現手順を記載してください。共有する前に、ログやスクリーンショットに個人情報が含まれていないか確認してください。[フィードバックと診断ログ](docs/USER_GUIDE_EN.md#feedback) を参照してください。
 
-<a id="sponsor"></a>
-
-## スポンサーとサポート
-
-### 支援者
-
-<p>
-  <a href="https://afdian.com/u/41c14324f4b511ee8d785254001e7c00"><img src="docs/images/backers/tantiancheng.png" width="48" height="48" alt="TanTianCheng" /></a>
-  <a href="https://afdian.com/u/0229e818d9a711f1b32852540025c377"><img src="docs/images/backers/afdian-avatar-purple.png" width="48" height="48" alt="爱发电用户_KwnM" /></a>
-  <a href="https://afdian.com/u/1dfe098add7011f180f252540025c377"><img src="docs/images/backers/afdian-avatar-purple.png" width="48" height="48" alt="爱发电用户_k7rE" /></a>
-  <a href="https://afdian.com/u/52890a84df4011f1be6a525400c8052f"><img src="docs/images/backers/afdian-avatar-purple.png" width="48" height="48" alt="爱发电用户_52890" /></a>
-  <a href="https://afdian.com/u/49d40918e87311efb07a5254001e7c00"><img src="docs/images/backers/xs-guend.png" width="48" height="48" alt="XS.GUEND" /></a>
-  <a href="https://afdian.com/u/e9addbece5b211f1970052540025c377"><img src="docs/images/backers/afdian-avatar-purple.png" width="48" height="48" alt="爱发电用户_e9add" /></a>
-  <a href="https://afdian.com/u/ec7329c4bc1511eda50252540025c377"><img src="docs/images/backers/afdian-avatar-yellow.png" width="48" height="48" alt="爱发电用户_ucXS" /></a>
-  <a href="https://afdian.com/u/16035876e7dd11f19a125254001e7c00"><img src="docs/images/backers/afdian-avatar-blue.png" width="48" height="48" alt="爱发电用户_Bvxr" /></a>
-  <a href="https://afdian.com/u/16e41a40e81011f1916a52540025c377"><img src="docs/images/backers/afdian-avatar-purple.png" width="48" height="48" alt="爱发电用户_YBPw" /></a>
-  <a href="https://afdian.com/u/71c92d5ea13f11ed9aa55254001e7c00"><img src="docs/images/backers/wang-songya.png" width="48" height="48" alt="汪凇涯" /></a>
-  <a href="https://afdian.com/u/6015f4c0e88011f184be525400c8052f"><img src="docs/images/backers/afdian-avatar-blue.png" width="48" height="48" alt="Google" /></a>
-  <a href="https://afdian.com/u/6d43b79ce9b411f198c952540025c377"><img src="docs/images/backers/afdian-avatar-purple.png" width="48" height="48" alt="爱发电用户_6d43b" /></a>
-  <a href="https://afdian.com/u/415f656eea1711f187dd52540025c377"><img src="docs/images/backers/afdian-avatar-purple.png" width="48" height="48" alt="爱发电用户_3kYf" /></a>
-  <a href="https://afdian.com/u/24dcb50cebc211f1a8a852540025c377"><img src="docs/images/backers/afdian-avatar-purple.png" width="48" height="48" alt="爱发电用户_24dcb" /></a>
-  <a href="https://afdian.com/u/7ce8a018ebcb11f1ad9352540025c377"><img src="docs/images/backers/afdian-avatar-purple.png" width="48" height="48" alt="爱发电用户_7ce8a" /></a>
-  <a href="https://afdian.com/u/c01fb29cc9c011efa6c052540025c377"><img src="docs/images/backers/trixie.png" width="48" height="48" alt="Trixie" /></a>
-  <a href="https://afdian.com/u/42db1258ebed11f18cfa5254001e7c00"><img src="docs/images/backers/afdian-avatar-purple.png" width="48" height="48" alt="爱发电用户_42db1" /></a>
-</p>
-
-### スポンサーになる
-
-Odesk が役に立ったら、以下のいずれかのプラットフォームを通じて、継続的な開発、クロスプラットフォームのテスト、メンテナンスへのスポンサーをご検討ください。ご支援ありがとうございます！
-
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-FF6433?logo=kofi&logoColor=white)](https://ko-fi.com/kunkundi)
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-C93C45?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/kunkundi)
-[![AFDIAN](https://img.shields.io/badge/AFDIAN-946CE6?logo=afdian&logoColor=white)](https://afdian.com/a/kunkundi)
-
 ## 謝辞とライセンス
 
 Odesk を紹介し、フィードバックを寄せてくださった [HelloGitHub](https://hellogithub.com/)、[Ruanyf Weekly](https://github.com/ruanyf/weekly)、[LinuxDo](https://linux.do) コミュニティに感謝します。
 
-Copyright (c) 2026 JUNKUN DI.
+Copyright (c) 2026 Odesk contributors.
 
 Odesk は [GPL-3.0-only](LICENSE) のもとでライセンスされています。[プライバシーポリシー](PRIVACY.md#english) を参照してください。
-
-### コード署名ポリシー
-
-Odesk は、このリポジトリからビルドされた公式の Windows リリースの署名に SignPath.io を使用しています。
-
-**無料のコード署名は [SignPath.io](https://signpath.io/) により提供され、証明書は [SignPath Foundation](https://signpath.org/) が発行しています。**
-
-- **コミッターとレビュアー:** [kunkundi](https://github.com/kunkundi)
-- **承認者:** [kunkundi](https://github.com/kunkundi)

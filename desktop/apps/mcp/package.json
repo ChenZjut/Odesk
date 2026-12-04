@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Local Odesk MCP tools and remote desktop panels",
   "license": "GPL-3.0-only",
-  "author": "DI JUNKUN",
+  "author": "Odesk contributors",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ZUFE-EMC/Odesk.git",

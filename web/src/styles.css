@@ -262,42 +262,6 @@ a.connect-action:hover {
   text-underline-offset: 5px;
 }
 
-.connect-sponsors-placeholder {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 11px;
-  width: fit-content;
-  max-width: 100%;
-  margin-top: 30px;
-  padding: 4px clamp(16px, 2.5vw, 32px) 4px 8px;
-  border-block: 1px solid var(--cv-line);
-  background: rgb(255 255 255 / 88%);
-  visibility: hidden;
-}
-
-.connect-sponsors-placeholder > span {
-  margin: 6px 0;
-  padding-inline-end: 10px;
-  border-inline-end: 1px solid var(--cv-line);
-  color: var(--cv-muted);
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: nowrap;
-}
-
-.connect-sponsors-placeholder > div {
-  width: 220px;
-  height: 44px;
-}
-
-/* 960 宽度下赞助方会换成两行，占位块同步加高，避免左栏高度塌陷。 */
-@media (min-width: 761px) and (max-width: 1024px) {
-  .connect-sponsors-placeholder > div {
-    height: 90px;
-  }
-}
-
 .connect-root a:focus-visible {
   outline: 2px solid var(--cv-primary);
   outline-offset: 4px;
@@ -630,8 +594,4 @@ a.connect-action:hover {
 .dark .connect-resource-actions a.connect-action {
   border-color: #1e3a5f;
   background: #0f172a;
-}
-
-.dark .connect-sponsors-placeholder {
-  background: rgb(15 23 42 / 88%);
 }

@@ -249,7 +249,7 @@ GitHub Actions reads `ODESK_UPDATE_PUBLIC_KEY` from repository variables. The ma
 
 ## Build with CUDA on a machine without the toolkit
 
-For **Linux developers who do not have a CUDA environment installed and want to enable hardware codec feature**, a preconfigured [Ubuntu 20.04 compatibility build image](https://hub.docker.com/r/crossdesk/ubuntu20.04) is provided.
+For **Linux developers who do not have a CUDA environment installed and want to enable hardware codec feature**, a preconfigured [Ubuntu 20.04 compatibility build image](https://hub.docker.com/r/odesk/ubuntu20.04) is provided.
 This image contains the required build dependencies and produces both Linux package variants with the glibc 2.31 baseline.
 
 See the [build image notes](../docker/linux-build/README.md) for image tags and architecture differences. The CUDA example below targets the amd64 image. Inside the container, download the project and run:

@@ -132,13 +132,14 @@ bool ConfigureDocumentationDemo(
       {"246813579", "Office PC", "fixtures/website.png"},
       {"135792468", "Home Laptop", "web-client.png"},
       {"864209753", "Studio Mac", "fixtures/source.png"},
-      {"753198642", "Build Server", "fixtures/website.png"},
+      {"753198642", "Build Server", "fixtures/build-terminal.png"},
       {"642087531", "Test Device", "web-client.png"},
   };
   std::vector<odesk::ui::RecentConnection> connections;
   for (const auto &device : devices) {
     if (connections.size() == 3 && options.page != "main-recent-overflow" &&
-        options.page != "main-recent-scrolled") {
+        options.page != "main-recent-scrolled" && options.page != "gallery" &&
+        options.page != "gallery-focus") {
       break;
     }
     const std::string path = options.demo_assets_path + "/" + device.thumbnail;
@@ -164,8 +165,38 @@ bool ConfigureDocumentationDemo(
 #if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
   window->set_privacy_setting_available(true);
 #endif
+  if (options.page == "lan" || options.page == "lan-password") {
+    window->set_local_password("Ab12Cd");
+    window->set_ip_direct_enabled(true);
+    window->set_ip_direct_enabled_draft(true);
+    window->set_lan_mode(true);
+    window->set_lan_listener_ip("192.168.1.10");
+    window->set_lan_listener_port("52888");
+    window->set_lan_local_port("52888");
+    window->set_lan_interfaces(std::make_shared<slint::VectorModel<slint::SharedString>>(
+        std::vector<slint::SharedString>{"192.168.1.10", "192.168.2.10"}));
+    window->set_lan_new_password("Cd34Ef");
+    window->set_lan_listening(true);
+    window->set_remote_id_input("192.168.1.20:52888");
+    const auto recent = window->get_recent_connections();
+    for (size_t i = 0; i < recent->row_count(); ++i) {
+      auto device = recent->row_data(i).value();
+      device.lan = true;
+      device.online = false;
+      device.remote_id = slint::SharedString(("lan-demo-" + std::to_string(i)).c_str());
+      device.endpoint = slint::SharedString(("192.168.1." + std::to_string(20 + i) + ":52888").c_str());
+      recent->set_row_data(i, device);
+    }
+    if (options.page == "lan-password") {
+      window->set_lan_open(true);
+      window->set_lan_access_password("");
+    }
+  }
   if (options.page == "about") {
     window->set_current_version("v1.5.2");
+  }
+  if (options.page == "feedback") {
+    window->set_feedback_open(true);
   }
   return true;
 }
@@ -547,6 +578,11 @@ int RunCaptureMode(
     slint::Timer pointer_move_timer;
     snapshot_timer.start(slint::TimerMode::SingleShot,
                          std::chrono::milliseconds(250), [&] {
+      if (options.page == "main" || options.page == "lan" ||
+          options.page == "gallery") {
+        window->window().dispatch_pointer_move_event(
+            slint::LogicalPosition(slint::Point<float>{2.0f, 2.0f}));
+      }
       if (options.page == "main-device-tooltip" ||
           options.page == "main-device-tooltip-moved" ||
           options.page == "main-device-tooltip-edge" ||
@@ -918,22 +954,24 @@ bool VerifyRemoteIdEditing() {
 } // namespace
 
 int main() {
-  if (!VerifySystemShortcutMenu()) {
-    std::cerr << "Shortcut menu must dispatch Windows shortcuts and hide for unsupported hosts\n";
-    return 13;
-  }
-  if (!VerifyRemoteIdEditing()) {
-    std::cerr << "Remote ID editor must preserve Ctrl+A selection after formatting\n";
-    return 12;
-  }
   const CaptureOptions capture_options = LoadCaptureOptions();
-  if (!VerifyMainWindowGeometry()) {
-    std::cerr << "Main window dimensions must stay stable through startup\n";
-    return 11;
-  }
-  if (!VerifyWorkbenchActions()) {
-    std::cerr << "Workbench controls must retain their pointer and keyboard actions\n";
-    return 10;
+  if (!capture_options.enabled) {
+    if (!VerifySystemShortcutMenu()) {
+      std::cerr << "Shortcut menu must dispatch Windows shortcuts and hide for unsupported hosts\n";
+      return 13;
+    }
+    if (!VerifyRemoteIdEditing()) {
+      std::cerr << "Remote ID editor must preserve Ctrl+A selection after formatting\n";
+      return 12;
+    }
+    if (!VerifyMainWindowGeometry()) {
+      std::cerr << "Main window dimensions must stay stable through startup\n";
+      return 11;
+    }
+    if (!VerifyWorkbenchActions()) {
+      std::cerr << "Workbench controls must retain their pointer and keyboard actions\n";
+      return 10;
+    }
   }
   auto window = odesk::ui::MainWindow::create();
   auto stream = odesk::ui::StreamWindow::create();

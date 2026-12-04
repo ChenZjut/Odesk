@@ -41,7 +41,7 @@ BEGIN
             VALUE "FileDescription", ODESK_FILE_DESCRIPTION "\0"
             VALUE "FileVersion", ODESK_VERSION_STRING "\0"
             VALUE "InternalName", ODESK_ORIGINAL_FILENAME "\0"
-            VALUE "LegalCopyright", "Copyright (C) CrossDesk contributors\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Odesk contributors\0"
             VALUE "OriginalFilename", ODESK_ORIGINAL_FILENAME "\0"
             VALUE "ProductName", "Odesk\0"
             VALUE "ProductVersion", ODESK_VERSION_STRING "\0"

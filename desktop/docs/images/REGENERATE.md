@@ -1,8 +1,10 @@
 # 更新文档配图
 
+> 当前图片由 Windows 上的 `slint_ui_smoke_test` 捕获（`ODESK_UI_CAPTURE=1`），只包含 Odesk 应用内容，不包含系统标题栏。下文 macOS 原生窗口流程保留，作为需要系统边框截图的参考。
+
 ## 官网首页
 
-用空白浏览器配置分别打开中英文官网，将窗口设为 1280 × 720 个逻辑像素。等首屏设备图加载完成，收起浏览器浮层，再截取带标签页和地址栏的完整窗口。中文版保存为 `fixtures/website.png`，英文版保存为 `fixtures/website-en.png`。[中文官网](https://www.odesk.online/) · [English website](https://www.odesk.online/en/)
+当前 `fixtures/website.png` 与 `fixtures/website-en.png` 使用 Odesk Web 连接首页截图；如果官网恢复，可用空白浏览器配置打开官网替换。窗口设为 1280 × 720 个逻辑像素，等首屏加载完成后截图。[中文官网](https://www.odesk.online/) · [English website](https://www.odesk.online/en/)
 
 Office PC 在近期设备和 DeskHub 中使用官网首页，会话画面设置也使用它作为背景。更新素材后，重新生成下方的桌面截图以同步这些画面。
 
@@ -12,7 +14,7 @@ Office PC 在近期设备和 DeskHub 中使用官网首页，会话画面设置�
 
 ## 桌面客户端
 
-桌面墙的第二排依次展示 Studio Mac 的 Kitty 视频画面、Build Server 的构建终端和 Test Device 的 CPU 负载。构建终端素材 `fixtures/build-terminal.png` 可在运行 `xmake build odesk_wire` 后截取。CPU 曲线来自 macOS 活动监视器的「窗口 → CPU 历史记录」，将完整窗口分别保存为 `fixtures/cpu-history.png` 和 `fixtures/cpu-history-en.png`。更新素材后重新生成 `gallery` 和 `gallery-focus`。
+桌面墙的第二排依次展示 Studio Mac 的源码画面、Build Server 的 Odesk 构建终端和 Test Device 的 Web 客户端画面。构建终端素材为 `fixtures/build-terminal.png`。CPU 曲线素材 `fixtures/cpu-history.png` 和 `fixtures/cpu-history-en.png` 仍可用于其他页面。更新素材后重新生成 `gallery` 和 `gallery-focus`。
 
 以下命令在已配置构建依赖与 Python Pillow 的 macOS 工程根目录执行。采集时使用 2× 显示器，并允许终端录制屏幕。捕获源码、可执行文件和原始窗口图均保存在工程外临时目录。
 

@@ -185,14 +185,7 @@ export default function ConnectView({
               <span className="connect-link-placeholder" aria-hidden="true">
                 自托管指南
               </span>
-              <span className="connect-link-placeholder" aria-hidden="true">
-                赞助支持
-              </span>
             </div>
-            <aside className="connect-sponsors-placeholder" aria-hidden="true">
-              <span>特别赞助</span>
-              <div />
-            </aside>
           </nav>
         </section>
 

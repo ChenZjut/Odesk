@@ -8,7 +8,7 @@
            product-version="${version}"
            file-version="${version}"
            company-name="Odesk"
-           copyright="Copyright (C) CrossDesk contributors"
+           copyright="Copyright (C) 2026 Odesk contributors"
            original-filename="odesk-win-x64-${version}.exe">
     <authenticode-sign />
   </pe-file>

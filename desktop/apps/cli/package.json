@@ -4,7 +4,7 @@
   "private": true,
   "description": "Odesk remote desktop controller for the terminal",
   "license": "GPL-3.0-only",
-  "author": "DI JUNKUN",
+  "author": "Odesk contributors",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ZUFE-EMC/Odesk.git",
