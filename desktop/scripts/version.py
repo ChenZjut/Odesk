@@ -115,7 +115,7 @@ def fields(snapshot, component):
         return {key: [Field("apps/android/gradle.properties", rf'^{prop}=(?P<value>[^\r\n]+)\r?$')]
                 for key, prop in (("version", "odeskVersionName"), ("build", "odeskVersionCode"))}
     if component == "ios":
-        return {key: [Field("apps/ios/CrossDeskMobile.xcodeproj/project.pbxproj",
+        return {key: [Field("apps/ios/OdeskMobile.xcodeproj/project.pbxproj",
                             rf'^\s*{prop} = (?P<value>[^;\r\n]+);', multiple=True)]
                 for key, prop in (("version", "MARKETING_VERSION"), ("build", "CURRENT_PROJECT_VERSION"))}
     if component == "harmony":

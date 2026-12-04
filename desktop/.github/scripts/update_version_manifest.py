@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 
 
-DOWNLOAD_BASE = "https://downloads.crossdesk.cn/"
+DOWNLOAD_BASE = "https://download.odesk.online/"
 ARTIFACTS = {
     "windows-x64": ("win-x64", "exe"),
     "windows-x64-portable": ("win-x64-portable", "zip"),

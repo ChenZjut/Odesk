@@ -7,20 +7,20 @@
 准备 **Node.js 22 或以上**和 npm，然后执行：
 
 ```sh
-npm install -g @chunkdash/odesk-cli@latest
+npm install -g @odesk/cli@latest
 odesk-cli doctor --json
 odesk-cli 123456789
 ```
 
 将 `123456789` 换成电脑的 9 位设备 ID，按终端提示隐藏输入密码。`doctor` 仅检查本机环境，不会发起远程连接。
 
-npm 会下载匹配的原生程序，无需安装编译工具。请安装统一入口 `@chunkdash/odesk-cli`，并保留可选依赖，不要使用 `--omit=optional`。仅安装平台包不会注册 `odesk-cli` 命令。
+npm 会下载匹配的原生程序，无需安装编译工具。请安装统一入口 `@odesk/cli`，并保留可选依赖，不要使用 `--omit=optional`。仅安装平台包不会注册 `odesk-cli` 命令。
 
 无需全局安装时可以使用：
 
 ```sh
-npx @chunkdash/odesk-cli@latest doctor --json
-npx @chunkdash/odesk-cli@latest 123456789
+npx @odesk/cli@latest doctor --json
+npx @odesk/cli@latest 123456789
 ```
 
 首次运行会下载对应包。
@@ -44,20 +44,20 @@ Alpine / musl 没有预编译包。平台包根据 Node 运行时的系统和架
 更新时重新执行：
 
 ```sh
-npm install -g @chunkdash/odesk-cli@latest
+npm install -g @odesk/cli@latest
 ```
 
 旧的无作用域包 `odesk-cli` 不会自动迁移。若曾安装它，先卸载旧入口再安装新版：
 
 ```sh
 npm uninstall -g odesk-cli
-npm install -g @chunkdash/odesk-cli@latest
+npm install -g @odesk/cli@latest
 ```
 
 卸载新版：
 
 ```sh
-npm uninstall -g @chunkdash/odesk-cli
+npm uninstall -g @odesk/cli
 ```
 
 ## 安装失败或命令不可用
@@ -97,7 +97,7 @@ npm --prefix apps/cli run pack:npm
 npm --prefix apps/cli run pack:npm -- --binary /absolute/path/odesk-cli --out-dir /absolute/path/output
 ```
 
-每台构建机生成当前平台的原生包与相同版本的通用启动包。以 macOS arm64、版本 0.1.0 为例，文件名为 `chunkdash-odesk-cli-darwin-arm64-0.1.0.tgz` 和 `chunkdash-odesk-cli-0.1.0.tgz`；npm 将 `@scope/name` 的 tarball 文件名写作 `scope-name-version.tgz`。五个 CI artifact 各含一份入口包，最终需要五个平台包和一份入口包，共六个 tarball。
+每台构建机生成当前平台的原生包与相同版本的通用启动包。以 macOS arm64、版本 0.1.0 为例，文件名为 `odesk-cli-darwin-arm64-0.1.0.tgz` 和 `odesk-cli-0.1.0.tgz`；npm 将 `@scope/name` 的 tarball 文件名写作 `scope-name-version.tgz`。五个 CI artifact 各含一份入口包，最终需要五个平台包和一份入口包，共六个 tarball。
 
 `apps/cli/npm/platforms.json` 集中定义五个平台；脚本校验平台包名合法且不重复，启动包通过精确版本的 `optionalDependencies` 让 npm 仅安装匹配系统和 CPU 的原生包。生成的六个包都包含作者、源码仓库、主页、问题反馈地址，以及面向 npm 官方注册表的公开发布配置。原生包包含二进制、运行要求、SHA-256，以及当前控制端和 MiniRTC 源码快照。外部 Xmake 依赖的许可证、对应源码和重链接材料需要随正式版本一并提供，参见 [源码来源](source-provenance.md)。源码快照已含 MiniRTC，解包后无需运行 `prepare-deps.sh`；在 `source/` 目录按上述构建说明显式关闭桌面、开启 CLI，再构建 `odesk-cli`。源码包仅包含 CLI 及其依赖，不包含桌面或移动应用。
 
@@ -109,8 +109,8 @@ npm --prefix apps/cli run pack:npm -- --binary /absolute/path/odesk-cli --out-di
 
 ```sh
 npx --yes --offline \
-  --package /absolute/path/chunkdash-odesk-cli-darwin-arm64-0.1.0.tgz \
-  --package /absolute/path/chunkdash-odesk-cli-0.1.0.tgz \
+  --package /absolute/path/odesk-cli-darwin-arm64-0.1.0.tgz \
+  --package /absolute/path/odesk-cli-0.1.0.tgz \
   -- odesk-cli doctor --json
 ```
 
@@ -151,12 +151,12 @@ git push origin cli-v0.2.1
 
 在下面六个包各自的 npm **Settings → Trusted Publisher** 中选择 **GitHub Actions**，不是在 npm 账号菜单中授权 GitHub：
 
-- `@chunkdash/odesk-cli`
-- `@chunkdash/odesk-cli-darwin-arm64`
-- `@chunkdash/odesk-cli-darwin-x64`
-- `@chunkdash/odesk-cli-linux-arm64`
-- `@chunkdash/odesk-cli-linux-x64`
-- `@chunkdash/odesk-cli-windows-x64`
+- `@odesk/cli`
+- `@odesk/cli-darwin-arm64`
+- `@odesk/cli-darwin-x64`
+- `@odesk/cli-linux-arm64`
+- `@odesk/cli-linux-x64`
+- `@odesk/cli-windows-x64`
 
 六个包使用同一组配置：
 
@@ -180,16 +180,16 @@ CLI 构建分别缓存 Xmake 工具和已安装的原生依赖。原生依赖使
 
 ### 本地首次发布与故障恢复
 
-首次使用 `@chunkdash` 前，确认当前 npm 账号属于该组织且有目标包的发布权限。本地发布需要已启用的 2FA 或符合 npm 要求的发布凭据；组织 owner 身份不代替发布认证。
+首次使用 `@odesk` 前，确认当前 npm 账号属于该组织且有目标包的发布权限。本地发布需要已启用的 2FA 或符合 npm 要求的发布凭据；组织 owner 身份不代替发布认证。
 
 ```sh
 npm whoami --registry=https://registry.npmjs.org/
-npm org ls chunkdash --json --registry=https://registry.npmjs.org/
+npm org ls odesk --json --registry=https://registry.npmjs.org/
 ```
 
-先重新构建五个平台的包；旧的 `odesk-cli-<平台>` tarball 不会自动变成 scoped 包，仅重命名文件也不会改变包内名称。已经发布的旧平台包保持原样，新入口只依赖 `@chunkdash` 包。每次版本发布同步更新 `apps/cli/package.json` 和 `apps/cli/xmake.lua`；若某个目标包的版本已经发布，不能用新的内容覆盖该版本。
+先重新构建五个平台的包；旧的 `odesk-cli-<平台>` tarball 不会自动变成 scoped 包，仅重命名文件也不会改变包内名称。已经发布的旧平台包保持原样，新入口只依赖 `@odesk` 包。每次版本发布同步更新 `apps/cli/package.json` 和 `apps/cli/xmake.lua`；若某个目标包的版本已经发布，不能用新的内容覆盖该版本。
 
-如果五个 `@chunkdash/odesk-cli-*` 平台包的 `0.1.0` 已经发布，此次仅将入口从 `odesk-cli` 迁移到 `@chunkdash/odesk-cli`，可以沿用新入口的 `0.1.0` 并依赖原来的五个平台版本。确认注册表中各平台版本的完整性后，只发布新的 `chunkdash-odesk-cli-0.1.0.tgz`；不要重发已有平台版本。后续原生程序更新仍需整套提升版本并重新构建。
+如果五个 `@odesk/cli-*` 平台包的 `0.1.0` 已经发布，此次仅将入口从 `odesk-cli` 迁移到 `@odesk/cli`，可以沿用新入口的 `0.1.0` 并依赖原来的五个平台版本。确认注册表中各平台版本的完整性后，只发布新的 `odesk-cli-0.1.0.tgz`；不要重发已有平台版本。后续原生程序更新仍需整套提升版本并重新构建。
 
 下载并解出同一提交、同一版本的六个 tarball，在其目录内执行发布。以下以 0.1.0 为例，先检查打包内容，再逐个发布五个平台包到 `next`：
 
@@ -197,10 +197,10 @@ npm org ls chunkdash --json --registry=https://registry.npmjs.org/
 (
   set -e
   for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64 windows-x64; do
-    npm publish "./chunkdash-odesk-cli-${target}-0.1.0.tgz" \
+    npm publish "./odesk-cli-${target}-0.1.0.tgz" \
       --dry-run --ignore-scripts --access public --tag next --registry=https://registry.npmjs.org/
   done
-  npm publish ./chunkdash-odesk-cli-0.1.0.tgz \
+  npm publish ./odesk-cli-0.1.0.tgz \
     --dry-run --ignore-scripts --access public --tag next --registry=https://registry.npmjs.org/
 )
 ```
@@ -211,7 +211,7 @@ npm org ls chunkdash --json --registry=https://registry.npmjs.org/
 (
   set -e
   for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64 windows-x64; do
-    npm publish "./chunkdash-odesk-cli-${target}-0.1.0.tgz" \
+    npm publish "./odesk-cli-${target}-0.1.0.tgz" \
       --ignore-scripts --access public --tag next --registry=https://registry.npmjs.org/
   done
 )
@@ -225,14 +225,14 @@ npm org ls chunkdash --json --registry=https://registry.npmjs.org/
 (
   set -e
   for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64 windows-x64; do
-    npm view "@chunkdash/odesk-cli-${target}@0.1.0" version dist.integrity \
+    npm view "@odesk/cli-${target}@0.1.0" version dist.integrity \
       --registry=https://registry.npmjs.org/
   done
-  npm publish ./chunkdash-odesk-cli-0.1.0.tgz \
+  npm publish ./odesk-cli-0.1.0.tgz \
     --ignore-scripts --access public --tag next --registry=https://registry.npmjs.org/
 )
 ```
 
-再确认 `@chunkdash/odesk-cli@0.1.0` 的依赖和完整性，并在五个平台用 `npx @chunkdash/odesk-cli@0.1.0 doctor --json` 做安装验证；交互连接仍需实机验收。验收后按需将六个包的 `latest` 指向该版本。不要只凭 `--tag next` 假定首次发布的包不会出现 `latest`，应查询实际 `dist-tags`。缺失平台包时启动器明确报错，不下载别的平台程序或回退为源码编译。
+再确认 `@odesk/cli@0.1.0` 的依赖和完整性，并在五个平台用 `npx @odesk/cli@0.1.0 doctor --json` 做安装验证；交互连接仍需实机验收。验收后按需将六个包的 `latest` 指向该版本。不要只凭 `--tag next` 假定首次发布的包不会出现 `latest`，应查询实际 `dist-tags`。缺失平台包时启动器明确报错，不下载别的平台程序或回退为源码编译。
 
 依据：[npm bin / optionalDependencies / os / cpu](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/)、[npm scopes](https://docs.npmjs.com/about-scopes/)、[npm publish](https://docs.npmjs.com/cli/v11/commands/npm-publish/)、[Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)、[npx](https://docs.npmjs.com/cli/v11/commands/npx/)、[GitHub runner 平台](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)、[Windows Console 模式](https://learn.microsoft.com/en-us/windows/console/getconsolemode)。

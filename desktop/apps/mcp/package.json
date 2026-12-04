@@ -1,5 +1,5 @@
 {
-  "name": "@chunkdash/crossdesk-mcp",
+  "name": "@odesk/mcp",
   "version": "0.2.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
   "author": "DI JUNKUN",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kunkundi/crossdesk.git",
+    "url": "git+https://github.com/ZUFE-EMC/Odesk.git",
     "directory": "apps/mcp"
   },
   "engines": {

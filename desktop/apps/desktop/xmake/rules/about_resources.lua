@@ -17,14 +17,14 @@ rule("odesk.about_resources")
             try {function() result = os.iorunv("git", table.join({"-C", directory}, args)) end}
             return result and result:trim() or ""
         end
-        local repository = "https://github.com/kunkundi/crossdesk"
+        local repository = "https://github.com/ZUFE-EMC/Odesk"
         local revision = git(root, {"rev-parse", "HEAD"})
         local source = repository .. (revision ~= "" and "/tree/" .. revision or "")
         local mini_root = path.join(root, "deps/submodules/minirtc")
         local mini_revision = git(mini_root, {"rev-parse", "HEAD"})
         local mini_source = "https://github.com/kunkundi/minirtc" ..
             (mini_revision ~= "" and "/tree/" .. mini_revision or "")
-        local catalog = json.decode(read("apps/ios/CrossDeskMobile/Resources/ThirdPartyLicenses.json"))
+        local catalog = json.decode(read("apps/ios/OdeskMobile/Resources/ThirdPartyLicenses.json"))
         local known = {}
         for _, component in ipairs(catalog.components) do known[component.id] = component end
 

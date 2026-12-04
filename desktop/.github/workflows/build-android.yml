@@ -34,7 +34,7 @@ on:
       - "LICENSE"
       - "PRIVACY.md"
       - "apps/android/**"
-      - "apps/ios/CrossDeskMobile/Resources/ThirdPartyLicenses.json"
+      - "apps/ios/OdeskMobile/Resources/ThirdPartyLicenses.json"
       - "apps/ios/licenses/**"
       - "deps/submodules/minirtc"
       - "libs/wire/**"

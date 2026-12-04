@@ -139,7 +139,7 @@ enum PrivacyTests {
     }
 }
 ''')
-        source = Path(__file__).resolve().parents[1] / "CrossDeskMobile"
+        source = Path(__file__).resolve().parents[1] / "OdeskMobile"
         cls.binary = root / "privacy-tests"
         subprocess.run([
             "xcrun", "swiftc", "-swift-version", "5",

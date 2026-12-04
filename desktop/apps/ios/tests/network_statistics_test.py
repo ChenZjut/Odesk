@@ -156,7 +156,7 @@ enum NetworkStatisticsTests {
     }
 }
 ''')
-        source = Path(__file__).resolve().parents[1] / "CrossDeskMobile/RemoteNetworkStatistics.swift"
+        source = Path(__file__).resolve().parents[1] / "OdeskMobile/RemoteNetworkStatistics.swift"
         cls.binary = root / "network-statistics-tests"
         subprocess.run(["xcrun", "swiftc", str(source), str(harness), "-o", str(cls.binary)],
                        check=True, capture_output=True, text=True)

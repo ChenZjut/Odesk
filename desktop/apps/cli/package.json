@@ -1,5 +1,5 @@
 {
-  "name": "@chunkdash/odesk-cli",
+  "name": "@odesk/cli",
   "version": "0.2.0",
   "private": true,
   "description": "Odesk remote desktop controller for the terminal",
@@ -7,11 +7,11 @@
   "author": "DI JUNKUN",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kunkundi/crossdesk.git",
+    "url": "git+https://github.com/ZUFE-EMC/Odesk.git",
     "directory": "apps/cli"
   },
-  "homepage": "https://github.com/kunkundi/crossdesk#readme",
-  "bugs": { "url": "https://github.com/kunkundi/crossdesk/issues" },
+  "homepage": "https://github.com/ZUFE-EMC/Odesk#readme",
+  "bugs": { "url": "https://github.com/ZUFE-EMC/Odesk/issues" },
   "engines": { "node": ">=22" },
   "scripts": {
     "pack:npm": "node scripts/pack-npm.cjs"

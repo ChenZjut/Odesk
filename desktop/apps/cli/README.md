@@ -21,10 +21,10 @@ Odesk 的终端主控客户端，源码位于本仓库的 `apps/cli`。通过真
 
 ### 通过 npm 安装
 
-需要 **Node.js 22 或以上**和 npm。统一入口为 [@chunkdash/odesk-cli](https://www.npmjs.com/package/@chunkdash/odesk-cli)，分发目标为 macOS / Linux（x64、arm64）和 Windows（x64）。安装时自动选择对应的原生程序，无需 Xmake 或 C++ 编译工具链：
+需要 **Node.js 22 或以上**和 npm。统一入口为 [@odesk/cli](https://www.npmjs.com/package/@odesk/cli)，分发目标为 macOS / Linux（x64、arm64）和 Windows（x64）。安装时自动选择对应的原生程序，无需 Xmake 或 C++ 编译工具链：
 
 ```sh
-npm install -g @chunkdash/odesk-cli@latest
+npm install -g @odesk/cli@latest
 odesk-cli doctor --json
 odesk-cli 123456789
 ```
@@ -34,8 +34,8 @@ odesk-cli 123456789
 无需全局安装时，使用 `npx`，首次运行会下载对应平台包：
 
 ```sh
-npx @chunkdash/odesk-cli@latest doctor --json
-npx @chunkdash/odesk-cli@latest 123456789
+npx @odesk/cli@latest doctor --json
+npx @odesk/cli@latest 123456789
 ```
 
 请安装统一入口并保留 npm 的可选依赖，不要使用 `--omit=optional`。仅安装平台包不会注册命令。运行要求、旧包迁移及安装排障见 [安装指南](docs/npm-distribution.md)。

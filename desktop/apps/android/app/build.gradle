@@ -1,11 +1,11 @@
 plugins { id 'com.android.application' }
 
 android {
-    namespace = 'cn.odesk.mobile'
+    namespace = 'online.odesk.mobile'
     compileSdk = 36
     ndkVersion = '28.2.13676358'
     defaultConfig {
-        applicationId = 'cn.odesk.mobile'
+        applicationId = 'online.odesk.mobile'
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty('odeskVersionCode').get().toInteger()

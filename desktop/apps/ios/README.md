@@ -81,7 +81,7 @@ Clone the repository with its submodules. Run these commands from the parent
 directory where you want to place the checkout:
 
 ```sh
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/ZUFE-EMC/Odesk.git
 cd odesk
 ```
 
@@ -89,7 +89,7 @@ For an existing checkout, run `git submodule update --init --recursive` from
 the repository root. All remaining commands below use that root directory.
 For a released app, select the tag shown in **Settings → About and open-source
 licenses** when cloning: `git clone --branch <source-tag> --recurse-submodules
-https://github.com/kunkundi/crossdesk.git`. Combined releases share the desktop
+https://github.com/ZUFE-EMC/Odesk.git`. Combined releases share the desktop
 tag's numeric version. Use the source tag or commit recorded in the app to
 identify its exact source.
 
@@ -106,11 +106,11 @@ retains the minimum Xmake version check, Xmake's source-download verification,
 and native archive input checks. Application dependencies are built from source,
 with Xmake precompiled package downloads disabled.
 
-1. Open `apps/ios/CrossDeskMobile.xcodeproj` and select the `CrossDeskMobile`
+1. Open `apps/ios/OdeskMobile.xcodeproj` and select the `OdeskMobile`
    target and scheme.
 2. Under **Signing & Capabilities**, select your own development team and set
    a bundle identifier available to that team. The checked-in signing team
-   and `com.chunkdash.crossdesk` identifier belong to ChunkDash.
+   belongs to the original upstream project; use your own team for local builds.
 3. Connect and select a physical iPhone or iPad, configure device trust and
    Developer Mode as prompted by Xcode, then build and run. See Apple's
    [device setup guide](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices).
@@ -126,8 +126,8 @@ You can also build the target without code signing. The resulting app, like
 the unsigned CI artifact, requires signing before device installation:
 
 ```sh
-xcodebuild -project apps/ios/CrossDeskMobile.xcodeproj \
-  -scheme CrossDeskMobile \
+xcodebuild -project apps/ios/OdeskMobile.xcodeproj \
+  -scheme OdeskMobile \
   -configuration Debug \
   -destination 'generic/platform=iOS' \
   CODE_SIGNING_ALLOWED=NO build
@@ -137,8 +137,8 @@ On an Apple Silicon Mac, select an iOS simulator in Xcode and run the same
 scheme. To build from the command line:
 
 ```sh
-xcodebuild -project apps/ios/CrossDeskMobile.xcodeproj \
-  -scheme CrossDeskMobile -configuration Debug \
+xcodebuild -project apps/ios/OdeskMobile.xcodeproj \
+  -scheme OdeskMobile -configuration Debug \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build
 ```
@@ -165,7 +165,7 @@ the desktop-compatible `DisplayN`, `control_audio`, `mouse`, `keyboard`,
 
 ## Xcode Cloud
 
-Select `apps/ios/CrossDeskMobile.xcodeproj`, the shared `CrossDeskMobile`
+Select `apps/ios/OdeskMobile.xcodeproj`, the shared `OdeskMobile`
 scheme, and an **Archive - iOS** action with **App Store Connect** distribution
 preparation (called **TestFlight and App Store** in some Xcode versions).
 Commit and push the intended signing settings and shared scheme to the branch
@@ -248,7 +248,7 @@ records the iOS tag and exact application/MiniRTC commits.
 Mobile releases keep the desktop `latest` tag and GitHub's latest release
 selection unchanged. After uploading the ZIP, the workflow merges its server
 URL, version and release date into `downloads.ios-arm64` in the shared
-`https://version.crossdesk.cn/version.json`.
+`https://version.odesk.online/version.json`.
 This entry describes the unsigned download artifact; the iOS app checks the
 App Store listing for its own updates instead.
 Top-level desktop version information and other platforms' entries are retained.
@@ -380,7 +380,7 @@ next automatic attempt for 15 minutes. There is no timer or automatic retry.
 request. Backgrounding or withdrawing consent cancels requests and ignores
 stale replies; failures retain an already discovered update.
 
-`OdeskAppStoreID` in `CrossDeskMobile/Info.plist` identifies the App Store
+`OdeskAppStoreID` in `OdeskMobile/Info.plist` identifies the App Store
 listing (`6828859211`). Forks must set their own App ID and bundle identifier;
 responses are accepted only when both identities match. Lookup uses the current
 StoreKit storefront, converting its three-letter country code to two letters.
@@ -447,7 +447,7 @@ in the source-notices document as well.
 
 `licenses/sources.json` pins the reviewed source archives (SHA-256), notice-review
 Git revisions, selected legal files and source-notice extraction rules.
-`CrossDeskMobile/Resources/ThirdPartyLicenses.json` is the generated resource
+`OdeskMobile/Resources/ThirdPartyLicenses.json` is the generated resource
 bundled by Xcode. The catalog covers Odesk and 25 dependency entries for the default iOS build,
 including header-only dependencies, GLib's proxy-libintl, spdlog's bundled fmt,
 WebRTC-derived code, inih, and the applicable patent notices. Host build tools,
@@ -699,7 +699,7 @@ clipboard, file, local thumbnail and Keychain behavior.
 Validate a built bundle using:
 
 ```sh
-python3 apps/ios/scripts/verify_app_bundle.py /path/to/CrossDeskMobile.app
+python3 apps/ios/scripts/verify_app_bundle.py /path/to/OdeskMobile.app
 ```
 
 For a release, first commit all application and submodule changes, regenerate
@@ -710,19 +710,19 @@ can fetch an unpublished commit. With an App Store-capable development team
 configured in Xcode:
 
 ```sh
-xcodebuild -project apps/ios/CrossDeskMobile.xcodeproj \
-  -scheme CrossDeskMobile -configuration Release \
+xcodebuild -project apps/ios/OdeskMobile.xcodeproj \
+  -scheme OdeskMobile -configuration Release \
   -destination 'generic/platform=iOS' \
-  -archivePath /tmp/CrossDeskMobile.xcarchive \
+  -archivePath /tmp/OdeskMobile.xcarchive \
   ODESK_RELEASE_BUILD=YES archive
 
 python3 apps/ios/scripts/verify_app_bundle.py \
-  /tmp/CrossDeskMobile.xcarchive/Products/Applications/CrossDeskMobile.app \
+  /tmp/OdeskMobile.xcarchive/Products/Applications/OdeskMobile.app \
   --require-release
 
-xcodebuild -exportArchive -archivePath /tmp/CrossDeskMobile.xcarchive \
+xcodebuild -exportArchive -archivePath /tmp/OdeskMobile.xcarchive \
   -exportOptionsPlist apps/ios/ExportOptions-AppStore.plist \
-  -exportPath /tmp/CrossDeskMobile-AppStore
+  -exportPath /tmp/OdeskMobile-AppStore
 ```
 
 Set a new `CURRENT_PROJECT_VERSION` for each upload. The export configuration

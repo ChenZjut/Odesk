@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-# The shared CrossDeskMobile scheme archives Release for physical iOS devices.
+# The shared OdeskMobile scheme archives Release for physical iOS devices.
 # Leave other actions to their existing Xcode build phase and SDK selection.
 if [[ "${CI_XCODEBUILD_ACTION:-}" != "archive" || "${CI_PRODUCT_PLATFORM:-}" != "iOS" ]]; then
     echo "Skipping native prebuild for ${CI_XCODEBUILD_ACTION:-unknown} (${CI_PRODUCT_PLATFORM:-unknown})"

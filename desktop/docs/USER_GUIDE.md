@@ -1,4 +1,4 @@
-# CrossDesk 使用指南
+# Odesk 使用指南
 
 [返回项目首页](../README_ZH.md) · [English](USER_GUIDE_EN.md)
 
@@ -14,26 +14,26 @@ Linux 每个架构提供两个可独立安装的包，**选择其中一个**：
 
 | 安装包 | 适用场景 |
 | --- | --- |
-| `crossdesk-linux-<arch>-<version>.deb`（推荐） | 已有桌面的电脑；不会额外安装 Xfce 或 Xvfb |
-| `crossdesk-virtual-desktop-xfce-linux-<arch>-<version>.deb` | 需要创建独立桌面的服务器；APT 会额外安装 **Xfce、Xvfb 和 D-Bus 会话工具** |
+| `odesk-linux-<arch>-<version>.deb`（推荐） | 已有桌面的电脑；不会额外安装 Xfce 或 Xvfb |
+| `odesk-virtual-desktop-xfce-linux-<arch>-<version>.deb` | 需要创建独立桌面的服务器；APT 会额外安装 **Xfce、Xvfb 和 D-Bus 会话工具** |
 
 普通版安装示例（将文件名替换为实际下载名称，arm64 选择对应架构）：
 
 ```bash
-sudo apt install "./crossdesk-linux-amd64-<version>.deb"
+sudo apt install "./odesk-linux-amd64-<version>.deb"
 ```
 
 如需虚拟桌面版，改为安装：
 
 ```bash
-sudo apt install "./crossdesk-virtual-desktop-xfce-linux-amd64-<version>.deb"
+sudo apt install "./odesk-virtual-desktop-xfce-linux-amd64-<version>.deb"
 ```
 
 两个包包含相同的完整程序，互相替换并保留用户配置；普通版自行补齐依赖后也能创建虚拟桌面。安装虚拟桌面版不会自动启动会话或切换默认桌面，启动方法见 [Linux 无头运行](HEADLESS.md)。应用更新的下载按钮会选择已安装的包类型。已有版本升级后不会自动删除先前安装的 Xfce。
 
-**macOS 首次运行：** 按应用提示，在“系统设置 → 隐私与安全性”中授予 CrossDesk **屏幕录制**（新系统可能显示为“屏幕与系统音频录制”）及 **辅助功能**权限，再按系统提示重新打开应用。前者用于捕获桌面，后者用于远程键鼠输入。
+**macOS 首次运行：** 按应用提示，在“系统设置 → 隐私与安全性”中授予 Odesk **屏幕录制**（新系统可能显示为“屏幕与系统音频录制”）及 **辅助功能**权限，再按系统提示重新打开应用。前者用于捕获桌面，后者用于远程键鼠输入。
 
-要在 CrossDesk 内查看授权状态，打开 **设置 → 常规 → 隐私保护 → 管理系统权限**。升级后仍然黑屏或无法操作键鼠时，见 [macOS 权限修复](FAQ.md#macos-有连接但黑屏或无法操作键鼠)。
+要在 Odesk 内查看授权状态，打开 **设置 → 常规 → 隐私保护 → 管理系统权限**。升级后仍然黑屏或无法操作键鼠时，见 [macOS 权限修复](FAQ.md#macos-有连接但黑屏或无法操作键鼠)。
 
 <a id="quick-start"></a>
 
@@ -41,7 +41,7 @@ sudo apt install "./crossdesk-virtual-desktop-xfce-linux-amd64-<version>.deb"
 
 ### 通过设备 ID 从另一台电脑连接
 
-1. **准备被控电脑。** 安装并运行 CrossDesk，切换至 ID 连接模式，等待底部显示“已连接服务器”。在左侧“本桌面”查看 **本机 ID** 和 **密码**，提供给控制端。
+1. **准备被控电脑。** 安装并运行 Odesk，切换至 ID 连接模式，等待底部显示“已连接服务器”。在左侧“本桌面”查看 **本机 ID** 和 **密码**，提供给控制端。
 2. **输入对端 ID。** 在控制端右侧“远程桌面 → 对端 ID”输入被控电脑的 **9 位 ID**，点击 **连接**。
 3. **完成密码验证。** 按弹窗输入被控电脑当前的连接密码，确认后等待远程画面出现。需要保存密码时勾选“记住密码”。
 4. **再次连接。** 成功连接过的设备会出现在“近期连接”中，可通过卡片重连。点击卡片右上角的“…”菜单可编辑别名、修改分组或删除记录，右下角按钮用于连接 / 断开；标题右侧可按分组筛选设备。
@@ -67,9 +67,9 @@ Windows、macOS、Linux 普通桌面客户端可以发起或接受 IP 直连。A
   <img src="images/desktop-lan-password-zh.png" width="720" alt="IP 直连密码弹窗与记住密码选项，背景为演示局域网设备" />
 </p>
 
-**地址和端口：** 点击“切换 IP”选择展示与分享的地址，点击“修改端口”编辑该 IP 的端口。默认所有接口共用一个端口；关闭“监听所有 IP 接口”后，程序同时监听可用物理网卡上的 IPv4 和 IPv6，每个 IP 单独保存端口。切换展示地址不会停用其他地址。首次为某个 IP 分配端口时优先使用 **52888**，被占用时自动分配并保存可用端口。已有配置的端口发生冲突时会提示，需手动修改。端口范围为 **1–65535**，修改失败会保留原设置；连接方需要使用界面显示的实际端口。局域网防火墙需允许 CrossDesk 的 TCP 协商连接和 UDP 远控流量。
+**地址和端口：** 点击“切换 IP”选择展示与分享的地址，点击“修改端口”编辑该 IP 的端口。默认所有接口共用一个端口；关闭“监听所有 IP 接口”后，程序同时监听可用物理网卡上的 IPv4 和 IPv6，每个 IP 单独保存端口。切换展示地址不会停用其他地址。首次为某个 IP 分配端口时优先使用 **52888**，被占用时自动分配并保存可用端口。已有配置的端口发生冲突时会提示，需手动修改。端口范围为 **1–65535**，修改失败会保留原设置；连接方需要使用界面显示的实际端口。局域网防火墙需允许 Odesk 的 TCP 协商连接和 UDP 远控流量。
 
-**Docker bridge 中的被控桌面。** 在被控端容器中设置 `MINIRTC_DIRECT_UDP_PORT_RANGE=47570-47601`，并以该环境启动 CrossDesk。假设界面显示 TCP 端口 `52888`，对应的 Docker 发布参数为 `-p 21118:52888/tcp -p 47570-47601:47570-47601/udp`。控制端连接 `宿主机IP:21118`。防火墙应允许控制端访问这些端口，两端均需使用包含 Docker 地址转换支持的版本。
+**Docker bridge 中的被控桌面。** 在被控端容器中设置 `MINIRTC_DIRECT_UDP_PORT_RANGE=47570-47601`，并以该环境启动 Odesk。假设界面显示 TCP 端口 `52888`，对应的 Docker 发布参数为 `-p 21118:52888/tcp -p 47570-47601:47570-47601/udp`。控制端连接 `宿主机IP:21118`。防火墙应允许控制端访问这些端口，两端均需使用包含 Docker 地址转换支持的版本。
 
 UDP 范围包含两个端点，容器内外的 UDP 端口号须一一相同。也可填写单个端口，重连时需等上一会话释放该端口。并发连接或快速重连时请预留多个 UDP 端口。未设置时由系统动态分配，配置无效或端口用尽时，本次入站 IP 直连失败。
 
@@ -83,11 +83,11 @@ UDP 范围包含两个端点，容器内外的 UDP 端口号须一一相同。�
 
 ### 从浏览器连接
 
-1. 保持被控电脑上的 CrossDesk 运行，并确认已连接服务器。
-2. 打开 [Web 客户端](https://web.crossdesk.cn/)，输入 **远程设备 ID** 和 **密码**，点击“连接”。
+1. 保持被控电脑上的 Odesk 运行，并确认已连接服务器。
+2. 打开 [Web 客户端](https://console.odesk.online/)，输入 **远程设备 ID** 和 **密码**，点击“连接”。
 3. 连接后使用页面提供的显示器、鼠标模式和键盘控件操作远端；手机和平板也可通过浏览器访问。
 
-如果使用自建服务器，需要让控制端与被控端接入同一服务；Web 部署配置见 [CrossDesk Web Client](https://github.com/kunkundi/crossdesk-web-client)。
+如果使用自建服务器，需要让控制端与被控端接入同一服务；Web 部署配置见 [Odesk Web Client](https://github.com/ZUFE-EMC/Odesk)。
 
 <p align="center">
   <img src="images/web-client.png" width="800" alt="Web 客户端连接首页" />
@@ -139,7 +139,7 @@ UDP 范围包含两个端点，容器内外的 UDP 端口号须一一相同。�
 
 Windows、macOS 和 Linux 桌面端支持双向复制粘贴文件，两端均需使用支持按需粘贴的版本。在系统文件管理器中复制文件，切回当前远控窗口后，只同步文件清单；在另一端执行粘贴（右键菜单或快捷键：Windows/Linux 使用 `Ctrl+V`，macOS Finder 使用 `⌘V`）时才开始传输。接收端右下角显示本批文件的接收进度，完成后本次粘贴自动继续，无需再次粘贴。也可在远端复制文件后回到本机粘贴，无需打开文件传输窗口。
 
-每次最多复制 128 个普通文件；文件夹请使用双栏文件传输。剪贴板传输按复制处理，不删除源文件，接收端可取消整批传输。进度提示在完成或取消后自动收起；发送端不弹出文件发送进度框。粘贴完成前请保持连接及两端 CrossDesk 运行。下载缓存随剪贴板替换、断开连接或退出清理；同一批文件再次粘贴可使用缓存。重新复制文本或文件会使旧清单失效，旧批次不会覆盖新的剪贴板。后台会话和桌面墙预览不会接收本机复制的文件。
+每次最多复制 128 个普通文件；文件夹请使用双栏文件传输。剪贴板传输按复制处理，不删除源文件，接收端可取消整批传输。进度提示在完成或取消后自动收起；发送端不弹出文件发送进度框。粘贴完成前请保持连接及两端 Odesk 运行。下载缓存随剪贴板替换、断开连接或退出清理；同一批文件再次粘贴可使用缓存。重新复制文本或文件会使旧清单失效，旧批次不会覆盖新的剪贴板。后台会话和桌面墙预览不会接收本机复制的文件。
 
 Linux 接收端兼容 FUSE 2 和 FUSE 3，使用系统已有的运行库和挂载工具提供按需读取的文件。运行时先尝试 FUSE 3（`libfuse3.so.3` 或 `libfuse3.so.4`），不可用时尝试 FUSE 2（`libfuse.so.2`）。当前用户仍需能够访问 `/dev/fuse` 并挂载 FUSE 文件系统。
 
@@ -153,7 +153,7 @@ Windows 任务栏将主窗口与远程控制窗口分组显示，可分别切换
 
 Linux 的主窗口与远程控制窗口使用不同的应用分组标识，支持 X11、XWayland 和原生 Wayland；实际任务栏显示方式由桌面环境及分组设置决定。关闭主窗口不影响远控连接，可从系统托盘重新打开主窗口。固定应用请使用主窗口的启动器。
 
-macOS 保留一个 CrossDesk Dock 应用图标，主窗口与远程控制窗口可独立切换和最小化，不会自动合并为系统窗口标签页。关闭主窗口后，只要还有可见或已最小化的窗口，Dock 图标就会保留，远控连接继续运行；所有窗口关闭后，应用保留在菜单栏中。可从菜单栏重新打开主窗口。
+macOS 保留一个 Odesk Dock 应用图标，主窗口与远程控制窗口可独立切换和最小化，不会自动合并为系统窗口标签页。关闭主窗口后，只要还有可见或已最小化的窗口，Dock 图标就会保留，远控连接继续运行；所有窗口关闭后，应用保留在菜单栏中。可从菜单栏重新打开主窗口。
 
 H.265 在 Windows 上可使用 Media Foundation 或启用 CUDA 的 NVIDIA 编解码器，在 macOS 上使用 VideoToolbox，在启用 CUDA 的 Linux x86-64 上使用 NVIDIA 编解码器。Linux arm64 构建支持 H.264 和 AV1 软件编解码。
 
@@ -207,7 +207,7 @@ H.265 在 Windows 上可使用 Media Foundation 或启用 CUDA 的 NVIDIA 编解
 | 被连接时开启隐私屏 | 默认关闭。开启后，本机被远程连接时会自动启用隐私屏。会话中也可从控制端工具栏切换 |
 | 连接断开后锁屏 | 默认关闭。开启后，最后一个控制端断开连接时会请求锁定本机，需要桌面支持锁屏 |
 | 自托管配置 | 点击“编辑”填写服务器地址和信令服务端口，使用右侧开关启用 |
-| 开机自启 | Windows 安装版 Release：使用现有 ID、密码在登录前提供远控；用户登录后 GUI 自动启动并接入后台服务，恢复完整功能。Windows 便携版和 Debug 不支持此开关。开启后，登录桌面时 CrossDesk 自动启动到系统托盘，可从托盘打开主窗口。 |
+| 开机自启 | Windows 安装版 Release：使用现有 ID、密码在登录前提供远控；用户登录后 GUI 自动启动并接入后台服务，恢复完整功能。Windows 便携版和 Debug 不支持此开关。开启后，登录桌面时 Odesk 自动启动到系统托盘，可从托盘打开主窗口。 |
 | 启用守护进程 | Windows / macOS / Linux 桌面模式保存后立即启用或停用异常退出后的自动重启，无需重启程序；正常退出或注销不会重新拉起，无头控制台模式不启用内置守护 |
 | 文件保存路径 | 选择接收文件的目录 |
 
@@ -233,9 +233,9 @@ disable_receiver_padding_probing = true
 
 两个值的单位均为 bps，分别控制本机原生媒体发送端在 P2P / IP 直连和 TURN 中继路径上的拥塞控制起始估计。桌面端默认值为 2.5 Mbps 和 1.5 Mbps，允许范围为 300000–20000000；缺失或非法值使用对应默认值，启动时补写到配置文件。连接后仍按网络反馈动态调整，桌面墙带宽预算继续生效。观看远程画面时，应修改发送画面的被控端配置。浏览器连接使用独立的带宽控制，不受这两个选项影响。
 
-该文件在 macOS / Linux 上默认位于 `~/.cache/CrossDesk/`（设置 `XDG_CACHE_HOME` 时使用该目录下的 `CrossDesk/`）；Windows 安装版 Release 位于 `%LOCALAPPDATA%\CrossDesk\cache\`，Windows Debug 使用工作目录下的 `cache/`，便携版使用可执行文件旁的 `data/`。
+该文件在 macOS / Linux 上默认位于 `~/.cache/Odesk/`（设置 `XDG_CACHE_HOME` 时使用该目录下的 `Odesk/`）；Windows 安装版 Release 位于 `%LOCALAPPDATA%\Odesk\cache\`，Windows Debug 使用工作目录下的 `cache/`，便携版使用可执行文件旁的 `data/`。
 
-Windows 已配置后台主机时，以 `%ProgramData%\CrossDeskUnattended\shared-identity.json` 的 `host_config` 中保存的 INI 配置为准。管理员须在 GUI 与后台服务均停止时修改其中这些配置项，再重启服务和 GUI；单独修改用户缓存或 `host/config.ini` 会在启动时被共享配置覆盖。
+Windows 已配置后台主机时，以 `%ProgramData%\OdeskUnattended\shared-identity.json` 的 `host_config` 中保存的 INI 配置为准。管理员须在 GUI 与后台服务均停止时修改其中这些配置项，再重启服务和 GUI；单独修改用户缓存或 `host/config.ini` 会在启动时被共享配置覆盖。
 
 桌面端的 `disable_receiver_padding_probing` 默认为 `true`，禁止尚未发送过本地视频的连接发送填充探测包；设为 `false` 可恢复接收端填充探测。开始发送本地视频后仍保留正常探测和静态画面时的带宽恢复。缺失或非法值使用默认值，已有显式配置保持不变。该选项适用于原生直连和中继，配置位置及重启要求同上；Windows 后台主机共享配置也包含此项。
 
@@ -298,7 +298,7 @@ iOS、Android 和鸿蒙原生控制端都可以在会话悬浮菜单中切换输
 | 用双指缩放远端应用的内容 | 退出游戏模式，在悬浮菜单开启 **原生触控**。画面上的触点交给远端应用处理。再次点击该按钮可恢复鼠标手势 |
 | 用摇杆和动作键玩游戏 | 打开 **游戏模式**。默认摇杆对应 WASD。点击齿轮可移动控件、调整大小或改键，并在 **布局方案** 中保存多套布局 |
 
-**原生触控** 仅在被控端报告支持时出现。Windows 需要在支持触摸注入的普通用户桌面上使用。Linux X11 需要 CrossDesk 能写入 `/dev/uinput` 且 Xorg 已识别虚拟触摸屏，Wayland 需要桌面门户为当前共享会话授予触摸权限。鸿蒙 PC 需要输入注入授权。连接 macOS 时可使用相对或绝对鼠标模式。
+**原生触控** 仅在被控端报告支持时出现。Windows 需要在支持触摸注入的普通用户桌面上使用。Linux X11 需要 Odesk 能写入 `/dev/uinput` 且 Xorg 已识别虚拟触摸屏，Wayland 需要桌面门户为当前共享会话授予触摸权限。鸿蒙 PC 需要输入注入授权。连接 macOS 时可使用相对或绝对鼠标模式。
 
 <a id="ios"></a>
 
@@ -319,9 +319,9 @@ iPhone 和 iPad 客户端用于控制远程电脑，当前不能把手机或平�
 
 ## 原生 Android 控制端
 
-Android 客户端支持 Android 8.0+ 的 arm64 手机和平板，可从 [官网](https://www.crossdesk.cn/) 或 [GitHub Releases](https://github.com/kunkundi/crossdesk/releases) 下载已签名 APK 安装。自行构建见 [Android 使用与构建说明](../apps/android/README.md)。
+Android 客户端支持 Android 8.0+ 的 arm64 手机和平板，可从 [官网](https://www.odesk.online/) 或 [GitHub Releases](https://github.com/ZUFE-EMC/Odesk/releases) 下载已签名 APK 安装。自行构建见 [Android 使用与构建说明](../apps/android/README.md)。
 
-1. 在电脑上运行 CrossDesk，在手机首页输入电脑端的设备 ID，连接后填写密码。
+1. 在电脑上运行 Odesk，在手机首页输入电脑端的设备 ID，连接后填写密码。
 2. 在设置中选择相对鼠标（触控板）或绝对位置模式。支持长按右键、双指滚动、捏合缩放，以及外接键盘和鼠标。
 3. 展开悬浮菜单，可切换显示器、调节画质与帧率、使用虚拟鼠标、收发文件、查看网络状态，以及发送剪贴板文本。接收的文件可通过保存入口导出。
 4. 切换应用时，已有会话优先通过系统画中画保持；画中画不可用时尝试使用带通知的前台服务。关闭画中画窗口或后台保活未能启动会结束会话。
@@ -349,9 +349,9 @@ Android 可接收 H.264 和 AV1 画面，具备 HEVC 硬解能力的设备还可
 
 Windows 会自动选择可用的屏幕采集方式，无需手动设置。无显示器时会尝试使用虚拟显示器；不可用时画面分辨率或帧率可能受限。
 
-**CrossDesk Service**（服务名 `CrossDeskService`）提供锁屏、登录、凭据输入及安全桌面的状态上报、`Ctrl+Alt+Del` 发送和键鼠输入转发。
+**Odesk Service**（服务名 `OdeskService`）提供锁屏、登录、凭据输入及安全桌面的状态上报、`Ctrl+Alt+Del` 发送和键鼠输入转发。
 
-安装版默认注册按需启动的服务，客户端启动时尝试启动它；未启用无人值守时，本机没有 CrossDesk 客户端进程后服务会自动退出。便携版可在提示窗口或“设置 → 锁屏控制服务”中安装服务，需要管理员权限。
+安装版默认注册按需启动的服务，客户端启动时尝试启动它；未启用无人值守时，本机没有 Odesk 客户端进程后服务会自动退出。便携版可在提示窗口或“设置 → 锁屏控制服务”中安装服务，需要管理员权限。
 
 Windows 安装版开启 **开机自启** 后，可在登录前使用同一 ID 和密码连接；登录后客户端自动启动到系统托盘，已有连接继续保留。关闭该开关会停用无人值守启动。**启用守护进程** 用于界面异常退出后的恢复，是另一个选项。便携版和 Debug 构建不提供无人值守自启开关。
 
@@ -365,12 +365,12 @@ Windows 安装版开启 **开机自启** 后，可在登录前使用同一 ID �
 
 直接运行新编译的客户端只会尝试启动已经注册的服务，不会修改服务的程序路径，也不会重启正在运行的旧服务。若电脑键盘可用，但系统输入法在记事本与锁屏中均不可用，且日志显示 `Secure desktop text injection failed: error=unknown_command`，请先更新服务程序及其注册路径。
 
-在包含新版 `CrossDesk.exe`、`crossdesk_service.exe` 和 `crossdesk_session_helper.exe` 的完整构建目录中打开**管理员 PowerShell**，执行：
+在包含新版 `Odesk.exe`、`odesk_service.exe` 和 `odesk_session_helper.exe` 的完整构建目录中打开**管理员 PowerShell**，执行：
 
 ```powershell
-$crossdeskExe = (Resolve-Path .\CrossDesk.exe).Path;
+$odeskExe = (Resolve-Path .\Odesk.exe).Path;
 foreach ($serviceAction in '--service-stop', '--service-install', '--service-start') {
-    $serviceProcess = Start-Process -FilePath $crossdeskExe -ArgumentList $serviceAction -Wait -PassThru;
+    $serviceProcess = Start-Process -FilePath $odeskExe -ArgumentList $serviceAction -Wait -PassThru;
     if ($serviceProcess.ExitCode -ne 0) {
         throw "$serviceAction failed: $($serviceProcess.ExitCode)"
     }
@@ -386,22 +386,22 @@ foreach ($serviceAction in '--service-stop', '--service-install', '--service-sta
 在“设置 → 开机自启”中开启并保存，主界面的本机 ID 和密码可以在登录前后通用，无需另记一套连接信息。也可以在完整安装目录中打开**管理员 PowerShell**启用同一功能；首次使用 CLI 启用前，先关闭普通客户端，或直接使用运行中客户端的设置开关：
 
 ```powershell
-.\CrossDesk.exe --unattended-enable
+.\Odesk.exe --unattended-enable
 # 查看共享的设备 ID、密码、online 状态及当前托管方 mode
-.\CrossDesk.exe --unattended-status
+.\Odesk.exe --unattended-status
 ```
 
 使用返回的 `device_id` 和 `password` 连接。再次启用会保留共享身份；自建服务器的根证书需安装到本地计算机的信任存储。
 
-启用后服务随 Windows 启动，不需要设置 Windows 自动登录或保存系统登录密码。退出 CrossDesk 界面不会停止后台远控；注销、切换用户、重启服务或网络中断仍可能导致断线。
+启用后服务随 Windows 启动，不需要设置 Windows 自动登录或保存系统登录密码。退出 Odesk 界面不会停止后台远控；注销、切换用户、重启服务或网络中断仍可能导致断线。
 
-登录前可使用画面、键鼠、多屏及安全桌面控制。声音、文件、剪贴板和隐私屏需要用户登录并运行 CrossDesk 界面，退出界面后这些功能暂时不可用。共享资料位于 `%ProgramData%\CrossDeskUnattended`，仅管理员和 SYSTEM 可访问，无人值守宿主的日志位于 SYSTEM 账户本地 AppData 下的 `CrossDesk\logs\unattended`。
+登录前可使用画面、键鼠、多屏及安全桌面控制。声音、文件、剪贴板和隐私屏需要用户登录并运行 Odesk 界面，退出界面后这些功能暂时不可用。共享资料位于 `%ProgramData%\OdeskUnattended`，仅管理员和 SYSTEM 可访问，无人值守宿主的日志位于 SYSTEM 账户本地 AppData 下的 `Odesk\logs\unattended`。
 
 没有实体显示器时，会尝试创建虚拟显示器，优先使用已记录的分辨率，没有记录时使用 1920×1080。实际效果取决于驱动是否可用；接入稳定的实体显示器后会尝试切回。
 
 ```powershell
 # 停止无人值守被控端，并恢复服务按需启动
-.\CrossDesk.exe --unattended-disable
+.\Odesk.exe --unattended-disable
 ```
 
 关闭设置中的“开机自启”等同于禁用无人值守模式；CLI 的启停结果也会反映在该开关中。单独禁用或卸载服务会保留机器身份。卸载整个客户端时，可选择删除机器设备 ID、保存的密码和可信设备，以便重装后重新注册。静默卸载默认保留机器身份。
@@ -411,16 +411,16 @@ foreach ($serviceAction in '--service-stop', '--service-install', '--service-sta
 <details>
 <summary>手动部署与服务管理命令</summary>
 
-保留完整安装目录；自行部署构建产物时，将 `CrossDesk.exe`、`crossdesk_service.exe`、`crossdesk_session_helper.exe` 及同次构建输出的全部 `.dll` 放在同一目录。在该目录打开管理员 PowerShell，按需执行：
+保留完整安装目录；自行部署构建产物时，将 `Odesk.exe`、`odesk_service.exe`、`odesk_session_helper.exe` 及同次构建输出的全部 `.dll` 放在同一目录。在该目录打开管理员 PowerShell，按需执行：
 
 ```powershell
-.\CrossDesk.exe --service-install
-.\CrossDesk.exe --service-start
-.\CrossDesk.exe --service-status
-.\CrossDesk.exe --service-ping
+.\Odesk.exe --service-install
+.\Odesk.exe --service-start
+.\Odesk.exe --service-status
+.\Odesk.exe --service-ping
 # 停止或卸载服务
-.\CrossDesk.exe --service-stop
-.\CrossDesk.exe --service-uninstall
+.\Odesk.exe --service-stop
+.\Odesk.exe --service-uninstall
 ```
 
 </details>
@@ -434,8 +434,8 @@ foreach ($serviceAction in '--service-stop', '--service-install', '--service-sta
 可自行部署信令服务与 TURN 中继，并在桌面客户端 **☰ → 设置 → 常规 → 自托管配置** 中填写连接信息。控制端与被控端都需要启用同一套配置。
 
 - [自托管指南](SELF_HOSTING.md)：当前 Compose 部署入口、客户端设置、证书信任与排查。
-- [CrossDesk Server](https://github.com/kunkundi/crossdesk-server)：服务端源码与发布配置。
-- [CrossDesk Web Client](https://github.com/kunkundi/crossdesk-web-client)：浏览器端源码与自托管说明。
+- [Odesk Server](https://github.com/ZUFE-EMC/Odesk)：服务端源码与发布配置。
+- [Odesk Web Client](https://github.com/ZUFE-EMC/Odesk)：浏览器端源码与自托管说明。
 
 <p align="center">
   <img src="images/desktop-self-hosted-zh.png" width="720" alt="自托管服务器设置" />

@@ -6,7 +6,7 @@
 
 ## 版本与依赖
 
-CLI、MCP 包 `@chunkdash/crossdesk-mcp` 和内置 DSH 插件共用版本，当前均为 0.2.0，MCP 原生依赖也固定为 0.2.0。使用[版本脚本](../../docs/VERSIONING.md)修改任一工具版本会同步整个分组。源码版本和本地打包不代表版本已经发布到 npm；内含原生程序的平台安装包可独立分发。
+CLI、MCP 包 `@odesk/mcp` 和内置 DSH 插件共用版本，当前均为 0.2.0，MCP 原生依赖也固定为 0.2.0。使用[版本脚本](../../docs/VERSIONING.md)修改任一工具版本会同步整个分组。源码版本和本地打包不代表版本已经发布到 npm；内含原生程序的平台安装包可独立分发。
 
 当前提供 31 个模型工具和 11 个 MCP Apps 面板专用接口。本机 MCP 接入使用 stdio，不提供 MCP Streamable HTTP 或通用远程 shell 工具。控制端原生 CLI、被控端和信令服务器需要支持对应自动化协议。
 
@@ -15,14 +15,14 @@ CLI、MCP 包 `@chunkdash/crossdesk-mcp` 和内置 DSH 插件共用版本，当�
 先克隆包含子模块的源码，在仓库根目录构建原生程序（已有工作区可保留原有桌面构建选项）：
 
 ```sh
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/ZUFE-EMC/Odesk.git
 cd odesk
 ```
 
 ```sh
 sh apps/cli/scripts/prepare-deps.sh
 xmake f -y --ODESK_BUILD_DESKTOP=n --ODESK_BUILD_CLI=y --USE_CUDA=n -m release
-xmake build crossdesk-cli
+xmake build odesk-cli
 cd apps/mcp
 npm ci
 npm run build
@@ -33,7 +33,7 @@ npm run build
 例如，macOS arm64 Release 构建后可先检查：
 
 ```sh
-/absolute/path/odesk/build/macosx/arm64/release/crossdesk-cli doctor --json
+/absolute/path/odesk/build/macosx/arm64/release/odesk-cli doctor --json
 ```
 
 Windows、Linux、x64 或 Debug 构建使用自己的实际产物路径。`--native-binary` 必须指向可执行文件，不接受 shell 命令；也可用 `ODESK_NATIVE_BINARY` 指定。原生程序需要提供 MCP 所需的 automation、terminal、video 协议；仅能运行交互式 CLI 不代表版本兼容。
@@ -42,8 +42,8 @@ Windows、Linux、x64 或 Debug 构建使用自己的实际产物路径。`--nat
 
 | 项目 | 本地安装包 | 源码构建 |
 | --- | --- | --- |
-| MCP 入口 | `<安装目录>/node_modules/@chunkdash/crossdesk-mcp/dist/main.js` | `<工程目录>/apps/mcp/dist/main.js` |
-| DSH 插件目录 | `<安装目录>/node_modules/@chunkdash/crossdesk-mcp`（也可直接安装 `.tgz`） | `<工程目录>/apps/mcp` |
+| MCP 入口 | `<安装目录>/node_modules/@odesk/mcp/dist/main.js` | `<工程目录>/apps/mcp/dist/main.js` |
+| DSH 插件目录 | `<安装目录>/node_modules/@odesk/mcp`（也可直接安装 `.tgz`） | `<工程目录>/apps/mcp` |
 | 原生程序 | 平台包内置，通用包使用固定版本平台依赖，或显式指定路径 | 显式指定构建产物路径 |
 
 服务启动不连接远端、不打开浏览器；Agent 调用打开或连接工具后才进入授权与连接流程。
@@ -57,7 +57,7 @@ args = [
   "/absolute/path/odesk/apps/mcp/dist/main.js",
   "serve", "--stdio",
   "--panel=browser", "--browser-launch=host",
-  "--native-binary", "/absolute/path/odesk/build/macosx/arm64/release/crossdesk-cli"
+  "--native-binary", "/absolute/path/odesk/build/macosx/arm64/release/odesk-cli"
 ]
 ```
 
@@ -76,7 +76,7 @@ dsh plugin --profile desktop add /absolute/path/odesk/apps/mcp
 ```yaml
 - id: odesk
   config:
-    nativeBinary: /absolute/path/odesk/build/macosx/arm64/release/crossdesk-cli
+    nativeBinary: /absolute/path/odesk/build/macosx/arm64/release/odesk-cli
 ```
 
 插件配置只需在修改默认值时填写：
@@ -87,13 +87,13 @@ dsh plugin --profile desktop add /absolute/path/odesk/apps/mcp
 | `configDir` | `~/.config/odesk/mcp/` | 指定设备配置目录，必须为绝对路径 |
 | `serverName` | `odesk` | MCP 工具命名空间；侧栏会同步使用该名称 |
 
-用户配置覆盖整个 `config` 时需保留仍然需要的字段。Windows 路径可用 `C:/.../crossdesk-cli.exe`。集成机制参考 [Harness bundle](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/boot/app-boot#profiles) 与 [MCP Client](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/mcp/mcp-client)。
+用户配置覆盖整个 `config` 时需保留仍然需要的字段。Windows 路径可用 `C:/.../odesk-cli.exe`。集成机制参考 [Harness bundle](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/boot/app-boot#profiles) 与 [MCP Client](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/mcp/mcp-client)。
 
 DSH 源码位于 `integrations/deepseek-harness/src/`：`plugin.js` 管理原生检查和 MCP 生命周期，`host.js` 交接工具结果，`client.js` 打开对应对话的侧栏。构建入口生成 `dist/harness.js` 和 `dist/harness-client.js`，包根目录的 `cordis.patch.yml` 注册 `odesk` 组件。宿主提供 MCP Client，复用其工具权限、命名空间保留、图像处理和连接清理行为。
 
 ## 通用包与原生依赖
 
-平台包下载与安装见 [安装指南](README.md#install-package)。如果使用不内含原生程序的通用包，例如 `chunkdash-odesk-mcp-0.2.0.tgz`，在固定目录安装。可在 [Build MCP 工作流](https://github.com/kunkundi/crossdesk/actions/workflows/build-mcp.yml) 的成功运行中查找 `mcp-package` 产物；Actions 下载件是外层 ZIP，先解压，再将其中的 `.tgz` 交给 npm；不要把 ZIP 直接交给 npm。没有可用安装包时，使用 [源码构建](#从源码运行)。
+平台包下载与安装见 [安装指南](README.md#install-package)。如果使用不内含原生程序的通用包，例如 `odesk-mcp-0.2.0.tgz`，在固定目录安装。可在 [Build MCP 工作流](https://github.com/ZUFE-EMC/Odesk/actions/workflows/build-mcp.yml) 的成功运行中查找 `mcp-package` 产物；Actions 下载件是外层 ZIP，先解压，再将其中的 `.tgz` 交给 npm；不要把 ZIP 直接交给 npm。没有可用安装包时，使用 [源码构建](#从源码运行)。
 
 macOS / Linux：
 
@@ -101,8 +101,8 @@ macOS / Linux：
 mkdir -p "$HOME/odesk-mcp"
 cd "$HOME/odesk-mcp"
 npm init -y
-npm install /absolute/path/chunkdash-odesk-mcp-0.2.0.tgz
-node node_modules/@chunkdash/crossdesk-mcp/dist/main.js --help
+npm install /absolute/path/odesk-mcp-0.2.0.tgz
+node node_modules/@odesk/mcp/dist/main.js --help
 ```
 
 Windows PowerShell：
@@ -111,19 +111,19 @@ Windows PowerShell：
 New-Item -ItemType Directory -Force "$env:USERPROFILE/odesk-mcp"
 Set-Location "$env:USERPROFILE/odesk-mcp"
 npm init -y
-npm install "C:/Downloads/chunkdash-odesk-mcp-0.2.0.tgz"
-node node_modules/@chunkdash/crossdesk-mcp/dist/main.js --help
+npm install "C:/Downloads/odesk-mcp-0.2.0.tgz"
+node node_modules/@odesk/mcp/dist/main.js --help
 ```
 
 安装包已经包含页面和 DSH 插件构建产物，无需再执行 `npm run build`。从 CLI 构建工作流取得的 `odesk-mcp-<平台>` 产物还内含对应平台的原生 CLI，安装这类包无需另装 CLI；以下补充步骤只针对不带原生程序的通用 `mcp-package`。安装通用包时保留 optional dependencies：包会尝试安装固定版本的平台原生依赖，支持 macOS arm64/x64、glibc Linux arm64/x64 和 Windows x64。MCP 和原生包使用相同版本，以下示例为 0.2.0；如果对应原生包尚未发布或下载失败，需要在**同一安装目录**安装维护者提供的对应平台包，例如 macOS arm64：
 
 ```sh
-npm install /absolute/path/chunkdash-crossdesk-cli-darwin-arm64-0.2.0.tgz
+npm install /absolute/path/odesk-cli-darwin-arm64-0.2.0.tgz
 ```
 
-也可在下文宿主配置中添加 `--native-binary`，指向已经构建好的兼容 `crossdesk-cli` 可执行文件（Windows 为 `.exe`）。全局安装 CLI 不会被 MCP 自动发现：未指定路径时先使用包内对应平台的原生程序，否则解析固定版本的平台依赖，不搜索 PATH。`--help` 仅验证 Node 入口；普通 stdio 服务在连接时检查原生协议，DSH 合并插件则在启动时提前检查。
+也可在下文宿主配置中添加 `--native-binary`，指向已经构建好的兼容 `odesk-cli` 可执行文件（Windows 为 `.exe`）。全局安装 CLI 不会被 MCP 自动发现：未指定路径时先使用包内对应平台的原生程序，否则解析固定版本的平台依赖，不搜索 PATH。`--help` 仅验证 Node 入口；普通 stdio 服务在连接时检查原生协议，DSH 合并插件则在启动时提前检查。
 
-如果使用 npm 仓库，先确认所需版本已发布，再将上述安装命令替换为 `npm install @chunkdash/crossdesk-mcp@<已发布版本>`；仓库里的版本号不代表 npm 上已有该包。
+如果使用 npm 仓库，先确认所需版本已发布，再将上述安装命令替换为 `npm install @odesk/mcp@<已发布版本>`；仓库里的版本号不代表 npm 上已有该包。
 
 ## 用户连接流程
 
@@ -248,12 +248,12 @@ odesk-mcp setup
 {
   "version": 1,
   "panel": "off",
-  "server": "api.crossdesk.cn",
+  "server": "signal.odesk.online",
   "port": 9099,
   "devices": [{
     "alias": "work-pc",
     "device_id": "123456789",
-    "server": "api.crossdesk.cn",
+    "server": "signal.odesk.online",
     "port": 9099,
     "authorization": "control",
     "credential": "environment",
@@ -497,7 +497,7 @@ npm run pack:npm -- --out-dir /absolute/path/artifacts
 
 ```sh
 native_package_dir=$(mktemp -d)
-tar -xzf /absolute/path/chunkdash-crossdesk-cli-darwin-arm64-0.2.0.tgz -C "$native_package_dir"
+tar -xzf /absolute/path/odesk-cli-darwin-arm64-0.2.0.tgz -C "$native_package_dir"
 npm run pack:npm -- --native-package-dir "$native_package_dir/package" --out-dir /absolute/path/platform-artifacts
 rm -rf "$native_package_dir"
 ```
@@ -510,7 +510,7 @@ rm -rf "$native_package_dir"
 
 ## GitHub Actions 发布到 npm
 
-[`release-mcp.yml`](../../.github/workflows/release-mcp.yml) 发布 `@chunkdash/crossdesk-mcp` 通用包，同时提供 stdio MCP 和 DSH 插件。发布过程不需要另发一个 DSH 插件包。
+[`release-mcp.yml`](../../.github/workflows/release-mcp.yml) 发布 `@odesk/mcp` 通用包，同时提供 stdio MCP 和 DSH 插件。发布过程不需要另发一个 DSH 插件包。
 
 | 操作 | 结果 |
 | --- | --- |
@@ -524,7 +524,7 @@ MCP 标签不触发独立的桌面、CLI 或重复 MCP 构建。手动运行入�
 
 ### 配置 npm 发布权限
 
-在 npm 网站打开 `@chunkdash/crossdesk-mcp` 的 **Settings → Trusted Publisher**，选择 **GitHub Actions**：
+在 npm 网站打开 `@odesk/mcp` 的 **Settings → Trusted Publisher**，选择 **GitHub Actions**：
 
 | 字段 | 值 |
 | --- | --- |
@@ -568,8 +568,8 @@ GitHub 仓库的 **Settings → Environments → npm** 若已限制只允许 `cl
 
 ```sh
 cd "$(mktemp -d)"
-npm view @chunkdash/crossdesk-mcp@0.2.1 version optionalDependencies --registry=https://registry.npmjs.org/
-npx --yes --registry=https://registry.npmjs.org/ @chunkdash/crossdesk-mcp@0.2.1 --help
+npm view @odesk/mcp@0.2.1 version optionalDependencies --registry=https://registry.npmjs.org/
+npx --yes --registry=https://registry.npmjs.org/ @odesk/mcp@0.2.1 --help
 ```
 
 `--help` 仅验证命令入口；完整验收还需按[用户指南](README.md)在 Codex 或 DSH 中连接已授权设备。

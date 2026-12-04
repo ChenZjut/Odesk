@@ -23,7 +23,7 @@ FORBIDDEN_APIS = {
 
 
 def package(inputs, output, platform="iphoneos"):
-    catalog = json.loads((IOS / "CrossDeskMobile/Resources/ThirdPartyLicenses.json").read_text())
+    catalog = json.loads((IOS / "OdeskMobile/Resources/ThirdPartyLicenses.json").read_text())
     component = next(c for c in catalog["components"] if c["id"] == "openssl3")
     archives = {}
     for line in inputs.read_text().splitlines():

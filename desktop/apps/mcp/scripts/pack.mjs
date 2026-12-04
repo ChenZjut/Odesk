@@ -96,7 +96,7 @@ try {
       throw new Error("Expected a compatible Odesk native platform package.");
     for (const entry of ["bin", "source", "LICENSE", "build-info.json"])
       await access(join(directory, entry));
-    const binary = join(directory, "bin", platform.os === "win32" ? "crossdesk-cli.exe" : "crossdesk-cli");
+    const binary = join(directory, "bin", platform.os === "win32" ? "odesk-cli.exe" : "odesk-cli");
     await access(binary);
     if (platform.os === process.platform && platform.cpu === process.arch)
       await native.nativeBinary(binary);

@@ -6,7 +6,7 @@
 
 ## 安装与连接
 
-从 [官网](https://www.crossdesk.cn/) 或 [GitHub Releases](https://github.com/kunkundi/crossdesk/releases) 下载已签名 APK。打开应用并完成联网授权后，输入电脑端的 9 位 ID 和密码。构建自己的安装包时，按下方的工具链、构建和签名步骤操作。
+从 [官网](https://www.odesk.online/) 或 [GitHub Releases](https://github.com/ZUFE-EMC/Odesk/releases) 下载已签名 APK。打开应用并完成联网授权后，输入电脑端的 9 位 ID 和密码。构建自己的安装包时，按下方的工具链、构建和签名步骤操作。
 
 手机与电脑的网络互通时，也可在首页粘贴电脑显示的 `IP:端口`，输入电脑的 **IP 直连密码**。进入会话后，悬浮菜单中的 **原生触控** 可将多指手势交给支持触摸输入的电脑。见 [IP 直连](../../docs/USER_GUIDE.md#lan-direct) 和 [触控方式](../../docs/USER_GUIDE.md#mobile-input)。
 
@@ -118,7 +118,7 @@ git push origin android-v1.7.6-20261112
 
 该标签只触发安卓构建，使用固定发布密钥签名并验证 Release APK 后，再发布到独立的 GitHub Release 和现有下载服务器。签名失败或缺少签名 Secrets 时停止发布，不回退到未签名 APK。标签版本必须与应用版本一致，日期必须有效。重试发布时，在 Actions 页面手动运行 `Release Mobile`，将已有标签填入 `source_tag`；即使从其他分支触发，也会检出该标签的源码。APK 的源码资料记录安卓标签及准确的应用、MiniRTC 提交。
 
-移动端独立发布保留桌面 `latest` 标签和 GitHub 的最新 Release 选择。APK 上传完成后，将服务器下载地址合并到共享 `https://version.crossdesk.cn/version.json` 的 `downloads.android-arm64`，并在该下载项中记录安卓版本和发布日期；保留顶层桌面版本信息和其他平台的下载项。下载服务器上传保留其他平台文件，复用仓库已有的 `SERVER_HOST`、`SERVER_USER`、`SERVER_KEY` Secrets。普通桌面版本标签仍通过 `Build and Release` 发布全部平台并更新各平台下载项；所有发布任务更新版本文件时使用同一队列。单独运行 `Build Android` 仍只上传 Actions 构建产物。
+移动端独立发布保留桌面 `latest` 标签和 GitHub 的最新 Release 选择。APK 上传完成后，将服务器下载地址合并到共享 `https://version.odesk.online/version.json` 的 `downloads.android-arm64`，并在该下载项中记录安卓版本和发布日期；保留顶层桌面版本信息和其他平台的下载项。下载服务器上传保留其他平台文件，复用仓库已有的 `SERVER_HOST`、`SERVER_USER`、`SERVER_KEY` Secrets。普通桌面版本标签仍通过 `Build and Release` 发布全部平台并更新各平台下载项；所有发布任务更新版本文件时使用同一队列。单独运行 `Build Android` 仍只上传 Actions 构建产物。
 
 已有 Release 需要补传服务器或刷新下载信息时，可手动运行 `Update version.json from Release` 并填写已有 `source_tag`，无需重新构建。
 
@@ -159,17 +159,17 @@ keytool -genkeypair -storetype PKCS12 -keystore /path/outside/repo/odesk-release
 PKCS12 使用同一个密钥库和私钥密码，将它配置到两个密码 Secrets。可用 `gh secret set` 从标准输入写入 Secrets，避免把密码放进命令行参数。macOS 上传密钥库示例：
 
 ```sh
-base64 -i /path/outside/repo/odesk-release.p12 | gh secret set ANDROID_KEYSTORE_BASE64 --repo kunkundi/crossdesk
-gh secret set ANDROID_KEYSTORE_PASSWORD --repo kunkundi/crossdesk
-gh secret set ANDROID_KEY_ALIAS --repo kunkundi/crossdesk
-gh secret set ANDROID_KEY_PASSWORD --repo kunkundi/crossdesk
+base64 -i /path/outside/repo/odesk-release.p12 | gh secret set ANDROID_KEYSTORE_BASE64 --repo ZUFE-EMC/Odesk
+gh secret set ANDROID_KEYSTORE_PASSWORD --repo ZUFE-EMC/Odesk
+gh secret set ANDROID_KEY_ALIAS --repo ZUFE-EMC/Odesk
+gh secret set ANDROID_KEY_PASSWORD --repo ZUFE-EMC/Odesk
 ```
 
 后续版本沿用这些 Secrets，不能在每次构建时生成新密钥，也不能将密钥或密码提交到 Git。已有未签名安卓 Release 可单独运行 `Sign Android Release` 并填写其 `source_tag`，无需重新构建；该手动任务只上传已签名 Actions 产物，不修改已发布 Release。普通发布流程会自动签名、上传下载服务器，并将 `downloads.android-arm64` 指向已签名 APK。旧 Release 同时保留已签名和未签名 APK 时，版本文件优先选择相同版本的已签名文件。
 
 ## 使用与连接安全
 
-授权后首页会自动连接服务器，绿色“已连接服务器”表示信令登录完成；失败时可点击状态重试。设置页显示本机 ID。电脑端保持在线，在 Android 首页填写 9 位设备 ID，首次点击“连接”后在底部弹层输入密码，可选择加密保存密码。成功保存后，点击最近连接或再次输入相同 ID 会直接使用该服务器下保存的密码，重启应用后仍然有效；密码无法读取或被远端拒绝时会重新显示输入弹层，新密码仅在连接成功后替换，取消或连接失败不会覆盖原密码。自托管服务器从“设置 → 服务器”展开修改主机名与端口，不能填写 `https://`、路径或完整 URL。默认是 `api.crossdesk.cn:9099`。
+授权后首页会自动连接服务器，绿色“已连接服务器”表示信令登录完成；失败时可点击状态重试。设置页显示本机 ID。电脑端保持在线，在 Android 首页填写 9 位设备 ID，首次点击“连接”后在底部弹层输入密码，可选择加密保存密码。成功保存后，点击最近连接或再次输入相同 ID 会直接使用该服务器下保存的密码，重启应用后仍然有效；密码无法读取或被远端拒绝时会重新显示输入弹层，新密码仅在连接成功后替换，取消或连接失败不会覆盖原密码。自托管服务器从“设置 → 服务器”展开修改主机名与端口，不能填写 `https://`、路径或完整 URL。默认是 `signal.odesk.online:9099`。
 
 最近连接卡片与 iOS 一样，在设备 ID 旁显示已保存密码的钥匙图标和在线／离线状态，在线设备优先，同一状态内保留原来的最近连接顺序。授权并登录服务器后，通过身份信令订阅 `recent_connections_presence`，接收完整快照与 `presence_update`；每 30 秒刷新，状态超过 60 秒未更新则显示离线。断线、切换服务器或进入后台会清除在线状态，重连后等待新的快照。自托管服务需要支持相同的设备在线状态协议。
 
@@ -229,8 +229,8 @@ Android 版本满足要求不代表固件提供画中画，部分低内存模式
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 "$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk
 "$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-"$ANDROID_HOME/platform-tools/adb" shell am instrument -w -r cn.odesk.mobile.test/androidx.test.runner.AndroidJUnitRunner
-"$ANDROID_HOME/platform-tools/adb" uninstall cn.odesk.mobile.test
+"$ANDROID_HOME/platform-tools/adb" shell am instrument -w -r online.odesk.mobile.test/androidx.test.runner.AndroidJUnitRunner
+"$ANDROID_HOME/platform-tools/adb" uninstall online.odesk.mobile.test
 python3 test/verify_apk.py app/build/outputs/apk/debug/app-debug.apk
 python3 test/run_native.py
 ```

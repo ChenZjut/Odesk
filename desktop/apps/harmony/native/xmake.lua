@@ -1,4 +1,4 @@
-set_project("crossdesk_harmony")
+set_project("odesk_harmony")
 set_xmakever("3.1.1")
 set_languages("c++17")
 add_rules("mode.release", "mode.debug")
@@ -8,7 +8,7 @@ includes("../../../deps/submodules/minirtc")
 add_requires("openssl3 3.3.2", {system = false, configs = {shared = false}})
 
 includes("../../../libs/controller/mobile_direct.lua")
-target("crossdesk_harmony_mobile")
+target("odesk_harmony_mobile")
     add_mobile_direct_connection("../../..")
     set_kind("shared")
     set_default(false)
@@ -21,19 +21,19 @@ target("crossdesk_harmony_mobile")
     add_cxflags("-fvisibility=hidden", "-fvisibility-inlines-hidden")
     add_shflags("-Wl,--exclude-libs,ALL", {force = true})
     set_targetdir("../.native/mobile-libs/arm64-v8a")
-    set_filename("libcrossdesk_harmony_core.so")
+    set_filename("libodesk_harmony_core.so")
     add_includedirs("../../../deps/submodules/minirtc/src/api", "../../../libs/wire/include")
     add_includedirs("../../desktop/src/platform/common/input")
     add_includedirs("../../../libs/controller/include")
     add_shflags("-Wl,--no-undefined", {force = true})
     -- CMake imports this file by absolute path. An ELF SONAME keeps that build
-    -- machine path out of libcrossdesk.so's runtime DT_NEEDED entries.
-    add_shflags("-Wl,-soname,libcrossdesk_harmony_core.so", {force = true})
+    -- machine path out of libodesk.so's runtime DT_NEEDED entries.
+    add_shflags("-Wl,-soname,libodesk_harmony_core.so", {force = true})
     add_syslinks("EGL", "GLESv3", "native_window", "ohaudio", "native_media_core", "hilog_ndk.z")
 target_end()
 
 -- Opt-in integration fixture: synthetic NV12/PCM only, without screen capture/input APIs.
-target("crossdesk_harmony_mobile_fixture")
+target("odesk_harmony_mobile_fixture")
     set_default(false)
     set_kind("binary")
     add_deps("minirtc")

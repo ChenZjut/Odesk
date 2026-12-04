@@ -30,7 +30,7 @@ export default function odesk(pi: ExtensionAPI) {
     description: "Open a human-only remote desktop view (Ctrl+] for commands)",
     handler: async (args, ctx) => {
       if (ctx.mode !== "tui" || !ctx.hasUI || !process.stdin.isTTY || !process.stdout.isTTY) {
-        ctx.ui.notify("Odesk embedded view requires Pi interactive TUI. Run crossdesk-cli <device-id> in a terminal.", "warning");
+        ctx.ui.notify("Odesk embedded view requires Pi interactive TUI. Run odesk-cli <device-id> in a terminal.", "warning");
         return;
       }
       if (stop) { ctx.ui.notify("A Odesk view is already open", "warning"); return; }
@@ -95,7 +95,7 @@ export default function odesk(pi: ExtensionAPI) {
           const finish = () => { if (closed) return; closed = true; cleanup(); stop = undefined; lines = []; done(); };
           stop = finish;
           const fail = (reason: string) => { bridgeStopped = true; error = clean(reason); cleanup(); tui.requestRender(); };
-          child = spawn(process.env.ODESK_CLI || "crossdesk-cli", ["bridge", "--stdio", "--password-fd", "3"], {
+          child = spawn(process.env.ODESK_CLI || "odesk-cli", ["bridge", "--stdio", "--password-fd", "3"], {
             shell: false, stdio: ["pipe", "pipe", "pipe", "pipe"],
           });
           const processChild = child;
@@ -114,7 +114,7 @@ export default function odesk(pi: ExtensionAPI) {
           secrets.on("error", () => fail("Credential channel closed"));
           secrets.end(password + "\n"); password = undefined;
           child.stderr?.resume(); // Never insert native diagnostics in the TUI or chat.
-          child.on("error", () => fail("Cannot start crossdesk-cli; check ODESK_CLI or PATH"));
+          child.on("error", () => fail("Cannot start odesk-cli; check ODESK_CLI or PATH"));
           child.on("exit", (code) => {
             if (child === processChild) child = undefined;
             stopGeometry?.(); stopGeometry = undefined;

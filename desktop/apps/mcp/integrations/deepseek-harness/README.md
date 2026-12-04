@@ -8,7 +8,7 @@
 2. 在 Harness 桌面版的插件页面安装该文件，或执行以下命令。将示例中的路径和版本号替换为实际文件：
 
    ```sh
-   dsh plugin --profile desktop add "/absolute/path/chunkdash-odesk-mcp-0.2.0.tgz"
+   dsh plugin --profile desktop add "/absolute/path/odesk-mcp-0.2.0.tgz"
    ```
 
 3. 重启 Harness，确认 Odesk 插件已启用。
@@ -34,7 +34,7 @@
 通过插件页面安装新版平台包后重启 Harness。卸载也可在插件页面完成，或执行：
 
 ```sh
-dsh plugin --profile desktop remove @chunkdash/crossdesk-mcp
+dsh plugin --profile desktop remove @odesk/mcp
 ```
 
 卸载后，保存在本机的设备配置和系统凭据仍会保留。

@@ -11,7 +11,7 @@ ARG RUSTUP_VERSION=1.28.2
 
 LABEL org.opencontainers.image.title="Odesk Linux build environment" \
       org.opencontainers.image.description="Ubuntu 20.04 compatibility build environment for Odesk" \
-      org.opencontainers.image.source="https://github.com/kunkundi/crossdesk" \
+      org.opencontainers.image.source="https://github.com/ZUFE-EMC/Odesk" \
       org.opencontainers.image.licenses="GPL-3.0-only"
 
 ENV DEBIAN_FRONTEND=noninteractive \

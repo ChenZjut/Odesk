@@ -16,7 +16,7 @@ import zipfile
 IOS = Path(__file__).resolve().parents[1]
 REPO = IOS.parents[1]
 LOCK = IOS / "licenses/sources.json"
-OUTPUT = IOS / "CrossDeskMobile/Resources/ThirdPartyLicenses.json"
+OUTPUT = IOS / "OdeskMobile/Resources/ThirdPartyLicenses.json"
 COMMENT = re.compile(rb"/\*.*?\*/|(?://[^\n]*(?:\n|$))+", re.S)
 RIGHTS = re.compile(rb"copyright|SPDX-License|permission is hereby|author disclaims|public domain", re.I)
 

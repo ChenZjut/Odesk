@@ -54,7 +54,7 @@ def write_about_resources(output, version):
 
     revision = git(ROOT, 'rev-parse', 'HEAD')
     mini = git(ROOT / 'deps/submodules/minirtc', 'rev-parse', 'HEAD')
-    repository = 'https://github.com/kunkundi/crossdesk'
+    repository = 'https://github.com/ZUFE-EMC/Odesk'
     source = repository + (f'/tree/{revision}' if revision else '')
     gpl = {'title': 'GNU GPL v3', 'text': (ROOT / 'LICENSE').read_text()}
     components = [
@@ -70,7 +70,7 @@ def write_about_resources(output, version):
          'documents': [{'title': 'Slint license', 'text': (SOURCE / 'LICENSE.md').read_text()}, gpl]},
         {'id': 'cpp-httplib', 'name': 'cpp-httplib', 'version': 'v0.26.0', 'license': 'MIT',
          'sourceURL': 'https://github.com/yhirose/cpp-httplib/tree/v0.26.0', 'documents': []}]
-    shared = json.loads((ROOT / 'apps/ios/CrossDeskMobile/Resources/ThirdPartyLicenses.json').read_text())['components']
+    shared = json.loads((ROOT / 'apps/ios/OdeskMobile/Resources/ThirdPartyLicenses.json').read_text())['components']
     shared += json.loads((ROOT / 'apps/android/licenses/additional-notices.json').read_text())
     seen = {item['id'] for item in components}
     for item in shared:

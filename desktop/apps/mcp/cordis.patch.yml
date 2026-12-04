@@ -1,3 +1,3 @@
 - insert:
     - id: odesk
-      name: '@chunkdash/crossdesk-mcp'
+      name: '@odesk/mcp'

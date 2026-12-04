@@ -6,7 +6,7 @@
 !define PRODUCT_VERSION "${VERSION}"
 !define PRODUCT_VERSION_NUMERIC "${VERSION_NUMERIC}"
 !define PRODUCT_PUBLISHER "Odesk"
-!define PRODUCT_WEB_SITE "https://www.crossdesk.cn/"
+!define PRODUCT_WEB_SITE "https://www.odesk.online/"
 !define APP_NAME "Odesk"
 !define UNINSTALL_REG_KEY "Odesk"
 !define PRODUCT_SERVICE_NAME "OdeskService"

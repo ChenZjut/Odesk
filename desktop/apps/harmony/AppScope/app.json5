@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "com.chunkdash.crossdesk",
+    "bundleName": "online.odesk.mobile",
     "vendor": "Odesk",
     "versionCode": 10003,
     "versionName": "1.7.8",

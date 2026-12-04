@@ -72,7 +72,7 @@ func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
     }
 }
 ''')
-        source = Path(__file__).resolve().parents[1] / "CrossDeskMobile/RecentConnection.swift"
+        source = Path(__file__).resolve().parents[1] / "OdeskMobile/RecentConnection.swift"
         cls.binary = root / "recent-connection-tests"
         subprocess.run(["xcrun", "swiftc", str(source), str(harness), "-o", str(cls.binary)],
                        check=True, capture_output=True, text=True)

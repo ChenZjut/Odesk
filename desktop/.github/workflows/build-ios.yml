@@ -134,8 +134,8 @@ jobs:
             IOS_VERSION_BASE="${IOS_VERSION_BASE%%-*}"
           else
             IOS_VERSION_BASE="$(xcodebuild \
-              -project apps/ios/CrossDeskMobile.xcodeproj \
-              -scheme CrossDeskMobile \
+              -project apps/ios/OdeskMobile.xcodeproj \
+              -scheme OdeskMobile \
               -configuration Release \
               -destination 'generic/platform=iOS' \
               -showBuildSettings CODE_SIGNING_ALLOWED=NO | \
@@ -276,11 +276,11 @@ jobs:
         timeout-minutes: 30
         shell: bash
         run: |
-          DERIVED_DATA="${RUNNER_TEMP}/CrossDeskMobileDerivedData"
+          DERIVED_DATA="${RUNNER_TEMP}/OdeskMobileDerivedData"
           echo "DERIVED_DATA=${DERIVED_DATA}" >> "${GITHUB_ENV}"
           xcodebuild \
-            -project apps/ios/CrossDeskMobile.xcodeproj \
-            -scheme CrossDeskMobile \
+            -project apps/ios/OdeskMobile.xcodeproj \
+            -scheme OdeskMobile \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "${DERIVED_DATA}" \
@@ -308,12 +308,12 @@ jobs:
       - name: Verify Odesk Mobile
         shell: bash
         run: |
-          APP_PATH="${DERIVED_DATA}/Build/Products/Release-iphoneos/CrossDeskMobile.app"
-          EXECUTABLE_PATH="${APP_PATH}/CrossDeskMobile"
+          APP_PATH="${DERIVED_DATA}/Build/Products/Release-iphoneos/OdeskMobile.app"
+          EXECUTABLE_PATH="${APP_PATH}/OdeskMobile"
           INFO_PLIST="${APP_PATH}/Info.plist"
 
           if [[ ! -x "${EXECUTABLE_PATH}" ]]; then
-            echo "CrossDeskMobile executable is missing from ${APP_PATH}" >&2
+            echo "OdeskMobile executable is missing from ${APP_PATH}" >&2
             exit 1
           fi
 
@@ -341,7 +341,7 @@ jobs:
       - name: Package Odesk Mobile
         shell: bash
         run: |
-          APP_PATH="${DERIVED_DATA}/Build/Products/Release-iphoneos/CrossDeskMobile.app"
+          APP_PATH="${DERIVED_DATA}/Build/Products/Release-iphoneos/OdeskMobile.app"
           PACKAGE_DIR="${RUNNER_TEMP}/odesk-ios-arm64-unsigned-${VERSION_NUM}"
           PACKAGE_FILE="${GITHUB_WORKSPACE}/odesk-ios-arm64-unsigned-${VERSION_NUM}.zip"
 
@@ -351,7 +351,7 @@ jobs:
           cp apps/ios/licenses/OPEN_SOURCE_NOTICE.txt "${PACKAGE_DIR}/OPEN_SOURCE_NOTICE.txt"
           cp "${APP_PATH}/SourceMetadata.json" "${PACKAGE_DIR}/SourceMetadata.json"
 
-          for DSYM_NAME in CrossDeskMobile.app.dSYM OpenSSL.framework.dSYM; do
+          for DSYM_NAME in OdeskMobile.app.dSYM OpenSSL.framework.dSYM; do
             DSYM_PATH="${DERIVED_DATA}/Build/Products/Release-iphoneos/${DSYM_NAME}"
             cp -R "${DSYM_PATH}" "${PACKAGE_DIR}/"
           done

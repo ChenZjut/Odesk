@@ -22,7 +22,7 @@ def main(output=OUTPUT):
     spec = importlib.util.spec_from_file_location('android_notices', ROOT / 'apps/android/scripts/generate_notices.py')
     android = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(android)
-    catalog = json.loads((ROOT / 'apps/ios/CrossDeskMobile/Resources/ThirdPartyLicenses.json').read_text())
+    catalog = json.loads((ROOT / 'apps/ios/OdeskMobile/Resources/ThirdPartyLicenses.json').read_text())
     components = [dict(c) for c in catalog['components'] if c['id'] in android.COMPONENTS | {'odesk'}]
     additions = json.loads((ROOT / 'apps/android/licenses/additional-notices.json').read_text())
     components += [c for c in additions if c['id'] != 'android-ndk']
@@ -32,7 +32,7 @@ def main(output=OUTPUT):
         'documents': [{'title': 'LLVM NOTICE', 'text': (native / 'llvm/NOTICE').read_text()}]})
     revision = git('rev-parse', 'HEAD')
     mini = git('rev-parse', 'HEAD', cwd=ROOT / 'deps/submodules/minirtc')
-    source = f'https://github.com/kunkundi/crossdesk/tree/{revision}'
+    source = f'https://github.com/ZUFE-EMC/Odesk/tree/{revision}'
     notice = ('Odesk HarmonyOS is GPL-3.0-only; MiniRTC is LGPL-3.0-only. Other components retain their licenses.\n'
               'You may modify, rebuild and relink these libraries, then install a HAP signed with your own HarmonyOS key.\n'
               'Open-source licenses govern use, modification and redistribution; their warranty limitations apply.\n')
