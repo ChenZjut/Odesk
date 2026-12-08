@@ -1,9 +1,8 @@
 name: Close Inactive Issues
 
 on:
-  schedule:
-    # run every day at midnight
-    - cron: "0 0 * * *"
+  # Temporarily manual-only while GitHub Actions minutes are exhausted.
+  # Restore the daily schedule after the billing cycle resets if auto-close is still needed.
   workflow_dispatch:
 
 permissions:

@@ -2,6 +2,7 @@ name: Dependency License Check
 
 on:
   push:
+    branches: [main]
     paths:
       - "business/**"
       - "server/**"
@@ -24,6 +25,10 @@ on:
       - ".github/workflows/deps-license-check.yml"
       - ".github/scripts/check_dependency_licenses.py"
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

@@ -2,6 +2,7 @@ name: License Boundary
 
 on:
   push:
+    branches: [main]
     paths:
       - "desktop/**"
       - "server/**"
@@ -9,6 +10,10 @@ on:
       - "business/**"
       - ".github/workflows/license-boundary.yml"
       - ".github/scripts/check_license_boundary.py"
+      - "!desktop/docs/**"
+      - "!desktop/README*.md"
+      - "!server/docs/**"
+      - "!server/README*.md"
   pull_request:
     paths:
       - "desktop/**"
@@ -18,6 +23,10 @@ on:
       - ".github/workflows/license-boundary.yml"
       - ".github/scripts/check_license_boundary.py"
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

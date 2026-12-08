@@ -2,11 +2,13 @@ name: Build Odesk Server
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
     tags: ["server-v*"]
     paths:
       - "server/**"
       - ".github/workflows/server-build.yml"
+      - "!server/docs/**"
+      - "!server/README*.md"
   workflow_dispatch:
 
 env:

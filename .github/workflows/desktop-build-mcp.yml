@@ -2,15 +2,22 @@ name: MCP package
 
 on:
   push:
-    branches: ["**"]
-    tags-ignore: ["mcp-v*", "cli-v*"]
+    branches: [main]
     paths:
       - "desktop/**"
+      - "!desktop/docs/**"
+      - "!desktop/README*.md"
   pull_request:
     paths:
       - "desktop/**"
+      - "!desktop/docs/**"
+      - "!desktop/README*.md"
   workflow_dispatch:
   workflow_call:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
