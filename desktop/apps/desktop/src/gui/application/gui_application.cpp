@@ -110,6 +110,7 @@
 #include "update_checker.h"
 #if ODESK_HAS_UPDATER
 #include "updater/update_controller.h"
+#include "version_checker/version_checker.h"
 #endif
 #include "window_geometry.h"
 #include "window_presentation.h"
@@ -2282,8 +2283,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_open_manual_download([this] {
     const auto& latest = update_checker_->latest();
-    OpenUrl(latest && !latest->download_url.empty() ? latest->download_url
-                                                   : "https://odesk.online");
+    if (latest && !latest->download_url.empty()) OpenUrl(latest->download_url);
   });
   main->on_open_download([this, main] {
 #if ODESK_HAS_UPDATER
@@ -2320,14 +2320,6 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_open_about_link([this](slint::SharedString url) {
     const std::string link(url);
     if (link.starts_with("https://")) OpenUrl(link);
-  });
-  main->on_open_website([this] { OpenUrl("https://odesk.online"); });
-  main->on_open_feedback_github([this, main] {
-    if (!OpenUrl("https://github.com/ZUFE-EMC/Odesk/issues/new/choose")) {
-      main->set_feedback_succeeded(false);
-      main->set_feedback_status(UiText(localization::Literal(
-          "无法打开浏览器，请访问 GitHub 项目页面。", localization_language_index_)));
-    }
   });
   main->on_export_diagnostic_logs([this] { ExportDiagnosticLogs(); });
   main->on_dismiss_release_welcome([this] {
@@ -3740,7 +3732,10 @@ void GuiApplication::SyncMainWindow() {
     main->set_signal_tls_error(signal_status_ ==
                                     MiniRtcSignalStatus::MiniRtcSignalTlsCertError);
     main->set_update_available(update_available_);
-    switch (update_checker_->status()) {
+    main->set_update_service_available(UpdateServiceAvailable());
+    if (!UpdateServiceAvailable()) {
+      main->set_update_check_status(ui::UpdateCheckStatus::Idle);
+    } else switch (update_checker_->status()) {
       case UpdateChecker::Status::Idle:
         main->set_update_check_status(ui::UpdateCheckStatus::Idle);
         break;

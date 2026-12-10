@@ -14,6 +14,8 @@ namespace odesk {
 
 std::optional<VersionInfo> ParseVersionInfo(const nlohmann::json& json);
 std::optional<VersionInfo> CheckUpdate();
+// 版本服务与下载域名尚未就绪时返回 false，界面据此隐藏更新入口。
+bool UpdateServiceAvailable();
 
 }  // namespace odesk
 

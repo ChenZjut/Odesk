@@ -106,8 +106,16 @@ void ConfigureLinuxCaCerts(httplib::Client* cli) {
 
 }  // namespace
 
+namespace {
+// 版本清单服务地址。域名就绪后填入 "https://version.odesk.online"。
+constexpr const char* kVersionServiceUrl = "";
+}
+
+bool UpdateServiceAvailable() { return kVersionServiceUrl[0] != '\0'; }
+
 std::optional<VersionInfo> CheckUpdate() {
-  httplib::Client cli("https://version.odesk.online");
+  if (!UpdateServiceAvailable()) return std::nullopt;
+  httplib::Client cli(kVersionServiceUrl);
 
   cli.set_connection_timeout(5);
   cli.set_read_timeout(5);
@@ -129,7 +137,7 @@ std::optional<VersionInfo> CheckUpdate() {
 #if defined(__OHOS__)
           // A Linux package cannot be installed by Harmony's package manager.
           // Until the manifest has a Harmony artifact, use the release website.
-          info->download_url = "https://odesk.online";
+          info->download_url = "";
 #elif defined(__linux__)
           std::string architecture;
 #if defined(__x86_64__)
@@ -155,7 +163,7 @@ std::optional<VersionInfo> CheckUpdate() {
           info->download_url = updater::DownloadUrl(manifest.dump(), platform, info->version);
 #endif
 #if !ODESK_PORTABLE
-          if (updater::DownloadUrl(manifest.dump(), platform, info->version) != "https://odesk.online")
+          if (!updater::DownloadUrl(manifest.dump(), platform, info->version).empty())
             info->update_envelope = updater::SignedDownload(manifest.dump(), platform);
 #endif
 #endif

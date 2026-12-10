@@ -22,7 +22,8 @@
 namespace odesk::updater {
 namespace {
 constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
-constexpr const char* kDownloadOrigin = "https://download.odesk.online";
+// 下载源域名。域名就绪后填入 "https://download.odesk.online"。
+constexpr const char* kDownloadOrigin = "";
 
 std::string Hex(const unsigned char* data, std::size_t length) {
   constexpr char digits[] = "0123456789abcdef";
@@ -147,7 +148,7 @@ std::string DownloadUrl(const std::string& manifest, const std::string& platform
     if (download.at("version") == version && download.at("filename") == filename &&
         download.at("url") == url) return url;
   } catch (const std::exception&) {}
-  return "https://odesk.online";
+  return "";
 }
 
 std::string SignedDownload(const std::string& manifest, const std::string& platform) {
