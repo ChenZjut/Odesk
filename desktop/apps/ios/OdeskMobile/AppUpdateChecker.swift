@@ -12,6 +12,8 @@ final class AppUpdateChecker: ObservableObject {
     @Published private(set) var appStoreURL: URL?
     @Published private(set) var requiredOSVersion = ""
     var updateAvailable: Bool { !availableVersion.isEmpty && appStoreURL != nil }
+    /// 未上架 App Store 时不展示任何更新入口。
+    var isAvailable: Bool { !appStoreID.isEmpty }
     let currentVersion: String
 
     private let bundleIdentifier: String
@@ -57,13 +59,14 @@ final class AppUpdateChecker: ObservableObject {
 
     /// Reuse this run's result for six hours; failed requests can retry after 15 minutes.
     func checkIfNeeded() {
+        guard isAvailable else { return }
         if let nextAutomaticCheck, now() < nextAutomaticCheck { return }
         checkNow()
     }
 
     /// Manual checks bypass the automatic cooldown, but still require consent and foreground.
     func checkNow() {
-        guard enabled, status != .checking else { return }
+        guard isAvailable, enabled, status != .checking else { return }
         statusBeforeCheck = status
         status = .checking
         let token = UUID()

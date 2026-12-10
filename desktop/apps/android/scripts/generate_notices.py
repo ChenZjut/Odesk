@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 ANDROID = Path(__file__).resolve().parents[1]
 ROOT = ANDROID.parents[1]
+# 源码仓库尚未公开，留空以隐藏客户端源码入口；公开后填入仓库地址。
+SOURCE_REPOSITORY = ''
 COMPONENTS = {
     'asio', 'concurrentqueue', 'dav1d', 'glib', 'inih', 'nlohmann_json',
     'kcp', 'libdatachannel', 'libffi', 'libnice', 'libsrtp', 'libyuv',
@@ -22,7 +24,9 @@ def git(*args, cwd=ROOT):
 
 def write_pages(output, catalog, additional, revision, minirtc):
     """Small navigation catalog and separate, offline-selectable license documents."""
-    source = f'https://github.com/ZUFE-EMC/Odesk/tree/{revision}'
+    # 源码仓库尚未公开，留空以隐藏客户端源码入口；公开后填入仓库地址。
+    repository = SOURCE_REPOSITORY
+    source = f'{repository}/tree/{revision}' if (repository and revision) else ''
     mini_source = f'https://github.com/kunkundi/minirtc/tree/{minirtc}'
     components = []
     for entry in catalog['components']:
@@ -87,7 +91,7 @@ def write_pages(output, catalog, additional, revision, minirtc):
         'schemaVersion': 1, 'revision': revision, 'tag': tag,
         'isModified': dirty,
         'sourceURL': source,
-        'buildInstructionsURL': f'https://github.com/ZUFE-EMC/Odesk/blob/{quote(revision, safe="")}/apps/android/README.md',
+        'buildInstructionsURL': f'{repository}/blob/{quote(revision, safe="")}/apps/android/README.md' if repository else '',
         'buildDocuments': build_documents, 'miniRTCRevision': minirtc,
     }
     (output / 'SourceMetadata.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
@@ -107,7 +111,7 @@ def main():
         'You can rebuild/relink modified libraries and install an APK signed with your own key.\n',
         f'Application base revision: {revision}\nMiniRTC base revision: {minirtc}\n'
         'This development build may contain local changes in Odesk and the MiniRTC submodule.\n'
-        'Source: https://github.com/ZUFE-EMC/Odesk\n'
+        + ((f'Source: {SOURCE_REPOSITORY}/tree/{revision}\n' if SOURCE_REPOSITORY else 'Source: bundled source archive\n')) +
         'Build: apps/android/README.md; native source: deps/submodules/minirtc\n',
         (ROOT / 'LICENSE').read_text(),
     ]

@@ -12,7 +12,8 @@ import javax.net.ssl.HttpsURLConnection;
 /** One check per desktop session. State and completion callbacks run on main. */
 final class RemoteVersionCheck {
     static final String NOTICE = "被控端版本过低，请升级到最新版本。";
-    static final String RELEASE_URL = "https://version.odesk.online/version.json";
+    // 版本清单域名尚未就绪，留空即关闭远端版本检查；就绪后填入 https://version.odesk.online/version.json。
+    static final String RELEASE_URL = "";
     interface Cancellation { void cancel(); }
     interface Fetcher { Cancellation fetch(Consumer<byte[]> completion); }
 
@@ -40,6 +41,7 @@ final class RemoteVersionCheck {
     }
 
     private void check() {
+        if (RELEASE_URL.isEmpty()) return;
         if (!connected || !receivedHostInfo || attempted) return;
         attempted = true;
         // iOS treats missing/invalid peer versions as legacy, without a request.

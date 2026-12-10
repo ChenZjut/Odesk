@@ -7,6 +7,9 @@ import { picker, fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
 import { isAnnouncementURL } from './AnnouncementText';
 
+// 版本清单服务域名就绪后改为 true，界面会同步显示更新入口。
+export const VERSION_SERVICE_AVAILABLE: boolean = false;
+
 export class MobileLifecycle {
   static foreground: () => void = () => {};
   static background: () => void = () => {};
@@ -190,6 +193,8 @@ export class MobilePlatform {
     finally { if (generation === this.generation) this.setChoosing(false); }
   }
   async version(): Promise<string | undefined> {
+    // 版本清单域名尚未就绪，暂不发起版本检查。
+    if (!VERSION_SERVICE_AVAILABLE) return undefined;
     const request = http.createHttp(); this.requests.push(request);
     try {
       const response = await request.request('https://version.odesk.online/version.json', {

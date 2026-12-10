@@ -7,7 +7,7 @@ import { display, promptAction } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { pasteboard, systemDateTime } from '@kit.BasicServicesKit';
 import { MobileStore, RecentDevice } from './MobileStore';
-import { MobilePlatform, MobileLifecycle } from './MobilePlatform';
+import { MobilePlatform, MobileLifecycle, VERSION_SERVICE_AVAILABLE } from './MobilePlatform';
 import { AnnouncementInbox, AnnouncementItem, AnnouncementRequest, AnnouncementResponse } from './AnnouncementInbox';
 import { VideoSettings, VideoValues, NetworkStatistics, NetworkReport, RecentPresence, PresenceMessage, asciiKey } from './ControllerModels';
 
@@ -40,6 +40,9 @@ interface SignalType { type: string; }
 interface TrustInfo { pairing: string; fingerprint: string; }
 
 @Observed
+export const DEFAULT_SERVER_HOST: string = '121.40.139.130';
+export const DEFAULT_SERVER_PORT: string = '9099';
+
 export class MobileState {
   supportsNativeTouch: boolean = false;
   supportsRelativeMouse: boolean = false;
@@ -50,8 +53,8 @@ export class MobileState {
   privacyAvailable: boolean = false;
   modal: string = '';
   notice: string = '';
-  server: string = 'signal.odesk.online';
-  port: string = '9099';
+  server: string = DEFAULT_SERVER_HOST;
+  port: string = DEFAULT_SERVER_PORT;
   remote: string = '';
   password: string = '';
   remember: boolean = false;
@@ -165,8 +168,8 @@ export class MobileController {
     this.context = context; this.store = new MobileStore(context);
     this.resolutionStore = new RemoteResolutionStore((key: string) => this.store.text(key, '[]'),
       (key: string, value: string) => this.store.put(key, value));
-    this.state.consent = this.store.flag('consent'); this.state.server = this.store.text('server', 'signal.odesk.online');
-    this.state.port = this.store.text('port', '9099'); this.state.remote = this.store.text('lastRemote');
+    this.state.consent = this.store.flag('consent'); this.state.server = this.store.text('server', DEFAULT_SERVER_HOST);
+    this.state.port = this.store.text('port', DEFAULT_SERVER_PORT); this.state.remote = this.store.text('lastRemote');
     this.state.relative = this.store.flag('relative', true); this.state.videoPreference = this.store.number('videoPreference', 1);
     this.state.autoLandscape = this.store.flag('autoLandscape', false);
     this.state.previews = this.store.flag('previews');
@@ -492,6 +495,7 @@ export class MobileController {
     this.send({ op: 'surface', id: id }); if (controller) this.platform.surface(controller, this.state.width, this.state.height);
   }
   async checkLocal(manual: boolean = false): Promise<void> {
+    if (!VERSION_SERVICE_AVAILABLE) return;
     if (!this.state.consent || !this.foreground || this.checkingLocal) return;
     this.checkingLocal = true; const request = ++this.versionRequest; this.localVersionRequest = request;
     const epoch = this.uiEpoch; if (manual) this.state.updateStatus = tr("正在检查…");

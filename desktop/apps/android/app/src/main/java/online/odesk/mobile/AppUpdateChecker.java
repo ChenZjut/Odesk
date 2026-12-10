@@ -43,7 +43,7 @@ final class AppUpdateChecker {
     }
 
     void checkNow() {
-        if (!enabled || status == Status.CHECKING) return;
+        if (RemoteVersionCheck.RELEASE_URL.isEmpty() || !enabled || status == Status.CHECKING) return;
         status = Status.CHECKING;
         changed.run();
         long token = ++generation;

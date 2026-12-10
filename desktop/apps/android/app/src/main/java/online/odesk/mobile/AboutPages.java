@@ -13,6 +13,8 @@ import static online.odesk.mobile.MobileUi.*;
 
 /** Mirrors the iOS About / component / source / document navigation. */
 final class AboutPages {
+    // 下载页域名就绪后填入，例如 https://odesk.online/download。
+    private static final String UPDATE_DOWNLOAD_PAGE="";
     private final MainActivity activity;
     private final MobileUi ui;
     private final Runnable settings;
@@ -28,10 +30,14 @@ final class AboutPages {
     void show(){
         LinearLayout content=activity.formPage("about",L10n.tr("关于 Odesk"),settings);
         LinearLayout version=activity.section(content,"");value(version,L10n.tr("版本"),applicationVersion());
-        updateRow=ui.row();updateRow.setPadding(ui.dp(16),0,ui.dp(16),0);updateRow.addView(activity.updateDot(),ui.size(8,8));
-        updateLink=ui.action("",BLUE,()->open("https://odesk.online"));updateLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);updateLink.setPadding(ui.dp(8),ui.dp(12),0,ui.dp(12));updateRow.addView(updateLink,new LinearLayout.LayoutParams(0,-2,1));version.addView(updateRow);
-        updateStatus=ui.text("",13,false);updateStatus.setPadding(ui.dp(16),ui.dp(8),ui.dp(16),ui.dp(8));version.addView(updateStatus);
-        checkButton=ui.action(L10n.tr("检查更新"),BLUE,activity::checkAppUpdates);version.addView(checkButton);renderUpdates();ui.gap(content,28);
+        // 版本服务未部署时不展示任何更新入口，避免死链。
+        if(!RemoteVersionCheck.RELEASE_URL.isEmpty()){
+            updateRow=ui.row();updateRow.setPadding(ui.dp(16),0,ui.dp(16),0);updateRow.addView(activity.updateDot(),ui.size(8,8));
+            updateLink=ui.action("",BLUE,()->{if(!UPDATE_DOWNLOAD_PAGE.isEmpty())open(UPDATE_DOWNLOAD_PAGE);});updateLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);updateLink.setPadding(ui.dp(8),ui.dp(12),0,ui.dp(12));updateRow.addView(updateLink,new LinearLayout.LayoutParams(0,-2,1));version.addView(updateRow);
+            updateStatus=ui.text("",13,false);updateStatus.setPadding(ui.dp(16),ui.dp(8),ui.dp(16),ui.dp(8));version.addView(updateStatus);
+            checkButton=ui.action(L10n.tr("检查更新"),BLUE,activity::checkAppUpdates);version.addView(checkButton);
+        }
+        renderUpdates();ui.gap(content,28);
         if(catalog==null){unavailable(content);return;}
         LinearLayout links=activity.section(content,"");
         activity.link(links,L10n.tr("软件许可"),"",()->component(catalog.find("odesk"),this::show));ui.divider(links);
@@ -43,7 +49,7 @@ final class AboutPages {
         return activity.applicationVersion();
     }
     void renderUpdates(){
-        if(updateStatus==null)return;
+        if(updateStatus==null||updateRow==null||updateLink==null||checkButton==null)return;
         updateRow.setVisibility(updates.updateAvailable()?View.VISIBLE:View.GONE);
         updateLink.setText(L10n.format("新版本可用：v{0}",updates.availableVersion));
         String status=!activity.hasNetworkConsent()?L10n.tr("完成隐私授权后可检查更新"):switch(updates.status){
@@ -78,8 +84,8 @@ final class AboutPages {
     private void component(LicenseCatalog.Component item,Runnable back){
         LinearLayout content=activity.formPage("license:"+item.id,item.name,back);LinearLayout info=activity.section(content,"");
         String version=item.id.equals("odesk")?applicationVersion():item.version.length()==40?item.version.substring(0,12):item.version;
-        value(info,L10n.tr("版本"),version);ui.divider(info);value(info,L10n.tr("许可"),item.license);ui.divider(info);
-        external(info,L10n.tr("查看源码"),item.sourceURL);
+        value(info,L10n.tr("版本"),version);ui.divider(info);value(info,L10n.tr("许可"),item.license);
+        if(!item.sourceURL.isEmpty()){ui.divider(info);external(info,L10n.tr("查看源码"),item.sourceURL);}
         if(!item.buildDocuments.isEmpty()||!item.buildSourceURL.isEmpty()){
             ui.divider(info);
             if(!item.buildDocuments.isEmpty())activity.link(info,L10n.tr("构建配方与项目补丁"),"",()->buildSources(item,back));
@@ -94,15 +100,24 @@ final class AboutPages {
     private void source(){
         LinearLayout content=activity.formPage("source",L10n.tr("源码与构建说明"),this::show);
         LinearLayout info=activity.section(content,L10n.tr("本版本源码与构建说明"));
-        if(catalog.source==null){paragraph(info,L10n.tr("本版本源码信息暂不可用。"),SECONDARY);ui.divider(info);external(info,L10n.tr("项目主页"),"https://github.com/ZUFE-EMC/Odesk");return;}
+        if(catalog.source==null){
+            paragraph(info,L10n.tr("本版本源码信息暂不可用。"),SECONDARY);
+            String homepage=catalog.find("odesk")==null?"":catalog.find("odesk").sourceURL;
+            if(!homepage.isEmpty()){ui.divider(info);external(info,L10n.tr("项目主页"),homepage);}
+            return;
+        }
         String revision=catalog.source.optString("revision","");String tag=catalog.source.isNull("tag")?"":catalog.source.optString("tag","");
         value(info,L10n.tr("源码版本"),tag.isEmpty()?revision.substring(0,Math.min(12,revision.length())):tag);ui.divider(info);
         if(catalog.source.optBoolean("isModified")){paragraph(info,L10n.tr("开发版本包含尚未发布的修改，以下链接为基础版本源码。"),SECONDARY);ui.divider(info);}
-        external(info,L10n.tr("查看源码"),catalog.source.optString("sourceURL",catalog.find("odesk").sourceURL));ui.divider(info);
+        String sourceURL=catalog.source.optString("sourceURL","");
+        if(!sourceURL.isEmpty()){external(info,L10n.tr("查看源码"),sourceURL);ui.divider(info);}
         try{
             List<LicenseCatalog.Document> documents=LicenseCatalog.documents(catalog.source.optJSONArray("buildDocuments"));
             if(!documents.isEmpty())actionLink(info,L10n.tr("构建说明"),()->document(L10n.tr("构建说明"),documents.get(0),this::source));
-            else external(info,L10n.tr("构建说明"),catalog.source.optString("buildInstructionsURL","https://github.com/ZUFE-EMC/Odesk"));
+            else{
+                String buildURL=catalog.source.optString("buildInstructionsURL","");
+                if(!buildURL.isEmpty())external(info,L10n.tr("构建说明"),buildURL);
+            }
         }catch(org.json.JSONException error){paragraph(info,L10n.tr("本版本源码信息暂不可用。"),SECONDARY);}
     }
     private void buildSources(LicenseCatalog.Component item,Runnable back){

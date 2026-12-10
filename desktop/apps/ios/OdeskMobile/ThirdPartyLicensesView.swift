@@ -97,25 +97,27 @@ struct ThirdPartyLicensesView: View {
                         }
                     }
                 }
-                if !session.hasNetworkConsent {
-                    Text(NSLocalizedString("完成隐私授权后可检查更新", comment: "")).foregroundStyle(.secondary)
-                } else if appUpdates.status == .checking {
-                    Text(NSLocalizedString("正在检查更新…", comment: "")).foregroundStyle(.secondary)
-                } else if appUpdates.status == .upToDate {
-                    Text(NSLocalizedString("App Store 暂无可用更新", comment: "")).foregroundStyle(.secondary)
-                } else if appUpdates.status == .unavailable {
-                    Text(NSLocalizedString("暂时无法在当前地区的 App Store 查询到此应用", comment: "")).foregroundStyle(.secondary)
-                } else if appUpdates.status == .requiresNewerOS {
-                    Text(String(format: NSLocalizedString("新版本需要 iOS %1$@ 或更高版本", comment: ""), appUpdates.requiredOSVersion))
-                        .foregroundStyle(.secondary)
-                } else if appUpdates.status == .failed {
-                    Text(NSLocalizedString("检查失败，请稍后重试", comment: "")).foregroundStyle(.red)
+                if appUpdates.isAvailable {
+                    if !session.hasNetworkConsent {
+                        Text(NSLocalizedString("完成隐私授权后可检查更新", comment: "")).foregroundStyle(.secondary)
+                    } else if appUpdates.status == .checking {
+                        Text(NSLocalizedString("正在检查更新…", comment: "")).foregroundStyle(.secondary)
+                    } else if appUpdates.status == .upToDate {
+                        Text(NSLocalizedString("App Store 暂无可用更新", comment: "")).foregroundStyle(.secondary)
+                    } else if appUpdates.status == .unavailable {
+                        Text(NSLocalizedString("暂时无法在当前地区的 App Store 查询到此应用", comment: "")).foregroundStyle(.secondary)
+                    } else if appUpdates.status == .requiresNewerOS {
+                        Text(String(format: NSLocalizedString("新版本需要 iOS %1$@ 或更高版本", comment: ""), appUpdates.requiredOSVersion))
+                            .foregroundStyle(.secondary)
+                    } else if appUpdates.status == .failed {
+                        Text(NSLocalizedString("检查失败，请稍后重试", comment: "")).foregroundStyle(.red)
+                    }
+                    Button(NSLocalizedString("检查更新", comment: "")) {
+                        if session.hasNetworkConsent { appUpdates.checkNow() }
+                        else { session.showPrivacyNotice() }
+                    }
+                    .disabled(appUpdates.status == .checking)
                 }
-                Button(NSLocalizedString("检查更新", comment: "")) {
-                    if session.hasNetworkConsent { appUpdates.checkNow() }
-                    else { session.showPrivacyNotice() }
-                }
-                .disabled(appUpdates.status == .checking)
             }
             switch LicenseCatalog.bundled {
             case .success(let catalog):
@@ -126,9 +128,6 @@ struct ThirdPartyLicensesView: View {
                         }
                         NavigationLink(NSLocalizedString("开源组件", comment: "")) {
                             OpenSourceComponentsView(catalog: catalog)
-                        }
-                        NavigationLink(NSLocalizedString("源码与构建说明", comment: "")) {
-                            SourceCodeView(application: application)
                         }
                     } footer: {
                         Text(NSLocalizedString("许可与版权声明可离线查阅。", comment: ""))
@@ -207,36 +206,6 @@ private struct OpenSourceComponentsView: View {
     }
 }
 
-private struct SourceCodeView: View {
-    let application: LicensedComponent
-
-    var body: some View {
-        List {
-            Section(NSLocalizedString("本版本源码与构建说明", comment: "")) {
-                if let source = SourceMetadata.bundled {
-                    LabeledContent(NSLocalizedString("源码版本", comment: ""), value: source.tag ?? String(source.revision.prefix(12)))
-                        .textSelection(.enabled)
-                    if source.isModified {
-                        Text(NSLocalizedString("开发版本包含尚未发布的修改，以下链接为基础版本源码。", comment: ""))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    Link(NSLocalizedString("查看源码", comment: ""), destination: source.sourceURL)
-                    Link(NSLocalizedString("构建说明", comment: ""), destination: source.buildInstructionsURL)
-                } else {
-                    Text(NSLocalizedString("本版本源码信息暂不可用。", comment: ""))
-                        .foregroundStyle(.secondary)
-                    Link(NSLocalizedString("项目主页", comment: ""), destination: application.sourceURL)
-                }
-            }
-        }
-        .readableContentWidth()
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle(NSLocalizedString("源码与构建说明", comment: ""))
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
 private struct ComponentLicenseView: View {
     let component: LicensedComponent
 
@@ -246,8 +215,11 @@ private struct ComponentLicenseView: View {
                 LabeledContent(NSLocalizedString("版本", comment: ""), value: component.displayVersion)
                     .textSelection(.enabled)
                 LabeledContent(NSLocalizedString("许可", comment: ""), value: component.license)
-                Link(NSLocalizedString("查看源码", comment: ""), destination: component.resolvedSourceURL)
-                if let buildSourceURL = component.resolvedBuildSourceURL {
+                // 自有仓库尚未公开，暂不展示源码链接；第三方组件仍保留。
+                if component.id != "odesk" {
+                    Link(NSLocalizedString("查看源码", comment: ""), destination: component.resolvedSourceURL)
+                }
+                if let buildSourceURL = component.resolvedBuildSourceURL, component.id != "odesk" {
                     Link(NSLocalizedString("构建配方与项目补丁", comment: ""), destination: buildSourceURL)
                 }
             }

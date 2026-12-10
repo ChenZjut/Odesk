@@ -32,7 +32,9 @@ def main(output=OUTPUT):
         'documents': [{'title': 'LLVM NOTICE', 'text': (native / 'llvm/NOTICE').read_text()}]})
     revision = git('rev-parse', 'HEAD')
     mini = git('rev-parse', 'HEAD', cwd=ROOT / 'deps/submodules/minirtc')
-    source = f'https://github.com/ZUFE-EMC/Odesk/tree/{revision}'
+    # 源码仓库尚未公开，留空以隐藏客户端源码入口；公开后填入仓库地址。
+    repository = ''
+    source = f'{repository}/tree/{revision}' if (repository and revision) else ''
     notice = ('Odesk HarmonyOS is GPL-3.0-only; MiniRTC is LGPL-3.0-only. Other components retain their licenses.\n'
               'You may modify, rebuild and relink these libraries, then install a HAP signed with your own HarmonyOS key.\n'
               'Open-source licenses govern use, modification and redistribution; their warranty limitations apply.\n')

@@ -54,8 +54,9 @@ def write_about_resources(output, version):
 
     revision = git(ROOT, 'rev-parse', 'HEAD')
     mini = git(ROOT / 'deps/submodules/minirtc', 'rev-parse', 'HEAD')
-    repository = 'https://github.com/ZUFE-EMC/Odesk'
-    source = repository + (f'/tree/{revision}' if revision else '')
+    # 源码仓库尚未公开，留空以隐藏「查看源码 / 构建说明」入口；公开后填入仓库地址。
+    repository = ''
+    source = (repository + f'/tree/{revision}') if (repository and revision) else ''
     gpl = {'title': 'GNU GPL v3', 'text': (ROOT / 'LICENSE').read_text()}
     components = [
         {'id': 'odesk', 'name': 'Odesk', 'version': version,
@@ -84,7 +85,7 @@ def write_about_resources(output, version):
     components.sort(key=lambda item: (item['id'] != 'odesk', item['name'].lower()))
     data = json.dumps({'components': components, 'revision': revision[:12],
                        'sourceURL': source,
-                       'buildURL': f'{repository}/blob/{revision or "main"}/apps/harmony/README.md'},
+                       'buildURL': f'{repository}/blob/{revision or "main"}/apps/harmony/README.md' if repository else ''},
                       ensure_ascii=False, sort_keys=True).encode()
     body = '\n'.join(','.join(str(byte) for byte in data[i:i + 32]) + ','
                      for i in range(0, len(data), 32))

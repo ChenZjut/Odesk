@@ -1,8 +1,8 @@
 # Odesk Mobile (native iOS)
 
-[App Store](https://apps.apple.com/app/id6828859211) · [User guide](../../docs/USER_GUIDE_EN.md#ios) · [Build and signing](#build) · [Licenses](#third-party-licenses)
+[User guide](../../docs/USER_GUIDE_EN.md#ios) · [Build and signing](#build) · [Licenses](#third-party-licenses)
 
-The native iPhone and iPad app controls remote computers. Install from the App Store or build and sign a copy with the steps below.
+The native iPhone and iPad app controls remote computers. It is not yet published on the App Store; build and sign a copy with the steps below.
 
 On the home screen, enter the computer’s nine-digit device ID and connection password. For a reachable LAN host, paste the address shown in its direct IP mode and use its separate direct IP password. Allow Local Network access when prompted. During a session, choose **Native touch** in the floating menu to send finger gestures to a host that supports touch input. See [direct IP connections](../../docs/USER_GUIDE_EN.md#lan-direct) and [mobile input modes](../../docs/USER_GUIDE_EN.md#mobile-input).
 
@@ -81,7 +81,7 @@ Clone the repository with its submodules. Run these commands from the parent
 directory where you want to place the checkout:
 
 ```sh
-git clone --recurse-submodules https://github.com/ZUFE-EMC/Odesk.git
+git clone --recurse-submodules <your-repository-url>
 cd odesk
 ```
 
@@ -89,7 +89,7 @@ For an existing checkout, run `git submodule update --init --recursive` from
 the repository root. All remaining commands below use that root directory.
 For a released app, select the tag shown in **Settings → About and open-source
 licenses** when cloning: `git clone --branch <source-tag> --recurse-submodules
-https://github.com/ZUFE-EMC/Odesk.git`. Combined releases share the desktop
+<your-repository-url>`. Combined releases share the desktop
 tag's numeric version. Use the source tag or commit recorded in the app to
 identify its exact source.
 
@@ -381,7 +381,8 @@ request. Backgrounding or withdrawing consent cancels requests and ignores
 stale replies; failures retain an already discovered update.
 
 `OdeskAppStoreID` in `OdeskMobile/Info.plist` identifies the App Store
-listing (`6828859211`). Forks must set their own App ID and bundle identifier;
+listing. It is empty until Odesk is published, which disables the update
+section. Forks must set their own App ID and bundle identifier;
 responses are accepted only when both identities match. Lookup uses the current
 StoreKit storefront, converting its three-letter country code to two letters.
 When StoreKit has no storefront, the device's region is used; an unknown region

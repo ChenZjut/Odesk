@@ -1,6 +1,7 @@
 import { tr, currentLanguage } from '../mobile/Localization';
 import { common } from '@kit.AbilityKit';
-import { MobileController, MobileState, RemoteDisplay } from '../mobile/MobileController';
+import { MobileController, MobileState, RemoteDisplay, DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT } from '../mobile/MobileController';
+import { VERSION_SERVICE_AVAILABLE } from '../mobile/MobilePlatform';
 import { MobileRemoteView } from '../mobile/MobileRemoteView';
 import { MobileTheme, MobileSegment, MobileIcon, MobileIconButton, MobilePrimaryButton } from '../mobile/MobileWidgets';
 import { RecentDevice } from '../mobile/MobileStore';
@@ -60,7 +61,7 @@ struct Mobile {
   private navigate(page: string): void {
     if (page === 'settings') {
       this.editingServer = this.state.server; this.editingPort = this.state.port;
-      this.customServer = this.state.server !== 'signal.odesk.online' || this.state.port !== '9099';
+      this.customServer = this.state.server !== DEFAULT_SERVER_HOST || this.state.port !== DEFAULT_SERVER_PORT;
       this.previewToggle = this.state.previews;
     }
     this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseInOut }, () => this.controller?.navigate(page));
@@ -378,7 +379,7 @@ struct Mobile {
             Text(tr("使用自定义服务器")).fontSize(16).fontColor(MobileTheme.ink).layoutWeight(1)
             Toggle({ type: ToggleType.Switch, isOn: this.customServer }).selectedColor(MobileTheme.green).onChange((value: boolean) => {
               this.customServer = value;
-              if (!value) { this.editingServer = 'signal.odesk.online'; this.editingPort = '9099'; this.controller?.saveSettings(this.editingServer, this.editingPort); }
+              if (!value) { this.editingServer = DEFAULT_SERVER_HOST; this.editingPort = DEFAULT_SERVER_PORT; this.controller?.saveSettings(this.editingServer, this.editingPort); }
             }).accessibilityText(tr("使用自定义服务器"))
           }.padding({ left: 16, right: 16, top: 8, bottom: 8 }).width('100%')
           if (this.customServer) {
@@ -440,10 +441,12 @@ struct Mobile {
     Column() {
       Column() {
         this.ValueRow(tr("版本"), this.state.version)
-        if (this.state.update) { this.Rule(); this.SettingRow(tr("新版本可用"), `v${this.state.update}`, () => this.controller?.platform.openLink('https://odesk.online')) }
+        if (VERSION_SERVICE_AVAILABLE && this.state.update) { this.Rule(); this.SettingRow(tr("新版本可用"), `v${this.state.update}`, () => this.controller?.checkLocal(true)) }
         if (this.state.updateStatus) { this.Footer(this.state.updateStatus) }
-        this.Rule()
-        this.Action(tr("检查更新"), () => this.controller?.checkLocal(true))
+        if (VERSION_SERVICE_AVAILABLE) {
+          this.Rule()
+          this.Action(tr("检查更新"), () => this.controller?.checkLocal(true))
+        }
       }.width('100%').backgroundColor(Color.White).borderRadius(12).clip(true).border({ width: 0.5, color: MobileTheme.line })
       Column() {
         this.SettingRow(tr("软件许可"), 'GPL-3.0-only', () => this.controller?.document('LICENSE', tr("软件许可")))
@@ -548,8 +551,10 @@ struct Mobile {
           this.ValueRow(tr("版本"), this.component?.version ?? '')
           this.Rule()
           this.ValueRow(tr("许可"), this.component?.license ?? '')
-          this.Rule()
-          this.SettingRow(tr("查看源码"), '', () => this.controller?.platform.openLink(this.component?.sourceURL ?? ''))
+          if (this.component?.id !== 'odesk' && (this.component?.sourceURL ?? '') !== '') {
+            this.Rule()
+            this.SettingRow(tr("查看源码"), '', () => this.controller?.platform.openLink(this.component?.sourceURL ?? ''))
+          }
         }.width('100%').backgroundColor(Color.White).borderRadius(12).clip(true).border({ width: 0.5, color: MobileTheme.line })
         this.SectionTitle(tr("许可与版权声明"))
         Column() {
@@ -567,8 +572,10 @@ struct Mobile {
           this.Rule()
           this.ValueRow('MiniRTC', (this.source?.miniRTCRevision ?? '').substring(0, 12))
           if (this.source?.isModified) { this.Rule(); this.Footer(tr("开发版本包含尚未发布的修改，以下链接为基础版本源码。")) }
-          this.Rule()
-          this.SettingRow(tr("查看源码"), '', () => this.controller?.platform.openLink(this.source?.sourceURL ?? ''))
+          if ((this.source?.sourceURL ?? '') !== '') {
+            this.Rule()
+            this.SettingRow(tr("查看源码"), '', () => this.controller?.platform.openLink(this.source?.sourceURL ?? ''))
+          }
         }.width('100%').backgroundColor(Color.White).borderRadius(12).clip(true).border({ width: 0.5, color: MobileTheme.line })
         this.SectionTitle(tr("构建文档"))
         Column() {

@@ -277,7 +277,7 @@ struct SignalServerConfiguration: Equatable {
     var historyEndpoint: String { OdeskRTCBridge.historyEndpoint(host, port: signalPort) }
     var history: ConnectionHistory { ConnectionHistory(endpoint: historyEndpoint) }
 
-    static let official = Self(host: "signal.odesk.online", signalPort: 9099)
+    static let official = Self(host: "121.40.139.130", signalPort: 9099)
     private static let customServerKey = "odesk.mobile.custom-signal-server"
 
     static func loadCustom() -> Self? {
@@ -298,6 +298,9 @@ struct SignalServerConfiguration: Equatable {
 }
 
 final class RemoteSessionModel: NSObject, ObservableObject, OdeskRTCBridgeDelegate {
+    // 版本清单服务地址。域名就绪后填入 "https://version.odesk.online"。
+    private static let remoteVersionServiceUrl = ""
+    private static var remoteVersionServiceAvailable: Bool { !remoteVersionServiceUrl.isEmpty }
     private let privacyPreferences = PrivacyPreferences()
     @Published private(set) var hasNetworkConsent = PrivacyPreferences().hasNetworkConsent
     @Published private var privacyNotice = PrivacyNoticeState(
@@ -837,6 +840,8 @@ final class RemoteSessionModel: NSObject, ObservableObject, OdeskRTCBridgeDelega
     }
 
     private func checkRemoteVersionIfNeeded() {
+        // 版本清单域名尚未就绪，暂不做远端版本比对。
+        guard Self.remoteVersionServiceAvailable else { return }
         guard hasNetworkConsent, isConnected, remoteHostInfoReceived,
               !remoteVersionCheckAttempted else { return }
         remoteVersionCheckAttempted = true
@@ -847,7 +852,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, OdeskRTCBridgeDelega
         let generation = remoteVersionCheckGeneration
         let appVersion = remoteAppVersion
         // Only public release metadata is fetched; no peer ID or version is sent.
-        let url = URL(string: "https://version.odesk.online/version.json")!
+        let url = URL(string: Self.remoteVersionServiceUrl)!
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
                                  timeoutInterval: 15)
         remoteVersionCheckTask = URLSession.shared.dataTask(with: request) {
