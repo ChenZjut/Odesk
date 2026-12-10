@@ -1,0 +1,14 @@
+{
+  "servers": [
+    "http://<wol-center-host>:8090"
+  ],
+  "server": "",
+  "token": "<WOL_CENTER_RELAY_TOKEN>",
+  "relay_id": "luckfox-office",
+  "iface": "eth0",
+  "poll_interval": 5,
+  "wol_ports": [9, 7],
+  "probe_interval": 30,
+  "probe_timeout": 1,
+  "probe_workers": 6
+}

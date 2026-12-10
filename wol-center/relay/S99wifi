@@ -1,0 +1,46 @@
+#!/bin/sh
+#
+# 开机连接 WiFi（双网卡方案）：
+#   eth0 接办公室交换机，只负责局域网 WOL 和在线探测；
+#   wlan0 连 WiFi 出网，中继通过它访问公网 wol-center。
+
+IFACE=wlan0
+CONF=/etc/wpa_supplicant.conf
+PIDFILE=/var/run/wpa_supplicant.wlan0.pid
+
+start() {
+	[ -f "$CONF" ] || exit 0
+	pkill wpa_supplicant 2>/dev/null
+	sleep 1
+	wpa_supplicant -B -i "$IFACE" -c "$CONF" -P "$PIDFILE"
+	# 等 DHCP 下发地址，最多 30 秒
+	i=0
+	while [ $i -lt 30 ]; do
+		if ip -4 addr show dev "$IFACE" | grep -q "inet "; then
+			break
+		fi
+		i=$((i + 1))
+		sleep 1
+	done
+	if ! ip -4 addr show dev "$IFACE" | grep -q "inet "; then
+		udhcpc -i "$IFACE" -b -R
+	fi
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		pkill wpa_supplicant 2>/dev/null
+		;;
+	restart)
+		"$0" stop
+		"$0" start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}"
+		exit 1
+		;;
+esac
+exit 0

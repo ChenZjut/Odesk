@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Odesk 远程唤醒</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">O</span>
+        <div>
+          <h1>远程唤醒</h1>
+          <p>通过局域网中继唤醒已关机的电脑</p>
+        </div>
+      </div>
+      <span id="relay-chip" class="chip" data-state="unknown">中继状态读取中…</span>
+    </header>
+
+    <main class="layout">
+      <section class="panel" aria-label="设备列表">
+        <div class="panel-head">
+          <h2>设备</h2>
+          <span id="count" class="muted"></span>
+        </div>
+        <div id="target-list" class="target-list"></div>
+        <p id="empty" class="empty" hidden>
+          还没有设备。在右侧添加一台需要远程唤醒的电脑。
+        </p>
+      </section>
+
+      <aside class="panel" aria-label="添加设备">
+        <div class="panel-head">
+          <h2>添加设备</h2>
+        </div>
+        <form id="add-form" autocomplete="off">
+          <label class="field">
+            <span>名称</span>
+            <input name="name" maxlength="40" placeholder="办公室主机" />
+          </label>
+          <label class="field">
+            <span>IP 地址</span>
+            <input name="ip" required placeholder="192.168.1.20" inputmode="decimal" />
+          </label>
+          <label class="field">
+            <span>MAC 地址（可选）</span>
+            <input name="mac" placeholder="AA:BB:CC:DD:EE:FF" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>中继 ID（可选）</span>
+            <input name="relay_id" placeholder="留空表示任意中继" spellcheck="false" />
+          </label>
+          <button type="submit" class="primary">添加</button>
+          <p id="form-msg" class="form-msg" role="status" aria-live="polite"></p>
+        </form>
+
+        <ul class="hints">
+          <li>中继会定时探测在线状态，收到唤醒指令后在所在局域网广播唤醒包。</li>
+          <li>MAC 留空时，会在电脑上线期间由中继自动学习。</li>
+          <li>唤醒只在同一局域网内生效；跨网段请把中继部署到目标所在网段。</li>
+        </ul>
+      </aside>
+    </main>
+
+    <div id="banner" class="banner" role="alert" hidden></div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

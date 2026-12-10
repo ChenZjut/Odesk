@@ -1,0 +1,78 @@
+#!/bin/sh
+#
+# 网络健康看门狗：
+#   云端连续不可达 3 次 -> 重启 WiFi；连续 6 次 -> 强制重启整机。
+#   302 表示校园网认证失效，重启无用，只记录日志。
+
+CHECK=/root/wol-relay/healthcheck.py
+LOG=/userdata/wol_health.log
+PIDFILE=/var/run/wolhealth.pid
+
+log() {
+	echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
+}
+
+run() {
+	log "watchdog start"
+	FAIL=0
+	while true; do
+		python3 "$CHECK"
+		rc=$?
+		if [ "$rc" -eq 0 ]; then
+			if [ "$FAIL" -gt 0 ]; then
+				log "network recovered"
+			fi
+			FAIL=0
+		elif [ "$rc" -eq 2 ]; then
+			FAIL=0
+			log "portal auth required, skip restart"
+		else
+			FAIL=$((FAIL + 1))
+			log "network check failed ($FAIL)"
+			if [ "$FAIL" -ge 6 ]; then
+				log "force reboot after $FAIL failures"
+				sync
+				reboot -f
+				sleep 60
+			elif [ "$FAIL" -ge 3 ]; then
+				log "restart wifi"
+				/etc/init.d/S99wifi restart >> "$LOG" 2>&1
+			fi
+		fi
+		sleep 60
+	done
+}
+
+start() {
+	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+		return 0
+	fi
+	start-stop-daemon -S -b -m -p "$PIDFILE" -x /bin/sh -- "$0" run
+}
+
+stop() {
+	start-stop-daemon -K -p "$PIDFILE" -x /bin/sh -R TERM/5/KILL/3 2>/dev/null
+	rm -f "$PIDFILE"
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart)
+		stop
+		sleep 1
+		start
+		;;
+	run)
+		run
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}"
+		exit 1
+		;;
+esac
+exit 0

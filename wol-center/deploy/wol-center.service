@@ -1,0 +1,22 @@
+[Unit]
+Description=Odesk WOL Center
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wolcenter
+Group=wolcenter
+WorkingDirectory=/opt/wol-center
+EnvironmentFile=/etc/wol-center.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/wol-center/server.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/wol-center
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

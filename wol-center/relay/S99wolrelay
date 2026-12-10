@@ -1,0 +1,55 @@
+#!/bin/sh
+# 启停 WOL 中继（带 10 秒重生的看门狗）。
+# 注意：
+#   1) 只能杀 wol_relay.py 相关进程，不能用 killall python3，避免连带其它服务；
+#   2) 用 setsid 脱离当前会话，否则 SSH 断开时后台进程会被 SIGHUP 带走。
+
+PROG=/root/wol-relay/wol_relay.py
+CONF=/root/wol-relay/wol_relay.conf
+OUT=/userdata/wol_relay.out
+PIDFILE=/var/run/wolrelay.pid
+
+relay_pids() {
+	ps -ef | grep '[w]ol_relay.py' | awk '{print $2}'
+}
+
+start() {
+	[ -f "$PROG" ] || exit 0
+	[ -f "$CONF" ] || {
+		echo "missing $CONF, edit it before starting"
+		exit 1
+	}
+	if [ -n "$(relay_pids)" ]; then
+		echo "WOL relay already running"
+		return
+	fi
+	echo "Starting WOL relay..."
+	setsid sh -c 'while true; do python3 /root/wol-relay/wol_relay.py >>/userdata/wol_relay.out 2>&1; sleep 10; done' \
+		</dev/null >/dev/null 2>&1 &
+	echo $! > "$PIDFILE"
+}
+
+stop() {
+	printf "Stopping WOL relay: "
+	if [ -f "$PIDFILE" ]; then
+		kill -9 "$(cat $PIDFILE)" 2>/dev/null
+		rm -f "$PIDFILE"
+	fi
+	for pid in $(relay_pids); do
+		ppid=$(awk '{print $4}' /proc/$pid/stat 2>/dev/null)
+		if [ -n "$ppid" ] && [ "$ppid" != "1" ]; then
+			kill -9 "$ppid" 2>/dev/null
+		fi
+		kill -9 "$pid" 2>/dev/null
+	done
+	echo "OK"
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart|reload) stop; sleep 1; start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac
+
+exit 0
