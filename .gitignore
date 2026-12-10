@@ -1,7 +1,10 @@
 # Build outputs
 build/
 desktop/build/
+desktop/build-portable/
 server/build/
+dist/
+.trae-html-share-packages/
 web/node_modules/
 web/dist/
 *.tsbuildinfo
@@ -19,6 +22,7 @@ business/*.exe
 .vs/
 *.user
 *.log
+__pycache__/
 
 # OS
 Thumbs.db
