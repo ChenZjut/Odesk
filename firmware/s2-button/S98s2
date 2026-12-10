@@ -1,0 +1,12 @@
+#!/bin/sh
+# 开机启动 S2（U盘+键盘）并监听按键。停用 WOL 中继后本板专用于 USB PoC。
+case "$1" in
+start)
+    /root/s2/setup_gadget.sh >> /root/s2/gadget.log 2>&1
+    nohup python3 /root/s2/button_listen.py >> /root/s2/button.log 2>&1 &
+    ;;
+stop)
+    pkill -f '/root/s2/button_listen.py' 2>/dev/null
+    ;;
+esac
+exit 0

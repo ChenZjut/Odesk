@@ -1,0 +1,24 @@
+#!/bin/sh
+
+load_luckfoxconfig() {
+	if [ -f /usr/bin/luckfox-config ]; then
+		luckfox-config load
+	fi
+	if [ "$(cat /proc/device-tree/model)" == "Luckfox Pico Ultra" ] ||
+		[ "$(cat /proc/device-tree/model)" == "Luckfox Pico Ultra W" ]; then
+		# 该服务同时监听 BOOT 键(event0)，按键后会切换 RGB 分辨率并重启板子，
+		# 与按键触发打字的用途冲突，这里禁用。
+		if false && [ -f /usr/bin/luckfox_switch_rgb_resolution ]; then
+			luckfox_switch_rgb_resolution &
+		fi
+	fi
+}
+
+case $1 in
+start)
+	load_luckfoxconfig
+	;;
+*)
+	exit 1
+	;;
+esac
