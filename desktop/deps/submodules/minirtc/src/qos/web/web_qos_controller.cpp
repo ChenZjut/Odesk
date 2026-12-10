@@ -7,9 +7,18 @@
 
 namespace minirtc {
 namespace {
-constexpr int kMinNetworkBps = 64000;
 constexpr int kFallbackBps = 500000;
 constexpr int kRecoveryProbeBps = 1000000;
+// 海外/移动网络中继的稳定窗口：既不让初始码率冲高触发丢包，
+// 也不允许丢包后塌到 1 fps；1080p 在该区间内可保持 30 fps。
+constexpr int kStableMinNetworkBps = 1500000;
+constexpr int kStableMaxNetworkBps = 2000000;
+constexpr int kStableMaxVideoBps = 2000000;
+// 直连（局域网/P2P）没有公网中继瓶颈，直接给足码率，
+// 由浏览器 REMB 和丢包反馈再往下调。
+constexpr int kDirectInitialNetworkBps = 10000000;
+constexpr int kDirectInitialVideoBps = 8000000;
+constexpr int kDirectMinNetworkBps = 500000;
 using webrtc::DataRate;
 using webrtc::TimeDelta;
 using webrtc::Timestamp;
@@ -18,8 +27,8 @@ using webrtc::Timestamp;
 WebQosController::WebQosController(int64_t now_ms)
     : started_ms_(now_ms), last_feedback_ms_(now_ms), last_update_ms_(now_ms) {
   estimator_.SetBitrates(DataRate::BitsPerSec(budget_.network_bps),
-                         DataRate::BitsPerSec(kMinNetworkBps),
-                         DataRate::BitsPerSec(kDefaultMaxNetworkBitrateBps),
+                         DataRate::BitsPerSec(kStableMinNetworkBps),
+                         DataRate::BitsPerSec(kStableMaxNetworkBps),
                          Timestamp::Millis(now_ms));
 }
 
@@ -29,6 +38,36 @@ void WebQosController::Start(int64_t now_ms) {
   send_window_ms_ = now_ms;
   sent_bytes_ = 0;
   application_limited_ = false;
+}
+
+void WebQosController::SetRelay(bool relay, int64_t now_ms) {
+  if (relay_ == relay) return;
+  relay_ = relay;
+  // 链路切换后，旧链路上的解码/排队压力不再具有参考价值；
+  // 否则 decode_scale<0.75 会把帧率锁在 30fps，直连也起不来。
+  budget_.decode_scale = 1.0;
+  last_pressure_ms_ = -1;
+  queue_pressure_since_ms_ = -1;
+  jitter_pressure_since_ms_ = -1;
+  slow_decode_since_ms_ = -1;
+  if (relay_) {
+    budget_.network_bps = std::clamp(budget_.network_bps, kStableMinNetworkBps,
+                                     kStableMaxNetworkBps);
+    budget_.video_bps = std::min(budget_.video_bps, kStableMaxVideoBps);
+  } else {
+    budget_.network_bps =
+        std::max(budget_.network_bps, kDirectInitialNetworkBps);
+    budget_.video_bps = std::max(budget_.video_bps, kDirectInitialVideoBps);
+  }
+  estimator_.SetBitrates(
+      DataRate::BitsPerSec(budget_.network_bps),
+      DataRate::BitsPerSec(relay_ ? kStableMinNetworkBps
+                                  : kDirectMinNetworkBps),
+      DataRate::BitsPerSec(relay_ ? kStableMaxNetworkBps
+                                  : kDefaultMaxNetworkBitrateBps),
+      Timestamp::Millis(now_ms));
+  last_update_ms_ = now_ms;
+  last_backoff_ms_ = -1;
 }
 
 void WebQosController::OnPacketSent(size_t bytes) {
@@ -81,9 +120,11 @@ void WebQosController::ApplyReceiverLimit(int64_t now_ms) {
   estimator_.UpdateReceiverEstimate(
       Timestamp::Millis(now_ms),
       DataRate::BitsPerSec(
-          std::clamp(std::max({budget_.receiver_bps, probe_floor_bps_,
+           std::clamp(std::max({budget_.receiver_bps, probe_floor_bps_,
                               acknowledged_bps_}),
-                     kMinNetworkBps, kDefaultMaxNetworkBitrateBps)));
+                     relay_ ? kStableMinNetworkBps : kDirectMinNetworkBps,
+                     relay_ ? kStableMaxNetworkBps
+                            : kDefaultMaxNetworkBitrateBps)));
 }
 
 void WebQosController::OnReceiverReport(int64_t lost, int64_t expected,
@@ -134,7 +175,8 @@ void WebQosController::BackOff(double factor, int64_t now_ms) {
   last_backoff_ms_ = now_ms;
   estimator_.SetSendBitrate(
       DataRate::BitsPerSec(std::max(
-          kMinNetworkBps, static_cast<int>(budget_.network_bps * factor))),
+          relay_ ? kStableMinNetworkBps : kDirectMinNetworkBps,
+          static_cast<int>(budget_.network_bps * factor))),
       Timestamp::Millis(now_ms));
   budget_.network_bps =
       std::min(budget_.network_bps, estimator_.target_rate().bps<int>());
@@ -188,8 +230,14 @@ bool WebQosController::OnTelemetry(int64_t lost, int64_t expected, int rtt_ms,
   const bool sustained_buffer_growth = jitter_pressure_since_ms_ >= 0 &&
       now_ms - jitter_pressure_since_ms_ >= 1500;
   const bool slow_decode = fps >= 5 && decode_ms * fps > 750;
+  if (!slow_decode)
+    slow_decode_since_ms_ = -1;
+  else if (slow_decode_since_ms_ < 0)
+    slow_decode_since_ms_ = now_ms;
+  const bool sustained_slow_decode = slow_decode_since_ms_ >= 0 &&
+      now_ms - slow_decode_since_ms_ >= 1500;
   if (fps > 0) last_decode_progress_ms_ = now_ms;
-  const bool healthy = !frozen && !slow_decode && !sustained_buffer_growth &&
+  const bool healthy = !frozen && !sustained_slow_decode && !sustained_buffer_growth &&
                        last_decode_progress_ms_ >= 0 &&
                        now_ms - last_decode_progress_ms_ < 1500 &&
                        lost <= expected * 0.02 && budget_.loss_ratio <= 0.02 &&
@@ -210,11 +258,11 @@ bool WebQosController::OnTelemetry(int64_t lost, int64_t expected, int rtt_ms,
   // assembly, not just network queuing. REMB/RR already report network pressure.
   // Cutting the rate again on each rising sample creates a ratchet on normal
   // relay jitter and prevents a healthy, application-limited desktop recovering.
-  if (slow_decode &&
+  if (sustained_slow_decode &&
       (last_pressure_ms_ < 0 || now_ms - last_pressure_ms_ >= 1000)) {
     budget_.decode_scale = std::max(0.25, budget_.decode_scale * 0.75);
     last_pressure_ms_ = now_ms;
-  } else if (!slow_decode && !frozen && !sustained_buffer_growth &&
+  } else if (!sustained_slow_decode && !frozen && !sustained_buffer_growth &&
              (last_pressure_ms_ < 0 || now_ms - last_pressure_ms_ > 5000) &&
              (last_telemetry_ms_ < 0 || now_ms - last_telemetry_ms_ >= 500)) {
     budget_.decode_scale = std::min(1.0, budget_.decode_scale + 0.025);
@@ -292,7 +340,9 @@ WebQosController::Budget WebQosController::Update(int64_t now_ms,
       static_cast<int>((budget_.network_bps * 0.15 + 10000) * seconds);
   budget_.network_bps =
       std::clamp(std::min(desired, budget_.network_bps + increase),
-                 kMinNetworkBps, kDefaultMaxNetworkBitrateBps);
+                 relay_ ? kStableMinNetworkBps : kDirectMinNetworkBps,
+                 relay_ ? kStableMaxNetworkBps
+                        : kDefaultMaxNetworkBitrateBps);
   if (recovery_probe)
     budget_.network_bps = std::max(budget_.network_bps, kRecoveryProbeBps);
   // Ten-millisecond Opus packets include substantial per-packet overhead.
@@ -302,12 +352,13 @@ WebQosController::Budget WebQosController::Update(int64_t now_ms,
   // fall below the old 1 Mbit/s encoder default on constrained connections.
   budget_.video_bps = std::max(
       16000, static_cast<int>(budget_.network_bps * 0.85) - budget_.audio_bps);
+  // 帧率上限只由带宽决定；解码压力通过 decode_scale 降低分辨率/画质来消化。
+  // 之前这里在 decode_scale<0.75 时无条件把帧率压到 30，会让“帧率优先”模式
+  // 也周期性地掉到 30fps；画质优先模式下下游已经用 fps*decode_scale 自适应。
   budget_.max_fps = budget_.video_bps < 250000   ? 10
                     : budget_.video_bps < 700000 ? 20
                     : budget_.video_bps < 1800000 ? 30
                                                 : kMaxFrameRate;
-  if (budget_.decode_scale < 0.75)
-    budget_.max_fps = std::min(budget_.max_fps, 30);
   last_update_ms_ = now_ms;
   return budget_;
 }

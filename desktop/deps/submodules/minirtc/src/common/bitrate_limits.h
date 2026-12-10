@@ -8,7 +8,10 @@
 
 namespace minirtc {
 
-inline constexpr int kDefaultMaxNetworkBitrateBps = 20'000'000;
+// 直连 P2P 通常在同一局域网，20Mbps 上限会把 1080p60 高动态画面压进
+// 发送队列并触发丢帧/降帧；提高到 50Mbps，实际速率仍由丢包/RTT 估算器收敛。
+// 中继路径另有 2Mbps 上限，不受此值影响。
+inline constexpr int kDefaultMaxNetworkBitrateBps = 50'000'000;
 inline constexpr int kDefaultMaxEncoderBitrateBps = 30'000'000;
 inline constexpr int kMaxEncoderOvershootPercent = 50;
 

@@ -95,7 +95,16 @@ void Session::Status(MiniRtcConnectionStatus status) {
 SessionManager::SessionManager(std::filesystem::path path, Hooks hooks)
     : identity_(std::move(path)), hooks_(std::move(hooks)) {
   identity_.Load();
-  access_password_ = identity_.ReadPassword();
+  try {
+    access_password_ = identity_.ReadPassword();
+  } catch (const std::exception& error) {
+    // A missing or rotated storage key, or a damaged record, must not disable
+    // IP direct mode: discard the unrecoverable value and generate a fresh
+    // password below so the host keeps accepting connections.
+    access_password_.clear();
+    hooks_.diagnostic(std::string("LAN password recovery failed: ") +
+                      error.what());
+  }
   new_password_ = access_password_;
   if (!Identity::CurrentVerifier(identity_.verifier())) {
     if (!access_password_.empty()) {
@@ -108,6 +117,10 @@ SessionManager::SessionManager(std::filesystem::path path, Hooks hooks)
     } else {
       hooks_.error("LAN password is not ready");
     }
+  } else if (access_password_.empty()) {
+    // Verifier is current but the local password cannot be recovered; rotate it
+    // so the user can still read the new password from the UI.
+    ResetPassword();
   }
 }
 SessionManager::SessionManager(MiniRtcPeerPtr* controller_peer, Hooks hooks)

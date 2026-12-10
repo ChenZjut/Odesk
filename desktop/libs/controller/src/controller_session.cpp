@@ -95,7 +95,9 @@ MiniRtcParams ControllerSession::Parameters() {
   p.av1_encoding = false;
   p.turn_mode = MiniRtcTurnAutoUdpTcp;
   p.enable_srtp = true;
-  p.video_content_type = MiniRtcVideoContentType::ScreenContent;
+  // Web/relay 场景按实时视频模型估算码率，避免 1080p 被 screen 模型
+  // 的 5.6 Mbps 门槛挡在 720p；高码率下清晰度仍由编码器保证。
+  p.video_content_type = MiniRtcVideoContentType::RealtimeVideo;
   p.video_quality = MiniRtcVideoQualityLow;
   p.video_frame_rate = 30;
   p.video_degradation_preference =

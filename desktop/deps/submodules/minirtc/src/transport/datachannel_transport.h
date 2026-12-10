@@ -154,6 +154,21 @@ class DataChannelTransport
   uint64_t feedback_sequence_ = 0;
   int64_t last_feedback_ms_ = -1;
   int64_t last_receiver_log_ms_ = -1;
+  // 2=未知，0=直连，1=中继；仅在链路类型变化时记录一次日志。
+  std::atomic<int> route_relay_logged_{2};
+  // 诊断：采集→编码管线计数，每 5 秒输出一次，用于区分采集瓶颈与编码瓶颈。
+  std::atomic<uint64_t> diag_in_frames_{0};
+  std::atomic<uint64_t> diag_dropped_frames_{0};
+  // 发送队列（CanEncode）丢帧；与编码器忙（video_encode_pending_）分开统计。
+  std::atomic<uint64_t> diag_pacer_drops_{0};
+  std::atomic<uint64_t> diag_prev_pacer_drops_{0};
+  std::atomic<uint64_t> diag_encoded_frames_{0};
+  std::atomic<uint64_t> diag_encode_us_{0};
+  std::atomic<int64_t> diag_last_log_ms_{-1};
+  std::atomic<uint64_t> diag_prev_in_{0};
+  std::atomic<uint64_t> diag_prev_dropped_{0};
+  std::atomic<uint64_t> diag_prev_encoded_{0};
+  std::atomic<uint64_t> diag_prev_encode_us_{0};
   std::atomic<bool> b_force_i_frame_;
   std::mutex force_i_frame_streams_mutex_;
   std::unordered_set<std::string> force_i_frame_streams_;

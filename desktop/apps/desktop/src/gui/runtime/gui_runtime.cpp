@@ -359,7 +359,9 @@ int GuiRuntime::CreateConnectionPeer() {
       config_center_->IsReceiverPaddingProbingDisabled();
   params_.enable_srtp = config_center_->IsEnableSrtp();
   params_.desktop_encoding_mode = config_center_->GetDesktopEncodingMode();
-  params_.video_content_type = MiniRtcVideoContentType::ScreenContent;
+  // Web/relay 场景按实时视频模型估算码率，1080p 门槛约 1.56 Mbps，
+  // 避免被 screen 模型的 5.6 Mbps 门槛压在 720p。
+  params_.video_content_type = MiniRtcVideoContentType::RealtimeVideo;
   // Bootstrap outgoing media with fixed defaults. Live overrides come only
   // from the authorized controller and apply to its connection on this host.
   params_.video_quality = MiniRtcVideoQuality::MiniRtcVideoQualityHigh;

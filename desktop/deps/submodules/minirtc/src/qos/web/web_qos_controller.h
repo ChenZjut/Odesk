@@ -21,7 +21,7 @@ namespace minirtc {
 class WebQosController {
  public:
   static constexpr int kMaxFrameRate = kMaxVideoFrameRate;
-  static constexpr int kInitialNetworkBps = 3000000;
+  static constexpr int kInitialNetworkBps = 1900000;
 
   struct Budget {
     // Start near the native desktop encoder's 2.5 Mbit/s media budget. A very
@@ -29,7 +29,7 @@ class WebQosController {
     // browser receives enough media to estimate the path.
     int network_bps = kInitialNetworkBps;
     int receiver_bps = 0;
-    int video_bps = 2454000;
+    int video_bps = 1520000;
     int audio_bps = 96000;
     int max_fps = 30;
     double decode_scale = 1.0;
@@ -50,6 +50,9 @@ class WebQosController {
                    double jitter_buffer_ms, double decode_ms, double fps,
                    bool frozen, int64_t now_ms, int received_bps = 0);
   Budget Update(int64_t now_ms, int queue_ms);
+  // 直连和 TURN 中继使用不同的码率窗口：中继保持稳定低码率，
+  // 直连放开上限，允许 1080p60 等高帧率。
+  void SetRelay(bool relay, int64_t now_ms);
 
  private:
   void UpdateNetworkFeedback(int64_t lost, int64_t expected, int rtt_ms,
@@ -69,6 +72,9 @@ class WebQosController {
   int64_t last_telemetry_ms_ = -1;
   double previous_jitter_ms_ = 0;
   int64_t jitter_pressure_since_ms_ = -1;
+  // 慢解码起始时间：只有持续慢解码才降 decode_scale，避免单次 decode 毛刺
+  // 把 60fps 直接锁到 30fps。
+  int64_t slow_decode_since_ms_ = -1;
   int64_t rtt_pressure_since_ms_ = -1;
   int min_rtt_ms_ = 0;
   int probe_floor_bps_ = 0;
@@ -85,6 +91,7 @@ class WebQosController {
   int64_t last_packet_feedback_ms_ = -1;
   int64_t last_recovery_probe_ms_ = -1;
   int64_t recovery_probe_until_ms_ = -1;
+  bool relay_ = true;
 };
 
 }  // namespace minirtc

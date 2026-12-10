@@ -213,6 +213,11 @@ WebQosController::Budget WebMediaHandler::Budget(uint32_t ssrc) {
   return budget;
 }
 
+void WebMediaHandler::SetRelay(bool relay) {
+  std::lock_guard lock(mutex_);
+  qos_.SetRelay(relay, NowMs());
+}
+
 bool WebMediaHandler::OnTelemetry(int64_t lost, int64_t expected, int rtt_ms,
                                   double jitter_ms, double decode_ms,
                                   double fps, bool frozen, int received_bps) {

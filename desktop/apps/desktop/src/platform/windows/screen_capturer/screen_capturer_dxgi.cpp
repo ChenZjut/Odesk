@@ -335,10 +335,12 @@ bool ScreenCapturerDxgi::CreateDuplicationForMonitor(int monitor_index) {
         gpu_frames_ = std::make_unique<DxgiNv12Frames>(d3d_device_.Get());
       }
     }
-#if USE_CUDA
-    if (adapter_desc.VendorId == 0x10DE)
+    // DxgiNv12Frames 走的是 D3D11 Video Processor，并不依赖 CUDA；
+    // 之前被 USE_CUDA 挡住，导致 NVIDIA/AMD 也退回 CPU 的 BGRA 回读+转换，
+    // 1080p 每帧约 20ms，把采集卡在 ~40fps。这里对所有非 Intel 适配器都启用，
+    // 不支持时会自动降级回 CPU 路径。
+    if (!gpu_frames_)
       gpu_frames_ = std::make_unique<DxgiNv12Frames>(d3d_device_.Get());
-#endif
   }
   DXGI_OUTPUT_DESC output_desc{};
   software_cursor_output_ =
@@ -667,9 +669,13 @@ void ScreenCapturerDxgi::CaptureLoop() {
       publish(cursor, embedded, redraw);
     };
     Microsoft::WRL::ComPtr<IDXGIResource> desktop_resource;
-    last_sample = CaptureFramePacer::Clock::now();
+    // 阻塞最多一帧时间：0ms 轮询会因与桌面呈现的相位抖动整帧漏采，
+    // 表现为 60Hz 屏幕上只能稳定在 50 多帧；等待到下一帧可消除漏采。
     HRESULT hr = duplication_->AcquireNextFrame(
-        0, &frame_info, desktop_resource.GetAddressOf());
+        16, &frame_info, desktop_resource.GetAddressOf());
+    // 以真正拿到帧的时间作为下一轮节奏起点；若在 Acquire 之前记录，
+    // 阻塞等待的一帧会被 pacer 再算一次，反而把 60 压到 45 左右。
+    last_sample = CaptureFramePacer::Clock::now();
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
       // DXGI explicitly reports an unchanged desktop. Re-emit only a frame
       // successfully acquired for this monitor to keep delivering static frames.

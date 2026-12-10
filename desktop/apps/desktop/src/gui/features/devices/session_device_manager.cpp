@@ -314,12 +314,11 @@ int SessionDeviceManager::InitializeScreenCapturer() {
 }
 
 bool SessionDeviceManager::ShouldCaptureCursor() const {
-  std::shared_lock lock(owner_.connection_status_mutex_);
-  return std::any_of(owner_.connection_status_.begin(),
-                     owner_.connection_status_.end(), [](const auto& entry) {
-    return entry.second == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
-           entry.first.find("web") != std::string::npos;
-  });
+  // 光标不再合成进视频帧：客户端统一按 cursor_state(separate) 自行绘制。
+  // Web 会话若在主机侧合成光标，会强制 DXGI 走 BGRA 回读 + libyuv 转 NV12
+  // 的 CPU 路径，1080p 每帧约 20ms，把采集卡在 ~44fps，无法到 60。
+  // 关闭合成后可走 GPU NV12 零拷贝采集，帧率上限由显示器刷新率决定。
+  return false;
 }
 
 int SessionDeviceManager::StartScreenCapturer() {

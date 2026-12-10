@@ -849,8 +849,10 @@ ConfigCenter::VIDEO_ENCODE_FORMAT ConfigCenter::GetVideoEncodeFormat() const {
 }
 
 MiniRtcVideoCodec ConfigCenter::GetPreferredVideoCodec() const {
+  // H264_H265 兼容模式优先 H264：浏览器 HEVC 通常只协商到 level 3.1，
+  // 会把 1080p 压到 1320x742；H264 可正常协商 1080p。
   return video_encode_format_ == VIDEO_ENCODE_FORMAT::AV1 ? MiniRtcVideoCodec::AV1
-                                                         : MiniRtcVideoCodec::H265;
+                                                         : MiniRtcVideoCodec::H264;
 }
 
 ConfigCenter::TURN_MODE ConfigCenter::GetTurnMode() const {

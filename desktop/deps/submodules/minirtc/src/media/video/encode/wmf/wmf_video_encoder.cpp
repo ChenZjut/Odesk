@@ -870,6 +870,11 @@ class WmfVideoEncoder::Impl {
   ComPtr<ICodecAPI> api_;
   DWORD input_id_ = 0, output_id_ = 0;
   unsigned input_credit_ = 0;
+  // 运行期码率调整的记录：只有“确实大幅变化”且距上次重建足够久时才重建 MFT，
+  // 避免网络预算小幅抖动导致每 2 秒重建一次编码器、丢帧并插入关键帧。
+  int applied_bitrate_bps_ = 0;
+  bool last_reconfigure_valid_ = false;
+  std::chrono::steady_clock::time_point last_reconfigure_at_{};
   const int buffer_duration_ms_ = WmfEncoderBurstControl::BufferMsFromEnvironment();
   const int initial_buffer_duration_ms_ =
       WmfEncoderBurstControl::InitialBufferMsFromEnvironment(buffer_duration_ms_);
@@ -1044,10 +1049,31 @@ int WmfVideoEncoder::SetTargetBitrate(int bitrate) {
       return result;
     }
     if (!impl_->api_) return -1;
+    // 目标码率与当前已生效码率相同：不要因为属性写入失败而重建整个 MFT。
+    // 预算每 2 秒左右更新一次，但钳到编码器上限后往往没有真实变化。
+    if (bitrate == impl_->config_.init_bitrate) return 0;
     if (FAILED(SetUint(impl_->api_.Get(), CODECAPI_AVEncCommonMeanBitRate,
-                       bitrate)))
+                       bitrate))) {
+      const int64_t delta =
+          bitrate > impl_->applied_bitrate_bps_
+              ? static_cast<int64_t>(bitrate) - impl_->applied_bitrate_bps_
+              : static_cast<int64_t>(impl_->applied_bitrate_bps_) - bitrate;
+      const bool significant =
+          impl_->applied_bitrate_bps_ <= 0 ||
+          delta * 100 >= static_cast<int64_t>(impl_->applied_bitrate_bps_) * 20;
+      const auto now = std::chrono::steady_clock::now();
+      const bool cooldown_elapsed =
+          !impl_->last_reconfigure_valid_ ||
+          now - impl_->last_reconfigure_at_ >= std::chrono::seconds(10);
+      // 运行中不支持改码率时，只有大幅变化才值得重建；否则保持当前码率，
+      // 由发送队列和 QoS 在别处消化，避免周期性丢帧与关键帧抖动。
+      if (!significant || !cooldown_elapsed) return 0;
       impl_->reconfigure_ = true;
+      impl_->last_reconfigure_at_ = now;
+      impl_->last_reconfigure_valid_ = true;
+    }
     impl_->config_.init_bitrate = bitrate;
+    impl_->applied_bitrate_bps_ = bitrate;
     impl_->UpdateBufferSize(bitrate, impl_->force_idr_);
     return 0;
   });
@@ -1065,7 +1091,8 @@ int WmfVideoEncoder::SetTargetFrameRate(int frame_rate) {
       return result;
     }
     if (!impl_->encoder_) return -1;
-    if (impl_->config_.max_frame_rate != frame_rate) impl_->reconfigure_ = true;
+    // 帧率由每帧 PTS/时长控制；运行中改 media type 会重置硬件编码器并强制
+    // 关键帧，造成周期性丢帧。这里只更新配置，不重建 MFT。
     impl_->config_.max_frame_rate = frame_rate;
     impl_->input_frame_rate_ = frame_rate;
     return 0;

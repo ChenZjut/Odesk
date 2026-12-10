@@ -35,6 +35,7 @@ class WebMediaHandler final : public ::rtc::MediaHandler {
   bool AdmitAudio(size_t payload_size);
   bool TakeKeyFrameRequest(uint32_t ssrc);
   WebQosController::Budget Budget(uint32_t ssrc = 0);
+  void SetRelay(bool relay);
   int QueueDelayMs();
   void ObserveSenderReport(const ::rtc::message_ptr& message);
   bool OnTelemetry(int64_t lost, int64_t expected, int rtt_ms, double jitter_ms,

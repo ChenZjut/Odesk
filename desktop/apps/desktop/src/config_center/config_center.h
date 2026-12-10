@@ -155,11 +155,11 @@ class ConfigCenter {
   static constexpr bool kDefaultDisableReceiverPaddingProbing = true;
   bool disable_receiver_padding_probing_ = kDefaultDisableReceiverPaddingProbing;
   std::string signal_server_host_ = "";
-  // 测试阶段默认连接本机信令服务，避免写死尚未申请的外部域名。
-  std::string signal_server_host_default_ = "127.0.0.1";
+  // 域名备案完成前默认连接当前可用的公网信令服务，域名就绪后只需改这里。
+  std::string signal_server_host_default_ = "121.40.139.130";
   int signal_server_port_ = 0;
-  int server_port_default_ = 9090;
-  bool enable_self_hosted_ = true;
+  int server_port_default_ = 9099;
+  bool enable_self_hosted_ = false;
   bool enable_autostart_ = false;
   bool enable_daemon_ = false;
   std::atomic<bool> enable_privacy_screen_{false};

@@ -61,9 +61,10 @@ void DataChannelTransport::SetVideoConfig(
     MiniRtcVideoDegradationPreference video_degradation_preference,
     bool desktop_realtime_rate_control) {
   video_quality_ = video_quality;
-  // Use a conservative fallback until the controller negotiates live settings.
+  // 采集侧按主机配置的帧率初始化（默认 60），不要在这里压到 30；
+  // Web 端后续的 30/60/120 请求由 UpdateVideoSettings 覆盖。
   media_config_.max_frame_rate =
-      video_frame_rate > 0 ? std::min(video_frame_rate, 30) : 30;
+      video_frame_rate > 0 ? video_frame_rate : 30;
   video_frame_rate_limit_ = media_config_.max_frame_rate;
   media_config_.video_content_type = video_content_type;
   media_config_.desktop_realtime_rate_control = desktop_realtime_rate_control;
@@ -189,6 +190,45 @@ void DataChannelTransport::Shutdown() {
 
 int DataChannelTransport::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
                                          const std::string& stream_id) {
+  diag_in_frames_.fetch_add(1, std::memory_order_relaxed);
+  {
+    // 每 5 秒输出一次采集/编码吞吐，区分是采集上不去还是编码上不去。
+    const int64_t diag_now_ms = clock_->CurrentTimeMs();
+    int64_t diag_last = diag_last_log_ms_.load(std::memory_order_relaxed);
+    if (diag_last < 0) {
+      diag_last_log_ms_.store(diag_now_ms, std::memory_order_relaxed);
+    } else if (diag_now_ms - diag_last >= 5000 &&
+               diag_last_log_ms_.compare_exchange_strong(diag_last,
+                                                         diag_now_ms)) {
+      const uint64_t in = diag_in_frames_.load(std::memory_order_relaxed);
+      const uint64_t dropped =
+          diag_dropped_frames_.load(std::memory_order_relaxed);
+      const uint64_t pacer_drops =
+          diag_pacer_drops_.load(std::memory_order_relaxed);
+      const uint64_t encoded =
+          diag_encoded_frames_.load(std::memory_order_relaxed);
+      const uint64_t encode_us =
+          diag_encode_us_.load(std::memory_order_relaxed);
+      const uint64_t prev_in = diag_prev_in_.exchange(in);
+      const uint64_t prev_dropped = diag_prev_dropped_.exchange(dropped);
+      const uint64_t prev_pacer_drops =
+          diag_prev_pacer_drops_.exchange(pacer_drops);
+      const uint64_t prev_encoded = diag_prev_encoded_.exchange(encoded);
+      const uint64_t prev_encode_us = diag_prev_encode_us_.exchange(encode_us);
+      const double seconds = (diag_now_ms - diag_last) / 1000.0;
+      if (seconds > 0.2) {
+        const uint64_t den = prev_encoded ? encoded - prev_encoded : 0;
+        LOG_INFO(
+            "Web video pipeline: in_fps={:.1f} busy_drop_fps={:.1f} "
+            "pacer_drop_fps={:.1f} encoded_fps={:.1f} encode_avg_ms={:.2f}",
+            (in - prev_in) / seconds, (dropped - prev_dropped) / seconds,
+            (pacer_drops - prev_pacer_drops) / seconds,
+            (encoded - prev_encoded) / seconds,
+            den ? static_cast<double>(encode_us - prev_encode_us) / 1000.0 / den
+                : 0.0);
+      }
+    }
+  }
   const MiniRtcNativeVideoFrame* native_frame =
       GetNativeVideoFrameInput(video_frame);
   size_t required_cpu_size = 0;
@@ -233,7 +273,10 @@ int DataChannelTransport::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
     LOG_ERROR("Encoder task queue not init");
     return -1;
   }
-  if (!media_handler_->CanEncode(stream->ssrc_)) return 0;
+  if (!media_handler_->CanEncode(stream->ssrc_)) {
+    diag_pacer_drops_.fetch_add(1, std::memory_order_relaxed);
+    return 0;
+  }
   const auto budget = media_handler_->Budget(stream->ssrc_);
   // Each controller negotiates its own cap on the shared capture stream.
   {
@@ -246,7 +289,10 @@ int DataChannelTransport::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
     }
   }
   // Bound the backlog per screen so simultaneous captures can both progress.
-  if (stream->video_encode_pending_.exchange(true)) return 0;
+  if (stream->video_encode_pending_.exchange(true)) {
+    diag_dropped_frames_.fetch_add(1, std::memory_order_relaxed);
+    return 0;
+  }
 
   RawFrame raw_frame = native_frame
                            ? RawFrame(*native_frame)
@@ -443,6 +489,7 @@ int DataChannelTransport::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
       if (codec->ForceIdr() != 0) self->RequestVideoKeyFrame(stream_id);
     }
 
+    const int64_t diag_encode_started_us = self->clock_->CurrentTimeUs();
     const int encoded = codec->Encode(
         std::move(raw_frame),
         [weak_self, track_shared,
@@ -470,6 +517,11 @@ int DataChannelTransport::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
           return 0;
         });
     if (encoded < 0 && should_force_i_frame) self->RequestVideoKeyFrame(stream_id);
+    self->diag_encoded_frames_.fetch_add(1, std::memory_order_relaxed);
+    self->diag_encode_us_.fetch_add(
+        static_cast<uint64_t>(std::max<int64_t>(
+            0, self->clock_->CurrentTimeUs() - diag_encode_started_us)),
+        std::memory_order_relaxed);
     return encoded;
   });
   return 0;
@@ -577,7 +629,7 @@ void DataChannelTransport::AddVideoStream(std::string stream_id,
 }
 
 void DataChannelTransport::ReportSelectedRoute() {
-  if (!on_selected_route_ || shutdown_.load()) return;
+  if (shutdown_.load()) return;
   ::rtc::Candidate local, remote;
   if (peer_connection_->getSelectedCandidatePair(&local, &remote))
     ReportSelectedRoute(local, remote);
@@ -585,11 +637,24 @@ void DataChannelTransport::ReportSelectedRoute() {
 
 void DataChannelTransport::ReportSelectedRoute(const ::rtc::Candidate& local,
                                                const ::rtc::Candidate& remote) {
-  if (!on_selected_route_) return;
+  if (!media_handler_ && !on_selected_route_) return;
   using Type = ::rtc::Candidate::Type;
   const bool relay = local.type() == Type::Relayed || remote.type() == Type::Relayed;
-  if (relay || (local.type() != Type::Unknown && remote.type() != Type::Unknown))
-    on_selected_route_(relay);
+  if (relay || (local.type() != Type::Unknown && remote.type() != Type::Unknown)) {
+    // 直连放开码率，只有 TURN 中继才使用稳定性窗口。
+    if (media_handler_) media_handler_->SetRelay(relay);
+    if (on_selected_route_) on_selected_route_(relay);
+    // 只在链路类型变化时打印一次，便于确认直连是否真正放开了码率窗口。
+    const int state = relay ? 1 : 0;
+    int expected = 2;
+    if (route_relay_logged_.compare_exchange_strong(expected, state)) {
+      std::ostringstream local_route, remote_route;
+      local_route << local.type() << '/' << local.transportType();
+      remote_route << remote.type() << '/' << remote.transportType();
+      LOG_INFO("Web ICE route: local={} remote={} relay={}",
+               local_route.str(), remote_route.str(), relay);
+    }
+  }
 }
 
 void DataChannelTransport::ProcessBrowserFeedback(const std::string& message) {
@@ -620,11 +685,20 @@ void DataChannelTransport::ProcessBrowserFeedback(const std::string& message) {
       return;
     feedback_sequence_ = sequence;
     last_feedback_ms_ = now;
+    // 浏览器用自己的 ICE 统计得出实际链路类型。主机侧候选类型解析不到时，
+    // 以此为准切换码率窗口，避免直连仍被中继的低码率窗口压在 30fps。
+    const auto browser_route = report.value("route", std::string());
+    if (browser_route == "direct")
+      media_handler_->SetRelay(false);
+    else if (browser_route == "relay")
+      media_handler_->SetRelay(true);
     if (last_receiver_log_ms_ < 0 || now - last_receiver_log_ms_ >= 5000) {
       ::rtc::Candidate local, remote;
       std::ostringstream local_route, remote_route;
       if (peer_connection_->getSelectedCandidatePair(&local, &remote)) {
-        ReportSelectedRoute(local, remote);
+        // 浏览器链路类型已知时以其为准，避免主机候选信息不准时来回切换。
+        if (browser_route.empty() || browser_route == "unknown")
+          ReportSelectedRoute(local, remote);
         local_route << local.type() << '/' << local.transportType();
         remote_route << remote.type() << '/' << remote.transportType();
       }
@@ -632,13 +706,15 @@ void DataChannelTransport::ProcessBrowserFeedback(const std::string& message) {
       if (relay_protocol != "udp" && relay_protocol != "tcp" &&
           relay_protocol != "tls")
         relay_protocol = "unknown";
-      LOG_DEBUG(
-          "Web receiver: peer={} fps={} size={}x{} jitter_ms={} decode_ms={} "
-          "frozen={} packets={} lost={} ice_local={} ice_remote={} "
-          "browser_relay_protocol={}",
-          remote_id_, fps, report.value("width", 0), report.value("height", 0),
-          jitter_ms, decode_ms, frozen, expected, lost, local_route.str(),
-          remote_route.str(), relay_protocol);
+      const auto budget = media_handler_->Budget();
+      LOG_INFO(
+          "Web receiver: peer={} route={} fps={} size={}x{} jitter_ms={} "
+          "decode_ms={} frozen={} packets={} lost={} ice_local={} "
+          "ice_remote={} browser_relay_protocol={} video_bps={} max_fps={}",
+          remote_id_, browser_route, fps, report.value("width", 0),
+          report.value("height", 0), jitter_ms, decode_ms, frozen, expected,
+          lost, local_route.str(), remote_route.str(), relay_protocol,
+          budget.video_bps, budget.max_fps);
       last_receiver_log_ms_ = now;
     }
     std::shared_ptr<::rtc::DataChannel> channel;
