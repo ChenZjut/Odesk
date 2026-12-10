@@ -249,16 +249,16 @@ component ServicePromptDialog inherits DialogSurface {
             padding: 0px; spacing: 16px;
             Text {
                 text: root.title; color: WorkbenchStyle.text;
-                font-size: 20px; font-weight: 600; wrap: word-wrap;
+                font-size: 18px; font-weight: 600; wrap: word-wrap;
             }
             Text {
                 text: root.message; color: WorkbenchStyle.text;
                 font-size: 14px; wrap: word-wrap;
-                font-family: "Odesk Message Spacing";
+                font-family: BrandStyle.ui-font;
             }
             if root.status != "": Text {
                 text: root.status; font-size: 12px; wrap: word-wrap;
-                font-family: "Odesk Message Spacing";
+                font-family: BrandStyle.ui-font;
                 color: root.succeeded ? WorkbenchStyle.success
                     : root.busy ? WorkbenchStyle.muted : UiSurface.error;
             }
@@ -330,7 +330,7 @@ component PasswordInput inherits FlatSurface {
         font-size: root.text-size;
         vertical-alignment: center;
         selection-foreground-color: white;
-        selection-background-color: #2463c7;
+        selection-background-color: BrandStyle.accent;
         edited => {
             // Validate the resulting text so typing, paste, and replacement
             // all obey the limit while deletion and selection still work.
@@ -357,6 +357,7 @@ component PasswordInput inherits FlatSurface {
 
 export component MainWindow inherits Window {
     title: root.window-title;
+    default-font-family: BrandStyle.ui-font;
     out property <string> window-title: root.gallery-mode ? "Odesk " + GalleryStrings.texts[54] : "Odesk";
     icon: @image-url("../../../resources/linux/odesk_256x256.png");
     preferred-width: root.minimum-window-width;
@@ -742,6 +743,8 @@ export component MainWindow inherits Window {
     private property <string> update-action-text: !root.update-install-available ? UiStrings.download
         : root.update-install-failed && !root.update-install-busy ? UiStrings.retry-update : UiStrings.install-update;
     in property <UpdateCheckStatus> update-check-status: idle;
+    // 版本服务未部署时不展示任何更新入口，避免死链。
+    in property <bool> update-service-available: false;
     private property <string> update-status-text:
         root.update-check-status == UpdateCheckStatus.checking ? UiStrings.checking-for-updates :
         root.update-check-status == UpdateCheckStatus.up-to-date ? UiStrings.up-to-date :
@@ -852,7 +855,6 @@ export component MainWindow inherits Window {
     callback open-manual-download;
     callback confirm-update;
     callback cancel-update;
-    callback open-website;
     callback dismiss-release-welcome;
     callback check-for-updates;
     callback signal-reconnect-requested(bool);
@@ -906,7 +908,6 @@ export component MainWindow inherits Window {
     in property <string> about-source-url;
     in property <string> about-build-url;
     callback open-about-link(string);
-    callback open-feedback-github;
     callback export-diagnostic-logs;
     in-out property <bool> feedback-open: false;
     in property <bool> feedback-exporting: false;
@@ -2596,7 +2597,6 @@ export component MainWindow inherits Window {
             status: root.feedback-status;
             succeeded: root.feedback-succeeded;
             saved-path: root.feedback-saved-path;
-            open-github => { root.open-feedback-github(); }
             export-logs => { root.export-diagnostic-logs(); }
             close => { root.feedback-open = false; }
         }
@@ -3624,7 +3624,7 @@ export component MainWindow inherits Window {
                                     x: 16px; width: notes-scroll.viewport-width - self.x - 4px;
                                     height: self.preferred-height;
                                     text: note; font-size: 13px; wrap: word-wrap;
-                                    font-family: "Odesk Message Spacing";
+                                    font-family: BrandStyle.ui-font;
                                     color: WorkbenchStyle.text;
                                 }
                             }
@@ -3807,7 +3807,7 @@ export component MainWindow inherits Window {
                         clicked => { root.open-download(); root.about-open = false; root.update-open = true; }
                         about-update-button-metrics := Text { visible: false; text: root.update-action-text; font-size: 12px; }
                     }
-                    SettingsButton {
+                    if root.update-service-available: SettingsButton {
                         width: max(116px, check-button-metrics.preferred-width + 24px);
                         text: UiStrings.check-for-updates;
                         enabled: root.update-check-status != UpdateCheckStatus.checking;
@@ -3857,20 +3857,6 @@ export component MainWindow inherits Window {
                             font-size: 13px;
                             vertical-alignment: center;
                         }
-                        Rectangle { horizontal-stretch: 1; }
-                        Rectangle {
-                            width: update-website-label.preferred-width;
-                            accessible-role: button;
-                            accessible-label: update-website-label.text;
-                            accessible-action-default => { root.open-website(); }
-                            update-website-label := Text {
-                                text: UiStrings.access-website + "https://odesk.online";
-                                color: website-touch.has-hover ? BrandStyle.accent-hover : WorkbenchStyle.accent;
-                                font-size: 13px;
-                                vertical-alignment: center;
-                            }
-                            website-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-website(); } }
-                        }
                     }
                 }
 
@@ -3916,8 +3902,8 @@ export component MainWindow inherits Window {
                                         text: block.content;
                                         default-color: WorkbenchStyle.text;
                                         default-font-size: 13px;
-                                        // Match the 1.5em line height of message bodies.
-                                        default-font-family: "Odesk Message Spacing";
+                                        // 使用统一界面字体，保证中英文观感一致。
+                                        default-font-family: BrandStyle.ui-font;
                                     }
                                 }
                             }

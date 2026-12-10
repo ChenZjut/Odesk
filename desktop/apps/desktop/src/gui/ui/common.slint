@@ -70,8 +70,8 @@ export global ControlStyle {
     out property <color> input-focused: #f2f6fb;
     out property <color> input-placeholder: #9aa6b8;
     // These tints over white match the field fills for standard LineEdit.
-    out property <color> input-tint: #235eaa26;
-    out property <color> input-focus-tint: #235eaa1e;
+    out property <color> input-tint: #10b98126;
+    out property <color> input-focus-tint: #10b9811e;
 }
 
 // Action buttons use a light surface and a crisp edge, distinct from fields.
@@ -482,9 +482,9 @@ export component CompactButton inherits FlatSurface {
     width: 34px;
     height: 24px;
     background: !root.enabled ? (root.quiet ? transparent : ControlStyle.disabled)
-              : button-touch.pressed ? (root.primary ? #82b8f2 : ButtonStyle.pressed)
-              : button-touch.has-hover ? (root.primary ? #b8d9fb : ButtonStyle.hover)
-              : root.primary ? #a8d0fa : root.quiet ? transparent : ButtonStyle.surface;
+              : button-touch.pressed ? (root.primary ? BrandStyle.accent-pressed : ButtonStyle.pressed)
+              : button-touch.has-hover ? (root.primary ? BrandStyle.accent-hover : ButtonStyle.hover)
+              : root.primary ? BrandStyle.accent : root.quiet ? transparent : ButtonStyle.surface;
     outline-enabled: !root.quiet;
     outline-color: !root.enabled ? ButtonStyle.disabled-border
         : root.primary ? UiSurface.focus
@@ -494,7 +494,7 @@ export component CompactButton inherits FlatSurface {
     animate background, outline-color { duration: 100ms; }
     Text {
         text: root.text;
-        color: root.enabled ? #24272d : #8e9298;
+        color: root.enabled ? (root.primary ? white : #24272d) : #8e9298;
         font-size: root.text-size;
         overflow: elide;
         horizontal-alignment: center;

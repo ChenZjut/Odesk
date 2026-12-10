@@ -1,4 +1,5 @@
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
+import { BrandStyle } from "brand_style.slint";
 import { UiRadius } from "ui_radius.slint";
 import { CompactComboBox, ToggleSwitch, DialogSurface, IconButton, FontAwesomeIcons, ControlStyle, ButtonStyle } from "common.slint";
 import { WorkbenchStyle } from "workbench_controls.slint";
@@ -19,7 +20,7 @@ export component SettingsButton inherits FlatSurface {
     callback clicked();
     width: 88px; height: 32px; border-radius: UiRadius.control;
     background: !root.enabled ? ControlStyle.disabled
-        : root.primary ? (touch.pressed ? #1e4fa3 : touch.has-hover ? #2866c9 : #3275dc)
+        : root.primary ? (touch.pressed ? BrandStyle.accent-pressed : touch.has-hover ? BrandStyle.accent-hover : BrandStyle.accent)
         : touch.pressed ? (root.destructive ? #f6babb : ButtonStyle.pressed)
         : touch.has-hover ? (root.destructive ? #fbe0e0 : ButtonStyle.hover)
         : root.quiet ? transparent : ButtonStyle.surface;
@@ -75,12 +76,12 @@ export component SettingsDialog inherits DialogSurface {
         x: 24px; y: 18px; width: parent.width - 48px; height: 28px;
         spacing: 10px;
         Text {
-            text: root.title; font-size: 20px; font-weight: 600;
+            text: root.title; font-size: 18px; font-weight: 600;
             color: WorkbenchStyle.text; vertical-alignment: center;
         }
         if root.badge-count > 0: Rectangle {
             width: max(24px, count-label.preferred-width + 14px); height: 22px;
-            border-radius: 11px; background: #e8efff;
+            border-radius: 11px; background: BrandStyle.accent-soft;
             accessible-role: text; accessible-label: root.badge-label;
             count-label := Text {
                 text: "" + root.badge-count; color: WorkbenchStyle.accent;

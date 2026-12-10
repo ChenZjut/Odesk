@@ -1,5 +1,6 @@
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
+import { BrandStyle } from "brand_style.slint";
 import { ScrollView, Slider } from "std-widgets.slint";
 import { SettingsSelect } from "settings_controls.slint";
 import { RemoteCursor, AdjustedPointer } from "remote_cursor.slint";
@@ -373,6 +374,7 @@ component VideoSettingRow inherits StreamSettingRow {
 export component StreamWindow inherits Window {
     in property <string> session-title: "Odesk";
     title: root.session-title;
+    default-font-family: BrandStyle.ui-font;
     icon: @image-url("../../../resources/linux/odesk_256x256.png");
     preferred-width: 1280px;
     preferred-height: 720px + (root.custom-titlebar ? 32px : 0px);
@@ -2157,7 +2159,7 @@ export component StreamWindow inherits Window {
                                     y: 0px;
                                     width: parent.width * max(0, min(1, entry.progress));
                                     height: parent.height;
-                                    background: #2463c7;
+                                    background: BrandStyle.accent;
                                     border-radius: 3px;
                                 }
                             }

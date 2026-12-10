@@ -4,6 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { IconButton, FontAwesomeIcons, ControlStyle } from "common.slint";
 import { SettingsDialog, SettingsButton } from "settings_controls.slint";
 import { WorkbenchStyle } from "workbench_controls.slint";
+import { BrandStyle } from "brand_style.slint";
 import "../assets/fonts/message_spacing.ttf";
 
 export struct AnnouncementItem {
@@ -217,9 +218,8 @@ export component MessagePanel inherits SettingsDialog {
                         vertical-stretch: 0;
                         text: root.selected-body;
                         default-color: WorkbenchStyle.text; default-font-size: 13px;
-                        // Metrics-only family provides 1.5em line height; visible
-                        // glyphs continue to use Slint's normal font fallback.
-                        default-font-family: "Odesk Message Spacing";
+                        // 使用统一界面字体，避免 CJK 回退到宋体等旧字形。
+                        default-font-family: BrandStyle.ui-font;
                         link-color: WorkbenchStyle.accent;
                         link-clicked(url) => { root.open-link(url); }
                     }

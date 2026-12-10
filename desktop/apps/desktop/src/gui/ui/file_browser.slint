@@ -4,6 +4,7 @@ import { FlatSurface, UiSurface, SurfaceSeparator } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { FontAwesomeIcons, ControlStyle, ImGuiFontStyle } from "common.slint";
+import { BrandStyle } from "brand_style.slint";
 
 export struct BrowserEntry {
     name: string, path: string, directory: bool, selected: bool,
@@ -490,6 +491,7 @@ export component FileBrowserWindow inherits Window {
     min-width: 760px; min-height: 500px;
     background: WorkbenchStyle.canvas;
     default-font-size: ImGuiFontStyle.base;
+    default-font-family: BrandStyle.ui-font;
     in property <bool> chinese: true;
     in property <string> send-local-text: root.chinese ? "发送到本机" : "Send to local";
     in property <string> send-remote-text: root.chinese ? "发送到远端" : "Send to remote";

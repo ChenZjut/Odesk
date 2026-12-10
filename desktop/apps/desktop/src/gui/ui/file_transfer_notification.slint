@@ -2,6 +2,7 @@ import { SurfaceSeparator, UiSurface } from "ui_surface.slint";
 import { FileTransferEntry } from "stream_window.slint";
 import { DialogSurface, FontAwesomeIcons, IconButton, ImGuiFontStyle } from "common.slint";
 import { WorkbenchStyle, WorkbenchButton } from "workbench_controls.slint";
+import { BrandStyle } from "brand_style.slint";
 
 export component FileTransferNotification inherits Window {
     title: "Odesk";
@@ -12,6 +13,7 @@ export component FileTransferNotification inherits Window {
     always-on-top: true;
     background: transparent;
     default-font-size: ImGuiFontStyle.base;
+    default-font-family: BrandStyle.ui-font;
     in property <FileTransferEntry> entry;
     in property <string> heading;
     in property <string> remote-id;

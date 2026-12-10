@@ -1,10 +1,12 @@
 import { DialogSurface, FontAwesomeIcons, IconButton } from "common.slint";
 import { WorkbenchStyle } from "workbench_controls.slint";
 import { UiSurface } from "ui_surface.slint";
+import { BrandStyle } from "brand_style.slint";
 
 // One quiet, receiving-side card for the whole clipboard selection.
 export component ClipboardFileNotification inherits Window {
     title: "Odesk";
+    default-font-family: BrandStyle.ui-font;
     icon: @image-url("../../../resources/linux/odesk_256x256.png");
     preferred-width: 344px;
     preferred-height: 112px;
