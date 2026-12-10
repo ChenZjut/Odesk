@@ -5,26 +5,26 @@ export default {
   theme: {
     extend: {
       colors: {
+        // 与桌面端 BrandStyle 对齐：accent #10B981 / hover #22C993 / pressed #0D9F6E。
         brand: {
-          50: "#EAF4FF",
-          100: "#D4E9FF",
-          200: "#A9D3FF",
-          300: "#94C9FF",
-          400: "#7FBEFF",
-          500: "#2992FF",
-          600: "#2992FF",
-          700: "#2175CC",
-          800: "#1A5EAA",
-          900: "#123E80",
+          50: "#ECFDF5",
+          100: "#D1FAE5",
+          200: "#A7F3D0",
+          300: "#6EE7B7",
+          400: "#34D399",
+          500: "#10B981",
+          600: "#0D9F6E",
+          700: "#0A7F5A",
+          800: "#086549",
+          900: "#064E3B",
         },
       },
       fontFamily: {
         sans: [
-          "Inter Variable",
-          "Noto Sans SC",
+          "Segoe UI",
           "PingFang SC",
-          "HarmonyOS Sans SC",
           "Microsoft YaHei",
+          "Noto Sans SC",
           "system-ui",
           "sans-serif",
         ],

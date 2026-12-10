@@ -17,6 +17,7 @@ const ControlType = {
   hostInformation: 3,
   displayId: 4,
   serviceCommand: 6,
+  cursorState: 8,
   privacyCommand: 9,
   privacyStatus: 10,
   videoSettings: 11,
@@ -68,32 +69,20 @@ export interface RemoteDisplay {
 
 export interface SessionStats {
   fps: number;
-  bitrateKbps: number;
-  rttMs: number;
+  receivedBps: number;
+  packets: number;
+  lost: number;
   lossPercent: number;
+  rttMs: number;
+  jitterMs: number;
+  decodeMs: number;
   width: number;
   height: number;
-  decoder: string;
   route: "direct" | "relay" | "-";
+  relayProtocol?: "udp" | "tcp" | "tls" | "unknown";
+  frozen: boolean;
   // 累计解码帧数：用于判断画面是否真的停止更新（帧率瞬时为 0 不算卡住）。
   decodedFrames: number;
-  // 被控端上报的发送侧状态（每 2 秒一次），用于区分静止重发与真卡住。
-  video?: VideoStatus;
-}
-
-export interface VideoStatus {
-  sentFps: number; // 被控端实际编码送出的帧率
-  freshFps: number; // 内容真正变化的帧率；0 表示静止画面
-  targetKbps: number; // 自适应后的目标码率
-  actualKbps: number; // 窗口内实际发送码率
-  dropped: number; // 窗口内发送侧丢帧数
-  captureOk: boolean;
-  encoderOk: boolean;
-  width: number;
-  height: number;
-  monitor: number;
-  lastError: string;
-  at: number; // performance.now()，用于判断状态上报是否超时
 }
 
 export interface RemoteFileEntry {
@@ -128,6 +117,23 @@ export interface FileTransferView {
   remotePath?: string;
 }
 
+export type CursorRenderMode =
+  | "legacy"
+  | "separate"
+  | "embedded"
+  | "hidden"
+  | "unknown";
+
+// 光标呈现方式决定浏览器是否还要自己画一个光标：
+// - embedded：光标已烧进视频帧，网页不能再画，否则会出现两个光标；
+// - separate：视频里没有光标，由网页按本地指针位置绘制，零延迟；
+// - hidden/unknown：不显示。
+export interface RemoteCursorState {
+  visible: boolean;
+  shape: string;
+  renderMode: CursorRenderMode;
+}
+
 export interface SessionHandlers {
   onState(state: SessionState): void;
   // code 用于区分 PASSWORD_REQUIRED / PASSWORD_WRONG 等交互分支。
@@ -139,8 +145,10 @@ export interface SessionHandlers {
   onDisplays(displays: RemoteDisplay[]): void;
   onNotice?(message: string): void;
   onPrivacy?(enabled: boolean): void;
+  // 被控端是否启用隐私屏能力（取决于是否以系统服务运行），用于禁用入口并提示。
+  onPrivacySupport?(supported: boolean): void;
   onClipboard?(text: string): void;
-  onCursor?(cursor: { visible: boolean; shape: string }): void;
+  onCursor?(cursor: RemoteCursorState): void;
   onFileTransfers?(transfers: FileTransferView[]): void;
   // 收到会话恢复票据（session_ticket）时回调，用于写入 sessionStorage。
   onResume?(transmissionId: string, token: string): void;
@@ -169,6 +177,52 @@ const ClipboardKind = {
   hello: 4,
   ready: 5,
 } as const;
+
+// RemoteCursorShape（desktop/libs/wire/include/remote_cursor_shape.h）→ 本地图形。
+const CURSOR_SHAPE_NAMES: Record<number, string> = {
+  0: "arrow",
+  1: "none",
+  2: "help",
+  3: "hand",
+  4: "wait",
+  5: "wait",
+  6: "cross",
+  7: "ibeam",
+  8: "hand",
+  9: "hand",
+  10: "move",
+  11: "no",
+  12: "no",
+  13: "hand",
+  14: "hand",
+  15: "size_we",
+  16: "size_ns",
+  17: "size_ns",
+  18: "size_we",
+  19: "size_ns",
+  20: "size_we",
+  21: "size_nesw",
+  22: "size_nwse",
+  23: "size_nwse",
+  24: "size_nesw",
+  25: "size_we",
+  26: "size_ns",
+  27: "size_nesw",
+  28: "size_nwse",
+};
+
+const CURSOR_RENDER_MODES: CursorRenderMode[] = [
+  "legacy",
+  "separate",
+  "embedded",
+  "hidden",
+  "unknown",
+];
+
+const cursorShapeName = (value: number) => CURSOR_SHAPE_NAMES[value] ?? "arrow";
+
+const cursorRenderMode = (value: number): CursorRenderMode =>
+  CURSOR_RENDER_MODES[value] ?? "legacy";
 
 interface UploadState {
   id: number;
@@ -260,8 +314,18 @@ export class RemoteSession {
   // 键位 code → Windows 虚拟键值，用于释放按键和组合键。
   private keysDown = new Map<string, number>();
   private acceptTimer?: number;
-  private lastStats?: { bytes: number; frames: number; at: number };
-  private lastVideoStatus?: VideoStatus;
+  // 与最新 CrossDesk Web 对齐：浏览器通过 crossdesk-qos-v1 上报接收侧 QoS。
+  private qos?: RTCDataChannel;
+  private qosTimer?: number;
+  private qosSequence = 0;
+  private qosPrevious = new Map<
+    string,
+    { report: Record<string, any>; lastDecoded: number }
+  >();
+  private lastSessionStats?: SessionStats;
+  // 仅供 UI 展示的平滑统计。QoS 上报仍用 500ms 原始值，避免影响主机的
+  // 自适应判断；这里做约 2.5 秒的指数滑动平均，消除短窗口的锯齿。
+  private displayStats?: SessionStats;
   // file_browser JSON-RPC（目录列表 / 上传预占 / 下载请求）。
   private browserPending = new Map<number, BrowserPending>();
   private browserSequence = 0;
@@ -456,25 +520,31 @@ export class RemoteSession {
   }
 
   setPrivacy(enabled: boolean): void {
+    if (!this.hostSupportsPrivacy) {
+      this.handlers.onNotice?.("被控端未启用隐私屏能力，需要以系统服务运行");
+      return;
+    }
     this.sendInput({
       type: ControlType.privacyCommand,
       privacy_command: { flag: enabled ? 1 : 2, block_local_input: false },
     });
   }
 
-  // quality: 0 低 / 1 中 / 2 高；frameRate 必须是 30/60/120/144。
-  setVideoSettings(quality: number, frameRate: number): void {
+  // quality: 0 低 / 1 中 / 2 高；frameRate 必须是 30/60/120/144；
+  // preference: 0 帧率优先 / 1 画质优先 / 2 平衡。
+  setVideoSettings(quality: number, frameRate: number, preference = 1): void {
     if (!this.hostSupportsVideoSettings) return;
     const rate = this.hostSupportsHighFrameRate
       ? frameRate
       : Math.min(frameRate, 60);
+    const pref = preference >= 0 && preference <= 2 ? preference : 1;
     this.videoRequestId = (this.videoRequestId + 1) >>> 0;
     this.sendInput({
       type: ControlType.videoSettings,
       video_settings: {
         quality,
         frame_rate: rate,
-        preference: 1,
+        preference: pref,
         request_id: this.videoRequestId,
         accepted: true,
       },
@@ -1302,6 +1372,45 @@ export class RemoteSession {
   }
 
   async getStats(): Promise<SessionStats | undefined> {
+    return this.lastSessionStats ?? (await this.sampleStats());
+  }
+
+  private startQosSampling(): void {
+    if (this.qosTimer !== undefined || !this.pc) return;
+    const tick = () => void this.sampleStats();
+    void tick();
+    this.qosTimer = window.setInterval(tick, 500);
+  }
+
+  private attachQos(channel: RTCDataChannel): void {
+    this.qos = channel;
+    // 主机下发的 web_qos_status 只用于主机侧预算，接收侧无需据此改 UI。
+    const start = () => this.startQosSampling();
+    channel.addEventListener("open", start);
+    if (channel.readyState === "open") start();
+    channel.addEventListener("close", () => {
+      if (this.qos === channel) this.qos = undefined;
+    });
+  }
+
+  private selectedIcePair(report: RTCStatsReport): Record<string, any> | null {
+    let pair: Record<string, any> | null = null;
+    report.forEach((entry: any) => {
+      if (entry.type === "transport" && entry.selectedCandidatePairId) {
+        pair = report.get(entry.selectedCandidatePairId) ?? pair;
+      }
+    });
+    if (pair) return pair;
+    const nominated: Record<string, any>[] = [];
+    report.forEach((entry: any) => {
+      if (entry.type !== "candidate-pair" || entry.state !== "succeeded") return;
+      if (entry.selected) pair = entry;
+      if (entry.nominated) nominated.push(entry);
+    });
+    return pair ?? (nominated.length === 1 ? nominated[0] : null);
+  }
+
+  private async sampleStats(): Promise<SessionStats | undefined> {
     if (!this.pc) return undefined;
     let report: RTCStatsReport;
     try {
@@ -1310,64 +1419,182 @@ export class RemoteSession {
       return undefined;
     }
 
-    let inbound: any;
-    let pair: any;
-    const candidates = new Map<string, any>();
-    const codecs = new Map<string, any>();
+    const pair = this.selectedIcePair(report);
+    const previous = this.qosPrevious;
+    const next = new Map<
+      string,
+      { report: Record<string, any>; lastDecoded: number }
+    >();
+    const displayedTrack = this.videoTrack?.id;
+    let packets = 0;
+    let lost = 0;
+    let jitterMs = 0;
+    let decodeMs = 0;
+    let fps = 0;
+    let frozen = false;
+    let sampled = false;
+    let receivedBps = 0;
+    let width = 0;
+    let height = 0;
+    let decodedFrames = 0;
+
     report.forEach((entry: any) => {
-      if (entry.type === "inbound-rtp" && entry.kind === "video") inbound = entry;
       if (
-        entry.type === "candidate-pair" &&
-        entry.state === "succeeded" &&
-        (entry.nominated || !pair)
+        entry.type !== "inbound-rtp" ||
+        (entry.kind ?? entry.mediaType) !== "video"
       ) {
-        pair = entry;
+        return;
       }
-      if (entry.type === "local-candidate") candidates.set(entry.id, entry);
-      if (entry.type === "codec") codecs.set(entry.id, entry);
+      const prev = previous.get(entry.id);
+      const current = {
+        report: entry as Record<string, any>,
+        lastDecoded: prev?.lastDecoded ?? entry.timestamp,
+      };
+      next.set(entry.id, current);
+      if (!prev) return;
+
+      const elapsed = (entry.timestamp - prev.report.timestamp) / 1000;
+      const delta = (key: string) => {
+        const value = Number(entry[key]);
+        const before = Number(prev.report[key]);
+        return Number.isFinite(value) &&
+          Number.isFinite(before) &&
+          value >= before
+          ? value - before
+          : 0;
+      };
+      // 新 SSRC/解码器会让计数器回绕，不能把两段统计混在一起。
+      if (
+        !(elapsed > 0 && elapsed <= 5) ||
+        entry.packetsReceived < prev.report.packetsReceived ||
+        entry.framesDecoded < prev.report.framesDecoded
+      ) {
+        current.lastDecoded = entry.timestamp;
+        return;
+      }
+      sampled = true;
+      const received = delta("packetsReceived");
+      const missing = delta("packetsLost");
+      packets += received + missing;
+      lost += missing;
+      receivedBps += (delta("bytesReceived") * 8) / elapsed;
+
+      // 未选中的显示器可能没有被浏览器解码，不能据此判定画面卡住。
+      if (
+        displayedTrack &&
+        entry.trackIdentifier &&
+        entry.trackIdentifier !== displayedTrack
+      ) {
+        return;
+      }
+      // 只统计当前显示的那一路解码帧数，切换显示器时基线会随轨道重置。
+      decodedFrames = Math.max(decodedFrames, Number(entry.framesDecoded ?? 0));
+      width = entry.frameWidth || width;
+      height = entry.frameHeight || height;
+      const frames = delta("framesDecoded");
+      if (frames) current.lastDecoded = entry.timestamp;
+      // freezeCount 可能在恢复后才递增；只在确实收到新包时判定冻结。
+      if (received > 0 && entry.timestamp - current.lastDecoded >= 1500) {
+        frozen = true;
+      }
+      const emitted = delta("jitterBufferEmittedCount");
+      if (emitted) {
+        jitterMs = Math.max(
+          jitterMs,
+          (delta("jitterBufferDelay") * 1000) / emitted,
+        );
+      }
+      if (frames) {
+        decodeMs = Math.max(decodeMs, (delta("totalDecodeTime") * 1000) / frames);
+      }
+      fps = Math.max(fps, frames / elapsed);
     });
-    if (!inbound) return undefined;
 
-    const now = performance.now();
-    const bytes = Number(inbound.bytesReceived ?? 0);
-    const frames = Number(inbound.framesDecoded ?? 0);
-    const previous = this.lastStats;
-    let fps = Number(inbound.framesPerSecond ?? 0);
-    let bitrateKbps = 0;
-    if (previous && now > previous.at) {
-      const delta = now - previous.at;
-      bitrateKbps = Math.max(0, ((bytes - previous.bytes) * 8) / delta);
-      if (!fps) fps = Math.max(0, ((frames - previous.frames) * 1000) / delta);
-    }
-    this.lastStats = { bytes, frames, at: now };
+    this.qosPrevious = next;
+    if (!sampled) return this.lastSessionStats;
 
-    const lost = Number(inbound.packetsLost ?? 0);
-    const received = Number(inbound.packetsReceived ?? 0);
-    const total = lost + received;
-    const local = pair ? candidates.get(pair.localCandidateId) : undefined;
-    const codec = codecs.get(inbound.codecId);
-    const decoder =
-      String(inbound.decoderImplementation ?? "").trim() ||
-      String(codec?.mimeType ?? "").replace("video/", "").toUpperCase() ||
-      "H264";
-    const rttMs = pair?.currentRoundTripTime
-      ? Math.round(pair.currentRoundTripTime * 1000)
+    const local = pair ? report.get(pair.localCandidateId) : undefined;
+    const remote = pair ? report.get(pair.remoteCandidateId) : undefined;
+    const directTypes = ["host", "srflx", "prflx"];
+    const route: SessionStats["route"] =
+      local?.candidateType === "relay" || remote?.candidateType === "relay"
+        ? "relay"
+        : directTypes.includes(local?.candidateType) &&
+            directTypes.includes(remote?.candidateType)
+          ? "direct"
+          : "-";
+    const relayProtocol =
+      local?.candidateType === "relay"
+        ? (String(local.relayProtocol ?? "unknown") as
+            | "udp"
+            | "tcp"
+            | "tls"
+            | "unknown")
+        : undefined;
+    const rttMs = Number.isFinite(pair?.currentRoundTripTime)
+      ? Math.round(Number(pair?.currentRoundTripTime) * 1000)
       : 0;
-    const roundedFps = Math.round(fps);
-    const roundedKbps = Math.round(bitrateKbps);
-
-    return {
-      fps: roundedFps,
-      bitrateKbps: roundedKbps,
+    const stats: SessionStats = {
+      fps: Math.round(fps * 10) / 10,
+      receivedBps: Math.round(receivedBps),
+      packets,
+      lost,
+      lossPercent: packets > 0 ? (lost / packets) * 100 : 0,
       rttMs,
-      lossPercent: total > 0 ? Math.round((lost / total) * 1000) / 10 : 0,
-      width: Number(inbound.frameWidth ?? 0),
-      height: Number(inbound.frameHeight ?? 0),
-      decoder,
-      route: local ? (local.candidateType === "relay" ? "relay" : "direct") : "-",
-      decodedFrames: Math.round(frames),
-      video: this.lastVideoStatus,
+      jitterMs: Math.round(jitterMs * 10) / 10,
+      decodeMs: Math.round(decodeMs * 10) / 10,
+      width,
+      height,
+      route,
+      relayProtocol,
+      frozen,
+      decodedFrames,
     };
+    // 500ms 采样窗口遇到关键帧/调度停顿时会出现 60→40 的瞬时跳变，
+    // 展示层用指数滑动平均平滑；QoS 上报仍使用上面的原始 stats。
+    const alpha = 0.2;
+    const smooth = (previous: number | undefined, next: number) =>
+      previous === undefined ? next : previous + (next - previous) * alpha;
+    const display: SessionStats = {
+      ...stats,
+      fps: Math.round(smooth(this.displayStats?.fps, stats.fps) * 10) / 10,
+      jitterMs:
+        Math.round(smooth(this.displayStats?.jitterMs, stats.jitterMs) * 10) /
+        10,
+      decodeMs:
+        Math.round(smooth(this.displayStats?.decodeMs, stats.decodeMs) * 10) /
+        10,
+    };
+    this.displayStats = display;
+    this.lastSessionStats = display;
+
+    if (this.qos?.readyState === "open" && this.qos.bufferedAmount <= 4096) {
+      try {
+        this.qos.send(
+          JSON.stringify({
+            type: "web_qos",
+            version: 1,
+            sequence: ++this.qosSequence,
+            packets,
+            lost,
+            rtt_ms: rttMs,
+            jitter_ms: jitterMs,
+            received_bps: Math.round(receivedBps),
+            decode_ms: decodeMs,
+            fps,
+            frozen,
+            width,
+            height,
+            route: route === "-" ? "unknown" : route,
+            relay_protocol: relayProtocol ?? "unknown",
+          }),
+        );
+      } catch {
+        // 主机不接收遥测时保持播放，不影响控制。
+      }
+    }
+
+    return display;
   }
 
   hangup(): void {
@@ -1397,6 +1624,15 @@ export class RemoteSession {
       case ControlType.hostInformation:
         this.onHostInformation(message.host_info ?? {});
         break;
+      case ControlType.cursorState: {
+        const state = message.cursor_state ?? {};
+        this.handlers.onCursor?.({
+          visible: state.visible === true,
+          shape: cursorShapeName(Number(state.shape ?? 0)),
+          renderMode: cursorRenderMode(Number(state.render_mode ?? 0)),
+        });
+        break;
+      }
       case ControlType.privacyStatus:
         this.handlers.onPrivacy?.(
           Number(message.privacy_status?.state ?? 0) === PRIVACY_STATE_ON,
@@ -1436,6 +1672,7 @@ export class RemoteSession {
     this.hostSupportsVideoSettings = info.supports_video_settings === true;
     this.hostSupportsHighFrameRate = info.supports_high_frame_rate === true;
     this.hostSupportsPrivacy = info.supports_privacy_screen === true;
+    this.handlers.onPrivacySupport?.(this.hostSupportsPrivacy);
     const resolutions = Array.isArray(info.display_resolutions)
       ? info.display_resolutions
       : [];
@@ -1523,25 +1760,11 @@ export class RemoteSession {
       }
     } else if (message.type === "file_browser") {
       this.onFileBrowser(message);
-    } else if (message.t === "video_status") {
-      this.lastVideoStatus = {
-        sentFps: Number(message.sent_fps ?? 0),
-        freshFps: Number(message.fresh_fps ?? 0),
-        targetKbps: Number(message.target_kbps ?? 0),
-        actualKbps: Number(message.actual_kbps ?? 0),
-        dropped: Number(message.dropped ?? 0),
-        captureOk: message.capture_ok !== false,
-        encoderOk: message.encoder_ok !== false,
-        width: Number(message.width ?? 0),
-        height: Number(message.height ?? 0),
-        monitor: Number(message.monitor ?? -1),
-        lastError: String(message.last_error ?? ""),
-        at: performance.now(),
-      };
     } else if (message.t === "cursor") {
       this.handlers.onCursor?.({
         visible: message.visible !== false,
         shape: String(message.shape ?? "arrow"),
+        renderMode: "legacy",
       });
     } else if (message.t === "sas_result" && !message.ok) {
       this.handlers.onNotice?.(
@@ -1890,12 +2113,14 @@ export class RemoteSession {
               `[odesk] control channel ${channel.label} protocol=${channel.protocol || "-"}`,
             );
           }
-          // 通知被控端升级输入路由；它随后创建不可靠的鼠标移动通道。
+          // 通知被控端升级输入路由；它随后创建鼠标和 QoS 通道。
           try {
             channel.send(JSON.stringify({ type: "web_qos_hello", version: 1 }));
           } catch {
             // 旧主机不支持握手时保持无 epoch 的兼容发送。
           }
+          // 即使主机没有 QoS 通道，也保持本地统计供网络面板使用。
+          this.startQosSampling();
           this.queryPrivacy();
         };
         channel.addEventListener("open", opened);
@@ -1905,6 +2130,9 @@ export class RemoteSession {
         this.motion = channel;
         this.inputProtocol = true;
         if (DEV_DIAGNOSTICS) console.info("[odesk] motion channel ready");
+      } else if (label === "crossdesk-qos-v1") {
+        // 与最新 CrossDesk Web 对齐：接收来自主机的 QoS 通道并回传接收侧遥测。
+        this.attachQos(channel);
       } else if (label === "web-clipboard") {
         this.attachClipboard(channel);
       } else if (label === "file") {
@@ -2054,13 +2282,18 @@ export class RemoteSession {
     this.motion = undefined;
     this.file = undefined;
     this.fileFeedback = undefined;
+    this.qos = undefined;
+    if (this.qosTimer !== undefined) window.clearInterval(this.qosTimer);
+    this.qosTimer = undefined;
+    this.qosSequence = 0;
+    this.qosPrevious.clear();
+    this.lastSessionStats = undefined;
     this.videoTrack = undefined;
     this.videoStreams = [];
     this.clearPendingMotion();
     this.inputProtocol = false;
     this.inputEpoch = 0;
     this.inputSequence = 0;
-    this.lastVideoStatus = undefined;
     this.keysDown.clear();
     this.hostSupportsPrivacy = false;
     this.privacyQueried = false;

@@ -204,6 +204,59 @@ export function MenuIcon({ className }: IconProps) {
   );
 }
 
+export function EyeIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+export function SlidersIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="10" cy="17" r="2" />
+    </svg>
+  );
+}
+
+export function RelativeMouseIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <rect x="8" y="7" width="8" height="14" rx="4" />
+      <path d="M12 9.5v3.5" />
+      <path d="M4 5h3M5.5 3.5v3M20 5h-3M18.5 3.5v3" />
+    </svg>
+  );
+}
+
+export function TouchMouseIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <rect x="7" y="3" width="10" height="18" rx="5" />
+      <path d="M12 3v7M7 10h10" />
+      <path d="M17.5 15.5l3.5 1.2-1.6 1.1.9 2-1.3.6-.9-2-1.2 1.5z" />
+    </svg>
+  );
+}
+
+export function FollowPointerIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M4 3l3.5 11 2.6-4.3L14.5 7z" />
+      <path d="M15 15h6M18 12v6" />
+    </svg>
+  );
+}
+
 export function Spinner({ className }: IconProps) {  return (
     <svg viewBox="0 0 24 24" fill="none" className={className}>
       <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />

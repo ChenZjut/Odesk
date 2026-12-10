@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import pkg from "../package.json";
 import {
   readCredentials,
@@ -35,7 +35,6 @@ interface Props {
 }
 
 const RECENT_KEY = "odesk.recent";
-const SERVER_KEY = "odesk.server";
 
 const ID_PATTERN = /^\d{9}$/;
 const PASSWORD_PATTERN = /^[A-Za-z0-9]{6}$/;
@@ -63,18 +62,42 @@ export default function ConnectView({
   const [idTouched, setIdTouched] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
   const passwordInput = useRef<HTMLInputElement>(null);
-  const [server, setServer] = useState(
-    () =>
-      initialServer ||
-      localStorage.getItem(SERVER_KEY) ||
-      // 生产环境固定走独立的信令域名；Vite 开发页回退到本机 9099。
-      (location.protocol === "https:"
-        ? "wss://signal.odesk.online"
-        : `wss://${location.hostname}:9099`),
-  );
+  // 背景水印的高亮层：直接把指针坐标写进 CSS 变量，避免每次移动触发 React 重渲染。
+  const glow = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const introRef = useRef<HTMLElement>(null);
+  // 服务器地址不在普通用户界面暴露：默认走同源 /ws（nginx 代理到信令端口）。
+  // 自托管/调试可用 ?server=wss://... 覆盖，重试时沿用上次提交的地址。
+  const [server] = useState(() => {
+    const auto =
+      location.protocol === "https:"
+        ? `wss://${location.host}/ws`
+        : `ws://${location.hostname}:9099`;
+    const override = new URLSearchParams(location.search).get("server");
+    return initialServer || override || auto;
+  });
   const [recent, setRecent] = useState<RecentDevice[]>([]);
   const [remember, setRemember] = useState(() => rememberPreferred());
   const [localError, setLocalError] = useState("");
+
+  // 水印以左侧文案为基准，再向左微调一点，让 “O” 的圈正好把下载按钮包在中间，
+  // 避免按钮压在 O 的笔画上显得别扭；右侧放不下时允许尾巴被面板遮住。
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const intro = introRef.current;
+    if (!root || !intro) return;
+    const NUDGE = 26;
+    const apply = () => {
+      const rect = intro.getBoundingClientRect();
+      const left = Math.max(0, rect.left - NUDGE);
+      root.style.setProperty("--wm-left", `${left}px`);
+      // 以左侧文案的垂直中心为基准，保证不同分辨率下水印相对文字的位置一致。
+      root.style.setProperty("--wm-top", `${rect.top + rect.height / 2 + 26}px`);
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    return () => window.removeEventListener("resize", apply);
+  }, []);
 
   useEffect(() => {
     try {
@@ -120,7 +143,6 @@ export default function ConnectView({
         return;
       }
       setLocalError("");
-      localStorage.setItem(SERVER_KEY, server);
       onConnectWithCode(normalizedCode, server);
       return;
     }
@@ -140,24 +162,45 @@ export default function ConnectView({
       return;
     }
     setLocalError("");
-    localStorage.setItem(SERVER_KEY, server);
     setRememberPreferred(remember);
     onConnect(id, password, server);
   };
 
   const pickRecent = (deviceId: string) => {
+    if (busy) return;
+    const saved = readCredentials()[deviceId] ?? "";
     setId(deviceId);
+    setPassword(saved);
     setIdTouched(false);
+    setPasswordTouched(false);
     setLocalError("");
-    setPassword(readCredentials()[deviceId] ?? "");
+    // 已记住密码的最近设备直接发起连接，否则只填入并聚焦密码。
+    // 之前只回填字段，若内容本来就相同会看起来“点了没反应”。
+    if (saved) {
+      onConnect(deviceId, saved, server);
+      return;
+    }
+    passwordInput.current?.focus();
   };
 
   const message = localError || error;
 
+  const trackGlow = (event: React.PointerEvent<HTMLDivElement>) => {
+    // 触屏没有悬停，不做发光，避免留下一个停在手指位置的亮斑。
+    if (event.pointerType !== "mouse") return;
+    const element = glow.current;
+    if (!element) return;
+    element.style.setProperty("--glow-x", `${event.clientX}px`);
+    element.style.setProperty("--glow-y", `${event.clientY}px`);
+  };
+
   return (
-    <div className="connect-root">
+    <div className="connect-root" ref={rootRef} onPointerMove={trackGlow}>
+      <div ref={glow} className="connect-glow" aria-hidden="true">
+        Odesk
+      </div>
       <main className="connect-layout">
-        <section className="connect-intro">
+        <section className="connect-intro" ref={introRef}>
           <h1 className="connect-title">
             随时连接<span>你的电脑。</span>
           </h1>
@@ -332,21 +375,6 @@ export default function ConnectView({
                 </label>
               </>
             )}
-
-            <div className="connect-option connect-option-server">
-              <label htmlFor="server-address">服务器地址</label>
-              <input
-                id="server-address"
-                value={server}
-                onChange={(event) => {
-                  setServer(event.target.value.trim());
-                  setLocalError("");
-                }}
-                spellCheck={false}
-                className="connect-server-input"
-                placeholder="wss://host:9099"
-              />
-            </div>
 
             <p
               id="connect-feedback"

@@ -36,19 +36,19 @@
   }
 
   .type-body {
-    @apply text-sm leading-5;
+    @apply text-[13px] leading-[18px];
   }
 
   .type-body-strong {
-    @apply text-sm leading-5 font-medium;
+    @apply text-[13px] leading-[18px] font-medium;
   }
 
   .type-caption {
-    @apply text-xs leading-4;
+    @apply text-[11px] leading-[15px];
   }
 
   .type-caption-strong {
-    @apply text-xs leading-4 font-medium;
+    @apply text-[11px] leading-[15px] font-medium;
   }
 
   .btn-primary {
@@ -74,24 +74,26 @@
 
 /* 连接页：布局与间距对齐 Odesk 设计基线，品牌色与文案使用 Odesk。 */
 .connect-root {
-  --cv-ink: #19365b;
-  --cv-muted: #526a87;
-  --cv-primary: #2992ff;
-  --cv-primary-hover: #2175cc;
-  --cv-line: #d6e3f2;
-  --cv-field-border: #a9d3ff;
-  --cv-field-bg: #fbfdff;
+  --cv-ink: #123a2e;
+  --cv-muted: #4f6b5f;
+  --cv-primary: #10b981;
+  --cv-primary-hover: #0d9f6e;
+  --cv-line: #cfe9dd;
+  --cv-field-border: #a7e8ce;
+  --cv-field-bg: #f7fdfa;
   --cv-danger: #b33737;
   position: fixed;
   inset: 0;
   z-index: 1000;
+  /* 让背景水印的负 z-index 只压在本层背景之上、内容之下。 */
+  isolation: isolate;
   display: flex;
   overflow: auto;
   padding: clamp(24px, 6vw, 80px) 6%;
   border-top: 1px solid var(--cv-line);
   background:
-    linear-gradient(0deg, #f5f8fc, transparent 38%),
-    linear-gradient(115deg, #f5f9fe, #edf4fc 52%, #e0ebf8);
+    linear-gradient(0deg, #f4fbf8, transparent 38%),
+    linear-gradient(115deg, #f5fbf8, #eaf7f1 52%, #dcefe6);
   color: var(--cv-ink);
 }
 
@@ -108,28 +110,69 @@
   padding-block: 42px;
 }
 
-.connect-layout::before {
+/* 背景水印挂在视口层，而不是随内容高度变化的布局层：
+   切换配对码/设备 ID 时布局高度会变，挂布局上会让这几个字上下漂。 */
+.connect-root::before {
   content: "Odesk";
   position: absolute;
-  bottom: 0;
-  left: 50%;
+  /* 纵向位置由 JS 按左侧文案的垂直中心计算，保证 1080p / 2K 都落在同一
+     相对高度，而不是随视口高度下沉。左边缘由 JS 对齐到文案左边缘。 */
+  top: var(--wm-top, 50%);
+  left: var(--wm-left, 6%);
   z-index: -1;
-  transform: translateX(-50%);
   font-weight: 600;
   font-size: min(19vw, 300px);
   line-height: 1.1;
   letter-spacing: -0.065em;
-  color: rgb(41 146 255 / 13%);
-  text-shadow: 0 5px 22px #2992ff19;
+  white-space: nowrap;
+  color: rgb(16 185 129 / 11%);
+  text-shadow: 0 5px 22px #10b9811f;
   filter: blur(3px);
   pointer-events: none;
+}
+
+/* 光标移动到水印附近时点亮局部：文字本身位置固定，
+   用跟随指针的径向遮罩只显示指针周围一小块高亮。 */
+.connect-glow {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  /* 与底层水印同一个左边缘与纵向起点。 */
+  padding-left: var(--wm-left, 6%);
+  padding-top: var(--wm-top, 50%);
+  font-weight: 600;
+  font-size: min(19vw, 300px);
+  line-height: 1.1;
+  letter-spacing: -0.065em;
+  white-space: nowrap;
+  color: rgb(16 185 129 / 50%);
+  text-shadow: 0 0 34px rgb(16 185 129 / 55%);
+  filter: blur(1px);
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(
+    circle 170px at var(--glow-x, -999px) var(--glow-y, -999px),
+    #000 0%,
+    rgb(0 0 0 / 55%) 45%,
+    transparent 72%
+  );
+  mask-image: radial-gradient(
+    circle 170px at var(--glow-x, -999px) var(--glow-y, -999px),
+    #000 0%,
+    rgb(0 0 0 / 55%) 45%,
+    transparent 72%
+  );
 }
 
 .connect-intro {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  align-self: end;
+  /* 垂直居中而不是贴底：切换配对码/设备 ID 时面板高度变化，
+     贴底会让左侧文案跟着上下跳动。居中后始终停在视口中心。 */
+  justify-content: center;
+  align-self: center;
   min-width: 0;
 }
 
@@ -161,7 +204,7 @@
   margin-bottom: 12px;
   padding: 2px;
   border-radius: 2px;
-  background: #edf4fc;
+  background: #e8f6ef;
 }
 
 .connect-mode {
@@ -179,7 +222,7 @@
 .connect-mode-active {
   background: #fff;
   color: var(--cv-primary);
-  box-shadow: 0 1px 2px rgb(25 54 91 / 12%);
+  box-shadow: 0 1px 2px rgb(18 58 46 / 12%);
 }
 
 .connect-mode:focus-visible {
@@ -219,21 +262,21 @@ a.connect-action:hover {
 }
 
 .connect-action-disabled {
-  border-color: #c7d7e8;
-  background: #d6e3f2;
-  color: #526a87;
+  border-color: #bcdccd;
+  background: #d7ecdf;
+  color: #5f7a6d;
   cursor: not-allowed;
 }
 
 .connect-resource-actions a.connect-action + .connect-action,
 .connect-resource-actions span.connect-action + a.connect-action {
-  border-color: #b9cfe9;
+  border-color: #a9dcc4;
   background: #fff;
   color: var(--cv-primary);
 }
 
 .connect-resource-actions span.connect-action + a.connect-action:hover {
-  background: #edf4fc;
+  background: #e8f6ef;
 }
 
 .connect-resource-links {
@@ -245,7 +288,7 @@ a.connect-action:hover {
   color: var(--cv-muted);
   font-size: 13px;
   text-decoration: underline;
-  text-decoration-color: #a9d3ff;
+  text-decoration-color: #a7e8ce;
   text-underline-offset: 5px;
 }
 
@@ -269,10 +312,10 @@ a.connect-action:hover {
 
 .connect-panel {
   position: relative;
-  align-self: end;
+  align-self: center;
   padding: clamp(24px, 3.5vw, 48px);
   background: #fff;
-  box-shadow: 0 24px 50px #19365b19;
+  box-shadow: 0 24px 50px #123a2e19;
 }
 
 .connect-theme {
@@ -292,7 +335,7 @@ a.connect-action:hover {
 }
 
 .connect-theme:hover {
-  background: #edf4fc;
+  background: #e8f6ef;
   color: var(--cv-ink);
 }
 
@@ -326,12 +369,12 @@ a.connect-action:hover {
 }
 
 .connect-panel input::placeholder {
-  color: #637993;
+  color: #5f7a6d;
 }
 
 .connect-panel input:focus {
   border-color: var(--cv-primary);
-  outline: 2px solid rgb(41 146 255 / 33%);
+  outline: 2px solid rgb(16 185 129 / 33%);
   outline-offset: 0;
 }
 
@@ -429,8 +472,8 @@ a.connect-action:hover {
 }
 
 .connect-submit:disabled {
-  background: #d6e3f2;
-  color: #526a87;
+  background: #d7ecdf;
+  color: #5f7a6d;
   cursor: not-allowed;
   transform: none;
 }
@@ -480,7 +523,7 @@ a.connect-action:hover {
 
 .connect-recent-item:hover {
   border-color: var(--cv-primary);
-  background: #edf4fc;
+  background: #e8f6ef;
 }
 
 .connect-recent-id {
@@ -497,7 +540,7 @@ a.connect-action:hover {
 }
 
 .connect-recent-date {
-  color: #8a9bb0;
+  color: #7f958a;
 }
 
 .connect-version {
@@ -535,63 +578,81 @@ a.connect-action:hover {
   .connect-resources {
     margin-top: 24px;
   }
+
+  /* 手机端面板接近全宽，主题按钮改用面板顶部右侧的独立空间，
+     避免压住“配对码 / 设备 ID”切换标签。 */
+  .connect-panel {
+    padding-top: 56px;
+  }
+
+  /* 手机端内容会超出视口，水印保持贴近底部的旧行为，避免压到标题文案。 */
+  .connect-root::before {
+    top: auto;
+    bottom: clamp(48px, 17vh, 200px);
+  }
+
+  .connect-glow {
+    align-items: flex-end;
+    padding-top: 0;
+    padding-bottom: clamp(48px, 17vh, 200px);
+  }
 }
 
 .dark .connect-root {
-  --cv-ink: #e2e8f0;
-  --cv-muted: #94a3b8;
-  --cv-line: #1e3a5f;
-  --cv-field-border: #1e3a5f;
-  --cv-field-bg: #111c2e;
+  --cv-ink: #e2f3ea;
+  --cv-muted: #9db8ab;
+  --cv-line: #1e4034;
+  --cv-field-border: #1e4034;
+  --cv-field-bg: #0f1c17;
   --cv-danger: #fca5a5;
   background:
-    linear-gradient(0deg, #0b1220, transparent 38%),
-    linear-gradient(115deg, #0b1220, #0f172a 52%, #111c2e);
+    linear-gradient(0deg, #08120e, transparent 38%),
+    linear-gradient(115deg, #08120e, #0c1a14 52%, #0f211a);
 }
 
 .dark .connect-panel {
-  background: #0f172a;
+  background: #0c1a14;
   box-shadow: 0 24px 50px rgb(0 0 0 / 35%);
 }
 
 .dark .connect-panel input::placeholder {
-  color: #64748b;
+  color: #6b8578;
 }
 
 .dark .connect-submit:disabled {
-  background: #1e293b;
-  color: #64748b;
+  background: #16241d;
+  color: #6b8578;
 }
 
 .dark .connect-recent-item {
-  background: #0f172a;
+  background: #0c1a14;
 }
 
 .dark .connect-recent-item:hover {
-  background: #111c2e;
+  background: #0f1c17;
 }
 
 .dark .connect-theme:hover {
-  background: #111c2e;
+  background: #0f1c17;
 }
 
 .dark .connect-modes {
-  background: #111c2e;
+  background: #0f1c17;
 }
 
 .dark .connect-mode-active {
-  background: #1e3a5f;
-  color: #94c9ff;
+  background: #163a2c;
+  color: #6ee7b7;
   box-shadow: none;
 }
 
 .dark .connect-action-disabled {
-  border-color: #1e293b;
-  background: #1e293b;
-  color: #64748b;
+  border-color: #16241d;
+  background: #16241d;
+  color: #6b8578;
 }
 
 .dark .connect-resource-actions a.connect-action {
-  border-color: #1e3a5f;
-  background: #0f172a;
+  border-color: #1e4034;
+  background: #0c1a14;
 }

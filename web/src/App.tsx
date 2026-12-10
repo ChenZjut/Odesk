@@ -14,6 +14,7 @@ import SessionView from "./SessionView";
 import {
   RemoteSession,
   type FileTransferView,
+  type RemoteCursorState,
   type RemoteDisplay,
   type SessionState,
 } from "./remoteSession";
@@ -93,11 +94,17 @@ export default function App() {
   const pendingPassword = useRef("");
   const [notice, setNotice] = useState("");
   const [privacyEnabled, setPrivacyEnabled] = useState(false);
+  const [privacySupported, setPrivacySupported] = useState(false);
   const [clipboardEvent, setClipboardEvent] = useState<{
     text: string;
     at: number;
   } | null>(null);
-  const [cursor, setCursor] = useState({ visible: true, shape: "arrow" });
+  const [cursor, setCursor] = useState<RemoteCursorState>({
+    visible: true,
+    shape: "arrow",
+    // 未收到 cursor_state 前不画本地光标，避免与被控端视频里的光标重影。
+    renderMode: "unknown",
+  });
   const [fileTransfers, setFileTransfers] = useState<FileTransferView[]>([]);
 
   useEffect(() => {
@@ -166,6 +173,7 @@ export default function App() {
         onDisplays: (list) => setDisplays(list),
         onNotice: (message) => setNotice(message),
         onPrivacy: (enabled) => setPrivacyEnabled(enabled),
+        onPrivacySupport: (supported) => setPrivacySupported(supported),
         onClipboard: (text) => setClipboardEvent({ text, at: Date.now() }),
         onCursor: (state) => setCursor(state),
         onFileTransfers: (items) => setFileTransfers(items),
@@ -199,6 +207,7 @@ export default function App() {
       setDisplays([]);
       setNotice("");
       setPrivacyEnabled(false);
+      setPrivacySupported(false);
       setFileTransfers([]);
 
       const session = createSession(server, id, false);
@@ -241,6 +250,7 @@ export default function App() {
       setDisplays([]);
       setNotice("");
       setPrivacyEnabled(false);
+      setPrivacySupported(false);
       setFileTransfers([]);
 
       resolvePairCode(code)
@@ -307,6 +317,7 @@ export default function App() {
     setState("closed");
     setNotice("");
     setPrivacyEnabled(false);
+    setPrivacySupported(false);
     setFileTransfers([]);
   }, [active, desktop]);
 
@@ -323,6 +334,7 @@ export default function App() {
           displays={displays}
           notice={notice}
           privacyEnabled={privacyEnabled}
+          privacySupported={privacySupported}
           clipboardEvent={clipboardEvent}
           cursor={cursor}
           fileTransfers={fileTransfers}
@@ -362,7 +374,7 @@ export default function App() {
           error={error}
           busy={busy}
           passwordRequired={passwordRequired}
-          initialMode={lastConnection?.mode ?? "code"}
+          initialMode={lastConnection?.mode ?? "id"}
           initialCode={lastConnection?.mode === "code" ? lastConnection.value : ""}
           initialId={lastConnection?.mode === "id" ? lastConnection.value : ""}
           initialPassword={

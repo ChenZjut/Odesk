@@ -1,26 +1,35 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import FilePanel from "./FilePanel";
+import VirtualKeyboard from "./VirtualKeyboard";
+import VirtualMouse from "./VirtualMouse";
 import type {
   FileTransferView,
+  RemoteCursorState,
   RemoteDisplay,
   RemoteSession,
   SessionState,
   SessionStats,
 } from "./remoteSession";
 import {
+  BoltIcon,
   ClipboardIcon,
+  EyeIcon,
+  FollowPointerIcon,
   FolderIcon,
   KeyboardIcon,
   MaximizeIcon,
   MenuIcon,
   MinimizeIcon,
-  MouseIcon,
+  MonitorIcon,
   PowerIcon,
+  RelativeMouseIcon,
   ShieldIcon,
   SignalIcon,
+  SlidersIcon,
   SpeakerIcon,
   SpeakerMutedIcon,
   Spinner,
+  TouchMouseIcon,
 } from "./icons";
 
 interface Props {
@@ -33,20 +42,59 @@ interface Props {
   displays: RemoteDisplay[];
   notice: string;
   privacyEnabled: boolean;
+  privacySupported: boolean;
   clipboardEvent: { text: string; at: number } | null;
-  cursor: { visible: boolean; shape: string };
+  cursor: RemoteCursorState;
   fileTransfers: FileTransferView[];
   onNotice(message: string): void;
   onExit(): void;
 }
 
-// 与 Odesk 的 quality 0/1/2 及帧率 30/60/120/144 对齐。
-const QUALITY_PRESETS = [
-  { label: "流畅", quality: 0, fps: 30 },
-  { label: "标准", quality: 1, fps: 60 },
-  { label: "高清", quality: 2, fps: 60 },
-  { label: "极致", quality: 2, fps: 120 },
+// 画面设置与上游 Web 一致：质量、帧率上限、画面偏好分开设置。
+const QUALITY_OPTIONS = [
+  { label: "低", value: 0 },
+  { label: "中", value: 1 },
+  { label: "高", value: 2 },
 ];
+
+const FRAME_RATE_OPTIONS = [30, 60, 120, 144];
+
+// 0 帧率优先 / 1 画质优先 / 2 平衡，与桌面端 remote_action.h 一致。
+const PREFERENCE_OPTIONS = [
+  { label: "帧率优先", value: 0 },
+  { label: "画质优先", value: 1 },
+  { label: "平衡", value: 2 },
+];
+
+const MOUSE_MODE_KEY = "odesk.mouse.mode";
+const VM_FOLLOW_KEY = "odesk.virtualMouse.follow";
+
+type MenuPage =
+  | "main"
+  | "keys"
+  | "video"
+  | "display"
+  | "network"
+  | "files"
+  | "clipboard";
+
+const PAGE_TITLE: Record<MenuPage, string> = {
+  main: "远程控制",
+  keys: "组合键",
+  video: "画面设置",
+  display: "显示器",
+  network: "网络状态",
+  files: "文件传输",
+  clipboard: "剪贴板",
+};
+
+const FILE_STATUS_TEXT: Record<FileTransferView["status"], string> = {
+  connecting: "准备中",
+  running: "传输中",
+  completed: "已完成",
+  failed: "失败",
+  cancelled: "已取消",
+};
 
 const RESOLUTION_PRESETS = [
   { width: 3840, height: 2160 },
@@ -131,7 +179,7 @@ function MenuTile({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`flex min-w-0 flex-col items-center gap-1 rounded-xl border px-1 py-2 transition ${style} disabled:opacity-40`}
+      className={`flex min-h-[64px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-[9px] border px-0.5 py-2 text-[11px] transition ${style} disabled:opacity-40`}
     >
       {children}
       <span className="w-full truncate text-center">{label}</span>
@@ -139,8 +187,9 @@ function MenuTile({
   );
 }
 
-// 统计口径：浏览器解码帧率在静止画面下靠“重发上一帧”仍会计数，
-// 所以“静止”必须由被控端上报的新帧率判定；“卡住”则看解码帧数是否停止增长。
+// 统计口径与最新 CrossDesk Web 对齐：QoS 全部来自浏览器 WebRTC getStats()。
+// 静止画面下仍会持续收到包但不再产生新解码帧，因此“静止”与“卡住”分开判定：
+// 静止由 frozen 判定，卡住由累计解码帧数长时间不增长判定。
 function DeriveHealth(stats: SessionStats | null, stalled: boolean): VideoHealth {
   const idle: VideoHealth = {
     level: "idle",
@@ -150,8 +199,6 @@ function DeriveHealth(stats: SessionStats | null, stalled: boolean): VideoHealth
     dot: "bg-slate-400",
   };
   if (!stats) return idle;
-  const video = stats.video;
-  const stale = Boolean(video) && performance.now() - video!.at > 6000;
   if (stalled) {
     return {
       level: "error",
@@ -161,56 +208,37 @@ function DeriveHealth(stats: SessionStats | null, stalled: boolean): VideoHealth
       dot: "bg-rose-400",
     };
   }
-  if (video && !video.captureOk) {
-    return {
-      level: "error",
-      label: "被控端采集异常",
-      detail: video.lastError || "屏幕采集已停止，请检查被控端",
-      box: "border-rose-500/40 bg-rose-500/10 text-rose-200",
-      dot: "bg-rose-400",
-    };
-  }
-  if (video && !video.encoderOk) {
-    return {
-      level: "error",
-      label: "被控端编码异常",
-      detail: video.lastError || "编码器连续失败，正在尝试自动重建",
-      box: "border-rose-500/40 bg-rose-500/10 text-rose-200",
-      dot: "bg-rose-400",
-    };
-  }
-  if (stale) {
-    return {
-      level: "error",
-      label: "控制通道异常",
-      detail: "超过 6 秒未收到被控端状态上报，输入/画面可能已失效",
-      box: "border-rose-500/40 bg-rose-500/10 text-rose-200",
-      dot: "bg-rose-400",
-    };
-  }
-  if (!video) return idle;
   if (stats.lossPercent >= 5) {
     return {
       level: "warn",
-      label: "网络拥塞，已降码率",
-      detail: `丢包 ${stats.lossPercent}%，目标码率 ${Math.round(video.targetKbps / 1000)} Mbps`,
+      label: "网络拥塞",
+      detail: `视频丢包率 ${stats.lossPercent.toFixed(1)}%，画面可能降质`,
       box: "border-amber-500/40 bg-amber-500/10 text-amber-200",
       dot: "bg-amber-400",
     };
   }
-  if (video.sentFps > 0 && video.freshFps === 0) {
+  if (stats.frozen) {
     return {
       level: "static",
       label: "画面静止（正常）",
-      detail: "被控端桌面无变化，按目标帧率重发上一帧以维持流畅",
-      box: "border-sky-500/40 bg-sky-500/10 text-sky-200",
-      dot: "bg-sky-400",
+      detail: "被控端桌面无变化，持续重发上一帧以维持流畅",
+      box: "border-teal-500/40 bg-teal-500/10 text-teal-200",
+      dot: "bg-teal-400",
+    };
+  }
+  if (stats.fps <= 0) {
+    return {
+      level: "warn",
+      label: "等待画面",
+      detail: "已建立连接，但暂未收到可解码的视频帧",
+      box: "border-amber-500/40 bg-amber-500/10 text-amber-200",
+      dot: "bg-amber-400",
     };
   }
   return {
     level: "ok",
     label: "正常",
-    detail: "画面持续更新，采集与编码均正常",
+    detail: "画面持续更新，链路与解码均正常",
     box: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
     dot: "bg-emerald-400",
   };
@@ -349,6 +377,7 @@ export default function SessionView({
   displays,
   notice,
   privacyEnabled,
+  privacySupported,
   clipboardEvent,
   cursor,
   fileTransfers,
@@ -389,11 +418,43 @@ export default function SessionView({
   const [fullscreen, setFullscreen] = useState(false);
   const [engaged, setEngaged] = useState(false);
   const [quality, setQuality] = useState(1);
+  const [frameRate, setFrameRate] = useState(30);
+  const [preference, setPreference] = useState(1);
   const [displayId, setDisplayId] = useState<number | null>(null);
-  const [panel, setPanel] = useState<
-    "network" | "keyboard" | "clipboard" | "files" | null
-  >(null);
+  // 中继带宽有限时 60fps 会打满链路；Web 默认按 1080p30 建链，
+  // 与上游 Web 的默认一致，连接建立后主动下发一次。
+  const defaultVideoApplied = useRef(false);
+  useEffect(() => {
+    if (state !== "connected" || defaultVideoApplied.current) return;
+    defaultVideoApplied.current = true;
+    session.setVideoSettings(1, 30, 1);
+  }, [state, session]);
+  // 页面式菜单：主网格点进子页，返回键回到主网格，与上游 Web 一致。
+  const [page, setPage] = useState<MenuPage>("main");
+  const [filesOpen, setFilesOpen] = useState(false);
+  // 仅观看：本地不再发送鼠标/键盘输入，只保留画面与声音。
+  const [viewOnly, setViewOnly] = useState(false);
+  const [mouseMode, setMouseMode] = useState<"absolute" | "relative">(() =>
+    localStorage.getItem(MOUSE_MODE_KEY) === "relative"
+      ? "relative"
+      : "absolute",
+  );
+  // 触摸设备默认打开虚拟鼠标；桌面端默认关闭，仍可在菜单里手动开启。
+  const [virtualMouse, setVirtualMouse] = useState(
+    () => window.matchMedia("(pointer: coarse)").matches,
+  );
+  const [followPointer, setFollowPointer] = useState(
+    () => localStorage.getItem(VM_FOLLOW_KEY) === "1",
+  );
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [vmPos, setVmPos] = useState({ x: 16, y: 16 });
+  // 相对鼠标模式下触摸拖动的锚点。
+  const touchAnchor = useRef<{ x: number; y: number } | null>(null);
+  const mouseModeRef = useRef(mouseMode);
   const [stats, setStats] = useState<SessionStats | null>(null);
+  // 连接后前 3 秒滑动平均尚未收敛（编码器初始化、首帧 IDR、码率爬升），
+  // 这段时间帧率/解码耗时先显示“—”，避免启动抖动被误读为掉帧。
+  const [statsSettled, setStatsSettled] = useState(false);
   // 解码帧计数与时间戳：4 秒不增长判定为“真卡住”，区别于静止重发。
   const decodedRef = useRef({ frames: 0, at: 0 });
   const [stalled, setStalled] = useState(false);
@@ -478,6 +539,7 @@ export default function SessionView({
     const imeOwnsInput = () =>
       !!imeRef.current && document.activeElement === imeRef.current;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (viewOnly) return;
       // 输入法组合过程中的按键不能转发，否则被控端会收到一串原始字母。
       if (event.isComposing || event.keyCode === 229) return;
       // 非 US 布局的死键（如 AZERTY 的 ^）不能转发扫描码：
@@ -495,6 +557,7 @@ export default function SessionView({
       if (session.sendKey(event.code, true, event.keyCode)) event.preventDefault();
     };
     const onKeyUp = (event: KeyboardEvent) => {
+      if (viewOnly) return;
       if (event.isComposing || event.keyCode === 229) return;
       // 文本注入没有对应的 keyup，避免目标端收到孤立的抬键。
       if (isPrintable(event)) return;
@@ -511,23 +574,38 @@ export default function SessionView({
       window.removeEventListener("blur", onBlur);
       session.releaseKeys();
     };
-  }, [session, state]);
+  }, [session, state, viewOnly]);
 
   // 会话期间保持隐藏输入框聚焦，输入法候选框才会跟随光标出现。
   useEffect(() => {
-    if (state !== "connected") return;
+    if (state !== "connected" || viewOnly) return;
     const focus = () => imeRef.current?.focus({ preventScroll: true });
     focus();
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
-  }, [state]);
+  }, [state, viewOnly]);
 
   // 刷新/关闭标签页不主动发 session_end：服务端会把会话挂起一小段时间，
   // 刷新后凭 sessionStorage 中的恢复凭据接回；显式“断开连接”才会立即释放。
 
   const connected = state === "connected";
-  const health = DeriveHealth(stats, stalled);
-  const panelWidth = Math.min(320, Math.max(200, viewport.width - 24));
+  // 视频帧已内嵌光标（embedded）时不能再画本地光标，否则会出现两个光标，
+  // 且低帧率下两者移动不同步；separate 时才由网页按本地指针绘制。
+  const drawLocalCursor =
+    cursor.renderMode === "separate" ||
+    (cursor.renderMode === "legacy" && cursor.visible);
+  // 启动阶段平滑窗口未收敛，帧率类指标先不参与展示与健康判定。
+  const shownStats = statsSettled ? stats : null;
+  const health = DeriveHealth(shownStats, stalled);
+  // 面板宽度对齐 CrossDesk：横屏（高度不足 400 且宽度够）用 380，否则 280–340，
+  // 并留出 16px 边距，避免窄屏溢出。
+  const panelLandscape = viewport.height < 400 && viewport.width >= 400;
+  const panelWidth = Math.min(
+    Math.max(200, viewport.width - 16),
+    panelLandscape
+      ? 380
+      : Math.max(280, Math.min(340, viewport.width - 144)),
+  );
   const orbOnLeft = orbPos.x + ORB_SIZE / 2 < viewport.width / 2;
   const panelLeft = orbOnLeft
     ? Math.min(
@@ -551,19 +629,22 @@ export default function SessionView({
   useEffect(() => {
     if (!connected) {
       setStats(null);
+      setStatsSettled(false);
       decodedRef.current = { frames: 0, at: 0 };
       setStalled(false);
       return;
     }
+    const settleTimer = window.setTimeout(() => setStatsSettled(true), 3000);
     let cancelled = false;
     const tick = async () => {
       const snapshot = await session.getStats();
       if (cancelled || !snapshot) return;
       setStats(snapshot);
       // 帧率瞬时为 0 不代表卡住；只有累计解码帧数持续 4 秒不增长才算。
+      // 切换显示器会让解码计数器重置，此时按新基线重新计时。
       const now = performance.now();
       const previous = decodedRef.current;
-      if (!previous.at || snapshot.decodedFrames > previous.frames) {
+      if (!previous.at || snapshot.decodedFrames !== previous.frames) {
         decodedRef.current = { frames: snapshot.decodedFrames, at: now };
         setStalled(false);
       } else if (now - previous.at >= 4000) {
@@ -574,6 +655,7 @@ export default function SessionView({
     const timer = window.setInterval(tick, 1000);
     return () => {
       cancelled = true;
+      window.clearTimeout(settleTimer);
       window.clearInterval(timer);
     };
   }, [session, connected]);
@@ -680,6 +762,99 @@ export default function SessionView({
     }
   };
 
+  const closeMenu = () => {
+    setMenuOpen(false);
+    setPage("main");
+  };
+
+  const applyVideoSettings = (next: {
+    quality?: number;
+    frameRate?: number;
+    preference?: number;
+  }) => {
+    const q = next.quality ?? quality;
+    const f = next.frameRate ?? frameRate;
+    const p = next.preference ?? preference;
+    setQuality(q);
+    setFrameRate(f);
+    setPreference(p);
+    session.setVideoSettings(q, f, p);
+  };
+
+  const toggleMouseMode = () => {
+    const next = mouseMode === "relative" ? "absolute" : "relative";
+    setMouseMode(next);
+    mouseModeRef.current = next;
+    localStorage.setItem(MOUSE_MODE_KEY, next);
+    if (next === "absolute") {
+      if (document.pointerLockElement) document.exitPointerLock();
+      return;
+    }
+    if (window.matchMedia("(pointer: coarse)").matches) {
+      onNotice("相对鼠标：在画面上拖动即可移动远端指针");
+    } else {
+      // 从当前指针位置开始，避免锁定后光标跳到画面中心。
+      const current = lastMove.current;
+      virtualRef.current = {
+        x: current.x >= 0 ? current.x : 0.5,
+        y: current.y >= 0 ? current.y : 0.5,
+      };
+      containerRef.current?.requestPointerLock();
+    }
+  };
+
+  const toggleVirtualMouse = () => {
+    const next = !virtualMouse;
+    setVirtualMouse(next);
+    if (next) {
+      setVmPos({
+        x: Math.max(8, viewport.width / 2 - 74),
+        y: Math.max(8, viewport.height - 110),
+      });
+    }
+    closeMenu();
+  };
+
+  const toggleFollowPointer = () => {
+    const next = !followPointer;
+    setFollowPointer(next);
+    localStorage.setItem(VM_FOLLOW_KEY, next ? "1" : "0");
+    // 跟随开关需要虚拟鼠标可见才有意义。
+    if (next) setVirtualMouse(true);
+  };
+
+  const toggleViewOnly = () => {
+    const next = !viewOnly;
+    setViewOnly(next);
+    if (next) {
+      setKeyboardOpen(false);
+      setVirtualMouse(false);
+      setFilesOpen(false);
+      closeMenu();
+      if (document.pointerLockElement) document.exitPointerLock();
+      session.releaseKeys();
+      onNotice("已进入仅观看模式");
+    } else {
+      onNotice("已恢复远程控制");
+    }
+  };
+
+  const qualityLine = shownStats
+    ? `${shownStats.width && shownStats.height ? `${shownStats.width}×${shownStats.height} · ` : ""}${Math.round(
+        shownStats.fps,
+      )} fps · ${Math.round(shownStats.rttMs)} ms · ${
+        shownStats.route === "relay"
+          ? `中继${
+              shownStats.relayProtocol && shownStats.relayProtocol !== "unknown"
+                ? `/${shownStats.relayProtocol.toUpperCase()}`
+                : ""
+            }`
+          : shownStats.route === "direct"
+            ? "直连"
+            : "路径待确认"
+      }`
+    : STATE_TEXT[state];
+
   // 计算视频实际显示区域（object-contain 后的内容矩形），用于相对移动换算。
   const contentRect = useCallback(() => {
     const video = videoRef.current;
@@ -718,12 +893,73 @@ export default function SessionView({
     [],
   );
 
+  // 跟随指针时把虚拟鼠标按钮条挪到远端指针附近。
+  const followVirtualMouse = useCallback(
+    (clientX: number, clientY: number) => {
+      const width = 148;
+      const height = 76;
+      setVmPos({
+        x: Math.min(
+          Math.max(8, clientX + 16),
+          Math.max(8, viewport.width - width - 8),
+        ),
+        y: Math.min(
+          Math.max(8, clientY + 16),
+          Math.max(8, viewport.height - height - 8),
+        ),
+      });
+    },
+    [viewport.width, viewport.height],
+  );
+
+  // 相对移动远端指针：虚拟鼠标握把和移动端相对鼠标模式共用。
+  const movePointerBy = useCallback(
+    (dxPx: number, dyPx: number) => {
+      const rect = contentRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      const next = virtualRef.current;
+      next.x = Math.min(1, Math.max(0, next.x + dxPx / rect.width));
+      next.y = Math.min(1, Math.max(0, next.y + dyPx / rect.height));
+      const clientX = rect.left + next.x * rect.width;
+      const clientY = rect.top + next.y * rect.height;
+      moveLocalCursor(clientX, clientY, drawLocalCursor);
+      lastMove.current = { x: next.x, y: next.y, at: performance.now() };
+      session.sendMouse("move", next.x, next.y);
+      if (virtualMouse && followPointer) followVirtualMouse(clientX, clientY);
+    },
+    [
+      contentRect,
+      moveLocalCursor,
+      drawLocalCursor,
+      session,
+      virtualMouse,
+      followPointer,
+      followVirtualMouse,
+    ],
+  );
+
+  useEffect(() => {
+    mouseModeRef.current = mouseMode;
+  }, [mouseMode]);
+
   // 跟踪 Pointer Lock 状态；Esc 由浏览器自动释放。
   useEffect(() => {
     const element = containerRef.current;
     if (!element) return;
-    const onChange = () =>
-      setLocked(document.pointerLockElement === element);
+    const onChange = () => {
+      const lockedNow = document.pointerLockElement === element;
+      setLocked(lockedNow);
+      // 桌面端退出指针锁定后回到绝对鼠标，避免状态与行为不一致。
+      if (
+        !lockedNow &&
+        mouseModeRef.current === "relative" &&
+        !window.matchMedia("(pointer: coarse)").matches
+      ) {
+        mouseModeRef.current = "absolute";
+        setMouseMode("absolute");
+        localStorage.setItem(MOUSE_MODE_KEY, "absolute");
+      }
+    };
     document.addEventListener("pointerlockchange", onChange);
     return () =>
       document.removeEventListener("pointerlockchange", onChange);
@@ -748,8 +984,14 @@ export default function SessionView({
       moveLocalCursor(
         rect.left + next.x * rect.width,
         rect.top + next.y * rect.height,
-        true,
+        drawLocalCursor,
       );
+      if (virtualMouse && followPointer) {
+        followVirtualMouse(
+          rect.left + next.x * rect.width,
+          rect.top + next.y * rect.height,
+        );
+      }
       const now = performance.now();
       if (now - lastMove.current.at < 16) return;
       lastMove.current = { x: next.x, y: next.y, at: now };
@@ -757,7 +999,17 @@ export default function SessionView({
     };
     document.addEventListener("mousemove", onMove);
     return () => document.removeEventListener("mousemove", onMove);
-  }, [locked, connected, contentRect, moveLocalCursor, session]);
+  }, [
+    locked,
+    connected,
+    contentRect,
+    moveLocalCursor,
+    drawLocalCursor,
+    session,
+    virtualMouse,
+    followPointer,
+    followVirtualMouse,
+  ]);
 
   // 记住视口尺寸并同步悬浮球位置：默认右下角，拖动后保持并夹在视口内。
   useLayoutEffect(() => {
@@ -842,32 +1094,67 @@ export default function SessionView({
   };
 
   const onPointerMove = (event: React.PointerEvent) => {
-    if (!connected) return;
+    if (!connected || viewOnly) return;
     // 锁定后由 document 的 mousemove 处理相对移动，这里不再重复发送。
     if (locked) return;
+    if (mouseMode === "relative") {
+      if (event.pointerType === "touch") {
+        // 移动端相对鼠标：按两次触摸之间的位移移动远端指针。
+        const anchor = touchAnchor.current;
+        if (!anchor) {
+          touchAnchor.current = { x: event.clientX, y: event.clientY };
+          return;
+        }
+        const dx = event.clientX - anchor.x;
+        const dy = event.clientY - anchor.y;
+        if (dx || dy) {
+          touchAnchor.current = { x: event.clientX, y: event.clientY };
+          movePointerBy(dx, dy);
+        }
+        return;
+      }
+      if (event.movementX || event.movementY) {
+        movePointerBy(event.movementX, event.movementY);
+        return;
+      }
+    }
     const inside = isInsideContent(event.clientX, event.clientY);
     setInsideVideo((previous) => (previous === inside ? previous : inside));
     // 指针由客户端本地绘制，不等远端视频帧，避免鼠标发飘和切换显示器后消失。
-    moveLocalCursor(event.clientX, event.clientY, inside);
+    moveLocalCursor(event.clientX, event.clientY, inside && drawLocalCursor);
     if (!inside) return;
     const now = performance.now();
     if (now - lastMove.current.at < 16) return;
     const point = normalize(event.clientX, event.clientY);
+    virtualRef.current = point;
     lastMove.current = { x: point.x, y: point.y, at: now };
     session.sendMouse("move", point.x, point.y);
+    if (virtualMouse && followPointer) {
+      followVirtualMouse(event.clientX, event.clientY);
+    }
   };
 
   const onPointerDown = (event: React.PointerEvent) => {
-    if (!connected) return;
+    if (!connected || viewOnly) return;
+    if (event.pointerType === "touch" && mouseMode === "relative") {
+      touchAnchor.current = { x: event.clientX, y: event.clientY };
+    }
     setEngaged(true);
     setInsideVideo(true);
     // 点击画面后重新把焦点交回隐藏输入框，否则输入法组合不会生效。
     imeRef.current?.focus({ preventScroll: true });
-    if (!locked) moveLocalCursor(event.clientX, event.clientY, true);
     event.currentTarget.setPointerCapture(event.pointerId);
-    const point = locked
+    const relative = locked || mouseMode === "relative";
+    if (relative) {
+      // 相对模式：先让本地光标与远端指针同步，点击位置以远端指针为准。
+      movePointerBy(0, 0);
+    } else {
+      moveLocalCursor(event.clientX, event.clientY, drawLocalCursor);
+    }
+    const point = relative
       ? virtualRef.current
       : normalize(event.clientX, event.clientY);
+    if (!relative) virtualRef.current = point;
     const action =
       event.button === 2
         ? "right_down"
@@ -878,8 +1165,10 @@ export default function SessionView({
   };
 
   const onPointerUp = (event: React.PointerEvent) => {
-    if (!connected) return;
-    const point = locked
+    if (!connected || viewOnly) return;
+    touchAnchor.current = null;
+    const relative = locked || mouseMode === "relative";
+    const point = relative
       ? virtualRef.current
       : normalize(event.clientX, event.clientY);
     const action =
@@ -896,8 +1185,9 @@ export default function SessionView({
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      if (!connected) return;
-      const point = locked
+      if (!connected || viewOnly) return;
+      const relative = locked || mouseMode === "relative";
+      const point = relative
         ? virtualRef.current
         : normalize(event.clientX, event.clientY);
       session.sendMouse("wheel", point.x, point.y, {
@@ -906,7 +1196,7 @@ export default function SessionView({
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [connected, normalize, session, locked]);
+  }, [connected, normalize, session, locked, viewOnly, mouseMode]);
 
   const toggleAudio = () => {
     const audio = audioRef.current;
@@ -930,22 +1220,6 @@ export default function SessionView({
     }
   };
 
-  const togglePointerLock = () => {
-    const element = containerRef.current;
-    if (!element) return;
-    if (document.pointerLockElement === element) {
-      document.exitPointerLock();
-      return;
-    }
-    // 从当前指针位置开始，避免锁定后光标跳到画面中心。
-    const current = lastMove.current;
-    virtualRef.current = {
-      x: current.x >= 0 ? current.x : 0.5,
-      y: current.y >= 0 ? current.y : 0.5,
-    };
-    element.requestPointerLock();
-  };
-
   const toggleFullscreen = () => {
     if (document.fullscreenElement) {
       void document.exitFullscreen();
@@ -960,10 +1234,10 @@ export default function SessionView({
   };
 
   return (
-    <div ref={containerRef} className="fixed inset-0 bg-[#070c14]">
+    <div ref={containerRef} className="fixed inset-0 bg-[#06100c]">
       <div
         className={`absolute inset-0 touch-none select-none ${
-          connected && insideVideo ? "cursor-none" : ""
+          connected && insideVideo && !viewOnly ? "cursor-none" : ""
         }`}
         onPointerMove={onPointerMove}
         onPointerDown={onPointerDown}
@@ -1020,7 +1294,7 @@ export default function SessionView({
           ref={cursorRef}
           data-cursor-shape={cursor.shape}
           className={`pointer-events-none absolute left-0 top-0 z-[6] opacity-0 ${
-            cursor.visible ? "" : "hidden"
+            drawLocalCursor ? "" : "hidden"
           }`}
         >
           <CursorGlyph shape={cursor.shape} />
@@ -1038,17 +1312,27 @@ export default function SessionView({
             type="button"
             className="absolute inset-0 z-[29] cursor-default bg-transparent"
             aria-label="关闭控制菜单"
-            onClick={() => setMenuOpen(false)}
+            onClick={closeMenu}
           />
           <div
-            className="absolute z-[31] flex flex-col gap-3 overflow-y-auto rounded-2xl border border-slate-700/70 bg-slate-950/95 p-3 shadow-2xl backdrop-blur"
+            className="absolute z-[31] flex flex-col gap-2.5 overflow-y-auto rounded-[18px] border border-slate-700/70 bg-slate-950/95 p-3 shadow-2xl backdrop-blur"
             style={panelStyle}
             role="dialog"
             aria-label="远程控制菜单"
           >
             <div className="flex items-center gap-2">
+              {page !== "main" && (
+                <button
+                  type="button"
+                  onClick={() => setPage("main")}
+                  className="btn-icon h-[30px] w-[30px] text-2xl leading-none"
+                  aria-label="返回主菜单"
+                >
+                  ‹
+                </button>
+              )}
               <span
-                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                className={`h-2 w-2 shrink-0 rounded-full ${
                   connected
                     ? "bg-emerald-400"
                     : state === "closed"
@@ -1058,29 +1342,237 @@ export default function SessionView({
               />
               <div className="min-w-0 flex-1">
                 <div className="truncate type-body-strong text-slate-100">
-                  {target}
+                  {page === "main" ? target : PAGE_TITLE[page]}
                 </div>
-                <div className="type-caption text-slate-400">
-                  {STATE_TEXT[state]}
+                <div className="truncate type-caption text-slate-400">
+                  {page === "main"
+                    ? stats
+                      ? qualityLine
+                      : STATE_TEXT[state]
+                    : qualityLine}
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setMenuOpen(false)}
-                className="btn-icon h-7 w-7 text-lg"
+                onClick={closeMenu}
+                className="btn-icon h-[30px] w-[30px] text-2xl leading-none"
                 aria-label="关闭菜单"
               >
                 ×
               </button>
             </div>
 
-            <div className="grid gap-2">
-              {displays.length > 1 && (
-                <label className="grid gap-1 type-caption text-slate-400">
-                  显示器
-                  <select
-                    value={displayId ?? displays[0].id}
+            {page === "main" && (
+              <div className="grid grid-cols-3 gap-2 type-caption landscape:grid-cols-4">
+              <MenuTile
+                label="仅观看"
+                active={viewOnly}
+                tone={viewOnly ? "warn" : undefined}
+                onClick={toggleViewOnly}
+              >
+                <EyeIcon className="h-[22px] w-[22px]" />
+              </MenuTile>
+              {!viewOnly && (
+                <>
+                  <MenuTile
+                    label="键盘"
+                    active={keyboardOpen}
+                    onClick={() => {
+                      setKeyboardOpen((open) => !open);
+                      closeMenu();
+                    }}
+                  >
+                    <KeyboardIcon className="h-[22px] w-[22px]" />
+                  </MenuTile>
+                  <MenuTile
+                    label={mouseMode === "relative" ? "相对鼠标" : "绝对鼠标"}
+                    active={mouseMode === "relative"}
+                    onClick={() => {
+                      toggleMouseMode();
+                      closeMenu();
+                    }}
+                  >
+                    <RelativeMouseIcon className="h-[22px] w-[22px]" />
+                  </MenuTile>
+                  <MenuTile
+                    label="虚拟鼠标"
+                    active={virtualMouse}
+                    onClick={toggleVirtualMouse}
+                  >
+                    <TouchMouseIcon className="h-[22px] w-[22px]" />
+                  </MenuTile>
+                  <MenuTile
+                    label="按键跟随指针"
+                    active={followPointer}
+                    onClick={toggleFollowPointer}
+                  >
+                    <FollowPointerIcon className="h-[22px] w-[22px]" />
+                  </MenuTile>
+                </>
+              )}
+              <MenuTile label="显示器" onClick={() => setPage("display")}>
+                <MonitorIcon className="h-[22px] w-[22px]" />
+              </MenuTile>
+              <MenuTile label="画面设置" onClick={() => setPage("video")}>
+                <SlidersIcon className="h-[22px] w-[22px]" />
+              </MenuTile>
+              <MenuTile
+                label={
+                  audioMuted ? "已静音" : audioBlocked ? "开启声音" : "声音"
+                }
+                active={!audioMuted && !audioBlocked && !!audioStream}
+                disabled={!audioStream}
+                onClick={toggleAudio}
+              >
+                {audioMuted ? (
+                  <SpeakerMutedIcon className="h-[22px] w-[22px]" />
+                ) : (
+                  <SpeakerIcon className="h-[22px] w-[22px]" />
+                )}
+              </MenuTile>
+              <MenuTile
+                label="网络状态"
+                tone={
+                  health.level === "error"
+                    ? "danger"
+                    : health.level === "warn"
+                      ? "warn"
+                      : undefined
+                }
+                onClick={() => setPage("network")}
+              >
+                <SignalIcon className="h-[22px] w-[22px]" />
+              </MenuTile>
+              {!viewOnly && (
+                <>
+                  <MenuTile
+                    label="文件传输"
+                    onClick={() => setPage("files")}
+                  >
+                    <FolderIcon className="h-[22px] w-[22px]" />
+                  </MenuTile>
+                  <MenuTile
+                    label="剪贴板"
+                    onClick={() => setPage("clipboard")}
+                  >
+                    <ClipboardIcon className="h-[22px] w-[22px]" />
+                  </MenuTile>
+                  <MenuTile label="组合键" onClick={() => setPage("keys")}>
+                    <BoltIcon className="h-[22px] w-[22px]" />
+                  </MenuTile>
+                </>
+              )}
+              <MenuTile
+                label="隐私屏"
+                active={privacyEnabled}
+                disabled={!connected || !privacySupported}
+                onClick={() => session.setPrivacy(!privacyEnabled)}
+              >
+                <ShieldIcon className="h-[22px] w-[22px]" />
+              </MenuTile>
+              <MenuTile
+                label={fullscreen ? "退出全屏" : "全屏"}
+                active={fullscreen}
+                onClick={toggleFullscreen}
+              >
+                {fullscreen ? (
+                  <MinimizeIcon className="h-[22px] w-[22px]" />
+                ) : (
+                  <MaximizeIcon className="h-[22px] w-[22px]" />
+                )}
+              </MenuTile>
+              {connected && !privacySupported && (
+                <p className="col-span-3 type-caption text-amber-300/80 landscape:col-span-4">
+                  隐私屏需被控端以系统服务运行，当前不可用
+                </p>
+              )}
+              </div>
+            )}
+
+            {page === "keys" && (
+              <div className="grid grid-cols-2 gap-2">
+                {COMBOS.map((combo) => (
+                  <button
+                    key={combo.label}
+                    type="button"
                     disabled={!connected}
+                    onClick={() => {
+                      if (combo.sas) session.requestSas();
+                      else if (combo.keys) session.sendCombo(combo.keys);
+                      setEngaged(true);
+                    }}
+                    className="rounded-lg border border-slate-700 px-2 py-2 type-caption text-slate-200 transition-colors hover:border-brand-500/50 hover:bg-brand-500/10 disabled:opacity-40"
+                  >
+                    {combo.label}
+                  </button>
+                ))}
+                <p className="col-span-2 type-caption text-amber-300/80">
+                  Ctrl+Alt+Del 需被控端以系统服务运行；普通权限下会被系统拒绝且无响应。
+                </p>
+              </div>
+            )}
+
+            {page === "video" && (
+              <div className="grid gap-3">
+                <div className="grid gap-1">
+                  <span className="type-caption text-slate-400">画面质量</span>
+                  <div className="flex gap-1">
+                    {QUALITY_OPTIONS.map((option) => (
+                      <Segment
+                        key={option.value}
+                        active={quality === option.value}
+                        disabled={!connected}
+                        onClick={() =>
+                          applyVideoSettings({ quality: option.value })
+                        }
+                      >
+                        {option.label}
+                      </Segment>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid gap-1">
+                  <span className="type-caption text-slate-400">帧率上限</span>
+                  <div className="flex gap-1">
+                    {FRAME_RATE_OPTIONS.map((option) => (
+                      <Segment
+                        key={option}
+                        active={frameRate === option}
+                        disabled={!connected}
+                        onClick={() => applyVideoSettings({ frameRate: option })}
+                      >
+                        {option} fps
+                      </Segment>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid gap-1">
+                  <span className="type-caption text-slate-400">画面偏好</span>
+                  <div className="flex gap-1">
+                    {PREFERENCE_OPTIONS.map((option) => (
+                      <Segment
+                        key={option.value}
+                        active={preference === option.value}
+                        disabled={!connected}
+                        onClick={() =>
+                          applyVideoSettings({ preference: option.value })
+                        }
+                      >
+                        {option.label}
+                      </Segment>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {page === "display" && (
+              <div className="grid gap-2">
+                <label className="grid gap-1 type-caption text-slate-400">
+                  当前显示器
+                  <select
+                    value={displayId ?? displays[0]?.id ?? ""}
+                    disabled={!connected || viewOnly || displays.length === 0}
                     onChange={(event) => {
                       const id = Number(event.target.value);
                       setDisplayId(id);
@@ -1098,161 +1590,214 @@ export default function SessionView({
                     ))}
                   </select>
                 </label>
-              )}
-              {activeDisplay && (
-                <label className="grid gap-1 type-caption text-slate-400">
-                  分辨率
-                  <select
-                    value={knownResolution ? currentResolution : "current"}
-                    disabled={!connected}
-                    onChange={(event) => changeResolution(event.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 type-caption text-slate-200 outline-none disabled:opacity-50"
-                    aria-label="分辨率"
-                  >
-                    {!knownResolution && (
-                      <option value="current" disabled>
-                        {currentResolution || "当前分辨率"}
-                      </option>
-                    )}
-                    {RESOLUTION_PRESETS.map((item) => {
-                      const value = `${item.width}x${item.height}`;
-                      return (
-                        <option key={value} value={value}>
-                          {item.width} × {item.height}
+                {activeDisplay && (
+                  <label className="grid gap-1 type-caption text-slate-400">
+                    分辨率
+                    <select
+                      value={knownResolution ? currentResolution : "current"}
+                      disabled={!connected || viewOnly}
+                      onChange={(event) => changeResolution(event.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 type-caption text-slate-200 outline-none disabled:opacity-50"
+                      aria-label="分辨率"
+                    >
+                      {!knownResolution && (
+                        <option value="current" disabled>
+                          {currentResolution || "当前分辨率"}
                         </option>
-                      );
-                    })}
-                    <option value="original">恢复原始分辨率</option>
-                  </select>
-                </label>
-              )}
-              <label className="grid gap-1 type-caption text-slate-400">
-                画质
-                <select
-                  value={quality}
-                  disabled={!connected}
-                  onChange={(event) => {
-                    const next = Number(event.target.value);
-                    setQuality(next);
-                    session.setVideoSettings(
-                      QUALITY_PRESETS[next].quality,
-                      QUALITY_PRESETS[next].fps,
-                    );
+                      )}
+                      {RESOLUTION_PRESETS.map((item) => {
+                        const value = `${item.width}x${item.height}`;
+                        return (
+                          <option key={value} value={value}>
+                            {item.width} × {item.height}
+                          </option>
+                        );
+                      })}
+                      <option value="original">恢复原始分辨率</option>
+                    </select>
+                  </label>
+                )}
+                {displays.length <= 1 && (
+                  <p className="type-caption text-slate-500">
+                    被控端只汇报了一个显示器。
+                  </p>
+                )}
+              </div>
+            )}
+
+            {page === "network" && (
+              <div className="grid gap-2">
+                {health.level !== "ok" && (
+                  <div
+                    className={`rounded-lg border px-2.5 py-1.5 type-caption ${health.box}`}
+                  >
+                    <span className="font-medium">{health.label}</span>
+                    <span className="ml-1 opacity-75">{health.detail}</span>
+                  </div>
+                )}
+                <div className="rounded-xl border border-slate-800 bg-slate-900/60 px-2.5 py-1">
+                  <NetworkRow
+                    label="分辨率"
+                    value={
+                      stats && stats.width
+                        ? `${stats.width} × ${stats.height}`
+                        : "—"
+                    }
+                  />
+                  <NetworkRow
+                    label="帧率"
+                    value={shownStats ? `${Math.round(shownStats.fps)} fps` : "—"}
+                  />
+                  <NetworkRow
+                    label="视频接收速率"
+                    value={
+                      stats
+                        ? `${(stats.receivedBps / 1_000_000).toFixed(2)} Mbps`
+                        : "—"
+                    }
+                  />
+                  <NetworkRow
+                    label="视频丢包率"
+                    value={
+                      stats && stats.packets > 0
+                        ? `${stats.lossPercent.toFixed(1)}%`
+                        : "—"
+                    }
+                  />
+                  <NetworkRow
+                    label="往返延迟"
+                    value={stats ? `${Math.round(stats.rttMs)} ms` : "—"}
+                  />
+                  <NetworkRow
+                    label="画面缓冲"
+                    value={shownStats ? `${Math.round(shownStats.jitterMs)} ms` : "—"}
+                  />
+                  <NetworkRow
+                    label="解码耗时"
+                    value={shownStats ? `${Math.round(shownStats.decodeMs)} ms` : "—"}
+                  />
+                  <NetworkRow
+                    label="连接方式"
+                    value={
+                      stats?.route === "relay"
+                        ? `中继${
+                            stats.relayProtocol &&
+                            stats.relayProtocol !== "unknown"
+                              ? ` / ${stats.relayProtocol.toUpperCase()}`
+                              : ""
+                          }`
+                        : stats?.route === "direct"
+                          ? "直连"
+                          : "—"
+                    }
+                  />
+                </div>
+                <div className="text-center text-[10px] leading-[15px] text-slate-600">
+                  version 0.1.0
+                </div>
+              </div>
+            )}
+
+            {page === "files" && (
+              <div className="grid gap-2">
+                <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2">
+                  {fileTransfers.length === 0 ? (
+                    <p className="type-caption text-slate-500">
+                      暂无文件传输记录
+                    </p>
+                  ) : (
+                    <div className="grid gap-1.5">
+                      {fileTransfers.slice(-6).map((transfer) => (
+                        <div
+                          key={transfer.id}
+                          className="flex items-center justify-between gap-2 type-caption"
+                        >
+                          <span className="min-w-0 truncate text-slate-200">
+                            {transfer.name}
+                          </span>
+                          <span className="shrink-0 text-slate-500">
+                            {transfer.direction === "upload" ? "上传" : "下载"} ·{" "}
+                            {FILE_STATUS_TEXT[transfer.status]}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    setFilesOpen(true);
                   }}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 type-caption text-slate-200 outline-none disabled:opacity-50"
-                  aria-label="画质"
+                  className="rounded-lg bg-brand-500 px-2 py-1.5 type-caption font-medium text-white transition hover:bg-brand-600"
                 >
-                  {QUALITY_PRESETS.map((preset, index) => (
-                    <option key={preset.label} value={index}>
-                      {preset.label} · {preset.fps}fps
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+                  打开文件浏览器
+                </button>
+              </div>
+            )}
 
-            <div className="grid grid-cols-4 gap-2 type-caption">
-              <MenuTile
-                label="网络"
-                active={panel === "network"}
-                tone={
-                  health.level === "error"
-                    ? "danger"
-                    : health.level === "warn"
-                      ? "warn"
-                      : undefined
-                }
-                onClick={() => {
-                  setPanel(panel === "network" ? null : "network");
-                  setMenuOpen(false);
-                }}
-              >
-                <SignalIcon className="h-5 w-5" />
-              </MenuTile>
-              <MenuTile
-                label="键盘"
-                active={panel === "keyboard"}
-                onClick={() => {
-                  setPanel(panel === "keyboard" ? null : "keyboard");
-                  setMenuOpen(false);
-                }}
-              >
-                <KeyboardIcon className="h-5 w-5" />
-              </MenuTile>
-              <MenuTile
-                label="剪贴板"
-                active={panel === "clipboard"}
-                onClick={() => {
-                  setPanel(panel === "clipboard" ? null : "clipboard");
-                  setMenuOpen(false);
-                }}
-              >
-                <ClipboardIcon className="h-5 w-5" />
-              </MenuTile>
-              <MenuTile
-                label="文件"
-                active={panel === "files"}
-                onClick={() => {
-                  setPanel(panel === "files" ? null : "files");
-                  setMenuOpen(false);
-                }}
-              >
-                <FolderIcon className="h-5 w-5" />
-              </MenuTile>
-              <MenuTile
-                label={locked ? "已锁定" : "锁定鼠标"}
-                active={locked}
-                disabled={!connected}
-                onClick={() => {
-                  togglePointerLock();
-                  setMenuOpen(false);
-                }}
-              >
-                <MouseIcon className="h-5 w-5" />
-              </MenuTile>
-              <MenuTile
-                label={
-                  audioMuted ? "已静音" : audioBlocked ? "开启声音" : "声音"
-                }
-                active={!audioMuted && !audioBlocked && !!audioStream}
-                disabled={!audioStream}
-                onClick={toggleAudio}
-              >
-                {audioMuted ? (
-                  <SpeakerMutedIcon className="h-5 w-5" />
-                ) : (
-                  <SpeakerIcon className="h-5 w-5" />
-                )}
-              </MenuTile>
-              <MenuTile
-                label="隐私屏"
-                active={privacyEnabled}
-                disabled={!connected}
-                onClick={() => session.setPrivacy(!privacyEnabled)}
-              >
-                <ShieldIcon className="h-5 w-5" />
-              </MenuTile>
-              <MenuTile
-                label={fullscreen ? "退出全屏" : "全屏"}
-                active={fullscreen}
-                onClick={toggleFullscreen}
-              >
-                {fullscreen ? (
-                  <MinimizeIcon className="h-5 w-5" />
-                ) : (
-                  <MaximizeIcon className="h-5 w-5" />
-                )}
-              </MenuTile>
-            </div>
+            {page === "clipboard" && (
+              <div className="space-y-2">
+                <textarea
+                  value={clipboardText}
+                  onChange={(event) => setClipboardText(event.target.value)}
+                  rows={4}
+                  placeholder="输入要发送到远端的文本"
+                  className="w-full resize-none rounded-lg border border-slate-700 bg-slate-800/70 p-2 type-caption text-slate-100 outline-none focus:border-brand-500"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={readLocalClipboard}
+                    className="flex-1 rounded-lg border border-slate-700 px-2 py-1.5 type-caption hover:bg-slate-800"
+                  >
+                    读取本机
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!clipboardText) {
+                        onNotice("先输入或读取文本");
+                        return;
+                      }
+                      session.sendClipboard(clipboardText);
+                      onNotice("已发送剪贴板到远端");
+                    }}
+                    className="flex-1 rounded-lg bg-brand-500 px-2 py-1.5 type-caption font-medium text-white hover:bg-brand-600"
+                  >
+                    发送到远端
+                  </button>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 type-caption text-slate-400">
+                  <input
+                    type="checkbox"
+                    checked={autoClipboard}
+                    onChange={toggleAutoClipboard}
+                    className="h-3.5 w-3.5 rounded border-slate-600 text-brand-500"
+                  />
+                  自动同步远端剪贴板到本机
+                </label>
+                <div className="rounded-lg bg-slate-800/60 p-2 type-caption text-slate-400">
+                  <span className="text-slate-500">远端剪贴板：</span>
+                  {remoteClipboard ? remoteClipboard.slice(0, 120) : "（暂无）"}
+                </div>
+              </div>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setConfirmExit(true)}
-              className="flex items-center justify-center gap-2 rounded-xl bg-rose-600/90 px-3 py-2 type-body-strong text-white transition hover:bg-rose-600"
-            >
-              <PowerIcon className="h-4 w-4" />
-              断开连接
-            </button>
+            {page !== "clipboard" && page !== "files" && (
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  setConfirmExit(true);
+                }}
+                className="flex items-center justify-center gap-2 rounded-xl bg-rose-600/90 px-3 py-2 type-body-strong text-white transition hover:bg-rose-600"
+              >
+                <PowerIcon className="h-4 w-4" />
+                断开连接
+              </button>
+            )}
           </div>
         </>
       )}
@@ -1278,168 +1823,60 @@ export default function SessionView({
         />
       </button>
 
-      {panel === "files" && (
+
+      {filesOpen && (
         <FilePanel
           session={session}
           connected={connected}
           transfers={fileTransfers}
           onNotice={onNotice}
-          onClose={() => setPanel(null)}
+          onClose={() => setFilesOpen(false)}
         />
       )}
 
-      {panel && panel !== "files" && (
-        <div className="absolute right-4 top-20 z-10 w-80 rounded-2xl border border-slate-700/70 bg-slate-900/95 p-4 text-slate-200 shadow-2xl backdrop-blur">
-          <div className="flex items-center justify-between">
-            <span className="type-body-strong text-slate-100">
-              {panel === "network"
-                ? "网络状态"
-                : panel === "keyboard"
-                  ? "组合键"
-                  : "文本剪贴板"}
-            </span>
-            <button
-              type="button"
-              onClick={() => setPanel(null)}
-              className="type-caption text-slate-400 hover:text-slate-200"
-            >
-              关闭
-            </button>
-          </div>
+      {keyboardOpen && connected && !viewOnly && (
+        <VirtualKeyboard
+          disabled={!connected}
+          onKey={(vk, down) => session.sendKey(`vk${vk}`, down, vk)}
+          onClose={() => setKeyboardOpen(false)}
+        />
+      )}
 
-          {panel === "network" && (
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <div
-                className={`col-span-2 rounded-lg border px-2.5 py-2 ${health.box}`}
-              >
-                <div className="flex items-center gap-2">
-                  <span className={`h-2 w-2 rounded-full ${health.dot}`} />
-                  <span className="type-body-strong">{health.label}</span>
-                </div>
-                <p className="mt-1 type-caption opacity-80">{health.detail}</p>
-              </div>
-              <Stat label="帧率" value={stats ? `${stats.fps} fps` : "—"} />
-              <Stat
-                label="码率"
-                value={
-                  stats ? `${(stats.bitrateKbps / 1000).toFixed(1)} Mbps` : "—"
-                }
-              />
-              <Stat label="延迟" value={stats ? `${stats.rttMs} ms` : "—"} />
-              <Stat
-                label="丢包"
-                value={stats ? `${stats.lossPercent}%` : "—"}
-              />
-              <Stat
-                label="发送帧率"
-                value={stats?.video ? `${stats.video.sentFps} fps` : "—"}
-              />
-              <Stat
-                label="新帧率"
-                value={stats?.video ? `${stats.video.freshFps} fps` : "—"}
-              />
-              <Stat
-                label="目标码率"
-                value={
-                  stats?.video
-                    ? `${(stats.video.targetKbps / 1000).toFixed(1)} Mbps`
-                    : "—"
-                }
-              />
-              <Stat
-                label="丢帧"
-                value={stats?.video ? `${stats.video.dropped}` : "—"}
-              />
-              <Stat
-                label="分辨率"
-                value={
-                  stats && stats.width
-                    ? `${stats.width}×${stats.height}`
-                    : "—"
-                }
-              />
-              <Stat label="解码" value={stats?.decoder ?? "—"} />
-              <div className="col-span-2 rounded-lg bg-slate-800/60 px-2.5 py-1.5 type-caption text-slate-400">
-                连接方式：
-                {stats?.route === "relay"
-                  ? "中继（TURN）"
-                  : stats?.route === "direct"
-                    ? "P2P 直连"
-                    : "—"}
-              </div>
-            </div>
-          )}
+      {virtualMouse && connected && !viewOnly && (
+        <VirtualMouse
+          position={vmPos}
+          follow={followPointer}
+          disabled={!connected}
+          onPosition={setVmPos}
+          onMove={movePointerBy}
+          onButton={(button, down) =>
+            session.sendMouse(
+              button === "left"
+                ? down
+                  ? "left_down"
+                  : "left_up"
+                : down
+                  ? "right_down"
+                  : "right_up",
+              virtualRef.current.x,
+              virtualRef.current.y,
+            )
+          }
+          onWheel={(delta) =>
+            session.sendMouse(
+              "wheel",
+              virtualRef.current.x,
+              virtualRef.current.y,
+              { delta },
+            )
+          }
+          onClose={() => setVirtualMouse(false)}
+        />
+      )}
 
-          {panel === "keyboard" && (
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {COMBOS.map((combo) => (
-                <button
-                  key={combo.label}
-                  type="button"
-                  disabled={!connected}
-                  onClick={() => {
-                    if (combo.sas) session.requestSas();
-                    else if (combo.keys) session.sendCombo(combo.keys);
-                    setEngaged(true);
-                  }}
-                  className="rounded-lg border border-slate-700 px-2 py-2 type-caption text-slate-200 transition-colors hover:border-brand-500/50 hover:bg-brand-500/10 disabled:opacity-40"
-                >
-                  {combo.label}
-                </button>
-              ))}
-              <p className="col-span-2 type-caption text-slate-500">
-                Ctrl+Alt+Del 需被控端以系统服务运行，否则会被系统拒绝。
-              </p>
-            </div>
-          )}
-
-          {panel === "clipboard" && (
-            <div className="mt-3 space-y-2">
-              <textarea
-                value={clipboardText}
-                onChange={(event) => setClipboardText(event.target.value)}
-                rows={4}
-                placeholder="输入要发送到远端的文本"
-                className="w-full resize-none rounded-lg border border-slate-700 bg-slate-800/70 p-2 type-caption text-slate-100 outline-none focus:border-brand-500"
-              />
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={readLocalClipboard}
-                  className="flex-1 rounded-lg border border-slate-700 px-2 py-1.5 type-caption hover:bg-slate-800"
-                >
-                  读取本机
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!clipboardText) {
-                      onNotice("先输入或读取文本");
-                      return;
-                    }
-                    session.sendClipboard(clipboardText);
-                    onNotice("已发送剪贴板到远端");
-                  }}
-                  className="flex-1 rounded-lg bg-brand-500 px-2 py-1.5 type-caption font-medium text-white hover:bg-brand-600"
-                >
-                  发送到远端
-                </button>
-              </div>
-              <label className="flex cursor-pointer items-center gap-2 type-caption text-slate-400">
-                <input
-                  type="checkbox"
-                  checked={autoClipboard}
-                  onChange={toggleAutoClipboard}
-                  className="h-3.5 w-3.5 rounded border-slate-600 text-brand-500"
-                />
-                自动同步远端剪贴板到本机
-              </label>
-              <div className="rounded-lg bg-slate-800/60 p-2 type-caption text-slate-400">
-                <span className="text-slate-500">远端剪贴板：</span>
-                {remoteClipboard ? remoteClipboard.slice(0, 120) : "（暂无）"}
-              </div>
-            </div>
-          )}
+      {viewOnly && (
+        <div className="pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full bg-slate-900/80 px-4 py-1.5 type-caption text-amber-300 backdrop-blur">
+          仅观看模式 · 键盘和鼠标输入已禁用
         </div>
       )}
 
@@ -1506,7 +1943,7 @@ export default function SessionView({
         </div>
       )}
 
-      {connected && !engaged && (
+      {connected && !engaged && !viewOnly && (
         <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center">
           <span className="rounded-full bg-slate-900/70 px-4 py-1.5 type-caption text-slate-300 backdrop-blur">
             点击画面后可直接操作远端键鼠
@@ -1517,11 +1954,39 @@ export default function SessionView({
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function NetworkRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg bg-slate-800/60 px-2.5 py-1.5">
-      <div className="type-caption text-slate-500">{label}</div>
-      <div className="type-body-strong text-slate-100">{value}</div>
+    <div className="flex items-center justify-between gap-3 border-b border-slate-800/80 px-1.5 py-[7px] text-[12px] leading-[18px] last:border-0">
+      <span className="text-slate-400">{label}</span>
+      <span className="text-slate-100">{value}</span>
     </div>
+  );
+}
+
+function Segment({
+  active,
+  disabled,
+  onClick,
+  children,
+}: {
+  active?: boolean;
+  disabled?: boolean;
+  onClick(): void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-pressed={active}
+      onClick={onClick}
+      className={`flex-1 rounded-lg border px-2 py-1.5 type-caption transition disabled:opacity-40 ${
+        active
+          ? "border-brand-500/60 bg-brand-500/15 text-brand-200"
+          : "border-slate-700 text-slate-300 hover:bg-slate-800/70"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
