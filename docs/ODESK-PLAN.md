@@ -72,7 +72,7 @@
 | 顺序 | 能力 | 上游依据 | 现状证据 |
 |---|---|---|---|
 | 1 | 相对鼠标 + 锁定光标 | `17401f3e`、`locked_mouse_motion.h` | `relative` 命中 13 vs 上游 87 |
-| 2 | 真实光标渲染 | `cursor_image.*`、`native_cursor_win.cpp` | 已移植（M3-2，`2360e99`~`be2ef7e`） |
+| 2 | 真实光标渲染 | `cursor_image.*`、`native_cursor_win.cpp` | 已移植（M3-2，`2360e99`~`be2ef7e`）；`bbf5cdca` 帧内合成方案经实测不适用（见 M3-2 结论） |
 | 3 | HEVC 编解码路径 | `56c151fa` 拆分 H.264/H.265 | 已移植（M3-3，`0bd46de`，默认仍 H.264） |
 | 4 | DXGI 事件驱动采集 | `dxgi_capture_schedule.h`、`a63cd3a6` | 已移植（M3-4 `24d1dd4`；`b40c100a` 待做） |
 | 5 | 全屏与独立显示窗口 | `stream_fullscreen.*`、`display_window_frames.*` | 文件全缺 |
@@ -194,14 +194,26 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | `a63cd3a6` | DXGI 事件驱动采集调度（新增 `dxgi_capture_schedule.h`，按上次结果分档节奏、`AcquireNextFrame` 超时计算、阻塞期间释放 `switch_mutex_`） | 已完成（`24d1dd4`） |
 | `b40c100a` | WGC 卡死恢复 + MiniRTC 关键帧组装 | **未做**，见下方前置条件 |
 
-**M3-4 验证状态**：Windows 构建通过（`odesk.exe` 45,778,944 字节 / 19:08）。未做真机时延测量——事件驱动唤醒对采集抖动的影响、高刷屏 85% 守卫、光标帧/静态刷新节奏均需有显示器的环境实测；上游自带的调度单测不在仓库内，未移植。
+**M3-4 验证状态**：`1126f1fc`、`a63cd3a6` 两项 Windows 构建通过（`odesk.exe` 45,778,944 字节 / 19:08）；`24d1dd4` 之后又经历一次 `bbf5cdca` 移植与回退，最终产物 45,778,944 字节 / 20:07。未做真机时延测量——事件驱动唤醒对采集抖动的影响、高刷屏 85% 守卫、静态刷新节奏均需有显示器的环境实测；上游自带的调度单测不在仓库内，未移植。
+
+**M3-2 缺口结论：`bbf5cdca` 不适用于 Odesk（2026-12-11 实测确认）**
+
+曾按上游移植该提交（`cfa6fad`，16 文件），真机测试 Web 端出现**双光标**，已整体回退（`23333a1`），只保留一条修正：`cursor_state_provider` 的 `embedded` 只取 `SharedCapturedCursorState()`，不再用 DXGI 实时指针平面反推（控制端看到的是上一帧，指针状态领先像素会误判"已嵌入"反而不画光标）。
+
+根因是架构前提不同，不是移植错误：
+
+| | 上游 crossdesk | Odesk |
+|---|---|---|
+| 共享帧 | 不含光标 | 不含光标（`ShouldCaptureCursor()` 恒 false，避免 CPU 回读掉帧） |
+| Web 端光标 | 帧内烘入（`PrepareWebCursorFrame`），客户端不自绘 | **按 `cursor_state` 独立通道自绘** |
+| 结果 | 单光标 | 帧里一份 + 客户端一份 = 双光标 |
+
+**结论固化**：Odesk 的光标统一走"独立 `cursor_state` 通道 + 控制端自绘"，任何后端都不得把光标烘进共享帧。因此上游 `bbf5cdca` 的 `EnableWebCursorFrames` / `PrepareWebCursorFrame` / `SetPointerRefresh` / `OdeskSetWgcPointerRefresh` 整套**不再引入**；以后看到上游此类改动直接跳过，不要重复尝试。`b40c100a` 也按此前提评估（它不含光标合成逻辑，不受影响）。
 
 **M3-4 剩余项 `b40c100a` 的前置条件（下次动手前先确认）**：
 1. 该提交把 WGC 的 `OnFrame`/`OnClosed` 回调改成 `FrameMailbox`（回调不再抢会话锁），`WgcSessionImpl` 构造改为接收 `shared_ptr<winrt::handle> frame_event`，`ScreenCapturerWgc::frame_event_` 随之改成 `shared_ptr`。Odesk 当前 WGC 仍是旧结构，需整体改造，不是逐行套用。
 2. 该提交同时 `bump minirtc`（关键帧组装）。本仓库 minirtc 为 `7455218`，需先确认其是否已含相同实现，再决定是否升级子模块。
 3. 该提交的 `session_device_manager.cpp` 指标修复与 `screen_capturer_win.h` 成员改名（`backend_frame_received_` → `last_backend_delivery_tick_`）已试套用并**回退**，必须与 `screen_capturer_win.cpp` 的卡死检测逻辑一起改，否则编译不过。
-
-**M3-2 遗留缺口（新发现）**：上游 `bbf5cdca`（Windows 光标跨观看端一致性，给 WGC 加 `pointer_changed` 与 `refresh_pointer_`）未移植，`1126f1fc`/`a63cd3a6` 中依赖它的 pointer 分支据此裁剪。若要补齐 WGC 光标重绘节奏，需单独移植该提交。
 
 **本地化资源坑**：`localization_data.h` 与 `localization/catalog.json` 存在历史漂移——`proxy_*`、`microphone_*` 等 126 条文案只在头文件里，直接跑 `localization/generate.py` 会把它们删掉（其中 33 条 `X(...)` 仍被代码引用，编译会挂）。新增文案按上游做法**手工改头文件三处**（`kTranslationRows` 行、`kNamedTranslations` 命名键、`kSlintLiterals` 的 `X()`），`catalog.json` 暂不动；若要统一生成，需先把缺失键补回 catalog。
 
@@ -278,3 +290,4 @@ Start-Process 'D:\code\Odesk\desktop\build\windows\x64\release\odesk.exe' -Argum
 | 2026-12-11 | M3-3 完成（`0bd46de` 移植上游 `56c151fa` 拆分 H.264/H.265）：编码档位三选一，设置页与无头控制台共用顺序，旧值 0 迁移回写，`H264Only` 直接可用（minirtc 已含，无需升级 submodule）。Odesk 差异：默认档保留 H.264（浏览器 HEVC 只到 level 3.1，会压 1080p），上游默认迁 H.265。Windows 构建通过，真机编码协商与 Linux/macOS 编译待补。下一步 M3-4 DXGI 事件驱动调度 |
 | 2026-12-11 | M3-4 进行中：`8c1b2e5` 移植 `1126f1fc`（WGC 空闲刷新按点等待）、`24d1dd4` 移植 `a63cd3a6`（DXGI 事件驱动调度 + 新 `dxgi_capture_schedule.h`，阻塞期间释放 `switch_mutex_`），Windows 构建通过。第三个提交 `b40c100a`（WGC 卡死恢复）因需整体改造 WGC 回调为 `FrameMailbox`、且涉及 minirtc 升级与 `screen_capturer_win.cpp` 配对改名，暂缓并记入快照前置条件。同时发现 M3-2 缺口：上游 `bbf5cdca` WGC 光标一致性未移植 |
 | 2026-12-11 | 排掉"连不上阿里云信令"：根因是 `OdeskService` 的 `ImagePath` 指向已删除的旧产物目录（`StartServiceW error=2`），导致 GUI 停在等待常驻被控端、信令客户端从未启动；服务端 TCP/TLS 实测正常。用 `odesk.exe --service-repair`（管理员）修复并验证通过。已记入"构建产物坑"。同时约定：本地提交不推送，避免触发 CI 消耗额度 |
+| 2026-12-11 | `bbf5cdca` 移植后真机双光标，已回退（`23333a1`）并固化结论：Odesk 光标统一"独立 `cursor_state` + 控制端自绘"，不把光标烘进共享帧；上游 `EnableWebCursorFrames`/`PrepareWebCursorFrame`/`SetPointerRefresh` 整套不适用，后续同类改动直接跳过。仅保留 `cursor_state_provider` 的 embedded 判定修正 |
