@@ -292,7 +292,8 @@ void WgcSessionImpl::OnFrame(
   }
 }
 
-std::chrono::steady_clock::time_point WgcSessionImpl::Sample(int fps) {
+std::chrono::steady_clock::time_point WgcSessionImpl::Sample(
+    int fps, bool pointer_changed) {
   std::lock_guard locker(lock_);
   if (!is_running_) return {};
   if (applied_fps_ != fps) {
@@ -315,8 +316,11 @@ std::chrono::steady_clock::time_point WgcSessionImpl::Sample(int fps) {
       // and static desktops still need periodic 1s idle refreshes so FIR /
       // keyframe requests can recover after packet loss.
       const auto now = std::chrono::steady_clock::now();
-      if (repeat_after_ != std::chrono::steady_clock::time_point{} &&
-          now >= repeat_after_) {
+      if (pointer_changed) {
+        if (observer_) observer_->RepeatFrame(id_);
+        repeat_after_ = now + ScreenCapturer::kFinalFrameRefreshDelay;
+      } else if (repeat_after_ != std::chrono::steady_clock::time_point{} &&
+                 now >= repeat_after_) {
         repeat_after_ = now + ScreenCapturer::kIdleRefreshInterval;
         if (observer_) observer_->RepeatFrame(id_);
       }
