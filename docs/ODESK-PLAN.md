@@ -72,7 +72,7 @@
 | 顺序 | 能力 | 上游依据 | 现状证据 |
 |---|---|---|---|
 | 1 | 相对鼠标 + 锁定光标 | `17401f3e`、`locked_mouse_motion.h` | `relative` 命中 13 vs 上游 87 |
-| 2 | 真实光标渲染 | `cursor_image.*`、`native_cursor_win.cpp` | 文件全缺 |
+| 2 | 真实光标渲染 | `cursor_image.*`、`native_cursor_win.cpp` | 已移植（M3-2，`2360e99`~`be2ef7e`） |
 | 3 | HEVC 编解码路径 | `56c151fa` 拆分 H.264/H.265 | `HEVC` 命中 0 vs 12 |
 | 4 | DXGI 事件驱动采集 | `dxgi_capture_schedule.h`、`a63cd3a6` | 文件缺 |
 | 5 | 全屏与独立显示窗口 | `stream_fullscreen.*`、`display_window_frames.*` | 文件全缺 |
@@ -103,7 +103,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | 项 | 来源 | 上游依据 | Odesk 现状 |
 |---|---|---|---|
 | 相对鼠标 | 上游 | `17401f3e` add relative mouse mode for desktop games | `relative_mouse` 命中 1 vs 上游 16 |
-| 光标渲染 | 上游 | `4806c8e7`、`4106e838`、`41b3859a`、`8b115faa`、`f4690f59` | 只有旧管线（`cursor_draw.h`、`dxgi_cursor_state.h`），缺 `cursor_image.*`、`native_cursor_win.cpp` |
+| 光标渲染 | 上游 | `4806c8e7`、`4106e838`、`41b3859a`、`8b115faa`、`f4690f59` | 已移植（M3-2，`2360e99`~`be2ef7e`） |
 | HEVC | 上游 | `56c151fa` split H.264 and H.265 options | `HEVC` 命中 0 |
 | DXGI 调度 | 上游 | `a63cd3a6` event-driven wakeups、`1126f1fc` idle refresh、`b40c100a` recover stalled WGC | `dxgi_capture_schedule.h` 缺失 |
 | 四段时延埋点 | **自研** | 无（`5892bb09` 是移动端诊断导出） | 无 |
@@ -169,7 +169,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | M0 | Web 文件面板改动收尾 + 手机 Safari 实测 + 基线写入提交说明 | 已完成 | `287b90b`、`ae0e11b`、`5d2dd7b`、`5fb8846`、`207bb7b`、`9cf682c`、`daaa863` |
 | M1 | 服务端可观测（`2bc2c8b` + `5d15c38`）+ 桌面端时延四段测量埋点 | 已完成（服务端两项；桌面端埋点按决策并入 M3） | `ff293bc`、`033a931` |
 | M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 已完成（三平台音频链已补齐，含 macOS 虚拟麦克风入口；Windows 已验证；Linux/macOS 待 CI） | `64317ee`、`51354b0`、`8de0742`、`c1ae64c`、`0b73ce5`、`1635c2e`、`34eeea7` |
-| M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度（上游 4/5，时延埋点自研） | 进行中（1/5：相对鼠标与游戏模式入口已完成，Windows 真机确认手柄入口出现；手感未验证） | `6689150` |
+| M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度（上游 4/5，时延埋点自研） | 进行中（2/5：相对鼠标、远程光标渲染与原生光标已完成；HEVC 待做） | `6689150`、`2360e99`、`8f36c70`、`fa886f7`、`e3a3728`、`be2ef7e` |
 | M4 | 全屏与多屏：独立显示窗口、全屏、多显示器切换（全部上游） | 待开始 | — |
 | M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏（上游）+ Web 首屏优化（自研） | 待开始 | — |
 | M6 | 游戏模式：入口照上游 `17401f3e`；办公/游戏双档参数自研 | 待开始 | — |
@@ -177,6 +177,12 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 **在途未提交改动**（截至最后更新）：无。工作区干净。
 
 **M3-1 验证状态**（`6689150`）：Windows 真机确认——控制端工具栏在“隐私 / 音量”之间出现手柄按钮，说明 `supports_relative_mouse` 协商与新 UI 均已生效。**相对鼠标手感、锁定光标、Esc 退出、游戏内表现未验证**：当前无手柄、无可测游戏，留待有环境补测，不阻塞 M3-2。
+
+**M3-2 验证状态**（`2360e99`~`be2ef7e`，上游 5 个提交）：Windows 构建逐提交通过（`odesk.exe` 45,778,432 字节 / 18:43）。**未做真机验证**——远端光标位图、热点对齐、高 DPI 尺寸、多控制端与断连恢复均需两端实机对照，本轮按用户要求先推进、留待有环境补测。Linux/macOS 未本地编译，待 CI（`native_cursor_mac.mm` 为 ObjC，`screen_capturer_wayland_pipewire.cpp` 补了 bitmap 采样分支）。
+
+**M3-2 已落地能力**：`supports_cursor_image` 能力协商 + 连接 epoch、独立 `cursor_image` 可靠流（PNG/base64，两端 FIFO 64 条同序淘汰）、`use_remote_cursor` 偏好（设置页开关，默认开）、Slint `cursor-bitmap` 图层（按视频 contain 比例换算热点）、Windows/macOS 原生窗口光标（`native_cursor_win.cpp` / `native_cursor_mac.mm`）。Odesk 与上游的差异只有两处：未移植 `1d045496` 仅观看模式（不涉及），`native_cursor.h` 在公共 include 区无条件包含以便 Linux 仍可编译。
+
+**本地化资源坑**：`localization_data.h` 与 `localization/catalog.json` 存在历史漂移——`proxy_*`、`microphone_*` 等 126 条文案只在头文件里，直接跑 `localization/generate.py` 会把它们删掉（其中 33 条 `X(...)` 仍被代码引用，编译会挂）。新增文案按上游做法**手工改头文件三处**（`kTranslationRows` 行、`kNamedTranslations` 命名键、`kSlintLiterals` 的 `X()`），`catalog.json` 暂不动；若要统一生成，需先把缺失键补回 catalog。
 
 **构建产物坑（已踩过，记下来避免重犯）**：本机存在两套产物——`desktop\build\windows\x64\release`（`cd desktop && xmake -y` 产出，**唯一有效**）与 `d:\code\Odesk\build\windows\x64\release`（早期配置遗留，`OdeskService` 的 `ImagePath` 指向它）。2026-12-11 曾因实际运行旧产物导致“手柄不显示”误判。判据：`odesk.exe` 为 45,712,384 字节 / 时间 16:56，或 `Get-CimInstance Win32_Process` 查 `ExecutablePath`。
 
@@ -234,3 +240,4 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | 2026-12-11 | M2 彻底收口：`34eeea7` 补上 macOS 权限面板虚拟麦克风入口（上游 `048686cf`），B-3 遗留项关闭；平台欠账改为实测文件数对比（macOS 缺 7 / Linux 缺 4 / Windows 缺 20）。下一步进入 M3 |
 | 2026-12-11 | M3 启动：`6689150` 移植上游 `17401f3e` 相对鼠标与游戏模式（含 `relative_mouse_motion.h`、Slint 工具栏 game-button、Esc 退出、相对位移走可靠通道）。Slint 依赖侧 `1.19.1-relative-mouse*` 与上游 HEAD 哈希一致，未改动。Windows 构建通过，Linux/macOS 待 CI |
 | 2026-12-11 | M3-1 真机确认：手柄入口已出现（能力协商与新 UI 生效）；因无手柄/无游戏，手感类验证留待后续补测。同日排掉“两套构建产物”导致的误判，已记入快照。下一步 M3-2 光标渲染（上游 5 个提交） |
+| 2026-12-11 | M3-2 完成（`2360e99` 位图与热点同步、`8f36c70` 缩放与位图流修正、`fa886f7` 远端光标显示偏好、`e3a3728` 原生窗口光标、`be2ef7e` 缩放与销毁加固）：上游 5 个提交全部落地，Windows 逐提交构建通过；真机行为与 Linux/macOS 编译待补。同时记录本地化 catalog 漂移的坑。下一步 M3-3 HEVC（`56c151fa`） |
