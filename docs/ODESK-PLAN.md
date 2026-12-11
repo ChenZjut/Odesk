@@ -92,7 +92,47 @@
 
 ### 明确不跟
 
-HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏手柄与触屏映射、赞助条、后台 UI 重设计。
+HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏映射、赞助条、后台 UI 重设计。
+
+### 3.1 里程碑来源标注（M3~M6）
+
+每项动手前按此表决定走"照上游移植"还是"自研方案先确认"。**标为自研的项没有上游提交，必须先向用户说明方案再动手（H3）。**
+
+**M3 游戏地基 —— 上游 4/5**
+
+| 项 | 来源 | 上游依据 | Odesk 现状 |
+|---|---|---|---|
+| 相对鼠标 | 上游 | `17401f3e` add relative mouse mode for desktop games | `relative_mouse` 命中 1 vs 上游 16 |
+| 光标渲染 | 上游 | `4806c8e7`、`4106e838`、`41b3859a`、`8b115faa`、`f4690f59` | 只有旧管线（`cursor_draw.h`、`dxgi_cursor_state.h`），缺 `cursor_image.*`、`native_cursor_win.cpp` |
+| HEVC | 上游 | `56c151fa` split H.264 and H.265 options | `HEVC` 命中 0 |
+| DXGI 调度 | 上游 | `a63cd3a6` event-driven wakeups、`1126f1fc` idle refresh、`b40c100a` recover stalled WGC | `dxgi_capture_schedule.h` 缺失 |
+| 四段时延埋点 | **自研** | 无（`5892bb09` 是移动端诊断导出） | 无 |
+
+**M4 全屏与多屏 —— 全部上游**
+
+| 项 | 来源 | 上游依据 |
+|---|---|---|
+| 独立显示窗口/标签 | 上游 | `2ad546ed` remote display tabs and separate viewing windows、`6d3f5a6d`、`7b7a0336` |
+| 全屏 | 上游 | `24c4355e` taskbar fullscreen、`69fae2cf` fullscreen shortcuts、`959ebd5e` popup flicker |
+| 多显示器切换 | 上游 | 同上 `2ad546ed`（display tabs） |
+
+**M5 差异化 —— 上游 4/5**
+
+| 项 | 来源 | 上游依据 |
+|---|---|---|
+| IP 直连 | 上游 | `c6c5dc26` connection mode + IP-only unattended、`019d9710` IP-only policy、`9f610ffc` |
+| 仅查看 | 上游 | `1d045496` add view-only mode |
+| 剪贴板 | 上游 | `c7d3fe5e` global sync toggle、`1f9fb73d` 4MiB、`7df10bd4` per-device toggle |
+| 隐私屏 | 上游 | `08d5ea89` privacy mode disables physical displays、`dc60f6c0`、`2fb0a001` |
+| Web 首屏优化 | **自研** | 无（Web 为 Odesk 自研 React 重写） |
+
+**M6 游戏模式 profile —— 上游 1/2**
+
+| 子项 | 来源 | 说明 |
+|---|---|---|
+| 游戏模式入口（相对鼠标开关、Esc 退出提示） | 上游 | `17401f3e`；上游 `stream_window.slint` 已有 `game-mode`、`exit-game-mode`、`game-mode-exit-hint`、`game-mouse-available` |
+| 办公/游戏双档参数（帧率、码率、编码器、音频缓冲） | **自研** | 上游无桌面双档；`3a94fc83` 的 video presets 只覆盖 iOS/鸿蒙 |
+| 音频缓冲 80ms / 20ms 双档 | **自研** | 上游 `882b6783` 是 Opus 内容类型 profile，不是缓冲长度 |
 
 ---
 
@@ -129,10 +169,10 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 | M0 | Web 文件面板改动收尾 + 手机 Safari 实测 + 基线写入提交说明 | 已完成 | `287b90b`、`ae0e11b`、`5d2dd7b`、`5fb8846`、`207bb7b`、`9cf682c`、`daaa863` |
 | M1 | 服务端可观测（`2bc2c8b` + `5d15c38`）+ 桌面端时延四段测量埋点 | 已完成（服务端两项；桌面端埋点按决策并入 M3） | `ff293bc`、`033a931` |
 | M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 已完成（三平台音频链已补齐，Windows 已验证；Linux/macOS 待 CI） | `64317ee`、`51354b0`、`8de0742`、`c1ae64c`、`0b73ce5`、`1635c2e` |
-| M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度 | 待开始 | — |
-| M4 | 全屏与多屏：独立显示窗口、全屏、多显示器切换 | 待开始 | — |
-| M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏、Web 首屏优化 | 待开始 | — |
-| M6 | 游戏模式 profile（办公/游戏双档） | 待开始 | — |
+| M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度（上游 4/5，时延埋点自研） | 待开始 | — |
+| M4 | 全屏与多屏：独立显示窗口、全屏、多显示器切换（全部上游） | 待开始 | — |
+| M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏（上游）+ Web 首屏优化（自研） | 待开始 | — |
+| M6 | 游戏模式：入口照上游 `17401f3e`；办公/游戏双档参数自研 | 待开始 | — |
 
 **在途未提交改动**（截至最后更新）：无。工作区干净。
 
@@ -186,3 +226,4 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 | 2026-12-11 | 范围修正：桌面端扩为 Windows/Linux/macOS（新增 H9）；音频项定为 B 方案整提交移植，拆 B-1~B-4 |
 | 2026-12-11 | B-1 `8de0742`（仅控制端播放/静音本机输出）+ B-2 `c1ae64c`（非默认输出设备音频）完成，Windows 构建通过；B-3 因 Linux 麦克风转发链（405c1e24）未移植而受阻 |
 | 2026-12-11 | M2 完成：按 L-A 方案补齐三平台音频——`0b73ce5` 麦克风转发（048686cf）、`1635c2e` Linux 麦克风与仅控制端播放（405c1e24 + 61a143c7 Linux 部分）；Windows 构建通过，Linux/macOS 待 CI，macOS 权限面板入口为遗留项 |
+| 2026-12-11 | 新增 3.1 里程碑来源标注：M3 上游 4/5（埋点自研）、M4 全上游、M5 上游 4/5（Web 首屏自研）、M6 入口上游+双档参数自研；同时把"不跟"清单里的 macOS/Linux 移除，与 H9 对齐 |
