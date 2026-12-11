@@ -207,6 +207,19 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 **构建产物坑（已踩过，记下来避免重犯）**：本机存在两套产物——`desktop\build\windows\x64\release`（`cd desktop && xmake -y` 产出，**唯一有效**）与 `d:\code\Odesk\build\windows\x64\release`（早期配置遗留，`OdeskService` 的 `ImagePath` 指向它）。2026-12-11 曾因实际运行旧产物导致“手柄不显示”误判。判据：`odesk.exe` 为 45,712,384 字节 / 时间 16:56，或 `Get-CimInstance Win32_Process` 查 `ExecutablePath`。
 
+**服务 ImagePath 失效 → 信令完全不连（2026-12-11 晚排查，已修复）**：旧产物目录被删后，`OdeskService` 的 `ImagePath` 仍指向 `d:\code\Odesk\build\windows\x64\release\odesk_service.exe`，该文件已不存在。症状链条明确，不是"网络连不上阿里云信令"：
+
+1. `odesk.log` 每次点状态栏重连都紧跟一条 `service_host.cpp:2952 StartServiceW failed, error=2`（2 = ERROR_FILE_NOT_FOUND）；
+2. GUI 停在 `GUI waiting for persistent host status`，`session_helper` 一次都不启动（日志停在旧的退出记录）；
+3. 进程只有一条 `Listen`、**没有任何到 `9099` 的出站连接**，`minirtc.log` 也不再增长——信令客户端根本没启动；
+4. 服务端本身正常：`121.40.139.130:9099` TCP 通、TLS 握手通、`GET /` 返回 404（wss 端口无根路由属正常）。
+
+修复方式（需管理员，用 App 自带命令，不要手写 `sc config`，PowerShell 引号易被 mangle）：
+```powershell
+Start-Process 'D:\code\Odesk\desktop\build\windows\x64\release\odesk.exe' -ArgumentList '--service-repair' -Verb RunAs -Wait
+```
+验证判据：`sc qc OdeskService` 的 `BINARY_PATH_NAME` 指向 `desktop\build\...`；`session_helper` 重新出现 `stage=user-desktop`；`odesk.log` 出现 `local_host_application.cpp:370 GUI connected to the persistent host channel`（不再出现 `authentication rejected`）；`Get-NetTCPConnection` 能看到到 `9099` 的 Established。注意该服务是"手动启动"，不常驻，每次开 App 时由 App 拉起。
+
 **M0 验收结果**：2026-12-11 手机 Safari 实测通过——系统键盘可唤起、文件选择器返回后面板保持、面板配色跟随主题、双指手势/缩放/横竖屏/大文件下载均正常。
 
 **M1 完成**：服务端两项已按上游提交完成（`ff293bc` 登录拒绝原因、`033a931` 日志关联 diagnostic ID）。桌面端时延埋点按决策跳过，并入 M3——M3 本身要改采集/编码链路，届时在真实改动点上埋点，避免重复实现。
@@ -264,3 +277,4 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | 2026-12-11 | M3-2 完成（`2360e99` 位图与热点同步、`8f36c70` 缩放与位图流修正、`fa886f7` 远端光标显示偏好、`e3a3728` 原生窗口光标、`be2ef7e` 缩放与销毁加固）：上游 5 个提交全部落地，Windows 逐提交构建通过；真机行为与 Linux/macOS 编译待补。同时记录本地化 catalog 漂移的坑。下一步 M3-3 HEVC（`56c151fa`） |
 | 2026-12-11 | M3-3 完成（`0bd46de` 移植上游 `56c151fa` 拆分 H.264/H.265）：编码档位三选一，设置页与无头控制台共用顺序，旧值 0 迁移回写，`H264Only` 直接可用（minirtc 已含，无需升级 submodule）。Odesk 差异：默认档保留 H.264（浏览器 HEVC 只到 level 3.1，会压 1080p），上游默认迁 H.265。Windows 构建通过，真机编码协商与 Linux/macOS 编译待补。下一步 M3-4 DXGI 事件驱动调度 |
 | 2026-12-11 | M3-4 进行中：`8c1b2e5` 移植 `1126f1fc`（WGC 空闲刷新按点等待）、`24d1dd4` 移植 `a63cd3a6`（DXGI 事件驱动调度 + 新 `dxgi_capture_schedule.h`，阻塞期间释放 `switch_mutex_`），Windows 构建通过。第三个提交 `b40c100a`（WGC 卡死恢复）因需整体改造 WGC 回调为 `FrameMailbox`、且涉及 minirtc 升级与 `screen_capturer_win.cpp` 配对改名，暂缓并记入快照前置条件。同时发现 M3-2 缺口：上游 `bbf5cdca` WGC 光标一致性未移植 |
+| 2026-12-11 | 排掉"连不上阿里云信令"：根因是 `OdeskService` 的 `ImagePath` 指向已删除的旧产物目录（`StartServiceW error=2`），导致 GUI 停在等待常驻被控端、信令客户端从未启动；服务端 TCP/TLS 实测正常。用 `odesk.exe --service-repair`（管理员）修复并验证通过。已记入"构建产物坑"。同时约定：本地提交不推送，避免触发 CI 消耗额度 |
