@@ -3,6 +3,7 @@ import {
   parseIceConfiguration,
   type SignalingLogin,
 } from "./odeskSignaling";
+import { FileDownloadWriter } from "./fileDownloadWriter";
 
 // Vite 开发态诊断开关；不引入 vite/client 类型，避免影响生产类型检查。
 const DEV_DIAGNOSTICS = Boolean(
@@ -47,6 +48,7 @@ const MOUSE_FLAG_BY_NAME: Record<string, number> = {
   middle_down: MouseFlag.middleDown,
   middle_up: MouseFlag.middleUp,
   wheel: MouseFlag.wheelVertical,
+  wheel_horizontal: MouseFlag.wheelHorizontal,
 };
 
 // 隐私状态：unsupported/off/starting/on/stopping/failed。
@@ -115,6 +117,12 @@ export interface FileTransferView {
   status: FileTransferStatus;
   detail?: string;
   remotePath?: string;
+}
+
+// 上传项：directory 为相对目标目录的子目录，用 / 分隔，空串表示目标目录本身。
+export interface UploadEntry {
+  file: File;
+  directory: string;
 }
 
 export type CursorRenderMode =
@@ -340,6 +348,11 @@ export class RemoteSession {
   private transfers = new Map<number, FileTransferView>();
   private uploads = new Map<number, UploadState>();
   private downloads = new Map<number, IncomingDownload>();
+  // 大文件流式写入：transferId → 已选好的本地文件句柄，边收边写不占内存。
+  private streamDownloads = new Map<
+    number,
+    { writer: FileDownloadWriter; chain: Promise<void>; failed: boolean }
+  >();
   private nextTransferId = Math.floor(Math.random() * 0x7fffffff) + 1;
 
   constructor(
@@ -388,6 +401,16 @@ export class RemoteSession {
     this.handlers.onState("waiting");
     this.sendJoinRequest();
     this.startAcceptTimer("被控端未响应，请确认设备在线");
+  }
+
+  // 首帧长时间未到：与上游一致，整条连接断开后重连并重新加入同一目标。
+  async reconnect(): Promise<void> {
+    const targetId = this.targetId;
+    const password = this.targetPassword;
+    if (!targetId || !password) return;
+    this.hangup();
+    await this.connect();
+    this.request(targetId, password);
   }
 
   private sendJoinRequest(): void {
@@ -453,13 +476,16 @@ export class RemoteSession {
     action: string,
     x: number,
     y: number,
-    extra?: { delta?: number },
+    extra?: { notches?: number },
   ): void {
     const flag = MOUSE_FLAG_BY_NAME[action];
     if (flag === undefined) return;
-    // 被控端按滚轮刻度处理：正值向上，一格为 ±1。
+    // 被控端按滚轮刻度处理：垂直方向正值向上，一格为 ±1。
+    // 触控板会高频发出小增量，调用方先累积成刻度，这里再做幅度兜底。
     const scroll =
-      flag === MouseFlag.wheelVertical ? Math.sign(-(extra?.delta ?? 0)) : 0;
+      flag === MouseFlag.wheelVertical || flag === MouseFlag.wheelHorizontal
+        ? Math.max(-10, Math.min(10, Math.trunc(extra?.notches ?? 0)))
+        : 0;
     const payload = {
       type: ControlType.mouse,
       mouse: {
@@ -576,12 +602,17 @@ export class RemoteSession {
   }
 
   // 剪贴板文本经 web-clipboard 通道分块发送，由被控端写入系统剪贴板后回执。
-  sendClipboard(text: string): void {
-    void this.sendClipboardText(text).catch((error) => {
-      this.handlers.onNotice?.(
-        error instanceof Error ? error.message : "剪贴板发送失败",
-      );
-    });
+  // 返回是否写入成功，便于快捷键粘贴等调用方决定后续动作。
+  sendClipboard(text: string): Promise<boolean> {
+    return this.sendClipboardText(text).then(
+      () => true,
+      (error) => {
+        this.handlers.onNotice?.(
+          error instanceof Error ? error.message : "剪贴板发送失败",
+        );
+        return false;
+      },
+    );
   }
 
   private async sendClipboardText(text: string): Promise<void> {
@@ -873,52 +904,82 @@ export class RemoteSession {
 
   // dir 为远端绝对目录：先向被控端预占目录，再按 16KB 分块发送。
   uploadFile(file: File, dir: string): void {
-    const id = this.allocateTransferId();
-    this.transfers.set(id, {
-      id,
-      direction: "upload",
-      name: file.name,
-      size: file.size,
-      bytes: 0,
-      status: "connecting",
-    });
-    this.emitTransfers();
-    void this.prepareUpload(id, file, dir);
+    void this.uploadEntries([{ file, directory: "" }], dir);
   }
 
-  private async prepareUpload(
-    id: number,
-    file: File,
-    dir: string,
+  // 批量上传（支持文件夹）：先按 32 项一批预占目录，预占成功后逐个小文件发送。
+  async uploadEntries(
+    entries: UploadEntry[],
+    destination: string,
   ): Promise<void> {
-    try {
-      await this.browserRequest({
-        op: "prepare",
-        destination: dir,
-        items: [{ file_id: id, directory: "" }],
-      });
-      if (this.transfers.get(id)?.status === "cancelled") return;
-      this.uploads.set(id, {
+    if (!entries.length) return;
+    const prepared = entries.map((entry) => {
+      const id = this.allocateTransferId();
+      this.transfers.set(id, {
         id,
-        file,
-        sent: 0,
-        acked: 0,
-        last: false,
-        pumping: false,
-        cancelled: false,
+        direction: "upload",
+        name: entry.file.name,
+        size: entry.file.size,
+        bytes: 0,
+        status: "connecting",
       });
-      this.updateTransfer(id, { status: "running" });
-      void this.pumpUpload(id);
-    } catch (error) {
-      this.failTransfer(
-        id,
-        error instanceof Error ? error.message : "无法写入远端目录",
-      );
+      return { id, file: entry.file, directory: entry.directory };
+    });
+    this.emitTransfers();
+    for (let start = 0; start < prepared.length; start += 32) {
+      const batch = prepared.slice(start, start + 32);
+      try {
+        await this.browserRequest({
+          op: "prepare",
+          destination,
+          items: batch.map((item) => ({
+            file_id: item.id,
+            directory: item.directory,
+          })),
+        });
+      } catch (error) {
+        const detail =
+          error instanceof Error ? error.message : "无法写入远端目录";
+        for (const item of batch) this.failTransfer(item.id, detail);
+        continue;
+      }
+      for (const item of batch) {
+        if (this.transfers.get(item.id)?.status === "cancelled") continue;
+        this.uploads.set(item.id, {
+          id: item.id,
+          file: item.file,
+          sent: 0,
+          acked: 0,
+          last: false,
+          pumping: false,
+          cancelled: false,
+        });
+        this.updateTransfer(item.id, { status: "running" });
+        void this.pumpUpload(item.id);
+      }
     }
   }
 
-  downloadFile(path: string, name: string): void {
+
+  // 与上游一致：通过 Service Worker 流式写入浏览器下载目录，不在内存里
+  // 攒完整文件；不支持或大小未知时仍回退到 Blob 一次性保存。
+  async downloadFile(path: string, name: string, size = 0): Promise<void> {
+    let streamWriter: FileDownloadWriter | null = null;
+    if (size > 0 && FileDownloadWriter.supported) {
+      try {
+        streamWriter = await FileDownloadWriter.open(name, size);
+      } catch {
+        streamWriter = null;
+      }
+    }
     const id = this.allocateTransferId();
+    if (streamWriter) {
+      this.streamDownloads.set(id, {
+        writer: streamWriter,
+        chain: Promise.resolve(),
+        failed: false,
+      });
+    }
     this.transfers.set(id, {
       id,
       direction: "download",
@@ -972,7 +1033,27 @@ export class RemoteSession {
     for (const [transferId, viewId] of Array.from(this.downloadRequests)) {
       if (viewId === id) this.downloadRequests.delete(transferId);
     }
+    this.abortStreamDownload(id);
     this.finishTransfer(id, "cancelled", "已取消");
+  }
+
+  // 仅移除已结束的记录；进行中的任务需先取消。
+  removeTransfer(id: number): void {
+    const current = this.transfers.get(id);
+    if (!current || current.status === "connecting" || current.status === "running")
+      return;
+    this.transfers.delete(id);
+    this.emitTransfers();
+  }
+
+  removeFinishedTransfers(): void {
+    let changed = false;
+    for (const [id, item] of Array.from(this.transfers)) {
+      if (item.status === "connecting" || item.status === "running") continue;
+      this.transfers.delete(id);
+      changed = true;
+    }
+    if (changed) this.emitTransfers();
   }
 
   private sendFileCancel(wireId: number, total: number): void {
@@ -1038,6 +1119,9 @@ export class RemoteSession {
     for (const id of Array.from(this.uploads.keys())) this.failTransfer(id, detail);
     for (const state of Array.from(this.downloads.values())) {
       this.finishTransfer(state.transferId, "failed", detail);
+    }
+    for (const id of Array.from(this.streamDownloads.keys())) {
+      this.abortStreamDownload(id);
     }
     this.downloads.clear();
     this.downloadWireViews.clear();
@@ -1181,6 +1265,7 @@ export class RemoteSession {
       if (state) {
         this.downloads.delete(wireId);
         this.downloadWireViews.delete(wireId);
+        this.abortStreamDownload(state.transferId);
         this.finishTransfer(state.transferId, "cancelled", "远端已取消");
       }
       this.rememberDownload(wireId, total, 0, 2);
@@ -1231,9 +1316,22 @@ export class RemoteSession {
       return;
     }
     if (size > 0) {
-      state.chunks.push(
-        new Uint8Array(raw, FILE_HEADER_SIZE + nameLength, size),
-      );
+      const stream = this.streamDownloads.get(state.transferId);
+      if (stream) {
+        // 顺序写入本地文件，避免多块并发导致内容乱序。
+        const chunk = new Uint8Array(raw, FILE_HEADER_SIZE + nameLength, size);
+        stream.chain = stream.chain
+          .then(async () => {
+            await stream.writer.write(chunk);
+          })
+          .catch(() => {
+            stream.failed = true;
+          });
+      } else {
+        state.chunks.push(
+          new Uint8Array(raw, FILE_HEADER_SIZE + nameLength, size),
+        );
+      }
       state.received += size;
     }
     this.updateTransfer(state.transferId, { bytes: state.received });
@@ -1283,11 +1381,20 @@ export class RemoteSession {
     if (oldest !== undefined) this.finishedDownloads.delete(oldest);
   }
 
+  // 中止流式写入并释放本地文件句柄，避免取消后留下半截文件。
+  private abortStreamDownload(transferId: number): void {
+    const stream = this.streamDownloads.get(transferId);
+    if (!stream) return;
+    this.streamDownloads.delete(transferId);
+    void stream.writer.abort().catch(() => undefined);
+  }
+
   private rejectDownload(wireId: number, total: number, detail: string): void {
     const state = this.downloads.get(wireId);
     if (state) {
       this.downloads.delete(wireId);
       this.downloadWireViews.delete(wireId);
+      this.abortStreamDownload(state.transferId);
       this.finishTransfer(state.transferId, "failed", detail);
     }
     this.rememberDownload(wireId, total, 0, 2);
@@ -1299,6 +1406,31 @@ export class RemoteSession {
     this.downloadWireViews.delete(state.wireId);
     this.rememberDownload(state.wireId, state.total, state.total, 1);
     this.sendFileAck(state.wireId, state.total, state.total, 1);
+    const stream = this.streamDownloads.get(state.transferId);
+    if (stream) {
+      this.streamDownloads.delete(state.transferId);
+      state.chunks = [];
+      void stream.chain
+        .then(() =>
+          stream.failed ? stream.writer.abort() : stream.writer.close(),
+        )
+        .then(
+          () =>
+            this.updateTransfer(state.transferId, {
+              bytes: state.total,
+              status: stream.failed ? "failed" : "completed",
+              detail: stream.failed
+                ? "写入本地文件失败"
+                : `已保存为 ${state.name}`,
+            }),
+          () =>
+            this.updateTransfer(state.transferId, {
+              status: "failed",
+              detail: "写入本地文件失败",
+            }),
+        );
+      return;
+    }
     const blob = new Blob(state.chunks as BlobPart[], {
       type: "application/octet-stream",
     });
