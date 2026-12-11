@@ -829,7 +829,9 @@ function setup_targets()
             add_deps("headless_console")
             add_files("apps/desktop/src/platform/linux/linux_unlock.cpp")
             add_syslinks("systemd", {public = true})
-            add_files("apps/desktop/src/platform/linux/gui/tray/linux_tray.cpp",
+            remove_files("apps/desktop/src/gui/features/devices/virtual_microphone.cpp")
+            add_files("apps/desktop/src/platform/linux/virtual_microphone/odesk_microphone.cpp",
+                "apps/desktop/src/platform/linux/gui/tray/linux_tray.cpp",
                 "apps/desktop/src/platform/linux/gui/wayland_activation.cpp",
                 "apps/desktop/src/platform/linux/gui/cuda_graphics.cpp",
                 "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp",
