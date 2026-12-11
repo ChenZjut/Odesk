@@ -169,7 +169,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | M0 | Web 文件面板改动收尾 + 手机 Safari 实测 + 基线写入提交说明 | 已完成 | `287b90b`、`ae0e11b`、`5d2dd7b`、`5fb8846`、`207bb7b`、`9cf682c`、`daaa863` |
 | M1 | 服务端可观测（`2bc2c8b` + `5d15c38`）+ 桌面端时延四段测量埋点 | 已完成（服务端两项；桌面端埋点按决策并入 M3） | `ff293bc`、`033a931` |
 | M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 已完成（三平台音频链已补齐，含 macOS 虚拟麦克风入口；Windows 已验证；Linux/macOS 待 CI） | `64317ee`、`51354b0`、`8de0742`、`c1ae64c`、`0b73ce5`、`1635c2e`、`34eeea7` |
-| M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度（上游 4/5，时延埋点自研） | 进行中（3/5 完成；DXGI 调度已落地 2/3 提交，剩 `b40c100a`） | `6689150`、`2360e99`、`8f36c70`、`fa886f7`、`e3a3728`、`be2ef7e`、`0bd46de`、`8c1b2e5`、`24d1dd4` |
+| M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度（上游 4/5，时延埋点自研） | 进行中（4/5：上游四项全部落地；四段时延埋点待做） | `6689150`、`2360e99`、`8f36c70`、`fa886f7`、`e3a3728`、`be2ef7e`、`0bd46de`、`8c1b2e5`、`24d1dd4`、`684434e` |
 | M4 | 全屏与多屏：独立显示窗口、全屏、多显示器切换（全部上游） | 待开始 | — |
 | M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏（上游）+ Web 首屏优化（自研） | 待开始 | — |
 | M6 | 游戏模式：入口照上游 `17401f3e`；办公/游戏双档参数自研 | 待开始 | — |
@@ -186,15 +186,19 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 **M3-3 已落地能力**：编码档位由「合并档 + AV1」拆成 H.264 / H.265 / AV1 三档（持久化值 `H264=3`、`H265=2`、`AV1=1`，旧值 0 在 `Load` 时迁移回写），设置页下拉改为硬编码三项（宽度 228px→104px），无头控制台同步为 `h264 / h265 / av1` 并兼容旧值 `h264/h265`，`GetPreferredVideoCodec` 支持 `MiniRtcVideoCodec::H264Only`（本仓库 minirtc `7455218` 已含该枚举，**无需升级 submodule**）。Odesk 与上游的差异（有意保留）：**默认档仍为 H.264**——Odesk 原合并档刻意优先 H.264，因为浏览器 HEVC 通常只协商到 level 3.1，会把 1080p 压到 1320x742；上游本次默认迁到 H.265。旧值 0 因此迁移到 H.264，无头控制台旧值 `h264/h265` 同样映射到 `h264`。若后续 Web 端 HEVC 协商能力修复，再评估切回 H.265 默认。
 
-**M3-4 进度（DXGI 调度，上游 3 提交中已完成 2 个）**
+**M3-4 进度（DXGI 调度，上游 3 提交全部完成）**
 
 | 上游提交 | 内容 | 状态 |
 |---|---|---|
 | `1126f1fc` | WGC 空闲刷新按点等待（`Sample()` 返回下次截止时间、1s 静态刷新续排） | 已完成（`8c1b2e5`） |
 | `a63cd3a6` | DXGI 事件驱动采集调度（新增 `dxgi_capture_schedule.h`，按上次结果分档节奏、`AcquireNextFrame` 超时计算、阻塞期间释放 `switch_mutex_`） | 已完成（`24d1dd4`） |
-| `b40c100a` | WGC 卡死恢复 + MiniRTC 关键帧组装 | **未做**，见下方前置条件 |
+| `b40c100a` | WGC 卡死恢复与 FrameMailbox 重构 | 已完成（`684434e`，两处裁剪见下） |
 
-**M3-4 验证状态**：`1126f1fc`、`a63cd3a6` 两项 Windows 构建通过（`odesk.exe` 45,778,944 字节 / 19:08）；`24d1dd4` 之后又经历一次 `bbf5cdca` 移植与回退，最终产物 45,778,944 字节 / 20:07。未做真机时延测量——事件驱动唤醒对采集抖动的影响、高刷屏 85% 守卫、静态刷新节奏均需有显示器的环境实测；上游自带的调度单测不在仓库内，未移植。
+**M3-4 验证状态**：三项均 Windows 构建通过（最终 `odesk.exe` 45,778,944 字节 / 20:18，`wgc_plugin.dll` 578,048 字节 / 20:13）。**未做真机时延测量与 WGC 异常路径验证**——事件驱动唤醒对采集抖动的影响、高刷屏 85% 守卫、WGC 静态桌面重复帧、帧池重建（改分辨率/HDR）、采集项被关闭后的自动恢复、切换显示器时在途帧丢弃，均需实机覆盖；上游自带的调度单测不在仓库内，未移植。
+
+**M3-4 `b40c100a` 的两处裁剪**
+1. 未引入 `ReportsIdleFrames()`（依赖上游后加的 WGC 插件 idle 重复帧导出，Odesk 插件无此导出）。`CheckCaptureProgress` 固定走上游"旧插件"分支：收到过帧即视为静态桌面健康，与移植前行为一致，不会误判卡死。
+2. 未升级 minirtc（上游本次 `be1da31c → e18aefff` 关键帧组装）。Odesk 固定 `7455218`，且 `.work/crossdesk` 子模块未 checkout 无法核对差异；升级会改变两端协商，留作单独评审。影响：丢包后依赖关键帧组装恢复的环节可能不完整，WGC 卡死恢复本身不受影响。
 
 **M3-2 缺口结论：`bbf5cdca` 不适用于 Odesk（2026-12-11 实测确认）**
 
@@ -209,11 +213,6 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | 结果 | 单光标 | 帧里一份 + 客户端一份 = 双光标 |
 
 **结论固化**：Odesk 的光标统一走"独立 `cursor_state` 通道 + 控制端自绘"，任何后端都不得把光标烘进共享帧。因此上游 `bbf5cdca` 的 `EnableWebCursorFrames` / `PrepareWebCursorFrame` / `SetPointerRefresh` / `OdeskSetWgcPointerRefresh` 整套**不再引入**；以后看到上游此类改动直接跳过，不要重复尝试。`b40c100a` 也按此前提评估（它不含光标合成逻辑，不受影响）。
-
-**M3-4 剩余项 `b40c100a` 的前置条件（下次动手前先确认）**：
-1. 该提交把 WGC 的 `OnFrame`/`OnClosed` 回调改成 `FrameMailbox`（回调不再抢会话锁），`WgcSessionImpl` 构造改为接收 `shared_ptr<winrt::handle> frame_event`，`ScreenCapturerWgc::frame_event_` 随之改成 `shared_ptr`。Odesk 当前 WGC 仍是旧结构，需整体改造，不是逐行套用。
-2. 该提交同时 `bump minirtc`（关键帧组装）。本仓库 minirtc 为 `7455218`，需先确认其是否已含相同实现，再决定是否升级子模块。
-3. 该提交的 `session_device_manager.cpp` 指标修复与 `screen_capturer_win.h` 成员改名（`backend_frame_received_` → `last_backend_delivery_tick_`）已试套用并**回退**，必须与 `screen_capturer_win.cpp` 的卡死检测逻辑一起改，否则编译不过。
 
 **本地化资源坑**：`localization_data.h` 与 `localization/catalog.json` 存在历史漂移——`proxy_*`、`microphone_*` 等 126 条文案只在头文件里，直接跑 `localization/generate.py` 会把它们删掉（其中 33 条 `X(...)` 仍被代码引用，编译会挂）。新增文案按上游做法**手工改头文件三处**（`kTranslationRows` 行、`kNamedTranslations` 命名键、`kSlintLiterals` 的 `X()`），`catalog.json` 暂不动；若要统一生成，需先把缺失键补回 catalog。
 
@@ -291,3 +290,4 @@ Start-Process 'D:\code\Odesk\desktop\build\windows\x64\release\odesk.exe' -Argum
 | 2026-12-11 | M3-4 进行中：`8c1b2e5` 移植 `1126f1fc`（WGC 空闲刷新按点等待）、`24d1dd4` 移植 `a63cd3a6`（DXGI 事件驱动调度 + 新 `dxgi_capture_schedule.h`，阻塞期间释放 `switch_mutex_`），Windows 构建通过。第三个提交 `b40c100a`（WGC 卡死恢复）因需整体改造 WGC 回调为 `FrameMailbox`、且涉及 minirtc 升级与 `screen_capturer_win.cpp` 配对改名，暂缓并记入快照前置条件。同时发现 M3-2 缺口：上游 `bbf5cdca` WGC 光标一致性未移植 |
 | 2026-12-11 | 排掉"连不上阿里云信令"：根因是 `OdeskService` 的 `ImagePath` 指向已删除的旧产物目录（`StartServiceW error=2`），导致 GUI 停在等待常驻被控端、信令客户端从未启动；服务端 TCP/TLS 实测正常。用 `odesk.exe --service-repair`（管理员）修复并验证通过。已记入"构建产物坑"。同时约定：本地提交不推送，避免触发 CI 消耗额度 |
 | 2026-12-11 | `bbf5cdca` 移植后真机双光标，已回退（`23333a1`）并固化结论：Odesk 光标统一"独立 `cursor_state` + 控制端自绘"，不把光标烘进共享帧；上游 `EnableWebCursorFrames`/`PrepareWebCursorFrame`/`SetPointerRefresh` 整套不适用，后续同类改动直接跳过。仅保留 `cursor_state_provider` 的 embedded 判定修正 |
+| 2026-12-11 | M3-4 收口（`684434e` 移植 `b40c100a`）：WGC 回调改 `FrameMailbox`（不再抢会话锁）、`frame_event` 共享、`last_backend_delivery_tick_` 替代布尔量、采集指标除零与门禁修复。两处裁剪：不引入 `ReportsIdleFrames()` 插件导出（走"旧插件"分支），不升级 minirtc（关键帧组装留待单独评审）。M3 上游项 4/5 完成，剩自研的四段时延埋点 |
