@@ -1,52 +1,63 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
+import "./fileManager.css";
+import {
+  LocalDirectory,
+  canPickDirectory,
+  pickDirectory,
+} from "./localDirectory";
 import type {
   FileTransferView,
   RemoteListing,
   RemoteSession,
 } from "./remoteSession";
-import { ArrowUpIcon, DownloadIcon, FolderIcon, UploadIcon } from "./icons";
-
-interface LocalFile {
-  file: File;
-  relative: string;
-}
 
 interface Props {
   session: RemoteSession;
   connected: boolean;
   transfers: FileTransferView[];
+  // 被控端名称，显示在标题栏右侧（与上游 fm-peer 一致）。
+  peer?: string;
   onNotice(message: string): void;
   onClose(): void;
 }
 
-const MAX_LOCAL_FILES = 2000;
+type Side = "local" | "remote";
 
-const separator = (path: string) => (path.includes("\\") ? "\\" : "/");
+type SortKey = "name" | "modified" | "size";
 
-const joinPath = (base: string, relative: string) => {
-  if (!relative) return base;
-  if (!base || base === "@roots") return relative;
-  const sep = separator(base);
-  return `${base.replace(/[\\/]+$/, "")}${sep}${relative.replace(/\//g, sep)}`;
-};
+interface Row {
+  name: string;
+  directory: boolean;
+  link: boolean;
+  size: number;
+  mtimeMs: number;
+  path: string;
+}
 
-const formatSize = (bytes: number) => {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-};
-
-const formatTime = (ms: number) => {
-  if (!ms) return "";
-  const date = new Date(ms);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
-    date.getDate(),
-  )} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-};
+interface PaneState {
+  path: string;
+  parent: string;
+  entries: Row[];
+  selected: Set<string>;
+  sort: SortKey;
+  descending: boolean;
+  hidden: boolean;
+  query: string;
+  busy: boolean;
+  error: string;
+  loaded: boolean;
+}
 
 const STATUS_TEXT: Record<FileTransferView["status"], string> = {
   connecting: "准备中",
@@ -56,13 +67,98 @@ const STATUS_TEXT: Record<FileTransferView["status"], string> = {
   cancelled: "已取消",
 };
 
-// 递归收集拖入的文件与目录（目录按 webkitRelativePath 语义附上相对路径）。
-async function collectEntry(
+const running = (item: FileTransferView) =>
+  item.status === "connecting" || item.status === "running";
+
+const directionText = (item: FileTransferView) =>
+  item.direction === "upload" ? "发送" : "接收";
+
+const formatSize = (bytes: number) => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+};
+
+// 上游列表只显示日期部分（YYYY/MM/DD）。
+const formatDate = (ms: number) => {
+  if (!ms) return "";
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(
+    date.getDate(),
+  )}`;
+};
+
+const joinPath = (base: string, name: string) => {
+  if (!base || base === "@roots") return name;
+  const separator = base.includes("\\") ? "\\" : "/";
+  return `${base.replace(/[\\/]+$/, "")}${separator}${name}`;
+};
+
+const compareName = (a: Row, b: Row) =>
+  a.name.localeCompare(b.name, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  }) || a.name.localeCompare(b.name);
+
+// 目录优先，其次按名称 / 修改日期 / 大小排序，与上游 filter 一致。
+const filterRows = (pane: PaneState): Row[] => {
+  const query = pane.query.toLocaleLowerCase();
+  const rows = pane.entries.filter(
+    (entry) =>
+      (pane.hidden || !entry.name.startsWith(".")) &&
+      entry.name.toLocaleLowerCase().includes(query),
+  );
+  rows.sort((a, b) => {
+    if (a.directory !== b.directory) return a.directory ? -1 : 1;
+    if (pane.sort === "modified") {
+      const aKnown = a.mtimeMs > 0;
+      const bKnown = b.mtimeMs > 0;
+      if (aKnown !== bKnown) return aKnown ? -1 : 1;
+    }
+    let value = 0;
+    if (pane.sort === "size" && !a.directory) value = a.size - b.size;
+    else if (pane.sort === "modified") value = a.mtimeMs - b.mtimeMs;
+    else value = compareName(a, b);
+    return (value || compareName(a, b)) * (pane.descending ? -1 : 1);
+  });
+  return rows;
+};
+
+const remoteRows = (path: string, entries: RemoteListing["entries"]): Row[] =>
+  entries.map((entry) => ({
+    name: entry.name,
+    directory: entry.directory,
+    link: entry.link,
+    size: entry.size,
+    mtimeMs: entry.mtimeMs,
+    path: path === "@roots" ? entry.name : joinPath(path, entry.name),
+  }));
+
+const emptyPane = (): PaneState => ({
+  path: "",
+  parent: "",
+  entries: [],
+  selected: new Set(),
+  sort: "name",
+  descending: false,
+  hidden: false,
+  query: "",
+  busy: false,
+  error: "",
+  loaded: false,
+});
+
+// 递归收集拖入的文件与目录（拖拽接口没有 webkitdirectory，只能按 entry 展开）。
+async function collectDropped(
   entry: any,
   prefix: string,
-  result: LocalFile[],
+  result: { file: File; relative: string }[],
 ): Promise<void> {
-  if (!entry || result.length >= MAX_LOCAL_FILES) return;
+  if (!entry || result.length >= 4096) return;
   if (entry.isFile) {
     const file: File = await new Promise((resolve, reject) =>
       entry.file(resolve, reject),
@@ -78,404 +174,1279 @@ async function collectEntry(
       );
       if (!batch.length) break;
       for (const child of batch) {
-        await collectEntry(child, `${prefix}${entry.name}/`, result);
+        await collectDropped(child, `${prefix}${entry.name}/`, result);
       }
     }
   }
 }
 
+const dropEntries = async (data: DataTransfer) => {  const items = Array.from(data.items ?? []).filter(
+    (item) => item.kind === "file",
+  );
+  const entries = items
+    .map((item) =>
+      "webkitGetAsEntry" in item
+        ? (
+            item as DataTransferItem & {
+              webkitGetAsEntry(): unknown;
+            }
+          ).webkitGetAsEntry()
+        : null,
+    )
+    .filter(Boolean);
+  if (!entries.length) {
+    return Array.from(data.files ?? []).map((file) => ({
+      file,
+      directory: "",
+    }));
+  }
+  const collected: { file: File; relative: string }[] = [];
+  for (const entry of entries) await collectDropped(entry, "", collected);
+  return collected.map((item) => ({
+    file: item.file,
+    directory: item.relative.includes("/")
+      ? item.relative.slice(0, item.relative.lastIndexOf("/"))
+      : "",
+  }));
+};
+
+// 关闭窗口后保留本机授权目录与浏览位置，重开时无需再次授权（对齐上游单例行为）。
+let cachedLocal: LocalDirectory | null = null;
+let cachedLocalPath = "";
+
 export default function FilePanel({
   session,
   connected,
   transfers,
-  onNotice,
+  peer,
   onClose,
 }: Props) {
-  const [listing, setListing] = useState<RemoteListing | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [locals, setLocals] = useState<LocalFile[]>([]);
-  const [dragging, setDragging] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const folderInputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const filePickerRef = useRef<HTMLInputElement>(null);
+  const folderPickerRef = useRef<HTMLInputElement>(null);
+  const localRef = useRef<LocalDirectory | null>(null);
+  const connectedRef = useRef(connected);
+  connectedRef.current = connected;
+  const panesRef = useRef<Record<Side, PaneState>>({
+    local: emptyPane(),
+    remote: emptyPane(),
+  });
 
-  const load = useCallback(
-    async (path: string) => {
-      setLoading(true);
-      setError("");
-      try {
-        const next = await session.listDirectory(path);
-        setListing(next);
-      } catch (failure) {
-        setError(failure instanceof Error ? failure.message : "无法读取目录");
-      } finally {
-        setLoading(false);
-      }
+  const [localDir, setLocalDirState] = useState<LocalDirectory | null>(
+    () => cachedLocal,
+  );
+  localRef.current = localDir;
+  const setLocalDir = useCallback((directory: LocalDirectory | null) => {
+    cachedLocal = directory;
+    cachedLocalPath = directory?.base ?? "";
+    setLocalDirState(directory);
+  }, []);
+  const [panes, setPanes] = useState<Record<Side, PaneState>>(() => ({
+    local: emptyPane(),
+    remote: emptyPane(),
+  }));
+  panesRef.current = panes;
+  const [drafts, setDrafts] = useState<Record<Side, string>>({
+    local: "",
+    remote: "",
+  });
+  const [source, setSource] = useState<Side>("local");
+  const [feedback, setFeedback] = useState({ text: "", error: false });
+  // 与上游一致：有任务时自动展开，之后尊重用户的折叠选择。
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const [context, setContext] = useState<{
+    side: Side;
+    path: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [treeSide, setTreeSide] = useState<Side | null>(null);
+  const [treeOpen, setTreeOpen] = useState<Set<string>>(new Set());
+  const [treeChildren, setTreeChildren] = useState<
+    Record<string, Row[] | "loading">
+  >({});
+  const [dropSide, setDropSide] = useState<Side | null>(null);
+
+  const tickets = useRef<Record<Side, number>>({ local: 0, remote: 0 });
+  const anchors = useRef<Record<Side, number>>({ local: -1, remote: -1 });
+  const dragSide = useRef<Side | null>(null);
+  const lastStatuses = useRef(new Map<number, string>());
+
+  const localVisible = useMemo(() => filterRows(panes.local), [panes.local]);
+  const remoteVisible = useMemo(() => filterRows(panes.remote), [panes.remote]);
+
+  const updatePane = useCallback(
+    (side: Side, patch: (pane: PaneState) => Partial<PaneState>) => {
+      setPanes((current) => ({
+        ...current,
+        [side]: { ...current[side], ...patch(current[side]) },
+      }));
     },
-    [session],
+    [],
   );
 
+  const fail = useCallback((message: string) => {
+    setFeedback({ text: message, error: true });
+  }, []);
+
+  const load = useCallback(
+    async (side: Side, path: string) => {
+      const ticket = ++tickets.current[side];
+      setTreeSide(null);
+      setContext(null);
+      updatePane(side, () => ({ busy: true, error: "" }));
+      try {
+        let listing: { path: string; parent: string; entries: Row[] };
+        if (side === "local") {
+          const directory = localRef.current;
+          if (!directory) throw new Error("请先选择本机目录");
+          const result = await directory.list(path || directory.base);
+          listing = {
+            path: result.path,
+            parent: result.parent,
+            entries: result.entries,
+          };
+        } else {
+          if (!connectedRef.current) throw new Error("等待被控端连接…");
+          const result = await session.listDirectory(path);
+          listing = {
+            path: result.path,
+            parent: result.parent,
+            entries: remoteRows(result.path, result.entries),
+          };
+        }
+        if (tickets.current[side] !== ticket) return;
+        updatePane(side, () => ({
+          ...listing,
+          busy: false,
+          error: "",
+          loaded: true,
+          selected: new Set<string>(),
+        }));
+        const display =
+          side === "local"
+            ? (localRef.current?.display(listing.path) ?? listing.path)
+            : listing.path;
+        if (side === "local") cachedLocalPath = listing.path;
+        setDrafts((current) => ({ ...current, [side]: display }));
+      } catch (error) {
+        if (tickets.current[side] !== ticket) return;
+        updatePane(side, () => ({
+          busy: false,
+          error: error instanceof Error ? error.message : "无法读取目录",
+          loaded: true,
+        }));
+      }
+    },
+    [session, updatePane],
+  );
+
+  const close = useCallback(() => {
+    const dialog = dialogRef.current;
+    if (dialog?.open) dialog.close();
+    onClose();
+  }, [onClose]);
+
+  // 原生 dialog 提供居中、遮罩和焦点管理；打开时进入模态层级。
   useEffect(() => {
-    if (connected) void load("");
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    dialog.focus({ preventScroll: true });
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    const input = folderPickerRef.current;
+    if (!input) return;
+    input.setAttribute("webkitdirectory", "");
+    input.setAttribute("directory", "");
+  }, []);
+
+  // 连接建立（或窗口在已连接状态下重新打开）时加载远端默认目录。
+  const wasConnected = useRef(false);
+  useEffect(() => {
+    if (connected && !wasConnected.current) {
+      void load("remote", panesRef.current.remote.path || "");
+    }
+    wasConnected.current = connected;
   }, [connected, load]);
 
   useEffect(() => {
-    const input = folderInputRef.current;
-    if (input) {
-      input.setAttribute("webkitdirectory", "");
-      input.setAttribute("directory", "");
-    }
-  }, []);
+    if (localDir) void load("local", cachedLocalPath || localDir.base);
+  }, [localDir, load]);
 
-  const addFiles = (files: FileList | File[]) => {
-    const list = Array.from(files).map((file) => ({
-      file,
-      relative: (file as File & { webkitRelativePath?: string })
-        .webkitRelativePath || file.name,
-    }));
-    setLocals((current) => {
-      const merged = [...current];
-      for (const item of list) {
-        if (merged.length >= MAX_LOCAL_FILES) break;
-        if (merged.some((entry) => entry.relative === item.relative)) continue;
-        merged.push(item);
+  useEffect(() => {
+    if (expanded === null && transfers.length) setExpanded(true);
+  }, [expanded, transfers.length]);
+
+  // 提示 3.5 秒后自动消失；错误提示保留到下一次操作。
+  useEffect(() => {
+    if (!feedback.text || feedback.error) return;
+    const timer = window.setTimeout(
+      () => setFeedback({ text: "", error: false }),
+      3500,
+    );
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
+  // 传输完成后刷新对应侧目录（发送→远端，接收→本机）。
+  useEffect(() => {
+    const statuses = lastStatuses.current;
+    let refreshLocal = false;
+    let refreshRemote = false;
+    for (const item of transfers) {
+      const previous = statuses.get(item.id);
+      statuses.set(item.id, item.status);
+      if (previous && previous !== "completed" && item.status === "completed") {
+        if (item.direction === "upload") refreshRemote = true;
+        else refreshLocal = true;
       }
-      return merged;
+    }
+    if (statuses.size > transfers.length * 2 + 64) {
+      for (const id of [...statuses.keys()]) {
+        if (!transfers.some((item) => item.id === id)) statuses.delete(id);
+      }
+    }
+    const current = panesRef.current;
+    if (refreshRemote && current.remote.loaded && !current.remote.busy) {
+      void load("remote", current.remote.path);
+    }
+    if (
+      refreshLocal &&
+      localRef.current &&
+      current.local.loaded &&
+      !current.local.busy
+    ) {
+      void load("local", current.local.path);
+    }
+  }, [transfers, load]);
+
+  const acceptPicked = (files: FileList | null) => {
+    if (!files?.length) return;
+    setLocalDir(new LocalDirectory(null, Array.from(files)));
+    setFeedback({ text: "", error: false });
+  };
+
+  const chooseDirectory = async () => {
+    if (!canPickDirectory()) {
+      folderPickerRef.current?.click();
+      return;
+    }
+    try {
+      const directory = await pickDirectory();
+      if (directory) {
+        setLocalDir(directory);
+        setFeedback({ text: "", error: false });
+      }
+    } catch (error) {
+      if ((error as { name?: string })?.name === "AbortError") return;
+      fail("无法打开目录，请检查访问授权。");
+    }
+  };
+
+  const chooseFiles = () => filePickerRef.current?.click();
+
+  const changeSort = (side: Side, sort: SortKey) => {
+    updatePane(side, (pane) => ({
+      sort,
+      descending: pane.sort === sort ? !pane.descending : sort !== "name",
+    }));
+  };
+
+  const applySort = (side: Side, value: string) => {
+    const [sort, order] = value.split(":");
+    updatePane(side, () => ({
+      sort: sort as SortKey,
+      descending: order === "desc",
+    }));
+  };
+
+  const setQuery = (side: Side, query: string) => {
+    updatePane(side, () => ({ query, selected: new Set<string>() }));
+    anchors.current[side] = -1;
+  };
+
+  const setHidden = (side: Side, hidden: boolean) => {
+    updatePane(side, () => ({ hidden, selected: new Set<string>() }));
+    anchors.current[side] = -1;
+  };
+
+  const clearOther = (current: Record<Side, PaneState>, side: Side) => {
+    const other: Side = side === "local" ? "remote" : "local";
+    return {
+      ...current,
+      [other]: { ...current[other], selected: new Set<string>() },
+    };
+  };
+
+  const selectRow = (
+    side: Side,
+    index: number,
+    rows: Row[],
+    shiftKey = false,
+  ) => {
+    const row = rows[index];
+    if (!row || row.link) return;
+    const pane = panesRef.current[side];
+    if (pane.busy) return;
+    setSource(side);
+    setPanes((current) => {
+      const target = current[side];
+      if (target.busy) return current;
+      const selected = new Set(target.selected);
+      const anchor = anchors.current[side];
+      if (shiftKey && anchor >= 0) {
+        for (let i = Math.min(index, anchor); i <= Math.max(index, anchor); i++) {
+          const entry = rows[i];
+          if (!entry.link) selected.add(entry.path);
+        }
+      } else {
+        if (selected.has(row.path)) selected.delete(row.path);
+        else selected.add(row.path);
+        anchors.current[side] = index;
+      }
+      return clearOther(
+        { ...current, [side]: { ...target, selected } },
+        side,
+      );
     });
   };
 
-  const handleDrop = async (event: React.DragEvent) => {
-    event.preventDefault();
-    setDragging(false);
-    const items = Array.from(event.dataTransfer.items ?? []);
-    const entries = items
-      .map((item) =>
-        item.kind === "file" && "webkitGetAsEntry" in item
-          ? item.webkitGetAsEntry()
-          : null,
-      )
-      .filter(Boolean);
-    if (entries.length === 0) {
-      if (event.dataTransfer.files.length) addFiles(event.dataTransfer.files);
+  const toggleRow = (side: Side, row: Row) => {
+    if (row.link) return;
+    setSource(side);
+    setPanes((current) => {
+      const pane = current[side];
+      const selected = new Set(pane.selected);
+      if (selected.has(row.path)) selected.delete(row.path);
+      else selected.add(row.path);
+      return clearOther(
+        { ...current, [side]: { ...pane, selected } },
+        side,
+      );
+    });
+  };
+
+  const toggleAll = (side: Side, rows: Row[], checked: boolean) => {
+    setSource(side);
+    setPanes((current) => {
+      const pane = current[side];
+      const selected = new Set(pane.selected);
+      for (const row of rows) {
+        if (row.link) continue;
+        if (checked) selected.add(row.path);
+        else selected.delete(row.path);
+      }
+      return clearOther(
+        { ...current, [side]: { ...pane, selected } },
+        side,
+      );
+    });
+  };
+
+  const clearSelection = (side: Side) => {
+    setPanes((current) => ({
+      ...current,
+      [side]: { ...current[side], selected: new Set<string>() },
+    }));
+  };
+
+  const sendSelection = async (side: Side) => {
+    const pane = panesRef.current[side];
+    if (!pane.selected.size || pane.busy) return;
+    if (side === "local") {
+      const directory = localRef.current;
+      const target = panesRef.current.remote;
+      if (!directory) {
+        fail("请先选择本机目录。");
+        return;
+      }
+      if (!connectedRef.current) {
+        fail("等待被控端连接…");
+        return;
+      }
+      if (!target.loaded || target.path === "@roots" || !target.path) {
+        fail("请先进入远端目标目录。");
+        return;
+      }
+      try {
+        const entries = await directory.collect([...pane.selected]);
+        if (!entries.length) {
+          fail("所选目录没有可发送的文件。");
+          return;
+        }
+        session.uploadEntries(entries, target.path);
+        clearSelection("local");
+        setFeedback({
+          text: `已加入传输队列 · ${entries.length} 个文件`,
+          error: false,
+        });
+      } catch (error) {
+        fail(error instanceof Error ? error.message : "发送失败");
+      }
       return;
     }
-    const collected: LocalFile[] = [];
+    if (!connectedRef.current) {
+      fail("等待被控端连接…");
+      return;
+    }
+    const entries = pane.entries.filter((entry) => pane.selected.has(entry.path));
+    if (!entries.length) return;
+    if (entries.some((entry) => entry.directory)) {
+      fail("Web 端暂不支持接收文件夹，请逐个选择文件发送。");
+      return;
+    }
+    if (entries.length > 256) {
+      fail("每次最多选择 256 项，请分批发送。");
+      return;
+    }
     for (const entry of entries) {
-      await collectEntry(entry, "", collected);
+      void session.downloadFile(entry.path, entry.name, entry.size);
     }
-    if (collected.length) {
-      setLocals((current) => [...current, ...collected].slice(0, MAX_LOCAL_FILES));
+    clearSelection("remote");
+    setFeedback({
+      text: `已请求远端发送 · ${entries.length} 个文件将保存到浏览器下载目录`,
+      error: false,
+    });
+  };
+
+  const dropExternal = async (data: DataTransfer) => {
+    const pane = panesRef.current.remote;
+    if (
+      !connectedRef.current ||
+      pane.busy ||
+      pane.error ||
+      !pane.path ||
+      pane.path === "@roots"
+    ) {
+      fail("请先进入远端目标目录。");
+      return;
+    }
+    try {
+      const entries = await dropEntries(data);
+      if (!entries.length) return;
+      session.uploadEntries(entries, pane.path);
+      setFeedback({
+        text: `已加入传输队列 · ${entries.length} 个文件`,
+        error: false,
+      });
+    } catch (error) {
+      fail(error instanceof Error ? error.message : "无法读取拖入的文件");
     }
   };
 
-  const upload = () => {
-    if (!listing || listing.path === "@roots") {
-      onNotice("请先进入一个远端目录");
+  const handleDragStart = (
+    side: Side,
+    row: Row,
+    index: number,
+    rows: Row[],
+    event: ReactDragEvent,
+  ) => {
+    const pane = panesRef.current[side];
+    if (row.link || pane.busy) {
+      event.preventDefault();
       return;
     }
-    if (!locals.length) {
-      onNotice("请先选择要上传的文件");
-      return;
-    }
-    for (const item of locals) {
-      const parts = item.relative.split("/");
-      parts.pop();
-      const dir = joinPath(listing.path, parts.join("/"));
-      session.uploadFile(item.file, dir);
-    }
-    onNotice(`已加入上传队列：${locals.length} 个文件`);
-    setLocals([]);
+    if (!pane.selected.has(row.path)) selectRow(side, index, rows);
+    dragSide.current = side;
+    event.dataTransfer.effectAllowed = "copy";
+    event.dataTransfer.setData("application/x-odesk-files", side);
   };
 
-  const remoteEntries = listing?.entries ?? [];
-  const canGoUp = Boolean(listing && listing.parent);
-  const uploadsDisabled = loading || !listing || listing.path === "@roots";
+  const handleDragOver = (side: Side, event: ReactDragEvent) => {
+    const internal = dragSide.current && dragSide.current !== side;
+    const external =
+      side === "remote" &&
+      !dragSide.current &&
+      connected &&
+      Array.from(event.dataTransfer.types ?? []).includes("Files");
+    if (!internal && !external) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDropSide(side);
+  };
 
-  return (
-    <div className="absolute right-4 top-20 z-10 flex w-[680px] max-w-[calc(100vw-2rem)] flex-col rounded-2xl border border-slate-700/70 bg-slate-900/95 p-4 text-slate-200 shadow-2xl backdrop-blur">
-      <div className="flex items-center justify-between">
-        <span className="type-body-strong text-slate-100">文件传输</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="type-caption text-slate-400 hover:text-slate-200"
-        >
-          关闭
-        </button>
-      </div>
+  const handleDragLeave = (side: Side, event: ReactDragEvent) => {
+    const related = event.relatedTarget as Node | null;
+    if (related && event.currentTarget.contains(related)) return;
+    if (dropSide === side) setDropSide(null);
+  };
 
-      <div className="mt-3 grid grid-cols-2 gap-3">
-        <section
-          className="flex h-64 flex-col rounded-xl border border-slate-700/70 bg-slate-950/40"
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
+  const handleDrop = (side: Side, event: ReactDragEvent) => {
+    event.preventDefault();
+    setDropSide(null);
+    const from = dragSide.current;
+    dragSide.current = null;
+    if (from && from !== side) {
+      void sendSelection(from);
+      return;
+    }
+    if (!from && side === "remote") void dropExternal(event.dataTransfer);
+  };
+
+  const toggleTree = (side: Side) => {
+    setContext(null);
+    setTreeSide((current) => (current === side ? null : side));
+  };
+
+  const toggleTreeNode = async (side: Side, row: Row) => {
+    const key = `${side}|${row.path}`;
+    const open = treeOpen.has(key);
+    setTreeOpen((current) => {
+      const next = new Set(current);
+      if (open) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+    if (open || treeChildren[key]) return;
+    setTreeChildren((current) => ({ ...current, [key]: "loading" }));
+    try {
+      let children: Row[];
+      if (side === "local") {
+        const directory = localRef.current;
+        if (!directory) throw new Error("请先选择本机目录");
+        const listing = await directory.list(row.path);
+        children = listing.entries.filter(
+          (entry) =>
+            entry.directory &&
+            (panesRef.current.local.hidden || !entry.name.startsWith(".")),
+        );
+      } else {
+        const listing = await session.listDirectory(row.path);
+        children = remoteRows(listing.path, listing.entries).filter(
+          (entry) =>
+            entry.directory &&
+            (panesRef.current.remote.hidden || !entry.name.startsWith(".")),
+        );
+      }
+      setTreeChildren((current) => ({ ...current, [key]: children }));
+    } catch {
+      setTreeChildren((current) => ({ ...current, [key]: [] }));
+    }
+  };
+
+  const openContext = (
+    side: Side,
+    row: Row | undefined,
+    event: ReactMouseEvent,
+  ) => {
+    event.preventDefault();
+    if (!row?.directory || panesRef.current[side].busy) {
+      setContext(null);
+      return;
+    }
+    const rect = dialogRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setContext({
+      side,
+      path: row.path,
+      x: Math.max(4, Math.min(event.clientX - rect.left, rect.width - 130)),
+      y: Math.max(4, Math.min(event.clientY - rect.top, rect.height - 44)),
+    });
+  };
+
+  const openPath = (side: Side) => {
+    const value = drafts[side].trim();
+    if (side === "local") {
+      const directory = localRef.current;
+      if (!directory) {
+        void chooseDirectory();
+        return;
+      }
+      void load("local", directory.resolveDisplay(value));
+      return;
+    }
+    if (!connectedRef.current) return;
+    void load("remote", value);
+  };
+
+  const refresh = () => {
+    const current = panesRef.current;
+    if (localRef.current) {
+      void load("local", current.local.path || localRef.current.base);
+    }
+    if (connectedRef.current) void load("remote", current.remote.path);
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDialogElement>) => {
+    const target = event.target as Element;
+    if (
+      !target.closest(".fm-tree") &&
+      !target.closest('[data-action="tree"]')
+    ) {
+      setTreeSide(null);
+    }
+    if (!target.closest(".fm-context")) setContext(null);
+  };
+
+  const handleRowKey = (
+    side: Side,
+    row: Row,
+    index: number,
+    rows: Row[],
+    event: ReactKeyboardEvent<HTMLDivElement>,
+  ) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (row.directory) void load(side, row.path);
+      else selectRow(side, index, rows);
+      return;
+    }
+    if (event.key === " ") {
+      event.preventDefault();
+      selectRow(side, index, rows);
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = Math.max(
+        0,
+        Math.min(
+          rows.length - 1,
+          index + (event.key === "ArrowDown" ? 1 : -1),
+        ),
+      );
+      const container = event.currentTarget.parentElement;
+      requestAnimationFrame(() => {
+        const target = container?.querySelector<HTMLElement>(
+          `[data-index="${next}"]`,
+        );
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: "nearest" });
+      });
+    }
+  };
+
+  const renderTreeNode = (side: Side, row: Row, depth: number): ReactNode => {
+    const key = `${side}|${row.path}`;
+    const open = treeOpen.has(key);
+    const children = treeChildren[key];
+    return (
+      <div key={key}>
+        <div
+          className="fm-tree-row"
+          style={{ paddingLeft: `${Math.min(depth, 8) * 12}px` }}
         >
-          <div className="flex items-center gap-1.5 border-b border-slate-800 px-2 py-1.5">
-            <button
-              type="button"
-              onClick={() => listing?.parent && load(listing.parent)}
-              disabled={!canGoUp || loading}
-              className="btn-icon h-7 w-7 disabled:opacity-30"
-              title="上级目录"
-              aria-label="上级目录"
-            >
-              <ArrowUpIcon className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void load("@roots")}
-              className="rounded-md px-1.5 py-1 type-caption text-slate-300 hover:bg-slate-800"
-              title="盘符列表"
-            >
-              根
-            </button>
-            <span
-              className="flex-1 truncate type-caption text-slate-400"
-              title={listing?.path ?? ""}
-            >
-              {loading ? "读取中…" : listing?.path || "远端目录"}
-            </span>
-          </div>
-          <div className="flex-1 overflow-y-auto p-1">
-            {error ? (
-              <p className="px-2 py-4 type-caption text-rose-400">{error}</p>
-            ) : remoteEntries.length === 0 && !loading ? (
-              <p className="px-2 py-4 type-caption text-slate-500">目录为空</p>
+          <button
+            type="button"
+            aria-label={`展开 ${row.name}`}
+            aria-expanded={open}
+            onClick={() => void toggleTreeNode(side, row)}
+          >
+            {open ? "⌄" : "›"}
+          </button>
+          <button type="button" onClick={() => void load(side, row.path)}>
+            {row.name}
+          </button>
+        </div>
+        {open && children === "loading" && (
+          <span className="fm-tree-empty">正在读取…</span>
+        )}
+        {open && Array.isArray(children) && (
+          <div>
+            {children.length ? (
+              children.map((child) => renderTreeNode(side, child, depth + 1))
             ) : (
-              remoteEntries.map((entry) => {
-                const path =
-                  listing?.path === "@roots"
-                    ? entry.name
-                    : joinPath(listing?.path ?? "", entry.name);
-                return (
-                  <div
-                    key={`${entry.name}-${entry.directory}`}
-                    className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-slate-800/70"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (entry.directory) void load(path);
-                        else session.downloadFile(path, entry.name);
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                      title={entry.directory ? `进入 ${entry.name}` : `下载 ${entry.name}`}
-                    >
-                      {entry.directory ? (
-                        <FolderIcon className="h-4 w-4 shrink-0 text-brand-400" />
-                      ) : (
-                        <DownloadIcon className="h-4 w-4 shrink-0 text-slate-500" />
-                      )}
-                      <span className="min-w-0 flex-1 truncate type-caption text-slate-200">
-                        {entry.name}
-                      </span>
-                      <span className="shrink-0 type-caption text-slate-500">
-                        {entry.directory ? "" : formatSize(entry.size)}
-                      </span>
-                      <span className="w-24 shrink-0 text-right type-caption text-slate-600">
-                        {entry.directory ? "" : formatTime(entry.mtimeMs)}
-                      </span>
-                    </button>
-                  </div>
-                );
-              })
+              <span className="fm-tree-empty">无子目录</span>
             )}
           </div>
-          <p className="border-t border-slate-800 px-2 py-1 type-caption text-slate-600">
-            点击文件即可下载到本机
-          </p>
-        </section>
-
-        <section
-          className={`flex h-64 flex-col rounded-xl border bg-slate-950/40 ${
-            dragging ? "border-brand-500/70" : "border-slate-700/70"
-          }`}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
-        >
-          <div className="flex items-center gap-1.5 border-b border-slate-800 px-2 py-1.5">
-            <span className="flex-1 type-caption text-slate-400">
-              本机待上传 {locals.length ? `（${locals.length}）` : ""}
-            </span>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="rounded-md px-1.5 py-1 type-caption text-slate-300 hover:bg-slate-800"
-            >
-              选文件
-            </button>
-            <button
-              type="button"
-              onClick={() => folderInputRef.current?.click()}
-              className="rounded-md px-1.5 py-1 type-caption text-slate-300 hover:bg-slate-800"
-            >
-              选文件夹
-            </button>
-          </div>
-          <div className="flex-1 overflow-y-auto p-1">
-            {locals.length === 0 ? (
-              <p className="px-2 py-4 type-caption text-slate-500">
-                拖拽文件或文件夹到这里
-              </p>
-            ) : (
-              locals.map((item, index) => (
-                <div
-                  key={item.relative}
-                  className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-slate-800/70"
-                >
-                  <span className="min-w-0 flex-1 truncate type-caption text-slate-200">
-                    {item.relative}
-                  </span>
-                  <span className="shrink-0 type-caption text-slate-500">
-                    {formatSize(item.file.size)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setLocals((current) =>
-                        current.filter((_, position) => position !== index),
-                      )
-                    }
-                    className="shrink-0 type-caption text-slate-500 hover:text-rose-400"
-                  >
-                    移除
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-          <div className="flex items-center justify-between border-t border-slate-800 px-2 py-1.5">
-            <span className="min-w-0 flex-1 truncate type-caption text-slate-600">
-              上传到：{listing?.path || "—"}
-            </span>
-            <button
-              type="button"
-              onClick={upload}
-              disabled={uploadsDisabled || !locals.length}
-              className="flex items-center gap-1 rounded-lg bg-brand-500 px-2.5 py-1 type-caption font-medium text-white hover:bg-brand-600 disabled:opacity-40"
-            >
-              <UploadIcon className="h-3.5 w-3.5" />
-              上传
-            </button>
-          </div>
-        </section>
-      </div>
-
-      <div className="mt-3 max-h-40 overflow-y-auto rounded-xl border border-slate-700/70 bg-slate-950/40">
-        {transfers.length === 0 ? (
-          <p className="px-3 py-2 type-caption text-slate-500">暂无传输任务</p>
-        ) : (
-          transfers
-            .slice()
-            .reverse()
-            .map((item) => {
-              const percent =
-                item.size > 0
-                  ? Math.min(100, Math.round((item.bytes / item.size) * 100))
-                  : item.status === "completed"
-                    ? 100
-                    : 0;
-              const active =
-                item.status === "connecting" || item.status === "running";
-              return (
-                <div
-                  key={item.id}
-                  className="flex items-center gap-2 border-b border-slate-800/70 px-3 py-1.5 last:border-b-0"
-                >
-                  {item.direction === "upload" ? (
-                    <UploadIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                  ) : (
-                    <DownloadIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate type-caption text-slate-200">
-                        {item.name}
-                      </span>
-                      <span className="shrink-0 type-caption text-slate-500">
-                        {item.size > 0
-                          ? `${formatSize(item.bytes)} / ${formatSize(item.size)}`
-                          : formatSize(item.bytes)}
-                      </span>
-                    </div>
-                    <div className="mt-1 h-1 overflow-hidden rounded-full bg-slate-800">
-                      <div
-                        className={`h-full rounded-full ${
-                          item.status === "failed"
-                            ? "bg-rose-500"
-                            : item.status === "completed"
-                              ? "bg-emerald-500"
-                              : "bg-brand-500"
-                        }`}
-                        style={{ width: `${percent}%` }}
-                      />
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-2">
-                      <span
-                        className={`type-caption ${
-                          item.status === "failed"
-                            ? "text-rose-400"
-                            : item.status === "completed"
-                              ? "text-emerald-400"
-                              : "text-slate-500"
-                        }`}
-                      >
-                        {STATUS_TEXT[item.status]}
-                      </span>
-                      {item.detail && (
-                        <span className="min-w-0 truncate type-caption text-slate-600">
-                          {item.detail}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {active && (
-                    <button
-                      type="button"
-                      onClick={() => session.cancelTransfer(item.id)}
-                      className="shrink-0 type-caption text-slate-400 hover:text-rose-400"
-                    >
-                      取消
-                    </button>
-                  )}
-                </div>
-              );
-            })
         )}
       </div>
+    );
+  };
 
-      <p className="mt-2 type-caption text-slate-600">
-        上传文件默认保留原文件名，同名自动追加序号；下载由浏览器保存到下载目录。
-      </p>
+  const renderTree = (side: Side) => {
+    const pane = panes[side];
+    const rows = side === "local" ? localVisible : remoteVisible;
+    const directories = rows.filter((row) => row.directory);
+    return (
+      <div className="fm-tree">
+        <div className="fm-tree-toolbar">
+          <button
+            type="button"
+            onClick={() =>
+              void load(
+                side,
+                side === "local" ? (localRef.current?.base ?? "") : "",
+              )
+            }
+          >
+            {side === "local" ? "根目录" : "主目录"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (side === "local") void chooseDirectory();
+              else void load("remote", "@roots");
+            }}
+          >
+            {side === "local" ? "更换目录" : "磁盘"}
+          </button>
+          {side === "local" && (
+            <button type="button" onClick={chooseFiles}>
+              选择文件
+            </button>
+          )}
+        </div>
+        <div className="fm-tree-list">
+          {directories.length ? (
+            directories.map((row) => renderTreeNode(side, row, 0))
+          ) : (
+            <span className="fm-tree-empty">当前目录没有子目录</span>
+          )}
+        </div>
+        {pane.busy && <span className="fm-tree-empty">正在读取…</span>}
+      </div>
+    );
+  };
 
+  const renderPane = (side: Side) => {
+    const pane = panes[side];
+    const title = side === "local" ? "本机" : "远端";
+    const rows = side === "local" ? localVisible : remoteVisible;
+    const selectable = rows.filter((row) => !row.link);
+    const selectedVisible = selectable.filter((row) =>
+      pane.selected.has(row.path),
+    ).length;
+    const needsLocal = side === "local" && !localDir;
+    const unavailable = side === "remote" && !connected;
+    const showEmpty =
+      needsLocal ||
+      unavailable ||
+      (!pane.busy && !pane.error && rows.length === 0);
+    const emptyHeading = needsLocal
+      ? "选择要浏览的本机目录"
+      : unavailable
+        ? "等待被控端连接…"
+        : pane.entries.length
+          ? "没有匹配的文件"
+          : "此目录为空";
+    const statusText = pane.busy ? "正在读取目录…" : pane.error;
+    return (
+      <section
+        className={`fm-pane${pane.busy ? " fm-busy" : ""}${
+          dropSide === side ? " fm-drop" : ""
+        }`}
+        data-side={side}
+        aria-label={`${title}文件目录`}
+        onDragOver={(event) => handleDragOver(side, event)}
+        onDragLeave={(event) => handleDragLeave(side, event)}
+        onDrop={(event) => handleDrop(side, event)}
+      >
+        <div className="fm-pane-heading">
+          <strong>{title}</strong>
+          <span className="fm-location">
+            {side === "local" ? (localDir?.name ?? "") : ""}
+          </span>
+          <label className="fm-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10" cy="10" r="6" />
+              <path d="m15 15 6 6" />
+            </svg>
+            <input
+              type="search"
+              placeholder="筛选名称"
+              aria-label={`筛选${title}文件`}
+              value={pane.query}
+              onChange={(event) => setQuery(side, event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="fm-pathbar">
+          <button
+            type="button"
+            className="fm-icon"
+            title="上级目录"
+            aria-label="上级目录"
+            disabled={pane.busy || !pane.parent || pane.parent === pane.path}
+            onClick={() => void load(side, pane.parent)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 10 7-7 7 7M12 3v18" />
+            </svg>
+          </button>
+          <input
+            className="fm-path"
+            aria-label={`${title}路径`}
+            spellCheck={false}
+            value={drafts[side]}
+            disabled={pane.busy || unavailable || needsLocal}
+            placeholder={
+              needsLocal
+                ? "选择本机目录"
+                : unavailable
+                  ? "等待被控端连接…"
+                  : "输入路径，按 Enter 打开"
+            }
+            onChange={(event) =>
+              setDrafts((current) => ({
+                ...current,
+                [side]: event.target.value,
+              }))
+            }
+            onKeyDown={(event) => {
+              if (event.key === "Enter") openPath(side);
+            }}
+          />
+          <button
+            type="button"
+            className="fm-icon"
+            data-action="tree"
+            title="浏览目录"
+            aria-label="浏览目录"
+            disabled={pane.busy || unavailable}
+            onClick={() => toggleTree(side)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 7V5h6l2 2h10v13H3Z" />
+            </svg>
+          </button>
+        </div>
+        <div className="fm-columns" role="row">
+          <label className="fm-check">
+            <input
+              type="checkbox"
+              aria-label={`全选${title}文件`}
+              checked={
+                selectable.length > 0 && selectedVisible === selectable.length
+              }
+              disabled={!selectable.length || pane.busy}
+              ref={(node) => {
+                if (node) {
+                  node.indeterminate =
+                    selectedVisible > 0 && selectedVisible < selectable.length;
+                }
+              }}
+              onChange={(event) =>
+                toggleAll(side, rows, event.target.checked)
+              }
+            />
+          </label>
+          <button type="button" onClick={() => changeSort(side, "name")}>
+            名称
+            <span>
+              {pane.sort === "name" ? (pane.descending ? "⌄" : "⌃") : ""}
+            </span>
+          </button>
+          <button
+            type="button"
+            data-sort="modified"
+            onClick={() => changeSort(side, "modified")}
+          >
+            修改日期
+            <span>
+              {pane.sort === "modified" ? (pane.descending ? "⌄" : "⌃") : ""}
+            </span>
+          </button>
+          <button
+            type="button"
+            data-sort="size"
+            onClick={() => changeSort(side, "size")}
+          >
+            大小
+            <span>
+              {pane.sort === "size" ? (pane.descending ? "⌄" : "⌃") : ""}
+            </span>
+          </button>
+        </div>
+        <div
+          className="fm-viewport"
+          tabIndex={0}
+          role="grid"
+          aria-label={`${title}文件列表`}
+          aria-multiselectable="true"
+          aria-rowcount={rows.length}
+          onContextMenu={(event) => {
+            const row = (event.target as Element).closest<HTMLElement>(
+              "[data-index]",
+            );
+            const index = row ? Number(row.dataset.index) : -1;
+            openContext(side, rows[index], event);
+          }}
+        >
+          <div className="fm-rows" style={{ height: rows.length * 28 }}>
+            {rows.map((row, index) => {
+              const selected = pane.selected.has(row.path);
+              return (
+                <div
+                  key={row.path}
+                  className={`fm-row${selected ? " selected" : ""}`}
+                  style={{ top: index * 28 }}
+                  data-index={index}
+                  role="row"
+                  aria-rowindex={index + 1}
+                  aria-selected={selected}
+                  tabIndex={0}
+                  draggable={!row.link}
+                  onClick={(event) => {
+                    if (event.detail > 1) return;
+                    if ((event.target as Element).closest("label")) return;
+                    selectRow(side, index, rows, event.shiftKey);
+                  }}
+                  onDoubleClick={() => {
+                    if (row.directory) void load(side, row.path);
+                  }}
+                  onKeyDown={(event) =>
+                    handleRowKey(side, row, index, rows, event)
+                  }
+                  onDragStart={(event) =>
+                    handleDragStart(side, row, index, rows, event)
+                  }
+                  onDragEnd={() => {
+                    dragSide.current = null;
+                    setDropSide(null);
+                  }}
+                >
+                  <label className="fm-check">
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      disabled={row.link || pane.busy}
+                      tabIndex={-1}
+                      aria-label={`选择 ${row.name}`}
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={() => toggleRow(side, row)}
+                    />
+                  </label>
+                  <span className="fm-entry-name">
+                    <span
+                      className={`fm-entry-icon${
+                        row.directory ? " is-folder" : ""
+                      }`}
+                    >
+                      {row.directory ? (
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M3 7V5h6l2 2h10v13H3Z" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M14 3H5v18h14V8Zm0 0v5h5" />
+                        </svg>
+                      )}
+                    </span>
+                    <span
+                      className="fm-entry-text"
+                      title={`${row.name}${row.link ? " · 符号链接" : ""}`}
+                    >
+                      {row.name}
+                    </span>
+                  </span>
+                  <span className="fm-date">
+                    {formatDate(row.mtimeMs)}
+                  </span>
+                  <span className="fm-size">
+                    {row.directory ? "—" : formatSize(row.size)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div
+          className={`fm-pane-status${pane.error ? " fm-error" : ""}`}
+          role="status"
+          hidden={!statusText}
+        >
+          {statusText}
+        </div>
+        <div className="fm-pane-empty" hidden={!showEmpty}>
+          <strong>{emptyHeading}</strong>
+          {needsLocal && (
+            <>
+              <p>
+                {canPickDirectory()
+                  ? "授权后可浏览、发送并接收文件夹"
+                  : "选择文件或文件夹发送，接收文件保存到浏览器下载目录"}
+              </p>
+              <div className="fm-empty-actions">
+                <button type="button" onClick={() => void chooseDirectory()}>
+                  选择目录
+                </button>
+                <button type="button" onClick={chooseFiles}>
+                  选择文件
+                </button>
+              </div>
+            </>
+          )}
+          {unavailable && <p>连接建立后可浏览远端目录</p>}
+          {!needsLocal &&
+            !unavailable &&
+            pane.entries.length > 0 &&
+            rows.length === 0 && (
+              <button
+                type="button"
+                onClick={() => setQuery(side, "")}
+              >
+                清空筛选
+              </button>
+            )}
+        </div>
+        <div className="fm-pane-footer">
+          <span className="fm-count">
+            {`${rows.length} 项${
+              pane.selected.size ? ` · 已选 ${pane.selected.size} 项` : ""
+            }`}
+          </span>
+          <select
+            className="fm-sort-select"
+            aria-label={`${title}排序`}
+            value={`${pane.sort}:${pane.descending ? "desc" : "asc"}`}
+            onChange={(event) => applySort(side, event.target.value)}
+          >
+            <option value="name:asc">名称↑</option>
+            <option value="name:desc">名称↓</option>
+            <option value="modified:desc">日期↓</option>
+            <option value="modified:asc">日期↑</option>
+            <option value="size:desc">大小↓</option>
+            <option value="size:asc">大小↑</option>
+          </select>
+          <label>
+            <input
+              type="checkbox"
+              className="fm-hidden"
+              checked={pane.hidden}
+              onChange={(event) => setHidden(side, event.target.checked)}
+            />
+            隐藏文件
+          </label>
+        </div>
+        {treeSide === side && renderTree(side)}
+      </section>
+    );
+  };
+
+  const sourcePane = panes[source];
+  const targetSide: Side = source === "local" ? "remote" : "local";
+  const targetPane = panes[targetSide];
+  const tasksOpen = expanded === true;
+  const busyTasks = transfers.filter(running).length;
+  const hasFinished = transfers.some((item) => !running(item));
+  const sendDisabled =
+    !sourcePane.selected.size ||
+    sourcePane.busy ||
+    targetPane.busy ||
+    !!sourcePane.error ||
+    !!targetPane.error ||
+    (source === "local"
+      ? !connected ||
+        !localDir ||
+        !targetPane.loaded ||
+        !targetPane.path ||
+        targetPane.path === "@roots"
+      : !connected);
+  const hint = !connected
+    ? "等待文件通道连接…"
+    : source === "local" && !localDir
+      ? "请先选择本机目录"
+      : sourcePane.selected.size
+        ? `已选 ${sourcePane.selected.size} 项 · ${
+            source === "local"
+              ? "发送到远端当前目录"
+              : "保存到浏览器下载目录"
+          }`
+        : "双击打开目录，拖到另一侧发送";
+
+  return (
+    <dialog
+      id="file-manager"
+      ref={dialogRef}
+      tabIndex={-1}
+      aria-labelledby="fm-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (context || treeSide) {
+          setContext(null);
+          setTreeSide(null);
+          return;
+        }
+        close();
+      }}
+      onPointerDown={handlePointerDown}
+    >
+      <header className="fm-titlebar">
+        <h2 id="fm-title">文件传输</h2>
+        <span className="fm-peer">{peer ?? ""}</span>
+        <button type="button" className="fm-refresh" onClick={refresh}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-2l2 3M4 16l2 3a7 7 0 0 0 12-2" />
+          </svg>
+          刷新目录
+        </button>
+        <button
+          type="button"
+          className="fm-icon"
+          title="关闭文件传输"
+          aria-label="关闭文件传输"
+          onClick={close}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M6 18 18 6" />
+          </svg>
+        </button>
+      </header>
+      <div className="fm-body">
+        <div className="fm-panes">
+          {renderPane("local")}
+          {renderPane("remote")}
+        </div>
+        <footer className="fm-transfer">
+          <div className="fm-actions">
+            <div className="fm-guidance">
+              <span className="fm-hint">{hint}</span>
+              <span
+                className={`fm-feedback${feedback.error ? " fm-error" : ""}`}
+                role="status"
+                aria-live="polite"
+              >
+                {feedback.text}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="fm-send"
+              disabled={sendDisabled}
+              onClick={() => void sendSelection(source)}
+            >
+              {source === "local" ? "发送到远端" : "发送到本机"}
+            </button>
+          </div>
+          <div className="fm-tasks-heading">
+            <button
+              type="button"
+              className="fm-tasks-toggle"
+              aria-expanded={tasksOpen}
+              onClick={() => setExpanded(!tasksOpen)}
+            >
+              {`${tasksOpen ? "⌄" : "›"} 传输任务 · ${
+                transfers.length
+                  ? `${transfers.length} 项${
+                      busyTasks ? `，${busyTasks} 项进行中` : ""
+                    }`
+                  : "暂无任务"
+              }`}
+            </button>
+            <button
+              type="button"
+              className="fm-clear"
+              disabled={!hasFinished}
+              onClick={() => session.removeFinishedTransfers()}
+            >
+              清除已完成
+            </button>
+          </div>
+          {tasksOpen &&
+            (transfers.length ? (
+              <div className="fm-tasks">
+                <div
+                  className="fm-task-rows"
+                  style={{ height: transfers.length * 40 }}
+                >
+                  {transfers.map((item, index) => {
+                    const active = running(item);
+                    const value =
+                      item.status === "completed"
+                        ? 1
+                        : item.size
+                          ? Math.min(1, item.bytes / item.size)
+                          : 0;
+                    return (
+                      <div
+                        key={item.id}
+                        className="fm-task"
+                        style={{ top: index * 40 }}
+                      >
+                        <div className="fm-task-identity">
+                          <span className="fm-task-direction">
+                            {directionText(item)}
+                          </span>
+                          <span className="fm-task-name" title={item.name}>
+                            {item.name}
+                          </span>
+                          <span className="fm-task-size">
+                            {formatSize(item.size)}
+                          </span>
+                        </div>
+                        <progress
+                          max={1}
+                          value={value}
+                          aria-label={`${item.name} ${directionText(item)}进度`}
+                        />
+                        <span
+                          className={`fm-task-status${
+                            item.status === "failed" ? " fm-error" : ""
+                          }`}
+                          title={item.detail ?? ""}
+                        >
+                          {STATUS_TEXT[item.status]}
+                        </span>
+                        <button
+                          type="button"
+                          className="fm-task-cancel"
+                          aria-label={`${
+                            active ? `取消${directionText(item)}` : "移除记录"
+                          } ${item.name}`}
+                          onClick={() =>
+                            active
+                              ? session.cancelTransfer(item.id)
+                              : session.removeTransfer(item.id)
+                          }
+                        >
+                          {active ? "取消" : "×"}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="fm-tasks">
+                <p className="fm-no-tasks">暂无传输任务</p>
+              </div>
+            ))}
+        </footer>
+      </div>
+      {context && (
+        <div
+          className="fm-context"
+          role="menu"
+          style={{ left: context.x, top: context.y }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const target = context;
+              setContext(null);
+              void load(target.side, target.path);
+            }}
+          >
+            打开目录
+          </button>
+        </div>
+      )}
       <input
-        ref={fileInputRef}
+        ref={filePickerRef}
         type="file"
         multiple
-        className="hidden"
+        hidden
         onChange={(event) => {
-          if (event.target.files) addFiles(event.target.files);
+          acceptPicked(event.target.files);
           event.target.value = "";
         }}
       />
       <input
-        ref={folderInputRef}
+        ref={folderPickerRef}
         type="file"
         multiple
-        className="hidden"
+        hidden
         onChange={(event) => {
-          if (event.target.files) addFiles(event.target.files);
+          acceptPicked(event.target.files);
           event.target.value = "";
         }}
       />
-    </div>
+    </dialog>
   );
 }
