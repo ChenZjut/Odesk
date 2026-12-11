@@ -284,6 +284,7 @@ int ConfigCenter::Load() {
       ini_->GetBoolValue(section_, "save_remote_previews", true));
   pause_video_when_minimized_.store(
       ini_->GetBoolValue(section_, "pause_video_when_minimized", true));
+  use_remote_cursor_.store(ini_->GetBoolValue(section_, "use_remote_cursor", true));
   auto read_sensitivity = [&](const char* key) {
     const long percent = ini_->GetLongValue(section_, key, 100);
     return IsValidInputSensitivity(percent) ? static_cast<int>(percent) : 100;
@@ -419,6 +420,7 @@ int ConfigCenter::Save() {
                     save_remote_previews_.load());
   ini_->SetBoolValue(section_, "pause_video_when_minimized",
                     pause_video_when_minimized_.load());
+  ini_->SetBoolValue(section_, "use_remote_cursor", use_remote_cursor_.load());
   ini_->SetLongValue(section_, "mouse_sensitivity_percent", GetMouseSensitivityPercent());
   ini_->SetBoolValue(section_, "portable_service_prompt_suppressed",
                     portable_service_prompt_suppressed_);
@@ -930,6 +932,13 @@ int ConfigCenter::SetPauseVideoWhenMinimized(bool enabled) {
 
 bool ConfigCenter::IsPauseVideoWhenMinimized() const {
   return pause_video_when_minimized_.load();
+}
+
+int ConfigCenter::SetUseRemoteCursor(bool enabled) {
+  if (UseRemoteCursor() == enabled) return 0;
+  if (StoreValues({{"use_remote_cursor", enabled ? "true" : "false"}}) != 0) return -1;
+  use_remote_cursor_.store(enabled);
+  return 0;
 }
 
 int ConfigCenter::GetWheelSensitivityPercent(const std::string& device) const {

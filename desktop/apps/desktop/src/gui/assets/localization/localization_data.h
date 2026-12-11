@@ -673,6 +673,7 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"退出游戏模式", {"退出游戏模式", "Exit game mode", "Выйти из игрового режима", "退出遊戲模式", "ゲームモードを終了", "게임 모드 종료", "Spielmodus beenden", "Quitter le mode jeu", "Salir del modo de juego", "Sair do modo de jogo", "Oyun modundan çık", "יציאה ממצב משחק"}},
   {"按 Esc 退出游戏模式", {"按 Esc 退出游戏模式", "Press Esc to exit game mode", "Нажмите Esc, чтобы выйти из игрового режима", "按 Esc 退出遊戲模式", "Esc キーでゲームモードを終了", "Esc 키를 눌러 게임 모드 종료", "Drücke Esc, um den Spielmodus zu verlassen", "Appuyez sur Esc pour quitter le mode jeu", "Pulsa Esc para salir del modo de juego", "Pressione Esc para sair do modo de jogo", "Oyun modundan çıkmak için Esc tuşuna basın", "לחצו על Esc כדי לצאת ממצב משחק"}},
   {"无法捕获游戏鼠标", {"无法捕获游戏鼠标", "Could not capture the mouse for this game session", "Не удалось захватить мышь для игры", "無法擷取遊戲滑鼠", "ゲーム用マウスを取得できませんでした", "게임 마우스를 캡처할 수 없습니다", "Spielmaus konnte nicht erfasst werden", "Impossible de capturer la souris pour le jeu", "No se pudo capturar el ratón para el juego", "Não foi possível capturar o mouse para o jogo", "Oyun için fare yakalanamadı", "לא ניתן היה ללכוד את העכבר למשחק"}},
+  {"使用远程光标", {"使用远程光标", "Use remote cursor", "Использовать удалённый указатель", "使用遠端游標", "リモートカーソルを使用", "원격 커서 사용", "Remote-Mauszeiger verwenden", "Utiliser le curseur distant", "Usar el cursor remoto", "Usar o cursor remoto", "Uzak imleci kullan", "שימוש בסמן המרוחק"}},
 };
 
 struct NamedTranslation { const char* name; const char* literal; };
@@ -965,6 +966,7 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"pause_video_when_minimized_hint", "控制窗口最小化时暂停接收视频，降低本机解码资源占用。"},
   {"mute_local_audio", "仅在控制端播放音频"},
   {"mute_local_audio_failed", "本机音频输出静音失败。请检查输出设备和系统音频录制权限。"},
+  {"use_remote_cursor", "使用远程光标"},
   {"microphone_enable", "将本机麦克风共享给被控电脑"},
   {"microphone_disable", "停止共享本机麦克风"},
   {"microphone_pending", "正在连接麦克风，点击可取消"},
@@ -1603,6 +1605,7 @@ inline constexpr const char* kSlintLiterals[] = {
   X(host_other_session) \
   X(mute_local_audio) \
   X(mute_local_audio_failed) \
+  X(use_remote_cursor) \
   X(microphone_enable) \
   X(microphone_disable) \
   X(microphone_pending) \
