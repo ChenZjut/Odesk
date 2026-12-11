@@ -193,16 +193,7 @@ class SignalServer {
     uint64_t reconnect_success = 0, reconnect_failed = 0;
     uint64_t credential_busy = 0, authentication_throttled = 0;
     uint64_t authentication_timeouts = 0;
-    // 失败回复按 auth/timeout/relay/version/internal 分桶累计，仅用于日志统计。
-    std::map<std::string, uint64_t> failure_buckets;
   } diagnostics_;
-  // 会话事件只做日志记录：键为 (transmission_id, guest_id)。
-  std::mutex session_event_mutex_;
-  std::map<std::pair<std::string, std::string>, Clock::time_point>
-      active_sessions_;
-  // 客户端升级信息，由环境变量注入，供 /version.json 查询。
-  std::string client_latest_version_, client_min_version_,
-      client_download_url_, client_release_notes_, client_release_date_;
   Clock::time_point next_diagnostics_{}, next_admission_warning_{};
   Clock::time_point next_loop_warning_{};
   Clock::time_point admission_paused_since_{};

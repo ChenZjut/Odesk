@@ -39,24 +39,6 @@ std::string EnvString(const char* name) {
   return raw ? raw : "";
 }
 
-// 把各类失败回复归入固定原因桶，便于日志聚合；不改动任何协议字段。
-std::string FailureBucket(const std::string& code, const std::string& reason) {
-  if (code == "AUTHENTICATION_FAILED" || code == "AUTHENTICATION_THROTTLED" ||
-      code == "CREDENTIAL_SERVICE_BUSY" || code == "CREDENTIAL_RATE_LIMITED" ||
-      code == "PASSWORD_REQUIRED" || code == "DEVICE_KEY_REQUIRED" ||
-      code == "NOT_AUTHENTICATED")
-    return "auth";
-  if (code == "REMOTE_UNRESPONSIVE" || reason == "Remote did not respond" ||
-      reason == "Authentication timeout")
-    return "timeout";
-  if (code == "REMOTE_UNAVAILABLE") return "relay";
-  if (code == "VERSION_UNSUPPORTED" || code == "UPGRADE_REQUIRED" ||
-      code == "CLIENT_VERSION_UNSUPPORTED")
-    return "version";
-  if (code.empty() && reason.empty()) return "";
-  return "internal";
-}
-
 std::shared_ptr<IceServerConfigIssuer> CreateIceServerConfigIssuer() {
   const auto text = EnvString("ODESK_ICE_SERVERS");
   json servers = json::array();
@@ -170,18 +152,6 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
            credential_capacity, source_capacity, source_rate,
            credential_timeout_seconds_);
 
-  // 客户端升级信息只读注入，未配置时 /version.json 返回 404。
-  client_latest_version_ = EnvString("ODESK_CLIENT_LATEST_VERSION");
-  client_min_version_ = EnvString("ODESK_CLIENT_MIN_VERSION");
-  client_download_url_ = EnvString("ODESK_CLIENT_DOWNLOAD_URL");
-  client_release_notes_ = EnvString("ODESK_CLIENT_RELEASE_NOTES");
-  client_release_date_ = EnvString("ODESK_CLIENT_RELEASE_DATE");
-  if (!client_latest_version_.empty())
-    LOG_INFO("Client upgrade manifest: latest_version={} min_version={} "
-             "download_url_set={}",
-             client_latest_version_, client_min_version_,
-             !client_download_url_.empty());
-
   server_.set_error_channels(websocketpp::log::elevel::none);
   server_.set_access_channels(websocketpp::log::alevel::none);
   server_.init_asio();
@@ -237,37 +207,6 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
              const std::string& guest_id, bool started) {
         if (!device_db_manager_) {
           return;
-        }
-        // 会话开始/结束的结构化事件只写日志，持久化仍由下面的数据库调用负责。
-        bool started_now = false;
-        int64_t duration_ms = -1;  // -1 表示启动时恢复的会话没有开始时间。
-        {
-          std::lock_guard<std::mutex> lock(session_event_mutex_);
-          const auto key = std::make_pair(transmission_id, guest_id);
-          if (started) {
-            started_now = active_sessions_.emplace(key, Clock::now()).second;
-          } else {
-            const auto it = active_sessions_.find(key);
-            if (it != active_sessions_.end()) {
-              duration_ms =
-                  std::chrono::duration_cast<std::chrono::milliseconds>(
-                      Clock::now() - it->second)
-                      .count();
-              active_sessions_.erase(it);
-            }
-          }
-        }
-        if (started) {
-          if (started_now)
-            LOG_INFO(
-                "Session event: event=start transmission_id={} host_id={} "
-                "guest_id={}",
-                transmission_id, host_id, guest_id);
-        } else {
-          LOG_INFO(
-              "Session event: event=end transmission_id={} host_id={} "
-              "guest_id={} duration_ms={}",
-              transmission_id, host_id, guest_id, duration_ms);
         }
         if (started) {
           device_db_manager_->StartRemoteControlSession(transmission_id,
@@ -588,9 +527,6 @@ void SignalServer::LogConnectionDiagnostics() {
   for (const auto& [reason, count] : handshake_failure_reasons_)
     LOG_INFO("Handshake failures: reason={} interval_count={}", reason, count);
   handshake_failure_reasons_.clear();
-  for (const auto& [bucket, count] : diagnostics_.failure_buckets)
-    LOG_INFO("Failure bucket: bucket={} interval_count={}", bucket, count);
-  diagnostics_.failure_buckets.clear();
   std::array<std::pair<std::string, SourceActivity>, 5> top_sources;
   const auto end = std::partial_sort_copy(
       handshake_sources_.begin(), handshake_sources_.end(),
@@ -980,22 +916,6 @@ void SignalServer::OnHttp(websocketpp::connection_hdl hdl) {
   CompleteHandshake(it->second, true);
   const auto resource = con->get_resource();
   const bool admin = AdminController::IsAdminRoute(resource);
-  // 公开的客户端升级信息：供 Web 下载入口与客户端版本检查查询。
-  if (!admin && (resource == "/version.json" || resource == "/api/client/version") &&
-      con->get_request().get_method() == "GET") {
-    if (client_latest_version_.empty()) {
-      SetJsonResponse(con, websocketpp::http::status_code::not_found,
-                      {{"error", "not_configured"}});
-      return;
-    }
-    SetJsonResponse(con, websocketpp::http::status_code::ok,
-                    {{"latest_version", client_latest_version_},
-                     {"min_version", client_min_version_},
-                     {"download_url", client_download_url_},
-                     {"releaseNotes", client_release_notes_},
-                     {"releaseDate", client_release_date_}});
-    return;
-  }
   if (!admin && resource != "/stats" && resource != "/api/stats") {
     SetJsonResponse(con, websocketpp::http::status_code::not_found,
                     {{"error", "not_found"}});
@@ -1435,12 +1355,6 @@ void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message) {
   std::string login_id;
   const auto failure_reason = message.value("reason", "");
   const auto failure_code = message.value("error_code", "");
-  // 失败分桶与会话失败事件：仅统计已有 error_code/reason，不新增协议字段。
-  const auto failure_bucket = FailureBucket(failure_code, failure_reason);
-  const bool join_failed =
-      type == "user_join_transmission" && message.value("status", "") == "failed";
-  const auto join_transmission_id =
-      join_failed ? message.value("transmission_id", "") : std::string();
   const bool reconnected = type == "login" && message.value("reconnected", false);
   const bool reconnect_rejected = type == "login" && message.value("reconnect_rejected", false);
   if (type == "login" && message.value("status", "") == "success") {
@@ -1453,8 +1367,7 @@ void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message) {
   auto payload = v2 ? std::string() : message.dump();
   server_.get_io_service().post(
       [this, hdl, payload = std::move(payload), login = std::move(login), login_id,
-       heartbeat_reply, failure_reason, failure_code, failure_bucket, join_failed,
-       join_transmission_id, reconnected, reconnect_rejected]() mutable {
+       heartbeat_reply, failure_reason, failure_code, reconnected, reconnect_rejected]() mutable {
         --pending_sends_;
         auto it = connections_.find(hdl);
         if (it == connections_.end() || !it->second->alive) return;
@@ -1502,14 +1415,6 @@ void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message) {
         else if (failure_code == "AUTHENTICATION_THROTTLED" ||
                  (failure_code.empty() && failure_reason == "Too many authentication attempts"))
           ++diagnostics_.authentication_throttled;
-        if (!failure_bucket.empty()) {
-          ++diagnostics_.failure_buckets[failure_bucket];
-          if (join_failed)
-            LOG_INFO(
-                "Session event: event=fail transmission_id={} bucket={} "
-                "error_code={}",
-                join_transmission_id, failure_bucket, failure_code);
-        }
         websocketpp::lib::error_code ec;
         auto con = server_.get_con_from_hdl(hdl, ec);
         if (ec) return;
