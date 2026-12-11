@@ -1,0 +1,19 @@
+{
+  "name": "Odesk 远程桌面",
+  "short_name": "Odesk",
+  "description": "在浏览器中远程控制已安装 Odesk 客户端的设备",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#06100c",
+  "theme_color": "#0C1A14",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
