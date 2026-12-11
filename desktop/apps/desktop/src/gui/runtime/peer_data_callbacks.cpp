@@ -289,7 +289,10 @@ void PeerEventHandler::OnReceiveDataBuffer(
   }
   RemoteAction remote_action{};
   if (!remote_action.from_json(json_str)) {
-    LOG_ERROR("Failed to parse RemoteAction JSON payload");
+    if (remote_action.type == ControlType::cursor_image)
+      LOG_WARN("Invalid cursor image packet");
+    else
+      LOG_ERROR("Failed to parse RemoteAction JSON payload");
     return;
   }
 
@@ -448,6 +451,25 @@ void PeerEventHandler::OnReceiveDataBuffer(
     return;
   }
 
+  if (remote_action.type == ControlType::cursor_image) {
+    if (!viewer || source_id != viewer->mouse_label_) return;
+    std::function<void()> refresh;
+    {
+      std::lock_guard lock(viewer->remote_cursor_state_mutex_);
+      const auto id = remote_action.cursor_bitmap.image_id;
+      if (viewer->cursor_images_.Touch(id)) return;
+      auto bitmap = DecodeCursorImage(remote_action.cursor_bitmap);
+      if (!bitmap) LOG_WARN("Failed to decode cursor image: id={}", id);
+      if (bitmap && viewer->remote_cursor_state_.image_id == id)
+        refresh = viewer->refresh_cursor_image_;
+      // Keep failed entries in wire LRU order. A later state referencing one
+      // can still display the semantic cursor.
+      viewer->cursor_images_.Insert(id, std::move(bitmap));
+    }
+    if (refresh) refresh();
+    return;
+  }
+
   if (remote_action.type == ControlType::cursor_state) {
     std::shared_ptr<GuiRuntime::RemoteSession> props;
     {
@@ -460,6 +482,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
     if (!props) {
       return;
     }
+    if (source_id != props->mouse_label_) return;
 
     std::lock_guard lock(props->remote_cursor_state_mutex_);
     const uint32_t previous_seq = props->remote_cursor_state_.seq;
@@ -483,6 +506,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
         merged.y = props->remote_cursor_state_.y;
         merged.display_id = props->remote_cursor_state_.display_id;
       }
+      if (merged.image_id != 0) props->cursor_images_.Touch(merged.image_id);
       props->remote_cursor_state_ = merged;
       props->remote_cursor_state_received_ = true;
       props->cursor_presentation_.Observe(merged, SDL_GetTicks());
@@ -594,6 +618,10 @@ void PeerEventHandler::OnReceiveDataBuffer(
         runtime->connection_host_names_[remote_id] = host_name;
         runtime->incoming_controllers_changed_ = true;
         if (source_id == runtime->control_data_label_) {
+          if (remote_action.i.supports_cursor_image)
+            runtime->cursor_image_controllers_.insert(remote_id);
+          else
+            runtime->cursor_image_controllers_.erase(remote_id);
           if (remote_action.i.supports_video_codec_status)
             runtime->codec_status_controllers_.insert(remote_id);
           else

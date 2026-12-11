@@ -407,6 +407,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
           runtime->ResetRemoteServiceStatus(*props);
           std::lock_guard lock(props->remote_cursor_state_mutex_);
           props->remote_cursor_state_ = {};
+          props->cursor_images_.Clear();
           props->remote_cursor_state_received_ = false;
           props->cursor_presentation_ = {};
         }
@@ -480,6 +481,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         {
           std::lock_guard lock(props->remote_cursor_state_mutex_);
           props->remote_cursor_state_ = {};
+          props->cursor_images_.Clear();
           props->remote_cursor_state_received_ = false;
           props->cursor_presentation_ = {};
         }
@@ -547,8 +549,11 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
       std::unique_lock lock(runtime->connection_status_mutex_);
       if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
         const auto previous = runtime->connection_status_.find(remote_id);
-        if (previous == runtime->connection_status_.end() || previous->second != status)
+        if (previous == runtime->connection_status_.end() || previous->second != status) {
+          runtime->controller_connection_epochs_[remote_id] =
+              ++runtime->next_controller_connection_epoch_;
           runtime->preview_subscriptions_.Remove(remote_id);
+        }
         runtime->disconnect_lock_.Connected(remote_id);
         // Local privacy requires explicit desktop capability. Host info may
         // arrive before Connected; consume that saved capability here.
@@ -556,6 +561,9 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
             remote_id, runtime->config_center_->IsEnablePrivacyScreen());
         runtime->ApplyPrivacyAdmission(automatic_enable);
       }
+      if (status != MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
+          runtime->controller_connection_epochs_.erase(remote_id))
+        runtime->cursor_image_controllers_.erase(remote_id);
       runtime->connection_status_[remote_id] = status;
       runtime->incoming_controllers_changed_ = true;
       if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected)
@@ -697,6 +705,8 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
 #endif
   action.i.supports_high_frame_rate = ScreenCapturer::kSupportsHighFrameRate;
   action.i.supports_video_codec_status = true;
+  // Controller HostInfo is sent after the receive side has entered Connected.
+  action.i.supports_cursor_image = advertise_trust;
   action.i.supports_text_input = devices_.SupportsTextInput();
   action.i.supports_native_touch = devices_.SupportsNativeTouch();
   action.i.supports_relative_mouse = HostSupportsRelativeMouse();

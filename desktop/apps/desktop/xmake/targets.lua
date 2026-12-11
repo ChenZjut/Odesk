@@ -788,7 +788,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/service/local_host_channel.cpp")
             add_files("apps/desktop/src/platform/windows/unlock/windows_unlock.cpp")
             add_syslinks("Credui", "Crypt32", {public = true})
-            add_syslinks("Wtsapi32", "Shell32", "Ole32")
+            add_syslinks("Wtsapi32", "Shell32", "Ole32", "Shcore")
             -- PowerRegisterSuspendResumeNotification（无人值守主机的待机订阅）。
             add_syslinks("PowrProf")
             add_links("opengl32")
