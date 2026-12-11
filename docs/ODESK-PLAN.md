@@ -2,7 +2,7 @@
 
 > 本文件是**唯一有效的主计划**，取代已删除的 `ODESK-CLIENT-VISUAL-SPEC.md` 与 `ODESK-CAPTURE-PERF-PLAN.md`。
 > 定位：轻量化远程桌面，**主打 Web 端随时控制**；办公为主线路，游戏为加分线路。
-> 平台范围：Web 端 + Windows 桌面端 + 服务端。**iOS / 鸿蒙 / Android / macOS / Linux 不在范围内。**
+> 平台范围：Web 端 + 桌面客户端（Windows / Linux / macOS）+ 服务端。**iOS / 鸿蒙 / Android 不在范围内。**
 
 ---
 
@@ -18,6 +18,7 @@
 | H6 | **不改协议、不做兼容分支** | 沿用上游 CrossDesk 信令/媒体协议，不引入 v1 兼容层。 |
 | H7 | **每项可独立回滚** | 保留旧路径兜底，不做不可逆替换。 |
 | H8 | **不混用办公与游戏参数** | 默认办公档；游戏档必须手动开启，不常驻高功耗。 |
+| H9 | **桌面端按 Windows / Linux / macOS 三平台维护** | 移植上游桌面端改动时不裁剪平台；单平台无法本地验证的代码需在提交说明标注验证状态。 |
 
 ---
 
@@ -45,6 +46,7 @@
 
 - **Web 端 = 办公随时接一下**：免安装、看文档、改代码、传文件、剪贴板。护城河。
 - **桌面端 = 被控端常驻 + 游戏/重负载控制端**：低时延、相对鼠标、全屏多屏。加分项。
+- **桌面端三平台同源维护**：Windows / Linux / macOS 共用同一套上游实现，不裁剪平台功能。
 - 两端共用同一个被控端实现，不做第二套。
 - **Web 端不追 120fps / 相对鼠标**，否则维护成本翻倍。
 
@@ -58,12 +60,12 @@
 
 | 项 | 上游依据 | 状态 |
 |---|---|---|
-| Web 文件面板改动收尾 | 无（本仓库在途改动） | 待开始 |
-| 服务端：按连接记录登录拒绝原因 | `crossdesk-server 2bc2c8b` | 待开始 |
-| 服务端：日志关联客户端 diagnostic ID | `crossdesk-server 5d15c38` | 待开始 |
-| 非默认输出设备音频采集 | `process_audio_loopback.*`（行号待定位） | 待开始 |
-| 无人值守稳定性 | `unattended_power.h` + `024b87d3`（信令 2 分钟重试） | 待开始 |
-| 服务端：默认限制 coturn 中继目标 | `crossdesk-server a1e2ef3` | 待开始 |
+| Web 文件面板改动收尾 | 无（本仓库在途改动） | 已完成（`ae0e11b` 等） |
+| 服务端：按连接记录登录拒绝原因 | `crossdesk-server 2bc2c8b` | 已完成（`ff293bc`） |
+| 服务端：日志关联客户端 diagnostic ID | `crossdesk-server 5d15c38` | 已完成（`033a931`） |
+| 非默认输出设备音频采集 | `e9fafbeb`（前置 `61a143c7`） | 进行中（B-1 音频核心） |
+| 无人值守稳定性 | `unattended_power.h` + `024b87d3`（信令 2 分钟重试） | 已完成（`51354b0`；重试早已在仓库中） |
+| 服务端：默认限制 coturn 中继目标 | `crossdesk-server a1e2ef3` | 已完成（`64317ee`） |
 
 ### P1 — 游戏地基（先测量，再改）
 
@@ -126,7 +128,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 |---|---|---|---|
 | M0 | Web 文件面板改动收尾 + 手机 Safari 实测 + 基线写入提交说明 | 已完成 | `287b90b`、`ae0e11b`、`5d2dd7b`、`5fb8846`、`207bb7b`、`9cf682c`、`daaa863` |
 | M1 | 服务端可观测（`2bc2c8b` + `5d15c38`）+ 桌面端时延四段测量埋点 | 已完成（服务端两项；桌面端埋点按决策并入 M3） | `ff293bc`、`033a931` |
-| M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 进行中：coturn 与无人值守已完成；非默认输出音频被上游前置提交阻塞 | `64317ee`、`51354b0` |
+| M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 进行中：coturn、无人值守已完成；音频按 B 方案推进（B-1 进行中） | `64317ee`、`51354b0` |
 | M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度 | 待开始 | — |
 | M4 | 全屏与多屏：独立显示窗口、全屏、多显示器切换 | 待开始 | — |
 | M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏、Web 首屏优化 | 待开始 | — |
@@ -138,7 +140,18 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 
 **M1 完成**：服务端两项已按上游提交完成（`ff293bc` 登录拒绝原因、`033a931` 日志关联 diagnostic ID）。桌面端时延埋点按决策跳过，并入 M3——M3 本身要改采集/编码链路，届时在真实改动点上埋点，避免重复实现。
 
-**M2 进行中**：coturn 中继限制（`64317ee`）与无人值守待机稳定（`51354b0`）已完成并构建通过。非默认输出设备音频（上游 `e9fafbeb`）受阻：该提交依赖前置提交 `61a143c7`（controller-only audio playback），而 Odesk 的 `speaker_capturer_wasapi.cpp` 仅 95 行，仍停留在 `61a143c7` 之前的状态；`61a143c7` 同时改动 macOS/Linux/Slint UI/本地化，需先确定移植范围。
+**M2 进行中**：coturn 中继限制（`64317ee`）与无人值守待机稳定（`51354b0`）已完成并构建通过。
+
+**音频项采用 B 方案（整提交移植，不裁剪平台）**，依据：桌面端范围含 Linux/macOS（H9）。实测逐文件可应用性——把上游补丁的 `crossdesk` 归一化为 `odesk` 并加 `--ignore-whitespace` 后，25 个文件里 13 个可直接应用，其余集中在品牌文案/本地化/Linux 音频/macOS 资源。执行顺序：
+
+| 步骤 | 内容 | 验证 |
+|---|---|---|
+| B-1 | `61a143c7` 音频核心（controller-only audio playback）：13 个文件直接应用 + 9 个手工对齐 | Windows 本地构建；Linux/macOS 仅代码审查 |
+| B-2 | `e9fafbeb` 非默认输出设备音频（Windows，含 `process_audio_loopback.*`、Mmdevapi 链接） | Windows 本地构建 + 耳机/外放实测 |
+| B-3 | Linux/macOS 收口：`microphone_usage.plist`、`muted_audio_tap.*`、Linux 音频手工合并 | 需 Linux/macOS 构建环境 |
+| B-4 | 三平台验收 | 你实测 + CI |
+
+**已知平台欠账（不阻塞 B-1，但影响三平台可用）**：`platform/macos` 缺 11 个文件（native_cursor_mac、drop_directory、privacy_display_off、muted_audio_tap 等），`platform/linux` 缺 5 个文件（wayland_keyboard_state、keyboard_text、virtual_microphone 等）；`resources/macos` 仅有 3 个文件。
 
 ---
 
@@ -168,3 +181,4 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 | 2026-12-11 | M1 服务端部分完成：`ff293bc` 移植 2bc2c8b（登录拒绝原因按连接记录），`033a931` 移植 5d15c38（日志关联 diagnostic ID）；桌面端埋点待确认方案 |
 | 2026-12-11 | 决策：桌面端时延埋点跳过，并入 M3（改采集/编码时同步埋点）；M2 启动 |
 | 2026-12-11 | M2 完成 2/3：`64317ee` 移植 a1e2ef3（coturn 中继限制）、`51354b0` 移植 8c794d4e（无人值守待机）；`e9fafbeb` 受前置 `61a143c7` 阻塞，待定移植范围 |
+| 2026-12-11 | 范围修正：桌面端扩为 Windows/Linux/macOS（新增 H9）；音频项定为 B 方案整提交移植，拆 B-1~B-4 |
