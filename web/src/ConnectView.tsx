@@ -40,6 +40,12 @@ const ID_PATTERN = /^\d{9}$/;
 const PASSWORD_PATTERN = /^[A-Za-z0-9]{6}$/;
 const CODE_PATTERN = /^[A-Z2-7]{8}$/;
 
+// 对齐上游连接页 resource-actions 的下载入口：上游使用固定官网链接，
+// Odesk 没有官网，改为构建时注入 VITE_DESKTOP_DOWNLOAD_URL；
+// 未配置时保留上游同位置的禁用占位，避免给出无效链接。
+const DESKTOP_DOWNLOAD_URL =
+  import.meta.env.VITE_DESKTOP_DOWNLOAD_URL?.trim() ?? "";
+
 export default function ConnectView({
   error,
   busy,
@@ -210,13 +216,24 @@ export default function ConnectView({
           </p>
           <nav className="connect-resources" aria-label="Odesk 资源">
             <div className="connect-resource-actions">
-              <span
-                className="connect-action connect-action-disabled"
-                aria-disabled="true"
-                title="暂未提供客户端下载"
-              >
-                下载 Odesk
-              </span>
+              {DESKTOP_DOWNLOAD_URL ? (
+                <a
+                  className="connect-action"
+                  href={DESKTOP_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  下载 Odesk
+                </a>
+              ) : (
+                <span
+                  className="connect-action connect-action-disabled"
+                  aria-disabled="true"
+                  title="暂未提供客户端下载"
+                >
+                  下载 Odesk
+                </span>
+              )}
               <a className="connect-action" href="#device-id">
                 打开 Web 客户端
               </a>
