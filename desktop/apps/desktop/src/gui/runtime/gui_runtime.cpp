@@ -402,6 +402,13 @@ int GuiRuntime::CreateConnectionPeer() {
   if (peer_) {
     LOG_INFO("Create peer instance successful");
     LOG_DEBUG("Local client id: [{}]", client_id_);
+    // 与上游对齐：为常驻连接启用独立诊断目录，便于定位掉线和首帧问题。
+    {
+      const auto diagnostic =
+          (path_manager_->GetConfigPath() / "diagnostics").u8string();
+      const std::string directory(diagnostic.begin(), diagnostic.end());
+      MiniRtcSetDiagnosticDirectory(peer_, directory.c_str());
+    }
 #ifdef _WIN32
     if (managed_host_frontend_) {
       if (!local_host_) local_host_ = std::make_shared<LocalHostChannel>(false);

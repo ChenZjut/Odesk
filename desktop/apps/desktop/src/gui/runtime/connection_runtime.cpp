@@ -798,6 +798,14 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
           return -1;
         }
 
+        // 与上游对齐：为云/Web 连接启用独立诊断目录，便于定位掉线和首帧问题。
+        {
+          const auto diagnostic =
+              (path_manager_->GetConfigPath() / "diagnostics").u8string();
+          const std::string directory(diagnostic.begin(), diagnostic.end());
+          MiniRtcSetDiagnosticDirectory(props->peer_, directory.c_str());
+        }
+
         // 系统音频走 Opus AUDIO 模式，避免 Speech/VOIP 模式对音乐和混音产生失真。
         MiniRtcAddAudioStreamWithContentType(
             props->peer_, props->audio_label_.c_str(),
