@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import FilePanel from "./FilePanel";
 import VirtualKeyboard from "./VirtualKeyboard";
 import VirtualMouse from "./VirtualMouse";
@@ -1871,7 +1872,15 @@ export default function SessionView({
                       closeMenu();
                       // 切换输入模式：覆盖层是真实可点击的输入框，
                       // 手机浏览器才会在同一次点击里弹出软键盘。
-                      setInputMode((on) => !on);
+                      if (inputMode) {
+                        setInputMode(false);
+                        return;
+                      }
+                      // iOS Safari 只在同一次用户手势内响应 focus()；React 18 的
+                      // 状态更新会推迟到微任务，必须先同步提交再加尺寸已生效的
+                      // 覆盖层聚焦，否则点击“系统键盘”不会弹出键盘。
+                      flushSync(() => setInputMode(true));
+                      imeRef.current?.focus({ preventScroll: true });
                     }}
                   >
                     <KeyboardIcon className="h-[22px] w-[22px]" />
