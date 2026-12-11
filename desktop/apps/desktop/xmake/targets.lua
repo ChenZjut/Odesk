@@ -799,6 +799,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/gui/folder_dialog.cpp",
                 "apps/desktop/src/platform/windows/gui/window_icons.cpp",
                 "apps/desktop/src/platform/windows/gui/window_taskbar.cpp",
+                "apps/desktop/src/platform/windows/gui/native_cursor_win.cpp",
                 "apps/desktop/src/platform/windows/gui/session_end_observer.cpp",
                 "apps/desktop/src/platform/windows/gui/slint_renderer_probe.cpp",
                 "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp",
@@ -820,6 +821,8 @@ function setup_targets()
                 "apps/desktop/src/platform/macos/gui/metal_video_renderer.mm",
                 "apps/desktop/src/platform/macos/gui/video_frame_scheduler.mm",
                 "apps/desktop/src/platform/macos/gui/video_renderer_factory_metal.mm")
+            add_files("apps/desktop/src/platform/macos/gui/native_cursor_mac.mm",
+                {mxxflags = "-fobjc-arc"})
             add_frameworks("Security", "UniformTypeIdentifiers", {public = true})
             add_includedirs("apps/desktop/src/platform/macos/gui",
                 "apps/desktop/src/platform/macos/gui/tray")
