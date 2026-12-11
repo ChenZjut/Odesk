@@ -63,7 +63,7 @@
 | Web 文件面板改动收尾 | 无（本仓库在途改动） | 已完成（`ae0e11b` 等） |
 | 服务端：按连接记录登录拒绝原因 | `crossdesk-server 2bc2c8b` | 已完成（`ff293bc`） |
 | 服务端：日志关联客户端 diagnostic ID | `crossdesk-server 5d15c38` | 已完成（`033a931`） |
-| 非默认输出设备音频采集 | `e9fafbeb`（前置 `61a143c7`） | 进行中（B-1 音频核心） |
+| 非默认输出设备音频采集 | `e9fafbeb`（前置 `61a143c7`） | 已完成（B-1~B-3，Windows 已验证；Linux/macOS 待 CI） |
 | 无人值守稳定性 | `unattended_power.h` + `024b87d3`（信令 2 分钟重试） | 已完成（`51354b0`；重试早已在仓库中） |
 | 服务端：默认限制 coturn 中继目标 | `crossdesk-server a1e2ef3` | 已完成（`64317ee`） |
 
@@ -168,7 +168,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 |---|---|---|---|
 | M0 | Web 文件面板改动收尾 + 手机 Safari 实测 + 基线写入提交说明 | 已完成 | `287b90b`、`ae0e11b`、`5d2dd7b`、`5fb8846`、`207bb7b`、`9cf682c`、`daaa863` |
 | M1 | 服务端可观测（`2bc2c8b` + `5d15c38`）+ 桌面端时延四段测量埋点 | 已完成（服务端两项；桌面端埋点按决策并入 M3） | `ff293bc`、`033a931` |
-| M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 已完成（三平台音频链已补齐，Windows 已验证；Linux/macOS 待 CI） | `64317ee`、`51354b0`、`8de0742`、`c1ae64c`、`0b73ce5`、`1635c2e` |
+| M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 已完成（三平台音频链已补齐，含 macOS 虚拟麦克风入口；Windows 已验证；Linux/macOS 待 CI） | `64317ee`、`51354b0`、`8de0742`、`c1ae64c`、`0b73ce5`、`1635c2e`、`34eeea7` |
 | M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度（上游 4/5，时延埋点自研） | 待开始 | — |
 | M4 | 全屏与多屏：独立显示窗口、全屏、多显示器切换（全部上游） | 待开始 | — |
 | M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏（上游）+ Web 首屏优化（自研） | 待开始 | — |
@@ -180,7 +180,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 **M1 完成**：服务端两项已按上游提交完成（`ff293bc` 登录拒绝原因、`033a931` 日志关联 diagnostic ID）。桌面端时延埋点按决策跳过，并入 M3——M3 本身要改采集/编码链路，届时在真实改动点上埋点，避免重复实现。
 
-**M2 进行中**：coturn 中继限制（`64317ee`）与无人值守待机稳定（`51354b0`）已完成并构建通过。
+**M2 已完成**：coturn 中继限制（`64317ee`）、无人值守待机稳定（`51354b0`）、三平台音频链（B-1~B-3）全部落地并构建通过。
 
 **音频项采用 B 方案（整提交移植，不裁剪平台）**，依据：桌面端范围含 Linux/macOS（H9）。实测逐文件可应用性——把上游补丁的 `crossdesk` 归一化为 `odesk` 并加 `--ignore-whitespace` 后，25 个文件里 13 个可直接应用，其余集中在品牌文案/本地化/Linux 音频/macOS 资源。执行顺序：
 
@@ -191,9 +191,9 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | B-3 ✅ | 麦克风转发链：`048686cf`（`0b73ce5`）+ `405c1e24` 与 `61a143c7` 的 Linux 部分（`1635c2e`） | Windows 构建通过；Linux/macOS 待 CI |
 | B-4 | 三平台验收 | 你实测 + CI |
 
-**B-3 遗留项**：macOS 权限面板的卡片布局重构未套用（仅在 Slint 补属性/回调/文案），因此 macOS 上"安装虚拟麦克风"入口暂不可见；`odesk_microphone.cpp` 与打包脚本已在仓库内。Linux 已与上游结构对齐，但未在真实 Linux 上编译验证。
+**B-3 遗留项已关闭**（`34eeea7`）：按上游 `048686cf` 套用权限面板卡片重构——标题改用 `system-permissions`、卡片数组扩为三项（无障碍 / 录屏 / 内置虚拟麦克风）、第三项按钮触发 `install-virtual-microphone` 且可用性跟随 `microphone-installer-available`、确定按钮追加 `microphone-installed && !microphone-restart-required`。整段 diff 与上游逐行一致，差异仅在主题 token（`OdeskTheme.overlay` / `OdeskTheme.surface` / `WorkbenchStyle.muted`）。macOS 上虚拟麦克风入口现已可见；本机仅 Windows 编译验证。
 
-**已知平台欠账（不阻塞 B-1，但影响三平台可用）**：`platform/macos` 缺 11 个文件（native_cursor_mac、drop_directory、privacy_display_off、muted_audio_tap 等），`platform/linux` 缺 5 个文件（wayland_keyboard_state、keyboard_text、virtual_microphone 等）；`resources/macos` 仅有 3 个文件。
+**已知平台欠账（不阻塞 B-4，但影响三平台可用）**：文件数对比（`platform/<os>` 递归，2026-12-11 实测）macOS 52/59 缺 7、Linux 65/69 缺 4、Windows 148/168 缺 20。音频相关缺口（`muted_audio_tap.*`、`virtual_microphone/odesk_microphone.cpp`）已在本轮补齐；剩余缺口随 M3~M6 逐项定位补齐。
 
 ---
 
@@ -227,3 +227,4 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | 2026-12-11 | B-1 `8de0742`（仅控制端播放/静音本机输出）+ B-2 `c1ae64c`（非默认输出设备音频）完成，Windows 构建通过；B-3 因 Linux 麦克风转发链（405c1e24）未移植而受阻 |
 | 2026-12-11 | M2 完成：按 L-A 方案补齐三平台音频——`0b73ce5` 麦克风转发（048686cf）、`1635c2e` Linux 麦克风与仅控制端播放（405c1e24 + 61a143c7 Linux 部分）；Windows 构建通过，Linux/macOS 待 CI，macOS 权限面板入口为遗留项 |
 | 2026-12-11 | 新增 3.1 里程碑来源标注：M3 上游 4/5（埋点自研）、M4 全上游、M5 上游 4/5（Web 首屏自研）、M6 入口上游+双档参数自研；同时把"不跟"清单里的 macOS/Linux 移除，与 H9 对齐 |
+| 2026-12-11 | M2 彻底收口：`34eeea7` 补上 macOS 权限面板虚拟麦克风入口（上游 `048686cf`），B-3 遗留项关闭；平台欠账改为实测文件数对比（macOS 缺 7 / Linux 缺 4 / Windows 缺 20）。下一步进入 M3 |
