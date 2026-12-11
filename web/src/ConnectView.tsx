@@ -35,17 +35,10 @@ interface Props {
 }
 
 const RECENT_KEY = "odesk.recent";
-// 首次使用引导只出现一次，关闭后写入 localStorage。
-const ONBOARD_KEY = "odesk.onboarded";
 
 const ID_PATTERN = /^\d{9}$/;
 const PASSWORD_PATTERN = /^[A-Za-z0-9]{6}$/;
 const CODE_PATTERN = /^[A-Z2-7]{8}$/;
-
-// 被控端安装包地址：构建时通过 VITE_DESKTOP_DOWNLOAD_URL 注入。
-// 未配置时首页下载入口保持禁用，避免给出无效链接。
-const DESKTOP_DOWNLOAD_URL =
-  import.meta.env.VITE_DESKTOP_DOWNLOAD_URL?.trim() ?? "";
 
 export default function ConnectView({
   error,
@@ -86,22 +79,6 @@ export default function ConnectView({
   const [recent, setRecent] = useState<RecentDevice[]>([]);
   const [remember, setRemember] = useState(() => rememberPreferred());
   const [localError, setLocalError] = useState("");
-  const [showOnboarding, setShowOnboarding] = useState(() => {
-    try {
-      return localStorage.getItem(ONBOARD_KEY) !== "1";
-    } catch {
-      return false;
-    }
-  });
-
-  const dismissOnboarding = () => {
-    setShowOnboarding(false);
-    try {
-      localStorage.setItem(ONBOARD_KEY, "1");
-    } catch {
-      // 隐私模式下 localStorage 不可写，仅本次隐藏。
-    }
-  };
 
   // 水印以左侧文案为基准，再向左微调一点，让 “O” 的圈正好把下载按钮包在中间，
   // 避免按钮压在 O 的笔画上显得别扭；右侧放不下时允许尾巴被面板遮住。
@@ -233,24 +210,13 @@ export default function ConnectView({
           </p>
           <nav className="connect-resources" aria-label="Odesk 资源">
             <div className="connect-resource-actions">
-              {DESKTOP_DOWNLOAD_URL ? (
-                <a
-                  className="connect-action"
-                  href={DESKTOP_DOWNLOAD_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  下载 Odesk
-                </a>
-              ) : (
-                <span
-                  className="connect-action connect-action-disabled"
-                  aria-disabled="true"
-                  title="暂未提供客户端下载"
-                >
-                  下载 Odesk
-                </span>
-              )}
+              <span
+                className="connect-action connect-action-disabled"
+                aria-disabled="true"
+                title="暂未提供客户端下载"
+              >
+                下载 Odesk
+              </span>
               <a className="connect-action" href="#device-id">
                 打开 Web 客户端
               </a>
@@ -302,24 +268,6 @@ export default function ConnectView({
               设备 ID
             </button>
           </div>
-
-          {showOnboarding && (
-            <aside className="connect-onboarding" aria-label="首次使用引导">
-              <button
-                type="button"
-                className="connect-onboarding-dismiss"
-                onClick={dismissOnboarding}
-                aria-label="关闭首次使用引导"
-              >
-                关闭
-              </button>
-              <strong>首次使用 Odesk？</strong>
-              <p>
-                在被控电脑上安装并打开桌面端，即可查看设备 ID 与连接密码；
-                也可以让对方生成一次性配对码。
-              </p>
-            </aside>
-          )}
 
           <form
             onSubmit={(event) => {

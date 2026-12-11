@@ -230,59 +230,6 @@
   outline-offset: 2px;
 }
 
-/* 首次使用引导：关闭后不再出现，样式与连接页保持同一套品牌变量。 */
-.connect-onboarding {
-  position: relative;
-  margin-bottom: 14px;
-  padding: 10px 44px 10px 12px;
-  border-left: 2px solid var(--cv-primary);
-  background: #e8f6ef;
-  color: var(--cv-muted);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.connect-onboarding strong {
-  display: block;
-  color: var(--cv-ink);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.connect-onboarding p {
-  margin: 2px 0 0;
-}
-
-.connect-onboarding-dismiss {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  padding: 2px 6px;
-  border: none;
-  background: transparent;
-  color: var(--cv-muted);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.connect-onboarding-dismiss:hover {
-  color: var(--cv-ink);
-}
-
-.connect-onboarding-dismiss:focus-visible {
-  outline: 2px solid var(--cv-primary);
-  outline-offset: 2px;
-}
-
-.dark .connect-onboarding {
-  background: #0f1c17;
-  color: #8fae9f;
-}
-
-.dark .connect-onboarding strong {
-  color: #6ee7b7;
-}
-
 .connect-resources {
   margin-top: 30px;
 }
