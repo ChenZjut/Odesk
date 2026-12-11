@@ -62,7 +62,7 @@ class SignalServer {
   void Run();
   void Stop();  // Thread safe; requests graceful transport shutdown.
   void SendMsg(websocketpp::connection_hdl hdl, json message,
-               std::string login_rejection = {});
+               std::string login_rejection = {}, websocketpp::connection_hdl guest = {});
   void OnMessage(websocketpp::connection_hdl hdl, server::message_ptr msg);
 
  private:
@@ -72,6 +72,8 @@ class SignalServer {
     websocketpp::connection_hdl handle;
     std::string source_address;  // Set before publication; transport peer IP.
     std::string device_id;  // Accessed only on the network thread.
+    std::string diagnostic_id;  // First valid client claim; network thread only.
+    uint64_t diagnostic_sequence = 0;
     std::string last_login_rejection;  // Network thread, reported once at close.
     Clock::time_point accepted = Clock::now(), last_heartbeat = accepted;
     bool opened = false, authenticated = false, handshake_pending = true;
@@ -172,6 +174,7 @@ class SignalServer {
   int announcement_interval_ms_;
   Clock::time_point fd_sampled_at_{};
   size_t fd_connections_at_sample_ = 0;
+  const std::string diagnostic_instance_;
   uint64_t next_connection_id_ = 1;
   size_t pending_cleanup_ = 0;
   size_t max_connections_ = 8192;
