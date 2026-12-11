@@ -206,6 +206,7 @@ struct RemoteSession {
   // protected by remote_version_mutex_.
   std::mutex remote_version_mutex_;
   bool remote_host_info_received_ = false;
+  std::atomic<bool> relative_mouse_supported_{false};
   std::string remote_app_version_;
   HostPlatform remote_platform_ = HostPlatform::Unknown;
   // Retain history metadata after disconnect resets the live capabilities.

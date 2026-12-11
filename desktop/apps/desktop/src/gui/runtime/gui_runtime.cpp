@@ -117,6 +117,7 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
   auto message = wheel ? std::string{} : action.to_json();
   for (const auto& [id, props] : remote_sessions_) {
     if ((!group && id != target_id) || !available(props)) continue;
+    if (mouse && action.m.relative && !props->relative_mouse_supported_) continue;
     if (wheel) {
       const int steps = props->scroll_.Consume(action.m.flag == MouseFlag::wheel_vertical,
           wheel_delta, config_center_->GetWheelSensitivityPercent(props->device_preference_key_));
@@ -141,8 +142,9 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
       props->cursor_presentation_.NoteInput(SDL_GetTicks());
     }
     // Keep Shift transitions, clicks and wheel gestures in the same reliable
-    // order. The receiver dispatches input by action type. Hover stays lossy.
-    const int result = mouse_move
+    // order. Relative deltas are additive, so keep them ordered with button
+    // edges as well. Only absolute hover can be superseded by a later move.
+    const int result = mouse_move && !action.m.relative
         ? MiniRtcSendDataFrame(props->peer_, message.data(), message.size(),
                         props->data_label_.c_str())
         : MiniRtcSendReliableDataFrame(
