@@ -74,7 +74,7 @@
 | 1 | 相对鼠标 + 锁定光标 | `17401f3e`、`locked_mouse_motion.h` | `relative` 命中 13 vs 上游 87 |
 | 2 | 真实光标渲染 | `cursor_image.*`、`native_cursor_win.cpp` | 已移植（M3-2，`2360e99`~`be2ef7e`） |
 | 3 | HEVC 编解码路径 | `56c151fa` 拆分 H.264/H.265 | 已移植（M3-3，`0bd46de`，默认仍 H.264） |
-| 4 | DXGI 事件驱动采集 | `dxgi_capture_schedule.h`、`a63cd3a6` | 文件缺 |
+| 4 | DXGI 事件驱动采集 | `dxgi_capture_schedule.h`、`a63cd3a6` | 已移植（M3-4 `24d1dd4`；`b40c100a` 待做） |
 | 5 | 全屏与独立显示窗口 | `stream_fullscreen.*`、`display_window_frames.*` | 文件全缺 |
 | 6 | AMD AMF / NVENC 恢复 | `78fe6047`、`4fe87adf`、`44415f3f` | `amf` 命中 2 vs 10 |
 | 7 | 键鼠时序与键位完整性 | `1dea8ca9`、`e22ca79a`、`f44e95e5` | 待逐项核对 |
@@ -169,7 +169,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | M0 | Web 文件面板改动收尾 + 手机 Safari 实测 + 基线写入提交说明 | 已完成 | `287b90b`、`ae0e11b`、`5d2dd7b`、`5fb8846`、`207bb7b`、`9cf682c`、`daaa863` |
 | M1 | 服务端可观测（`2bc2c8b` + `5d15c38`）+ 桌面端时延四段测量埋点 | 已完成（服务端两项；桌面端埋点按决策并入 M3） | `ff293bc`、`033a931` |
 | M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 已完成（三平台音频链已补齐，含 macOS 虚拟麦克风入口；Windows 已验证；Linux/macOS 待 CI） | `64317ee`、`51354b0`、`8de0742`、`c1ae64c`、`0b73ce5`、`1635c2e`、`34eeea7` |
-| M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度（上游 4/5，时延埋点自研） | 进行中（3/5：相对鼠标、光标渲染、H.264/H.265 拆分已完成；DXGI 待做） | `6689150`、`2360e99`、`8f36c70`、`fa886f7`、`e3a3728`、`be2ef7e`、`0bd46de` |
+| M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度（上游 4/5，时延埋点自研） | 进行中（3/5 完成；DXGI 调度已落地 2/3 提交，剩 `b40c100a`） | `6689150`、`2360e99`、`8f36c70`、`fa886f7`、`e3a3728`、`be2ef7e`、`0bd46de`、`8c1b2e5`、`24d1dd4` |
 | M4 | 全屏与多屏：独立显示窗口、全屏、多显示器切换（全部上游） | 待开始 | — |
 | M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏（上游）+ Web 首屏优化（自研） | 待开始 | — |
 | M6 | 游戏模式：入口照上游 `17401f3e`；办公/游戏双档参数自研 | 待开始 | — |
@@ -185,6 +185,23 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 **M3-3 验证状态**（`0bd46de`，上游 `56c151fa`）：Windows 构建通过（`odesk.exe` 45,777,408 字节 / 18:57）。**未做真机编码协商验证**——H.264 / H.265 / AV1 三档分别与 Web 端、桌面端互通及画质表现均未实测。Linux/macOS 未本地编译（`headless_settings.cpp` 属 Linux 路径），待 CI。
 
 **M3-3 已落地能力**：编码档位由「合并档 + AV1」拆成 H.264 / H.265 / AV1 三档（持久化值 `H264=3`、`H265=2`、`AV1=1`，旧值 0 在 `Load` 时迁移回写），设置页下拉改为硬编码三项（宽度 228px→104px），无头控制台同步为 `h264 / h265 / av1` 并兼容旧值 `h264/h265`，`GetPreferredVideoCodec` 支持 `MiniRtcVideoCodec::H264Only`（本仓库 minirtc `7455218` 已含该枚举，**无需升级 submodule**）。Odesk 与上游的差异（有意保留）：**默认档仍为 H.264**——Odesk 原合并档刻意优先 H.264，因为浏览器 HEVC 通常只协商到 level 3.1，会把 1080p 压到 1320x742；上游本次默认迁到 H.265。旧值 0 因此迁移到 H.264，无头控制台旧值 `h264/h265` 同样映射到 `h264`。若后续 Web 端 HEVC 协商能力修复，再评估切回 H.265 默认。
+
+**M3-4 进度（DXGI 调度，上游 3 提交中已完成 2 个）**
+
+| 上游提交 | 内容 | 状态 |
+|---|---|---|
+| `1126f1fc` | WGC 空闲刷新按点等待（`Sample()` 返回下次截止时间、1s 静态刷新续排） | 已完成（`8c1b2e5`） |
+| `a63cd3a6` | DXGI 事件驱动采集调度（新增 `dxgi_capture_schedule.h`，按上次结果分档节奏、`AcquireNextFrame` 超时计算、阻塞期间释放 `switch_mutex_`） | 已完成（`24d1dd4`） |
+| `b40c100a` | WGC 卡死恢复 + MiniRTC 关键帧组装 | **未做**，见下方前置条件 |
+
+**M3-4 验证状态**：Windows 构建通过（`odesk.exe` 45,778,944 字节 / 19:08）。未做真机时延测量——事件驱动唤醒对采集抖动的影响、高刷屏 85% 守卫、光标帧/静态刷新节奏均需有显示器的环境实测；上游自带的调度单测不在仓库内，未移植。
+
+**M3-4 剩余项 `b40c100a` 的前置条件（下次动手前先确认）**：
+1. 该提交把 WGC 的 `OnFrame`/`OnClosed` 回调改成 `FrameMailbox`（回调不再抢会话锁），`WgcSessionImpl` 构造改为接收 `shared_ptr<winrt::handle> frame_event`，`ScreenCapturerWgc::frame_event_` 随之改成 `shared_ptr`。Odesk 当前 WGC 仍是旧结构，需整体改造，不是逐行套用。
+2. 该提交同时 `bump minirtc`（关键帧组装）。本仓库 minirtc 为 `7455218`，需先确认其是否已含相同实现，再决定是否升级子模块。
+3. 该提交的 `session_device_manager.cpp` 指标修复与 `screen_capturer_win.h` 成员改名（`backend_frame_received_` → `last_backend_delivery_tick_`）已试套用并**回退**，必须与 `screen_capturer_win.cpp` 的卡死检测逻辑一起改，否则编译不过。
+
+**M3-2 遗留缺口（新发现）**：上游 `bbf5cdca`（Windows 光标跨观看端一致性，给 WGC 加 `pointer_changed` 与 `refresh_pointer_`）未移植，`1126f1fc`/`a63cd3a6` 中依赖它的 pointer 分支据此裁剪。若要补齐 WGC 光标重绘节奏，需单独移植该提交。
 
 **本地化资源坑**：`localization_data.h` 与 `localization/catalog.json` 存在历史漂移——`proxy_*`、`microphone_*` 等 126 条文案只在头文件里，直接跑 `localization/generate.py` 会把它们删掉（其中 33 条 `X(...)` 仍被代码引用，编译会挂）。新增文案按上游做法**手工改头文件三处**（`kTranslationRows` 行、`kNamedTranslations` 命名键、`kSlintLiterals` 的 `X()`），`catalog.json` 暂不动；若要统一生成，需先把缺失键补回 catalog。
 
@@ -246,3 +263,4 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | 2026-12-11 | M3-1 真机确认：手柄入口已出现（能力协商与新 UI 生效）；因无手柄/无游戏，手感类验证留待后续补测。同日排掉“两套构建产物”导致的误判，已记入快照。下一步 M3-2 光标渲染（上游 5 个提交） |
 | 2026-12-11 | M3-2 完成（`2360e99` 位图与热点同步、`8f36c70` 缩放与位图流修正、`fa886f7` 远端光标显示偏好、`e3a3728` 原生窗口光标、`be2ef7e` 缩放与销毁加固）：上游 5 个提交全部落地，Windows 逐提交构建通过；真机行为与 Linux/macOS 编译待补。同时记录本地化 catalog 漂移的坑。下一步 M3-3 HEVC（`56c151fa`） |
 | 2026-12-11 | M3-3 完成（`0bd46de` 移植上游 `56c151fa` 拆分 H.264/H.265）：编码档位三选一，设置页与无头控制台共用顺序，旧值 0 迁移回写，`H264Only` 直接可用（minirtc 已含，无需升级 submodule）。Odesk 差异：默认档保留 H.264（浏览器 HEVC 只到 level 3.1，会压 1080p），上游默认迁 H.265。Windows 构建通过，真机编码协商与 Linux/macOS 编译待补。下一步 M3-4 DXGI 事件驱动调度 |
+| 2026-12-11 | M3-4 进行中：`8c1b2e5` 移植 `1126f1fc`（WGC 空闲刷新按点等待）、`24d1dd4` 移植 `a63cd3a6`（DXGI 事件驱动调度 + 新 `dxgi_capture_schedule.h`，阻塞期间释放 `switch_mutex_`），Windows 构建通过。第三个提交 `b40c100a`（WGC 卡死恢复）因需整体改造 WGC 回调为 `FrameMailbox`、且涉及 minirtc 升级与 `screen_capturer_win.cpp` 配对改名，暂缓并记入快照前置条件。同时发现 M3-2 缺口：上游 `bbf5cdca` WGC 光标一致性未移植 |
