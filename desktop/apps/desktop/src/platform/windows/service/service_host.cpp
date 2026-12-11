@@ -1168,12 +1168,16 @@ void OdeskServiceHost::ClientProcessMonitorLoop() {
       StopUnattendedHost();
     }
     if (unattended_process_) {
-      // Count observed monitor intervals so suspend does not consume the grace
-      // period. An offline signaling server still has a responsive host loop.
-      const bool progressed = WaitForSingleObject(unattended_heartbeat_, 0) == WAIT_OBJECT_0;
-      if (unattended_health_.Expired(progressed, kOdeskClientMonitorIntervalMs)) {
+      // 手动重置的挂起事件优先：把心跳留在队列里，等 Windows 让主机继续运行。
+      const HANDLE activity[] = {unattended_suspended_, unattended_heartbeat_};
+      const DWORD signal = WaitForMultipleObjects(2, activity, FALSE, 0);
+      const bool progressed = signal == WAIT_OBJECT_0 + 1;
+      if (signal != WAIT_OBJECT_0 &&
+          unattended_health_.Expired(progressed, kOdeskClientMonitorIntervalMs)) {
         const DWORD pid = GetProcessId(unattended_process_);
-        if (HasRecentHostStatus(pid, unattended_session_)) {
+        // 读取旧版状态文件的这段时间里，主机也可能刚好挂起或恢复。
+        if (HasRecentHostStatus(pid, unattended_session_) ||
+            WaitForMultipleObjects(2, activity, FALSE, 0) != WAIT_TIMEOUT) {
           unattended_health_.Expired(true, kOdeskClientMonitorIntervalMs);
         } else {
           LOG_WARN("Unattended host main loop stopped responding; restarting pid={}", pid);
@@ -1249,9 +1253,14 @@ bool OdeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
   HANDLE heartbeat = CreateEventW(&attributes, FALSE, FALSE,
                                   (event_name + L".heartbeat").c_str());
   const DWORD heartbeat_error = GetLastError();
+  HANDLE suspended = CreateEventW(&attributes, TRUE, FALSE,
+                                  (event_name + L".suspended").c_str());
+  const DWORD suspended_error = GetLastError();
   LocalFree(descriptor);
   if (!event || event_error == ERROR_ALREADY_EXISTS ||
-      !heartbeat || heartbeat_error == ERROR_ALREADY_EXISTS) {
+      !heartbeat || heartbeat_error == ERROR_ALREADY_EXISTS ||
+      !suspended || suspended_error == ERROR_ALREADY_EXISTS) {
+    if (suspended) CloseHandle(suspended);
     if (heartbeat) CloseHandle(heartbeat);
     if (event) CloseHandle(event);
     return false;
@@ -1282,6 +1291,7 @@ bool OdeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
   }
   if (process.hThread) CloseHandle(process.hThread);
   if (!created) {
+    CloseHandle(suspended);
     CloseHandle(heartbeat);
     CloseHandle(event);
     LOG_WARN("Unattended host launch failed: session={}, error={}", session_id,
@@ -1291,6 +1301,7 @@ bool OdeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
   unattended_process_ = process.hProcess;
   unattended_stop_event_ = event;
   unattended_heartbeat_ = heartbeat;
+  unattended_suspended_ = suspended;
   unattended_health_ = {};
   unattended_session_ = session_id;
   LOG_INFO("Unattended host started: session={}, pid={}", session_id,
@@ -1310,6 +1321,8 @@ void OdeskServiceHost::StopUnattendedHost() {
     CloseHandle(unattended_process_);
   }
   if (unattended_heartbeat_) CloseHandle(unattended_heartbeat_);
+  if (unattended_suspended_) CloseHandle(unattended_suspended_);
+  unattended_suspended_ = nullptr;
   unattended_heartbeat_ = nullptr;
   if (unattended_stop_event_) CloseHandle(unattended_stop_event_);
   unattended_process_ = unattended_stop_event_ = nullptr;
