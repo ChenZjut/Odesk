@@ -128,7 +128,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 |---|---|---|---|
 | M0 | Web 文件面板改动收尾 + 手机 Safari 实测 + 基线写入提交说明 | 已完成 | `287b90b`、`ae0e11b`、`5d2dd7b`、`5fb8846`、`207bb7b`、`9cf682c`、`daaa863` |
 | M1 | 服务端可观测（`2bc2c8b` + `5d15c38`）+ 桌面端时延四段测量埋点 | 已完成（服务端两项；桌面端埋点按决策并入 M3） | `ff293bc`、`033a931` |
-| M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 进行中：coturn、无人值守、B-1/B-2 已完成；B-3 Linux/macOS 收口受阻 | `64317ee`、`51354b0`、`8de0742`、`c1ae64c` |
+| M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 已完成（三平台音频链已补齐，Windows 已验证；Linux/macOS 待 CI） | `64317ee`、`51354b0`、`8de0742`、`c1ae64c`、`0b73ce5`、`1635c2e` |
 | M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度 | 待开始 | — |
 | M4 | 全屏与多屏：独立显示窗口、全屏、多显示器切换 | 待开始 | — |
 | M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏、Web 首屏优化 | 待开始 | — |
@@ -146,12 +146,12 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 
 | 步骤 | 内容 | 验证 |
 |---|---|---|
-| B-1 ✅ | `61a143c7` 音频核心（controller-only audio playback）：13 个文件直接应用 + 9 个手工对齐（`8de0742`） | Windows 构建通过 |
-| B-2 ✅ | `e9fafbeb` 非默认输出设备音频（Windows，`process_audio_loopback.*`、Mmdevapi）（`c1ae64c`） | Windows 构建通过；待真机实测 |
-| B-3 ⛔ | Linux/macOS 收口：受阻。Linux 需先补麦克风转发链 `405c1e24`（依赖 Odesk 尚无的 `microphone_capture.*`、`virtual_microphone.*`、`crossdesk_microphone.cpp`），macOS 补 `microphone_usage.plist` | 需 Linux/macOS 构建环境 |
+| B-1 ✅ | `61a143c7` 音频核心（controller-only audio playback）（`8de0742`） | Windows 构建通过 |
+| B-2 ✅ | `e9fafbeb` 非默认输出设备音频（Windows）（`c1ae64c`） | Windows 构建通过；待真机实测 |
+| B-3 ✅ | 麦克风转发链：`048686cf`（`0b73ce5`）+ `405c1e24` 与 `61a143c7` 的 Linux 部分（`1635c2e`） | Windows 构建通过；Linux/macOS 待 CI |
 | B-4 | 三平台验收 | 你实测 + CI |
 
-**B-3 阻塞说明**：上游 Linux 音频结构（`DefaultSink`/`Monitor`/`RouteLocalOutput`）由 `405c1e24` 引入，而 Odesk 的 `speaker_capturer_linux.cpp` 仍是旧版（无麦克风 `Input` 枚举）。在补齐麦克风转发前，Linux 的"仅控制端播放"开关无效；`SupportsMutedOutput()` 仍按上游对 Linux 返回 true，属已知偏差。
+**B-3 遗留项**：macOS 权限面板的卡片布局重构未套用（仅在 Slint 补属性/回调/文案），因此 macOS 上"安装虚拟麦克风"入口暂不可见；`odesk_microphone.cpp` 与打包脚本已在仓库内。Linux 已与上游结构对齐，但未在真实 Linux 上编译验证。
 
 **已知平台欠账（不阻塞 B-1，但影响三平台可用）**：`platform/macos` 缺 11 个文件（native_cursor_mac、drop_directory、privacy_display_off、muted_audio_tap 等），`platform/linux` 缺 5 个文件（wayland_keyboard_state、keyboard_text、virtual_microphone 等）；`resources/macos` 仅有 3 个文件。
 
@@ -185,3 +185,4 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 | 2026-12-11 | M2 完成 2/3：`64317ee` 移植 a1e2ef3（coturn 中继限制）、`51354b0` 移植 8c794d4e（无人值守待机）；`e9fafbeb` 受前置 `61a143c7` 阻塞，待定移植范围 |
 | 2026-12-11 | 范围修正：桌面端扩为 Windows/Linux/macOS（新增 H9）；音频项定为 B 方案整提交移植，拆 B-1~B-4 |
 | 2026-12-11 | B-1 `8de0742`（仅控制端播放/静音本机输出）+ B-2 `c1ae64c`（非默认输出设备音频）完成，Windows 构建通过；B-3 因 Linux 麦克风转发链（405c1e24）未移植而受阻 |
+| 2026-12-11 | M2 完成：按 L-A 方案补齐三平台音频——`0b73ce5` 麦克风转发（048686cf）、`1635c2e` Linux 麦克风与仅控制端播放（405c1e24 + 61a143c7 Linux 部分）；Windows 构建通过，Linux/macOS 待 CI，macOS 权限面板入口为遗留项 |
