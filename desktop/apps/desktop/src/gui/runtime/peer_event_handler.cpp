@@ -62,6 +62,11 @@ std::string PeerEventHandler::WireId(const std::string& key) const {
   return key;
 }
 
+std::string PeerEventHandler::UnlockChannelBinding() const {
+  const auto session = direct_.lock();
+  return session && session->channel ? session->channel->unlock_channel_binding : std::string{};
+}
+
 bool PeerEventHandler::DataAllowed() const {
   if (!direct_bound_) return true;
   auto session = direct_.lock();
@@ -333,6 +338,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
 
   std::string remote_id = handler->ConnectionKey(user_id, user_id_size);
   const bool disconnected = status == MiniRtcConnectionStatus::MiniRtcConnectionDisconnected ||
+                            status == MiniRtcConnectionStatus::MiniRtcConnectionProxyRelayUnavailable ||
                             status == MiniRtcConnectionStatus::MiniRtcConnectionFailed ||
                             status == MiniRtcConnectionStatus::MiniRtcConnectionClosed;
   if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected)
@@ -381,28 +387,37 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
 
   if (props) {
     runtime->is_client_mode_ = true;
-    props->connection_status_.store(status);
+    if (status != MiniRtcConnectionConnected) {
+      auto& state = props->unlock_;
+      std::lock_guard lock(state.mutex);
+      state.to_save.reset();
+      state.expected_nonce.clear();
+      state.offer = {};
+      state.saved.reset();
+      state.notice.clear();
+      state.step = unlock::Step::idle;
+    }
+    const auto previous_status = props->connection_status_.exchange(status);
     if (status != MiniRtcConnectionStatus::MiniRtcConnectionConnecting && status != MiniRtcConnectionStatus::MiniRtcConnectionGathering)
       props->connection_auth_.Complete();
 
     switch (status) {
       case MiniRtcConnectionStatus::MiniRtcConnectionConnected: {
-        runtime->ResetRemoteServiceStatus(*props);
-        {
+        if (previous_status != MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+          runtime->ResetRemoteServiceStatus(*props);
           std::lock_guard lock(props->remote_cursor_state_mutex_);
           props->remote_cursor_state_ = {};
           props->remote_cursor_state_received_ = false;
           props->cursor_presentation_ = {};
         }
-        {
-          const auto msg = runtime->BuildHostInformation(true,
-              runtime->remote_resolutions_.Get(props->device_preference_key_));
-          const int ret =
-              MiniRtcSendReliableDataFrame(props->peer_, msg.data(), msg.size(),
-                                    runtime->control_data_label_.c_str());
-          if (ret != 0) {
-            LOG_WARN("Host information send failed, ret={}", ret);
-          }
+
+        // The first HostInfo can arrive before the host is ready to accept it.
+        const auto msg = runtime->BuildHostInformation(true,
+            runtime->remote_resolutions_.Get(props->device_preference_key_));
+        const int ret = MiniRtcSendReliableDataFrame(
+            props->peer_, msg.data(), msg.size(), runtime->control_data_label_.c_str());
+        if (ret != 0) {
+          LOG_WARN("Host information send failed, ret={}", ret);
         }
 
         props->connection_established_ = true;
@@ -411,6 +426,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         break;
       }
       case MiniRtcConnectionStatus::MiniRtcConnectionDisconnected:
+      case MiniRtcConnectionStatus::MiniRtcConnectionProxyRelayUnavailable:
       case MiniRtcConnectionStatus::MiniRtcConnectionFailed:
       case MiniRtcConnectionStatus::MiniRtcConnectionClosed: {
         runtime->keyboard_.ReleaseRemotePressedKeys(remote_id,
@@ -425,6 +441,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         }
         props->net_traffic_stats_.Reset();
         props->received_video_stats_.Reset();
+        props->first_frame_retry_ = {};
         {
           std::lock_guard lock(props->gallery_frame_mutex_);
           props->gallery_video_latency_->Reset();
@@ -695,7 +712,22 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
 }
 
 void GuiRuntime::AnnounceHostCapabilities(const std::string& id) {
-  const auto message = BuildHostInformation();
+  auto message = BuildHostInformation();
+#if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
+  {
+    std::lock_guard lock(controller_trust_mutex_);
+    const auto it = controller_trust_.find(id);
+    if (it != controller_trust_.end() && it->second.locked_on_connect) {
+      auto info = nlohmann::json::parse(message);
+#ifdef _WIN32
+      info["windows_unlock_probe"] = true;
+#else
+      info["linux_unlock_probe"] = true;
+#endif
+      message = info.dump();
+    }
+  }
+#endif
   const int ret = SendControllerData(id, message.data(), message.size(), control_data_label_.c_str());
   if (ret != 0) LOG_WARN("Host information send failed, ret={}", ret);
 }

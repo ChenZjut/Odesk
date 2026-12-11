@@ -28,6 +28,12 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Enable DRM capture on Linux (assumes dependencies are installed)")
     option_end()
 
+    option("ODESK_PUBLIC_PROXY_WSS_PORT")
+        set_default("9099")
+        set_showmenu(true)
+        set_description("Public WSS ingress port for full-proxy desktop sessions")
+    option_end()
+
     option("ODESK_PORTABLE")
         set_default(false)
         set_showmenu(true)
@@ -58,7 +64,7 @@ function setup_options_and_dependencies(enable_dependencies)
     add_requireconfs("**.openssl", "**.openssl3",
         {version = "3.3.2", system = false, override = true})
     add_requires("spdlog 1.14.1", {system = false})
-    add_requires("slint 1.17.1", {configs = {shared = true}})
+    add_requires("slint 1.19.1", {configs = {shared = true}})
     if is_plat("linux") then
         add_requires("crossdesk_sdl3 3.2.26", {alias = "libsdl3", system = false,
             configs = {shared = false}})
@@ -66,6 +72,7 @@ function setup_options_and_dependencies(enable_dependencies)
         add_requires("libsdl3 3.2.26", {configs = {shared = false}})
     end
     add_requires("openssl3 3.3.2", {system = false})
+    if not is_plat("macosx") then add_requires("libcurl 8.21.0") end
     add_requires("cpp-httplib v0.26.0", {configs = {ssl = true}})
     add_requires("tinyfiledialogs 3.15.1")
 end

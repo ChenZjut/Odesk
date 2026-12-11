@@ -71,7 +71,10 @@ struct RecentConnectionsState {
 };
 
 struct PeerState {
-  MiniRtcSignalStatus signal_status_ = MiniRtcSignalStatus::MiniRtcSignalClosed;
+  std::atomic<MiniRtcSignalStatus> signal_status_{
+      MiniRtcSignalStatus::MiniRtcSignalClosed};
+  // 信令长时间停滞时（如服务端未安排重试）的补触发时间点。
+  std::chrono::steady_clock::time_point signal_retry_at_{};
   std::string signal_status_str_;
   std::atomic<bool> signal_connected_{false};
   MiniRtcPeerPtr *peer_ = nullptr;

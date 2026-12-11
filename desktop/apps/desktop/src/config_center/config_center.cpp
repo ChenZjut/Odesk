@@ -37,6 +37,29 @@ struct ConfigCenter::IniStorage : CSimpleIniA {
 
 namespace {
 
+ProxySettings ReadProxy(const CSimpleIniA& ini, const char* section) {
+  ProxySettings p;
+  const std::string legacy = ini.GetValue(section, "signaling_proxy", "");
+  const std::string mode = ini.GetValue(section, "network_proxy_mode", legacy.empty() ? "0" : "3");
+  p.mode = mode.size() == 1 && mode[0] >= '0' && mode[0] <= '3'
+      ? static_cast<ProxyMode>(mode[0] - '0') : static_cast<ProxyMode>(-1);
+  p.url = p.mode == ProxyMode::SignalingOnly ? legacy : ini.GetValue(section, "network_proxy_url", "");
+  const auto normalized = p.Full() ? ConfigCenter::NormalizeNetworkProxy(p.url)
+                                   : ConfigCenter::NormalizeSignalingProxy(p.url);
+  if (normalized) p.url = *normalized;
+  p.username = ini.GetValue(section, "network_proxy_user", "");
+  p.credential = ini.GetValue(section, "network_proxy_credential", "");
+  return p;
+}
+
+void WriteProxy(CSimpleIniA& ini, const char* section, const ProxySettings& p) {
+  ini.SetLongValue(section, "network_proxy_mode", static_cast<long>(p.mode));
+  ini.SetValue(section, "network_proxy_url", p.Full() ? p.url.c_str() : "");
+  ini.SetValue(section, "signaling_proxy", p.mode == ProxyMode::SignalingOnly ? p.url.c_str() : "");
+  ini.SetValue(section, "network_proxy_user", p.username.c_str());
+  ini.SetValue(section, "network_proxy_credential", p.credential.c_str());
+}
+
 std::optional<ConfigCenter::VIDEO_ENCODE_FORMAT> VideoFormatFromSetting(long value) {
   using Format = ConfigCenter::VIDEO_ENCODE_FORMAT;
   switch (value) {
@@ -136,6 +159,9 @@ int ConfigCenter::Load() {
 
   language_ = LanguageFromSetting(
       ini_->GetLongValue(section_, "language", LanguageSettingValue(language_)));
+  const long theme_setting = ini_->GetLongValue(section_, "theme", 0);
+  theme_ = theme_setting >= 0 && theme_setting <= 2
+               ? static_cast<THEME>(theme_setting) : THEME::LIGHT;
 
   enable_ip_direct_ = ini_->GetBoolValue(section_, "enable_ip_direct", true);
   connection_mode_ =
@@ -205,6 +231,20 @@ int ConfigCenter::Load() {
   }
   enable_self_hosted_ =
       ini_->GetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
+
+  {
+    std::lock_guard lock(proxy_mutex_);
+    proxy_ = ReadProxy(*ini_, section_);
+#ifdef _WIN32
+    if (const char* sealed = ini_->GetValue(section_, "network_proxy_sealed", nullptr)) {
+      if (!ImportProxyCredential(proxy_, std::filesystem::u8path(config_path_).parent_path(), sealed))
+        return -1;
+      ini_->Delete(section_, "network_proxy_sealed");
+      persist_config_migration = true;
+    }
+#endif
+    if (!ValidProxySettings(proxy_)) LOG_WARN("Invalid ID proxy configuration");
+  }
 
   const char* signal_server_host_value =
       ini_->GetValue(section_, "signal_server_host", nullptr);
@@ -336,6 +376,7 @@ int ConfigCenter::StoreValues(
 
 int ConfigCenter::Save() {
   ini_->SetLongValue(section_, "language", LanguageSettingValue(language_));
+  ini_->SetLongValue(section_, "theme", static_cast<long>(theme_));
   ini_->SetValue(section_, "connection_mode",
                 connection_mode_ == CONNECTION_MODE::DIRECT_IP ? "ip" : "id");
   ini_->SetBoolValue(section_, "enable_ip_direct", enable_ip_direct_);
@@ -351,6 +392,7 @@ int ConfigCenter::Save() {
                     turn_mode_ != TURN_MODE::DISABLED);
   ini_->SetBoolValue(section_, "enable_srtp", true);
   ini_->SetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
+  WriteProxy(*ini_, section_, GetProxySettings());
 
   // only save when self hosted
   if (enable_self_hosted_) {
@@ -397,6 +439,13 @@ std::string ConfigCenter::ExportSharedHostConfig() const {
   host.SetUnicode(true);
   host.SetLongValue(section_, "shared_identity_config_version", 1);
   host.SetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
+  auto proxy = GetProxySettings();
+  WriteProxy(host, section_, proxy);
+#ifdef _WIN32
+  if (!proxy.credential.empty())
+    host.SetValue(section_, "network_proxy_sealed",
+        ExportProxyCredential(proxy, std::filesystem::u8path(config_path_).parent_path()).c_str());
+#endif
   host.SetValue(section_, "signal_server_host", signal_server_host_.c_str());
   host.SetLongValue(section_, "signal_server_port", signal_server_port_);
   host.SetLongValue(section_, "turn_mode", static_cast<long>(turn_mode_));
@@ -426,6 +475,8 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   if (host.LoadData(contents.c_str(), contents.size()) < 0 ||
       host.GetLongValue(section_, "shared_identity_config_version", 0) != 1) return -1;
   const bool self_hosted = host.GetBoolValue(section_, "enable_self_hosted", false);
+  const auto proxy = ReadProxy(host, section_);
+  if (!ValidProxySettings(proxy)) return -1;
   const std::string server = host.GetValue(section_, "signal_server_host", "");
   const long port = host.GetLongValue(section_, "signal_server_port", 0);
   const long turn = host.GetLongValue(section_, "turn_mode", static_cast<long>(turn_mode_));
@@ -446,7 +497,17 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   if (!IsValidTurnModeValue(turn) || !format ||
       (self_hosted && (port < 1 || port > 65535 ||
        MiniRtcParseSignalServerAddress(server.data(), server.size(), &address) != 0))) return -1;
+#ifdef _WIN32
+  const auto old_proxy = GetProxySettings();
+  const auto directory = std::filesystem::u8path(config_path_).parent_path();
+  if (!ImportProxyCredential(proxy, directory, host.GetValue(section_, "network_proxy_sealed", ""))) return -1;
+#endif
   if (StoreValues({{"enable_self_hosted", self_hosted ? "true" : "false"},
+                   {"signaling_proxy", proxy.mode == ProxyMode::SignalingOnly ? proxy.url : ""},
+                   {"network_proxy_mode", std::to_string(static_cast<int>(proxy.mode))},
+                   {"network_proxy_url", proxy.Full() ? proxy.url : ""},
+                   {"network_proxy_user", proxy.username},
+                   {"network_proxy_credential", proxy.credential},
                    {"signal_server_host", server}, {"signal_server_port", std::to_string(port)},
                    {"turn_mode", std::to_string(turn)}, {"video_encode_format", std::to_string(static_cast<int>(*format))},
                    {"desktop_realtime_rate_control", realtime_rc ? "true" : "false"},
@@ -456,10 +517,17 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
                     disable_receiver_padding_probing ? "true" : "false"},
                    {"trusted_devices_only", trusted ? "true" : "false"},
                    {"lock_on_disconnect", lock ? "true" : "false"}}) != 0) {
+#ifdef _WIN32
+    if (old_proxy.credential != proxy.credential) RemoveProxyPassword(proxy, directory);
+#endif
     if (save_failed) *save_failed = true;
     return -1;
   }
   enable_self_hosted_ = self_hosted;
+  { std::lock_guard lock(proxy_mutex_); proxy_ = proxy; }
+#ifdef _WIN32
+  if (old_proxy.credential != proxy.credential) RemoveProxyPassword(old_proxy, directory);
+#endif
   signal_server_host_ = server;
   signal_server_port_ = static_cast<int>(port);
   turn_mode_ = static_cast<TURN_MODE>(turn);
@@ -480,6 +548,15 @@ int ConfigCenter::SetLanguage(LANGUAGE language) {
   if (value < 0 || value > static_cast<int>(LANGUAGE::SYSTEM)) return -1;
   if (StoreValues({{"language", std::to_string(LanguageSettingValue(language))}}) != 0) return -1;
   language_ = language;
+  return 0;
+}
+
+int ConfigCenter::SetTheme(THEME theme) {
+  const int value = static_cast<int>(theme);
+  if (value < 0 || value > static_cast<int>(THEME::SYSTEM)) return -1;
+  if (theme == theme_) return 0;
+  if (StoreValues({{"theme", std::to_string(value)}}) != 0) return -1;
+  theme_ = theme;
   return 0;
 }
 
@@ -576,6 +653,87 @@ int ConfigCenter::SetSelfHosted(bool enabled) {
   if (StoreValues({{"enable_self_hosted", enabled ? "true" : "false"}}) != 0) return -1;
   enable_self_hosted_ = enabled;
   return 0;
+}
+
+std::optional<std::string> ConfigCenter::NormalizeSignalingProxy(const std::string& proxy) {
+  char url[MiniRtcSignalingProxyCapacity];
+  if (MiniRtcNormalizeSignalingProxy(proxy.data(), proxy.size(), url, sizeof(url)) != 0)
+    return std::nullopt;
+  return std::string(url);
+}
+
+std::optional<std::string> ConfigCenter::NormalizeNetworkProxy(const std::string& value) {
+  char url[MiniRtcSignalingProxyCapacity];
+  if (MiniRtcNormalizeNetworkProxy(value.data(), value.size(), url, sizeof(url)) != 0) return {};
+  return std::string(url);
+}
+ProxySettings ConfigCenter::GetProxySettings() const {
+  std::lock_guard lock(proxy_mutex_);
+  return proxy_;
+}
+bool ConfigCenter::GetProxyPassword(const ProxySettings& p, std::string& password) const {
+  return LoadProxyPassword(p, std::filesystem::u8path(config_path_).parent_path(), password);
+}
+HttpProxyRoute ConfigCenter::GetUpdateProxy() const {
+  const auto p = GetProxySettings();
+  HttpProxyRoute route;
+  route.valid = ValidProxySettings(p);
+  if (p.Full()) {
+    route.url = p.url;
+    route.username = p.username;
+    route.valid = route.valid && GetProxyPassword(p, route.password);
+  }
+  return route;
+}
+
+int ConfigCenter::SetProxySettings(ProxySettings p, const std::optional<std::string>& password) {
+  const auto old = GetProxySettings();
+  const auto dir = std::filesystem::u8path(config_path_).parent_path();
+  if (password && !SaveProxyPassword(p, dir, *password)) return -1;
+  if (!ValidProxySettings(p)) return -1;
+  if (p == old) return 0;
+  if (StoreValues({{"network_proxy_mode", std::to_string(static_cast<int>(p.mode))},
+        {"signaling_proxy", p.mode == ProxyMode::SignalingOnly ? p.url : ""},
+        {"network_proxy_url", p.Full() ? p.url : ""},
+        {"network_proxy_user", p.username}, {"network_proxy_credential", p.credential}}) != 0) {
+    if (password) RemoveProxyPassword(p, dir);
+    return -1;
+  }
+  { std::lock_guard lock(proxy_mutex_); proxy_ = p; }
+  if (old.credential != p.credential) RemoveProxyPassword(old, dir);
+  return 0;
+}
+#ifdef _WIN32
+bool ConfigCenter::RestoreProxyFromHostConfig(const std::string& snapshot) {
+  CSimpleIniA host;
+  host.SetUnicode(true);
+  if (host.LoadData(snapshot.data(), snapshot.size()) < 0 ||
+      host.GetLongValue(section_, "shared_identity_config_version", 0) != 1) return false;
+  const auto proxy = ReadProxy(host, section_);
+  const auto directory = std::filesystem::u8path(config_path_).parent_path();
+  return ImportProxyCredential(proxy, directory, host.GetValue(section_, "network_proxy_sealed", "")) &&
+         SetProxySettings(proxy) == 0;
+}
+#endif
+
+int ConfigCenter::SetSignalingProxy(const std::string& proxy) {
+  auto url = NormalizeSignalingProxy(proxy);
+  if (!url) return -1;
+  return SetProxySettings({url->empty() ? ProxyMode::Off : ProxyMode::SignalingOnly, *url});
+}
+int ConfigCenter::PublicProxySignalPort() { return ODESK_PUBLIC_PROXY_WSS_PORT; }
+
+MiniRtcPeerPtr* ConfigCenter::CreateIdPeer(const MiniRtcParams* params, const char* log,
+                                           MiniRtcVideoCodec codec) const {
+  const auto p = GetProxySettings();
+  if (!ValidProxySettings(p)) return nullptr;
+  if (!p.Full()) return MiniRtcCreatePeerWithSignalingProxy(params, log, codec, p.url.c_str());
+  std::string password;
+  if (!GetProxyPassword(p, password)) return nullptr;
+  MiniRtcNetworkProxy route{sizeof(route), MiniRtcNetworkProxyVersion, p.url.c_str(), p.username.c_str(), password.c_str()};
+  auto routed = *params;
+  if (!IsSelfHosted()) routed.signal_server_port = PublicProxySignalPort();
+  return MiniRtcCreatePeerWithNetworkProxy(&routed, log, codec, &route);
 }
 
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))

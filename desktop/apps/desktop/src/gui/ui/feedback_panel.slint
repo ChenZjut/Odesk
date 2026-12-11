@@ -4,6 +4,7 @@ import { AboutNavigationGroup, AboutNavigationRow } from "about_panel.slint";
 import { SurfaceSeparator, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { WorkbenchStyle } from "workbench_controls.slint";
+import { OdeskTheme } from "brand_style.slint";
 
 export global FeedbackStrings {
     in-out property <string> title: "Feedback & suggestions";
@@ -28,8 +29,8 @@ export component FeedbackPanel inherits SettingsDialog {
         x: 24px; y: root.content-top;
         width: parent.width - 48px + 22px;
         height: footer.y - self.y - 16px;
-        viewport-width: self.visible-width;
-        viewport-height: content.preferred-height;
+        content-width: self.visible-width;
+        content-height: content.preferred-height;
         horizontal-scrollbar-policy: always-off;
         vertical-scrollbar-policy: as-needed;
         content := VerticalLayout {
@@ -51,14 +52,14 @@ export component FeedbackPanel inherits SettingsDialog {
             }
             if root.status != "": Rectangle {
                 height: result.preferred-height + 24px;
-                background: root.succeeded ? #e9f6ef : #fef2f2;
+                background: root.succeeded ? OdeskTheme.success-soft : OdeskTheme.danger-soft;
                 border-radius: UiRadius.control;
                 result := VerticalLayout {
                     x: 12px; y: 12px; width: parent.width - 24px;
                     height: self.preferred-height; padding: 0px; spacing: 6px;
                     Text {
                         text: root.status;
-                        color: root.succeeded ? WorkbenchStyle.success : #b3261e;
+                        color: root.succeeded ? WorkbenchStyle.success : OdeskTheme.danger-text;
                         font-size: 12px; wrap: word-wrap;
                         accessible-role: text;
                     }

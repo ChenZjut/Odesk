@@ -43,6 +43,8 @@ private:
   struct SlintUi;
   struct StreamView;
   StreamView* FindStreamView(const std::string& id);
+  // 跟随系统主题时的轮询节流点。
+  std::chrono::steady_clock::time_point last_system_theme_poll_{};
   struct CursorDeliveryState {
     CursorState last_sent{};
     bool has_sent = false;
@@ -109,6 +111,7 @@ private:
   void SyncStreamWindows();
   void InitializeStreamWindow(StreamView& view);
   void SyncStreamWindow(StreamView& view);
+  void SyncSessionUnlock(StreamView& view);
   void ShowStreamWindow(const std::shared_ptr<RemoteSession>& session);
 #if defined(__APPLE__)
   void ShowWindowForDockReopen();
@@ -137,6 +140,10 @@ private:
 #endif
   void UpdateLocalization();
   void ResetSettingsUi(bool gallery_window = false);
+  // 把 theme-mode（0 浅色/1 深色/2 跟随系统）下发给 Slint 全局并同步下拉框。
+  void ApplyThemeMode(int mode);
+  // 读取当前系统深色偏好（非 Windows 平台始终返回 false）。
+  static bool SystemPrefersDark();
   bool ValidateSelfHostedSettingsFromUi(bool gallery_window = false);
   bool SaveSettingsFromUi(bool gallery_window = false);
   bool PersistSettingsFromUi(bool gallery_window);

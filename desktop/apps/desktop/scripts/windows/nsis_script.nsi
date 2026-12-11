@@ -9,6 +9,9 @@
 !define PRODUCT_WEB_SITE "https://www.odesk.online/"
 !define APP_NAME "Odesk"
 !define UNINSTALL_REG_KEY "Odesk"
+!define UNLOCK_CLSID "{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}"
+!define UNLOCK_PROVIDER "Software\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\${UNLOCK_CLSID}"
+!define UNLOCK_COM "Software\Classes\CLSID\${UNLOCK_CLSID}"
 !define PRODUCT_SERVICE_NAME "OdeskService"
 
 ; Installer icon path
@@ -40,6 +43,7 @@ RequestExecutionLevel admin
 ; Include LogicLib for process handling
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "x64.nsh"
 Var UpdateMode
 
 Function .onInit
@@ -112,11 +116,32 @@ installApp:
     ; Require the Slint runtime so an incomplete build cannot be packaged.
     File "..\..\..\..\build\windows\x64\release\slint_cpp.dll"
     ; Bundle the remaining runtime DLLs from the release output directory
-    File /x odesk_privacy_window.dll /x slint_cpp.dll "..\..\..\..\build\windows\x64\release\*.dll"
+    File /x odesk_unlock.dll /x odesk_privacy_window.dll /x slint_cpp.dll "..\..\..\..\build\windows\x64\release\*.dll"
     ; Amyuni usbmmidd_v2 virtual display driver for headless hosts. xmake
     ; copies apps\desktop\resources\windows\usbmmidd_v2 into the release
     ; output directory after building odesk; its License.txt ships with it.
     File /r "..\..\..\..\build\windows\x64\release\usbmmidd_v2"
+
+    ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
+    ; system directory even when the user chooses a custom application folder.
+    !if "${TARGET_ARCH}" == "x64"
+        SetRegView 64
+        ${DisableX64FSRedirection}
+    !else
+        ${IfNot} ${RunningX64}
+    !endif
+        SetOutPath "$SYSDIR"
+        File "..\..\..\..\build\windows\x64\release\odesk_unlock.dll"
+        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "" "$SYSDIR\odesk_unlock.dll"
+        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "ThreadingModel" "Apartment"
+        WriteRegStr HKLM "${UNLOCK_PROVIDER}" "" "Odesk"
+        SetOutPath "$INSTDIR"
+    !if "${TARGET_ARCH}" == "x64"
+        ${EnableX64FSRedirection}
+        SetRegView 32
+    !else
+        ${EndIf}
+    !endif
 
     Call RegisterInstalledService
 
@@ -185,6 +210,25 @@ uninstallApp:
         MessageBox MB_ICONEXCLAMATION|MB_OK "Could not remove Odesk auto-start. Remove any remaining Odesk Autostart tasks in Task Scheduler."
     ${EndIf}
     Call un.UnregisterInstalledService
+
+    ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
+    ; system directory even when the user chooses a custom application folder.
+    !if "${TARGET_ARCH}" == "x64"
+        SetRegView 64
+        ${DisableX64FSRedirection}
+    !else
+        ${IfNot} ${RunningX64}
+    !endif
+        DeleteRegKey HKLM "${UNLOCK_PROVIDER}"
+        DeleteRegKey HKLM "${UNLOCK_COM}"
+        Delete /REBOOTOK "$SYSDIR\odesk_unlock.dll"
+    !if "${TARGET_ARCH}" == "x64"
+        ${EnableX64FSRedirection}
+        SetRegView 32
+    !else
+        ${EndIf}
+    !endif
+
     SetShellVarContext all
     IfFileExists "$APPDATA\OdeskUnattended" 0 keepMachineProfile
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete the machine device ID, saved password and trusted devices? Choose No to keep them for reinstallation." /SD IDNO IDNO keepMachineProfile

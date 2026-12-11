@@ -35,6 +35,7 @@ public:
   }
   std::string ConnectionKey(const char* id, size_t size) const;
   std::string WireId(const std::string& key) const;
+  std::string UnlockChannelBinding() const;
   bool DataAllowed() const;
   DeviceLogin& Login() { return device_login_; }
   bool IsDirect() const { return direct_bound_; }

@@ -6,30 +6,14 @@
 
 #include "video_encoder_factory.h"
 
-#include <d3d11.h>
-#include <dxgi.h>
-#include <wrl/client.h>
-
 #include <chrono>
 
-#include "wmf_video_encoder.h"
 #include "d3d11_capture_feedback.h"
+#include "wmf_video_encoder.h"
 
 namespace minirtc {
 namespace {
 using Microsoft::WRL::ComPtr;
-
-// Intel 与 NVIDIA 都支持把采集设备的 D3D11 NV12 纹理直接交给编码器；
-// 绑定采集设备后可以走原生输入，避免每帧回读 CPU 再上传，减少与采集线程
-// 争用同一个 D3D11 立即上下文。
-bool IsCaptureAdapterDevice(ID3D11Device* device) {
-  ComPtr<IDXGIDevice> dxgi;
-  ComPtr<IDXGIAdapter> adapter;
-  DXGI_ADAPTER_DESC desc{};
-  return SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dxgi))) &&
-         SUCCEEDED(dxgi->GetAdapter(&adapter)) && SUCCEEDED(adapter->GetDesc(&desc)) &&
-         (desc.VendorId == 0x8086 || desc.VendorId == 0x10DE);
-}
 
 // Negotiation precedes capture. Bind to the actual texture's device on the
 // encode queue, including after a display switch. Statistics can read the
@@ -46,6 +30,7 @@ class WindowsCaptureEncoder final : public MediaCodec {
     ReleaseFeedback();
     observed_device_.Reset();
     using_capture_adapter_ = false;
+    using_amf_ = false;
     retry_default_after_ = {};
     config_ = config;
     input_fps_ = config.max_frame_rate;
@@ -64,6 +49,11 @@ class WindowsCaptureEncoder final : public MediaCodec {
     if (active) {
       const auto size = active->PrepareEncodeResolution(w, h);
       if (size.first || !using_capture_adapter_) return size;
+      if (using_amf_ && ActivateCaptureAdapter(observed_device_.Get(), w, h, false)) {
+        const auto fallback_size = Active()->PrepareEncodeResolution(w, h);
+        if (fallback_size.first) return fallback_size;
+      }
+      if (feedback_) feedback_->RequestCpuFrames();
     }
     if (RestoreDefault(w, h)) return Active()->PrepareEncodeResolution(w, h);
     return {};
@@ -79,6 +69,13 @@ class WindowsCaptureEncoder final : public MediaCodec {
     }
     if (using_capture_adapter_) {
       if (EncodeWith(*active, raw, callback) == 0) return 0;
+      if (using_amf_) LOG_WARN("AMD AMF encode failed; trying capture-adapter WMF");
+      if (using_amf_ && ActivateCaptureAdapter(observed_device_.Get(), raw.Width(), raw.Height(), false)) {
+        active = Active();
+        if (active->PrepareEncodeResolution(raw.Width(), raw.Height()) ==
+                std::make_pair(int(raw.Width()), int(raw.Height())) &&
+            EncodeWith(*active, raw, callback) == 0) return 0;
+      }
       if (feedback_) feedback_->RequestCpuFrames();
       if (!RestoreDefault(raw.Width(), raw.Height())) return -1;
       active = Active();
@@ -108,6 +105,19 @@ class WindowsCaptureEncoder final : public MediaCodec {
     auto active = Active();
     return active ? active->SetTargetFrameRate(fps) : -1;
   }
+  std::function<void()> PrepareFrameRateLimitUpdate(int fps) override {
+    if (!using_capture_adapter_ || using_amf_ || fps <= 0 || fps > 240 ||
+        config_.video_content_type != MiniRtcVideoContentType::ScreenContent ||
+        (codec_ != VideoCodecType::H264 && codec_ != VideoCodecType::H265) ||
+        D3D11AdapterVendorId(observed_device_.Get()) != kIntelAdapterVendorId)
+      return {};
+    auto intel = std::static_pointer_cast<WmfVideoEncoder>(Active());
+    return [this, intel, fps] {
+      config_.max_frame_rate = fps;
+      input_fps_ = std::min(input_fps_, fps);
+      intel->UpdateCaptureFrameRateLimit(fps);
+    };
+  }
   int SetInputFrameRate(int fps) override {
     if (fps > 0 && fps <= 240) input_fps_ = fps;
     auto active = Active();
@@ -132,6 +142,10 @@ class WindowsCaptureEncoder final : public MediaCodec {
   std::string GetEncoderName() const override {
     auto active = Active();
     return active ? active->GetEncoderName() : "Windows hardware encoder";
+  }
+  bool HasPersistentHevcTimeout() const override {
+    auto active = Active();
+    return active && active->HasPersistentHevcTimeout();
   }
   bool GetLastEncodeStageTimingUs(int64_t* upload, int64_t* submit) const override {
     auto active = Active();
@@ -161,47 +175,53 @@ class WindowsCaptureEncoder final : public MediaCodec {
     const auto* frame = raw.NativeFrame();
     if (w < 2 || h < 2) return;
     if (!frame || frame->type != MiniRtcNativeVideoFrameD3D11Nv12) {
-      // Keep the MFT for short cursor-composition gaps. A sustained switch to
+      // Keep the hardware encoder for short cursor-composition gaps. A sustained switch to
       // WGC/GDI or a CPU-only output should return to normal backend selection.
-      if (using_capture_adapter_ && Clock::now() - last_texture_ >= std::chrono::seconds(1)) {
+      if (using_capture_adapter_ &&
+          Clock::now() - last_texture_ >= std::chrono::seconds(1)) {
         observed_device_.Reset();
         RestoreDefault(w, h);
       }
       return;
     }
-    last_texture_ = Clock::now();
     auto* texture = static_cast<ID3D11Texture2D*>(frame->payload.d3d11_nv12.texture);
+    if (!texture) return;
+    last_texture_ = Clock::now();
     ComPtr<ID3D11Device> device;
     texture->GetDevice(&device);
     if (device.Get() == observed_device_.Get()) return;
     observed_device_ = device;  // Retry a failed probe only on a new capture device.
-    if (IsCaptureAdapterDevice(device.Get())) {
+    if (UsesCaptureAdapterMft(D3D11AdapterVendorId(device.Get()))) {
+      if (ActivateCaptureAdapter(device.Get(), w, h, true)) return;
       auto feedback = D3D11CaptureFeedback::Find(device.Get());
-      auto candidate = std::make_shared<WmfVideoEncoder>(clock_, codec_, device.Get());
-      auto config = config_;
-      config.init_width = w;
-      config.init_height = h;
-      if (candidate->Init(config) == 0) {
-        candidate->SetInputFrameRate(input_fps_);
-        ReleaseFeedback();
-        feedback_ = std::move(feedback);
-        if (feedback_) feedback_->EncoderStarted();
-        std::atomic_store(&active_, std::shared_ptr<MediaCodec>(std::move(candidate)));
-        using_capture_adapter_ = true;
-        LOG_INFO("Using capture-adapter hardware encoder (native D3D11 NV12)");
-        return;
-      }
       if (feedback) feedback->RequestCpuFrames();
-      LOG_WARN(
-          "Capture-adapter hardware encoder unavailable; using the default "
-          "Windows encoder");
+      LOG_WARN("Capture-adapter MFT unavailable; using the default Windows encoder");
     }
     if (using_capture_adapter_) RestoreDefault(w, h);
+  }
+
+  bool ActivateCaptureAdapter(ID3D11Device* device, int w, int h, bool try_amf) {
+    auto config = config_;
+    config.init_width = w;
+    config.init_height = h;
+    auto [candidate, is_amf] = VideoEncoderFactory::CreateWindowsCaptureAdapterEncoder(
+        clock_, config, codec_, device, try_amf);
+    if (!candidate) return false;
+    candidate->SetInputFrameRate(input_fps_);
+    ReleaseFeedback();
+    feedback_ = D3D11CaptureFeedback::Find(device);
+    if (feedback_) feedback_->EncoderStarted();
+    LOG_INFO("Using capture-adapter encoder [{}]", candidate->GetEncoderName());
+    std::atomic_store(&active_, std::move(candidate));
+    using_capture_adapter_ = true;
+    using_amf_ = is_amf;
+    return true;
   }
 
   bool RestoreDefault(int w, int h) {
     ReleaseFeedback();
     using_capture_adapter_ = false;
+    using_amf_ = false;
     if (!Active() && Clock::now() < retry_default_after_) return false;
     auto config = config_;
     config.init_width = w;
@@ -226,6 +246,7 @@ class WindowsCaptureEncoder final : public MediaCodec {
   ComPtr<D3D11CaptureFeedback> feedback_;
   int input_fps_ = 0;
   bool using_capture_adapter_ = false;
+  bool using_amf_ = false;
   using Clock = std::chrono::steady_clock;
   Clock::time_point last_texture_{}, retry_default_after_{};
 };

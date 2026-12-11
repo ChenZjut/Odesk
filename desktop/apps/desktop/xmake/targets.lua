@@ -96,6 +96,20 @@ function setup_targets()
             add_syslinks("Advapi32", {public = true})
         end
 
+    target("desktop_credentials")
+        set_kind("static")
+        add_packages("openssl3", {public = true})
+        add_includedirs("apps/desktop/src/common", {public = true})
+        add_files("apps/desktop/src/common/credential_store.cpp")
+        if is_os("macosx") then
+            add_files("apps/desktop/src/platform/macos/credential_store.mm", {mxxflags = "-fobjc-arc"})
+            add_frameworks("Foundation", "Security", {public = true})
+        elseif is_os("windows") then
+            add_syslinks("Advapi32", {public = true})
+        elseif is_os("linux") then
+            add_syslinks("dl", {public = true})
+        end
+
     target("desktop_common")
         set_kind("object")
         add_deps("rd_log", "odesk_wire")
@@ -103,7 +117,8 @@ function setup_targets()
         add_packages("concurrentqueue")
         add_files("apps/desktop/src/common/*.cpp")
         remove_files("apps/desktop/src/common/private_file.cpp")
-        add_deps("private_file")
+        remove_files("apps/desktop/src/common/credential_store.cpp")
+        add_deps("private_file", "desktop_credentials")
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/system_info.cpp",
                 "apps/desktop/src/platform/windows/screen_lock.cpp",
@@ -578,9 +593,16 @@ function setup_targets()
     end
 
     target("config_center")
+        local proxy_port = tonumber(get_config("ODESK_PUBLIC_PROXY_WSS_PORT") or "9099")
+        if not proxy_port or proxy_port % 1 ~= 0 or proxy_port < 1 or proxy_port > 65535 then
+            raise("ODESK_PUBLIC_PROXY_WSS_PORT must be in 1..65535")
+        end
+        add_defines("ODESK_PUBLIC_PROXY_WSS_PORT=" .. tostring(proxy_port))
         set_kind("object")
         add_packages("nlohmann_json")
-        add_deps("rd_log", "autostart")
+        add_deps("rd_log", "autostart", "private_file", "desktop_credentials")
+        if is_os("macosx") then add_frameworks("SystemConfiguration", {public = true}) end
+        if is_os("windows") then add_syslinks("winhttp", "crypt32", {public = true}) end
         if is_os("linux") then
             add_deps("linux_runtime_daemon")
         elseif is_os("windows") then
@@ -615,7 +637,18 @@ function setup_targets()
         add_includedirs("apps/desktop/src/gui/assets/localization",
             "apps/desktop/src/gui/assets/fonts", {public = true})
 
+    target("https_proxy")
+        set_kind("static")
+        add_files("apps/desktop/src/network/https_proxy.cpp")
+        add_includedirs("apps/desktop/src", {public = true})
+        if is_os("macosx") then
+            add_syslinks("curl", {public = true})
+        else
+            add_packages("libcurl", {public = true})
+        end
+
     target("updater_core")
+        add_deps("https_proxy")
         set_kind("static")
         add_packages("cpp-httplib", "openssl3", "nlohmann_json")
         add_deps("odesk_wire")
@@ -751,6 +784,8 @@ function setup_targets()
             add_files("apps/desktop/src/platform/windows/gui/application/unattended_application.cpp")
             add_files("apps/desktop/src/platform/windows/gui/application/local_host_application.cpp",
                 "apps/desktop/src/platform/windows/service/local_host_channel.cpp")
+            add_files("apps/desktop/src/platform/windows/unlock/windows_unlock.cpp")
+            add_syslinks("Credui", "Crypt32", {public = true})
             add_syslinks("Wtsapi32", "Shell32", "Ole32")
             add_links("opengl32")
             add_syslinks("Comctl32", "Iphlpapi", "Ws2_32", "Advapi32", {public = true})
@@ -788,6 +823,8 @@ function setup_targets()
             add_links("GL")
             add_syslinks("fribidi", {public = true})
             add_deps("headless_console")
+            add_files("apps/desktop/src/platform/linux/linux_unlock.cpp")
+            add_syslinks("systemd", {public = true})
             add_files("apps/desktop/src/platform/linux/gui/tray/linux_tray.cpp",
                 "apps/desktop/src/platform/linux/gui/wayland_activation.cpp",
                 "apps/desktop/src/platform/linux/gui/cuda_graphics.cpp",
@@ -818,6 +855,14 @@ function setup_targets()
             add_includedirs("apps/desktop/src/common", "apps/desktop/src/screen_capturer",
                 "apps/desktop/src/platform/windows/screen_capturer",
                 "deps/submodules/minirtc/src/api")
+
+        target("odesk_unlock")
+            set_kind("shared")
+            set_languages("c++20")
+            add_files("apps/desktop/src/platform/windows/unlock/*.cpp",
+                "apps/desktop/src/platform/windows/unlock/credential_provider.def")
+            add_includedirs("apps/desktop/src/platform/windows/unlock")
+            add_syslinks("Advapi32", "Wtsapi32", "Credui", "Crypt32", "Secur32", "Shlwapi", "Ole32", "Uuid")
 
         target("odesk_service")
             set_kind("binary")
@@ -871,6 +916,9 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/screen_capturer")
             add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv")
             add_deps("wgc_plugin", "odesk_service", "odesk_session_helper")
+            if not is_config("ODESK_PORTABLE", true) then
+                add_deps("odesk_unlock", {inherit = false})
+            end
             add_files(odesk_windows_resource, {defines = windows_resource_defines})
         elseif is_os("linux") then
             add_files("apps/desktop/src/platform/linux/headless/headless_session.cpp")

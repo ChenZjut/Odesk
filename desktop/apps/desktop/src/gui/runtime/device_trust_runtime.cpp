@@ -1,5 +1,10 @@
 #include "runtime/gui_runtime.h"
 
+#if defined(_WIN32)
+#include "platform/windows/unlock/windows_unlock.h"
+#elif defined(__linux__) && !defined(__OHOS__)
+#include "platform/linux/linux_unlock.h"
+#endif
 #include "platform.h"
 #include "rd_log.h"
 
@@ -42,6 +47,12 @@ bool GuiRuntime::BeginControllerTrust(const std::string& id, PeerEventHandler* e
   }
   ControllerTrust state;
   state.events = events;
+#ifdef _WIN32
+  state.locked_on_connect = windows_unlock::ConsoleLocked();
+#elif defined(__linux__) && !defined(__OHOS__)
+  state.locked_session = linux_unlock::CurrentLock().session;
+  state.locked_on_connect = !state.locked_session.empty();
+#endif
   state.pending = required;
   state.deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
   try {
@@ -82,6 +93,19 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
   const auto type_it = message.find("type");
   if (type_it == message.end()) return false;
   if (*type_it == static_cast<int>(ControlType::host_infomation)) {
+    const bool linux_probe = message.value("linux_unlock_probe", nlohmann::json{}) == true;
+    if (linux_probe || message.value("windows_unlock_probe", nlohmann::json{}) == true) {
+      const auto session = FindRemoteSession(id);
+      if (session && session->peer_events_.get() == events && session->CanPromptForSessionUnlock()) {
+        // The first controller HostInfo may have arrived before the host's Connected callback.
+        const auto hello = nlohmann::json{
+            {"type", linux_probe ? unlock::kLinuxType : unlock::kWindowsType},
+            {"op", "hello"}}.dump();
+        const auto wire = events->WireId(id);
+        PeerSendReliableDataFrameToPeer(session->peer_, hello.data(), hello.size(),
+            control_data_label_.c_str(), wire.data(), wire.size());
+      }
+    }
     // Advertise through an existing message so disabled restrictions send no
     // unfamiliar protocol messages to legacy clients. Retain only bounded,
     // inert metadata until the connection's proof has been accepted.
@@ -100,6 +124,11 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
   if (!type_it->is_string()) return false;
   const auto type = type_it->get<std::string>();
   if (type.rfind("device_trust_", 0) != 0) return false;
+  if (type == unlock::kWindowsType || type == unlock::kLinuxType) {
+    try { HandleSessionUnlockMessage(id, events, message); }
+    catch (const std::exception&) { /* Malformed or obsolete exchange. */ }
+    return true;
+  }
   if (!trusted_devices_) return true;
   try {
     if (type == "device_trust_challenge") {
@@ -107,8 +136,17 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
       if (!props || props->closing_ || props->peer_events_.get() != events ||
           message.at("version") != 1) return true;
       const auto wire = events->WireId(id);
-      const auto proof = trusted_devices_->Prove(message.at("nonce"),
-          props->local_id_, GetHostName()).dump();
+      auto response = trusted_devices_->Prove(message.at("nonce"),
+          props->local_id_, GetHostName());
+      if (props->CanPromptForSessionUnlock()) {
+        std::lock_guard lock(props->unlock_.mutex);
+        if (props->unlock_.step == unlock::Step::idle) {
+          props->unlock_.expected_nonce = message.at("nonce").get<std::string>();
+          response["windows_unlock_version"] = 2;
+          response["linux_unlock_version"] = 1;
+        }
+      }
+      const auto proof = response.dump();
       PeerSendReliableDataFrameToPeer(props->peer_, proof.data(), proof.size(),
           control_data_label_.c_str(), wire.data(), wire.size());
     } else if (type == "device_trust_proof") {
@@ -121,6 +159,13 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
       // Accept once per fresh challenge; malformed/replayed proofs grant nothing.
       TrustedDevices::ProofFailure failure;
       state.verified = TrustedDevices::Verify(message, state.nonce, &failure);
+#if defined(_WIN32)
+      state.unlock_requested = state.locked_on_connect && state.verified &&
+          message.value("windows_unlock_version", 0) == 2;
+#elif defined(__linux__) && !defined(__OHOS__)
+      state.unlock_requested = state.locked_on_connect && state.verified &&
+          message.value("linux_unlock_version", 0) == 1;
+#endif
       if (!state.verified) {
         state.invalid = true;
         state.failure_reason = TrustedDevices::ProofFailureReason(failure);
@@ -192,6 +237,9 @@ void GuiRuntime::TickControllerTrust() {
           {"version", 1}, {"nonce", action.nonce}});
     }
   }
+#if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
+  TickSessionUnlock();
+#endif
 }
 
 std::optional<TrustedDevices::Device> GuiRuntime::VerifiedController(const std::string& id) {

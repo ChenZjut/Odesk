@@ -4,6 +4,7 @@ import { GalleryStrings } from "device_strings.slint";
 import { EndpointPopup } from "detail_popup.slint";
 import { CompactButton, ScrollingText, HoverTooltip } from "common.slint";
 import { ScrollView } from "std-widgets.slint";
+import { OdeskTheme } from "brand_style.slint";
 
 export struct GalleryNetworkDevice {
     name: string,
@@ -39,7 +40,7 @@ component NetworkRow inherits Rectangle {
                 y: root.heading ? 0px : 8px; height: root.heading ? parent.height : 20px;
                 width: parent.width; text: root.device.name;
                 font-size: root.heading ? 11px : 12px; font-weight: 600;
-                color: root.heading ? #6b7785 : #293746;
+                color: root.heading ? OdeskTheme.text-secondary : OdeskTheme.text;
                 vertical-alignment: center; overflow: elide;
             }
             name-hover := TouchArea {
@@ -50,7 +51,7 @@ component NetworkRow inherits Rectangle {
                 visible: !root.heading;
                 x: 0px; y: 30px; width: parent.width; height: 17px; spacing: 4px;
                 id-text := Text {
-                    text: root.device.id; font-size: 10px; color: #7a8490;
+                    text: root.device.id; font-size: 10px; color: OdeskTheme.text-muted;
                     min-width: 0px;
                     max-width: max(0px, parent.width - mode-badge.width - encryption-badge.width - 12px);
                     vertical-alignment: center; overflow: elide;
@@ -58,10 +59,10 @@ component NetworkRow inherits Rectangle {
                 mode-badge := Rectangle {
                     width: min(mode-text.preferred-width + 12px,
                         max(0px, parent.width - encryption-badge.width - 8px));
-                    background: #edf2f7; border-radius: 3px;
+                    background: OdeskTheme.canvas-alt; border-radius: 3px;
                     mode-text := Text {
                         x: 6px; width: parent.width - 12px; height: parent.height;
-                        text: root.device.mode; font-size: 10px; color: #586f87;
+                        text: root.device.mode; font-size: 10px; color: OdeskTheme.text-secondary;
                         horizontal-alignment: center; vertical-alignment: center; overflow: elide;
                     }
                     mode-hover := TouchArea {
@@ -71,8 +72,8 @@ component NetworkRow inherits Rectangle {
                 }
                 encryption-badge := Rectangle {
                     width: encryption-text.preferred-width + 12px;
-                    background: !root.device.encryption-known ? #f0f2f5
-                        : root.device.encryption-enabled ? #e8f5ec : #fff3df;
+                    background: !root.device.encryption-known ? OdeskTheme.canvas-alt
+                        : root.device.encryption-enabled ? OdeskTheme.success-soft : OdeskTheme.warning-soft;
                     border-radius: 3px;
                     encryption-text := Text {
                         x: 6px; width: parent.width - 12px; height: parent.height;
@@ -81,8 +82,8 @@ component NetworkRow inherits Rectangle {
                             : root.device.encryption-enabled
                                 ? GalleryStrings.texts[39]
                                 : GalleryStrings.texts[40];
-                        color: !root.device.encryption-known ? #7a8490
-                            : root.device.encryption-enabled ? #18794e : #8a6428;
+                        color: !root.device.encryption-known ? OdeskTheme.text-muted
+                            : root.device.encryption-enabled ? OdeskTheme.success-text : OdeskTheme.warning;
                         font-size: 10px; horizontal-alignment: center;
                         vertical-alignment: center; overflow: elide;
                     }
@@ -97,12 +98,12 @@ component NetworkRow inherits Rectangle {
                 width: parent.width;
                 text: root.heading ? GalleryStrings.texts[41] : root.device.resolution;
                 font-size: root.heading ? 11px : 12px; font-weight: root.heading ? 600 : 400;
-                color: root.heading ? #6b7785 : #293746;
+                color: root.heading ? OdeskTheme.text-secondary : OdeskTheme.text;
                 vertical-alignment: center; overflow: elide;
             }
             if !root.heading: Text {
                 y: 30px; height: 17px; width: parent.width;
-                text: root.device.fps; font-size: 11px; color: #7a8490;
+                text: root.device.fps; font-size: 11px; color: OdeskTheme.text-muted;
                 vertical-alignment: center; overflow: elide;
             }
         }
@@ -111,25 +112,25 @@ component NetworkRow inherits Rectangle {
             if root.heading: Text {
                 x: 0px; width: parent.width;
                 text: GalleryStrings.texts[42];
-                font-size: 11px; font-weight: 600; color: #6b7785;
+                font-size: 11px; font-weight: 600; color: OdeskTheme.text-secondary;
                 vertical-alignment: center; overflow: elide;
             }
             if !root.heading: Text {
                 x: 0px; y: 8px; height: 20px; width: 14px;
-                text: "↓"; color: #2676b9; font-size: 12px; vertical-alignment: center;
+                text: "↓"; color: OdeskTheme.accent-text; font-size: 12px; vertical-alignment: center;
             }
             if !root.heading: Text {
                 x: 17px; y: 8px; height: 20px; width: parent.width - 17px;
-                text: root.device.inbound; color: #293746; font-size: 12px;
+                text: root.device.inbound; color: OdeskTheme.text; font-size: 12px;
                 vertical-alignment: center; overflow: elide;
             }
             if !root.heading: Text {
                 x: 0px; y: 30px; height: 17px; width: 14px;
-                text: "↑"; color: #7a8490; font-size: 11px; vertical-alignment: center;
+                text: "↑"; color: OdeskTheme.text-muted; font-size: 11px; vertical-alignment: center;
             }
             if !root.heading: Text {
                 x: 17px; y: 30px; height: 17px; width: parent.width - 17px;
-                text: root.device.outbound; color: #7a8490; font-size: 11px;
+                text: root.device.outbound; color: OdeskTheme.text-muted; font-size: 11px;
                 vertical-alignment: center; overflow: elide;
             }
         }
@@ -140,13 +141,13 @@ component NetworkRow inherits Rectangle {
                 width: parent.width;
                 text: root.heading ? GalleryStrings.texts[43] : root.device.video-latency;
                 font-size: root.heading ? 11px : 12px; font-weight: root.heading ? 600 : 400;
-                color: root.heading ? #6b7785 : #293746;
+                color: root.heading ? OdeskTheme.text-secondary : OdeskTheme.text;
                 vertical-alignment: center; overflow: elide;
             }
             if !root.heading: Text {
                 y: 30px; height: 17px; width: parent.width;
                 text: GalleryStrings.texts[44] + root.device.loss;
-                font-size: 11px; color: #7a8490;
+                font-size: 11px; color: OdeskTheme.text-muted;
                 vertical-alignment: center; overflow: elide;
             }
         }
@@ -164,11 +165,11 @@ component NetworkRow inherits Rectangle {
             encoder-label := Text {
                 height: parent.height; width: self.preferred-width;
                 text: GalleryStrings.texts[45];
-                font-size: 10px; color: #586f87; vertical-alignment: center;
+                font-size: 10px; color: OdeskTheme.text-secondary; vertical-alignment: center;
             }
             ScrollingText {
                 x: encoder-label.width; width: max(0px, parent.width - self.x); height: parent.height;
-                text: root.device.encoder; font-size: 10px; text-color: #586f87;
+                text: root.device.encoder; font-size: 10px; text-color: OdeskTheme.text-secondary;
             }
         }
         Rectangle {
@@ -176,11 +177,11 @@ component NetworkRow inherits Rectangle {
             decoder-label := Text {
                 height: parent.height; width: self.preferred-width;
                 text: GalleryStrings.texts[46];
-                font-size: 10px; color: #586f87; vertical-alignment: center;
+                font-size: 10px; color: OdeskTheme.text-secondary; vertical-alignment: center;
             }
             ScrollingText {
                 x: decoder-label.width; width: max(0px, parent.width - self.x); height: parent.height;
-                text: root.device.decoder; font-size: 10px; text-color: #586f87;
+                text: root.device.decoder; font-size: 10px; text-color: OdeskTheme.text-secondary;
             }
         }
     }
@@ -192,11 +193,11 @@ component NetworkEmptyState inherits Rectangle {
         alignment: center; spacing: 8px;
         Text {
             text: GalleryStrings.texts[47];
-            font-size: 13px; color: #596878; horizontal-alignment: center;
+            font-size: 13px; color: OdeskTheme.text-secondary; horizontal-alignment: center;
         }
         Text {
             text: GalleryStrings.texts[48];
-            font-size: 11px; color: #8a95a1; horizontal-alignment: center;
+            font-size: 11px; color: OdeskTheme.text-muted; horizontal-alignment: center;
         }
     }
 }
@@ -208,14 +209,14 @@ export component GalleryNetworkDialog inherits Rectangle {
     private property <int> hovered-index: -1;
     private property <length> hovered-badge-x;
     callback close();
-    background: #00000042;
+    background: OdeskTheme.overlay;
     TouchArea { clicked => { root.close(); } }
     FlatSurface {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: min(760px, parent.width - 32px);
         height: min(120px + root.list-height, parent.height - 32px);
-        background: white; border-radius: UiRadius.surface;
+        background: OdeskTheme.surface; border-radius: UiRadius.surface;
         outline-color: UiSurface.edge;
         TouchArea {}
         FocusScope {
@@ -228,7 +229,7 @@ export component GalleryNetworkDialog inherits Rectangle {
         Text {
             x: 20px; y: 17px; width: parent.width - 120px; height: 24px;
             text: GalleryStrings.texts[49];
-            font-size: 17px; font-weight: 600; color: #293746;
+            font-size: 17px; font-weight: 600; color: OdeskTheme.text;
         }
         CompactButton {
             border-radius: UiRadius.control;
@@ -239,11 +240,11 @@ export component GalleryNetworkDialog inherits Rectangle {
             x: 20px; y: 48px; width: parent.width - 40px; height: 18px;
             text: GalleryStrings.texts[51] + root.devices.length
                 + GalleryStrings.texts[52];
-            font-size: 11px; color: #7a8490; overflow: elide;
+            font-size: 11px; color: OdeskTheme.text-muted; overflow: elide;
         }
         NetworkRow {
             x: 12px; y: 78px; width: parent.width - 38px; height: 30px;
-            heading: true; background: #f3f5f8; border-radius: UiRadius.control;
+            heading: true; background: OdeskTheme.canvas-alt; border-radius: UiRadius.control;
             device: {
                 name: GalleryStrings.texts[53],
             };
@@ -251,12 +252,12 @@ export component GalleryNetworkDialog inherits Rectangle {
         list := ScrollView {
             x: 12px; y: 108px; width: parent.width - 24px;
             height: parent.height - self.y - 12px;
-            viewport-width: self.width - 14px;
-            viewport-height: max(self.height, root.devices.length * root.row-height);
+            content-width: self.width - 14px;
+            content-height: max(self.height, root.devices.length * root.row-height);
             horizontal-scrollbar-policy: always-off;
-            changed viewport-y => { root.hovered-index = -1; }
+            changed content-y => { root.hovered-index = -1; }
             for device[index] in root.devices: NetworkRow {
-                y: index * root.row-height; width: list.viewport-width; height: root.row-height;
+                y: index * root.row-height; width: list.content-width; height: root.row-height;
                 changed mode-hovered => {
                     if self.mode-hovered {
                         root.hovered-index = index;
@@ -265,7 +266,7 @@ export component GalleryNetworkDialog inherits Rectangle {
                         root.hovered-index = -1;
                     }
                 }
-                device: device; background: mod(index, 2) == 0 ? white : #f8fafc;
+                device: device; background: mod(index, 2) == 0 ? OdeskTheme.surface : OdeskTheme.surface-subtle;
                 SurfaceSeparator { y: parent.height - 1px; height: 1px; outline-color: UiSurface.separator; }
             }
         }
@@ -274,7 +275,7 @@ export component GalleryNetworkDialog inherits Rectangle {
             && root.devices[root.hovered-index].remote-endpoint != "": EndpointPopup {
             available-width: parent.width - 16px;
             x: clamp(list.x + root.hovered-badge-x - self.width / 2, 8px, parent.width - self.width - 8px);
-            private property <length> badge-y: list.y + list.viewport-y + root.hovered-index * root.row-height + 30px;
+            private property <length> badge-y: list.y + list.content-y + root.hovered-index * root.row-height + 30px;
             y: self.badge-y - self.height - 4px;
             local-label: GalleryStrings.texts[213];
             local-address: root.devices[root.hovered-index].local-endpoint;

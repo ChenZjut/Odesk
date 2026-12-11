@@ -18,6 +18,9 @@
 #include <utility>
 #include <string>
 
+#include "network/https_proxy.h"
+#include "proxy_settings.h"
+
 
 namespace odesk {
 
@@ -32,6 +35,8 @@ class ConfigCenter {
   static constexpr int kSystemLanguageSetting = 10;
   static LANGUAGE LanguageFromSetting(long value);
   static int LanguageSettingValue(LANGUAGE language);
+  // 0 浅色，1 深色，2 跟随系统。
+  enum class THEME { LIGHT = 0, DARK = 1, SYSTEM = 2 };
   enum class CONNECTION_MODE { DEVICE_ID = 0, DIRECT_IP = 1 };
   enum class VIDEO_ENCODE_FORMAT { H264_H265 = 0, AV1 = 1 };
   enum class TURN_MODE {
@@ -55,6 +60,7 @@ class ConfigCenter {
 
   // write config
   int SetLanguage(LANGUAGE language);
+  int SetTheme(THEME theme);
   int SetConnectionMode(CONNECTION_MODE mode);
   int SetIpDirectEnabled(bool enabled);
   int SetDesktopRealtimeRateControl(bool enabled);
@@ -63,6 +69,18 @@ class ConfigCenter {
   int SetForceRelay(bool force_relay);
   int SetServerHost(const std::string& signal_server_host);
   int SetServerPort(int signal_server_port);
+  static std::optional<std::string> NormalizeSignalingProxy(const std::string& proxy);
+  static std::optional<std::string> NormalizeNetworkProxy(const std::string& proxy);
+  ProxySettings GetProxySettings() const;
+#ifdef _WIN32
+  bool RestoreProxyFromHostConfig(const std::string& snapshot);
+#endif
+  HttpProxyRoute GetUpdateProxy() const;
+  int SetProxySettings(ProxySettings draft, const std::optional<std::string>& new_password = {});
+  bool GetProxyPassword(const ProxySettings& proxy, std::string& password) const;
+  MiniRtcPeerPtr* CreateIdPeer(const MiniRtcParams* params, const char* log,
+                               MiniRtcVideoCodec codec) const;
+  int SetSignalingProxy(const std::string& proxy);
   int SetServerEndpoint(const std::string& address, int port);
   int SetSelfHosted(bool enable_self_hosted);
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
@@ -91,6 +109,7 @@ class ConfigCenter {
   // read config
 
   LANGUAGE GetLanguage() const;
+  THEME GetTheme() const { return theme_; }
   CONNECTION_MODE GetConnectionMode() const;
   bool IsIpDirectEnabled() const;
   VIDEO_ENCODE_FORMAT GetVideoEncodeFormat() const;
@@ -106,10 +125,16 @@ class ConfigCenter {
   bool IsReceiverPaddingProbingDisabled() const;
   bool IsForceRelay() const;
   bool IsEnableSrtp() const;
+  std::string GetSignalingProxy() const {
+    auto p = GetProxySettings();
+    return p.mode == ProxyMode::SignalingOnly ? p.url : "";
+  }
+  bool HasValidSignalingProxy() const { return ValidProxySettings(GetProxySettings()); }
   std::string GetSignalServerHost() const;
   int GetSignalServerPort() const;
   std::string GetDefaultServerHost() const;
   int GetDefaultSignalServerPort() const;
+  static int PublicProxySignalPort();
   bool IsSelfHosted() const;
   bool IsEnableAutostart() const;
   bool IsEnableDaemon() const;
@@ -143,6 +168,7 @@ class ConfigCenter {
   const char* section_ = "Settings";
 
   LANGUAGE language_ = LANGUAGE::SYSTEM;
+  THEME theme_ = THEME::LIGHT;
   CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DEVICE_ID;
   bool enable_ip_direct_ = true;
   std::atomic<bool> desktop_realtime_rate_control_{true};
@@ -154,6 +180,8 @@ class ConfigCenter {
   int relay_start_bitrate_bps_ = kDefaultRelayStartBitrateBps;
   static constexpr bool kDefaultDisableReceiverPaddingProbing = true;
   bool disable_receiver_padding_probing_ = kDefaultDisableReceiverPaddingProbing;
+  mutable std::mutex proxy_mutex_;
+  ProxySettings proxy_;
   std::string signal_server_host_ = "";
   // 域名备案完成前默认连接当前可用的公网信令服务，域名就绪后只需改这里。
   std::string signal_server_host_default_ = "121.40.139.130";

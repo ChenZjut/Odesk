@@ -11,6 +11,7 @@
 #include <iostream>
 #include <optional>
 #include <unordered_set>
+#include <utility>
 
 #include "clock/system_clock.h"
 #include "ice_agent.h"
@@ -103,6 +104,7 @@ class IceTransport {
   int SendVideoFrame(const MiniRtcVideoFrame* video_frame,
                      const std::string& stream_name);
 
+  int RequestRemoteVideoKeyFrame(const std::string& stream_name);
   int RequestVideoKeyFrame(const std::string& stream_name);
 
   int RequestAllVideoKeyFrames();
@@ -140,7 +142,7 @@ class IceTransport {
   int SendAnswer();
 
   int AddVideoStream(const std::string& stream_id);
-  int AddAudioStream(const std::string& stream_id);
+  int AddAudioStream(const std::string& stream_id, MiniRtcAudioContentType content_type);
   int AddDataStream(const std::string& stream_id, bool reliable);
 
   std::vector<rtp::PAYLOAD_TYPE> GetNegotiatedCapabilities();
@@ -225,6 +227,7 @@ class IceTransport {
   bool native_video_output_ = false;
   bool use_trickle_ice_ = true;
   bool use_reliable_ice_ = false;
+  bool using_network_proxy_ = false;
   MiniRtcTurnMode turn_mode_ = MiniRtcTurnMode::MiniRtcTurnDisabled;
   bool enable_srtp_ = true;
   bool audio_data_srtp_enabled_ = false;
@@ -235,7 +238,7 @@ class IceTransport {
       MiniRtcVideoDegradationPreference::MaintainResolution;
 
   std::vector<std::string> video_stream_ids_;
-  std::vector<std::string> audio_stream_ids_;
+  std::vector<std::pair<std::string, MiniRtcAudioContentType>> audio_stream_ids_;
   std::map<std::string, bool> data_stream_ids_;
 
   std::vector<std::string> remote_video_stream_ids_;
@@ -279,6 +282,7 @@ class IceTransport {
   std::mutex selected_pair_mutex_;
   TraversalType traversal_type_ = TraversalType::TUnknown;
   std::string local_endpoint_;
+  std::string relay_protocol_;
   std::string remote_endpoint_;
   void* user_data_ = nullptr;
 

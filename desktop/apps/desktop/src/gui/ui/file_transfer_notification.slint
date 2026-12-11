@@ -2,7 +2,7 @@ import { SurfaceSeparator, UiSurface } from "ui_surface.slint";
 import { FileTransferEntry } from "stream_window.slint";
 import { DialogSurface, FontAwesomeIcons, IconButton, ImGuiFontStyle } from "common.slint";
 import { WorkbenchStyle, WorkbenchButton } from "workbench_controls.slint";
-import { BrandStyle } from "brand_style.slint";
+import { BrandStyle, OdeskTheme } from "brand_style.slint";
 
 export component FileTransferNotification inherits Window {
     title: "Odesk";
@@ -66,7 +66,7 @@ export component FileTransferNotification inherits Window {
             x: 16px; y: 68px; width: parent.width - 32px; height: 16px; spacing: 8px;
             Text {
                 text: root.entry.status;
-                color: root.failed ? #d92d20 : root.completed ? WorkbenchStyle.success
+                color: root.failed ? OdeskTheme.danger : root.completed ? WorkbenchStyle.success
                     : root.transferring ? WorkbenchStyle.accent : WorkbenchStyle.muted;
                 font-size: ImGuiFontStyle.body; vertical-alignment: center; overflow: elide;
             }
@@ -82,7 +82,7 @@ export component FileTransferNotification inherits Window {
             Rectangle {
                 x: 0px; y: 0px;
                 width: parent.width * max(0, min(1, root.entry.progress)); height: parent.height;
-                background: root.failed ? #d92d20 : root.completed ? WorkbenchStyle.success
+                background: root.failed ? OdeskTheme.danger : root.completed ? WorkbenchStyle.success
                     : root.cancelled ? WorkbenchStyle.muted : WorkbenchStyle.accent;
                 border-radius: 3px;
             }

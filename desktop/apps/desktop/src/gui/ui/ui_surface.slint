@@ -1,13 +1,13 @@
-import { BrandStyle } from "brand_style.slint";
+import { OdeskTheme } from "brand_style.slint";
 
 // Flat surfaces share solid outlines in software and GPU renderers.
 // Interaction states use their actual colors, including focus and validation.
 export global UiSurface {
-    out property <color> edge: #d7dfe9;
-    out property <color> hover: #8eabd2;
-    out property <color> focus: BrandStyle.accent;
-    out property <color> error: #d65252;
-    out property <color> separator: #e1e7ef;
+    out property <color> edge: OdeskTheme.border;
+    out property <color> hover: OdeskTheme.border-strong;
+    out property <color> focus: OdeskTheme.accent;
+    out property <color> error: OdeskTheme.danger;
+    out property <color> separator: OdeskTheme.divider;
 }
 
 export component FlatSurface inherits Rectangle {

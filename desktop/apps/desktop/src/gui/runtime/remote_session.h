@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <remote_action.h>
+#include <first_frame_retry.h>
 #include <preview_subscription.h>
 #include <stream_names.h>
 #include "display_info.h"
@@ -33,6 +34,7 @@
 #include "runtime/net_traffic_stats_cache.h"
 #include "runtime/received_video_stats.h"
 #include "runtime/connection_auth_state.h"
+#include "runtime/unlock_exchange.h"
 #include "runtime/confirmed_video_frame_rate.h"
 
 namespace odesk {
@@ -158,7 +160,11 @@ struct RemoteSession {
   bool control_mouse_ = true;
   bool streaming_ = false;
   bool p2p_mode_ = true;
-  bool remember_password_ = false;
+  std::atomic<bool> remember_password_{false};
+  unlock::Viewer unlock_;
+  bool CanPromptForSessionUnlock() const {
+    return remember_password_ && stream_window_open_ && !wall_managed_ && !closing_;
+  }
   char remote_password_[7] = "";
   ConnectionAuthState connection_auth_;
   // Reused across frames by the decode callback thread when a CPU NV12
@@ -180,6 +186,7 @@ struct RemoteSession {
   int video_width_ = 0;
   int video_height_ = 0;
   int selected_display_ = 0;
+  FirstFrameRetry first_frame_retry_;
   size_t video_size_ = 0;
   uint64_t video_frame_sequence_ = 0;
   VideoLatencyFrame video_frame_timing_;

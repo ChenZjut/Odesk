@@ -13,6 +13,8 @@
 #include <functional>
 #include <string>
 
+#include "network/https_proxy.h"
+
 namespace odesk::updater {
 namespace fs = std::filesystem;
 
@@ -40,7 +42,8 @@ std::string Sha256(const std::string& value);
 void VerifyPackage(const fs::path& file, const Artifact& artifact);
 void CopyPackage(const fs::path& source, const fs::path& destination, const Artifact& artifact);
 void DownloadPackage(const Artifact& artifact, const fs::path& destination,
-                     std::atomic<int>& progress, const std::atomic<bool>& cancel);
+                     std::atomic<int>& progress, const std::atomic<bool>& cancel,
+                     const HttpProxyRoute& proxy = {});
 std::string ReadText(const fs::path& file, std::size_t maximum = 65536);
 void WriteText(const fs::path& file, const std::string& text);
 fs::path PrivateDirectory();

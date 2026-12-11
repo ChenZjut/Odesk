@@ -47,8 +47,8 @@ rule("slint")
         local outputs = target:data("slint.outputs")[sourcefile]
         local depfile = outputs.header .. ".d"
         -- Slint writes the -o path literally into each generated #include.
-        -- The custom UI uses fixed light backgrounds. Keep default text and
-        -- standard widgets light as well, regardless of the system theme.
+        -- The app manages light/dark explicitly through Palette.color-scheme,
+        -- so the style variant only defines the light defaults.
         local argv = {sourcefile, "-f", "cpp", "-o", path.absolute(outputs.header),
             "--depfile", depfile, "--style", "fluent-light",
             "--embed-resources=embed-files", "--cpp-namespace", "odesk::ui"}

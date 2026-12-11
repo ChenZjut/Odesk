@@ -8,6 +8,7 @@
 #define _SIGNAL_SERVER_SETTINGS_H_
 
 #include <tuple>
+#include <utility>
 
 #include "config_center.h"
 
@@ -22,6 +23,11 @@ inline auto GetSignalServerSettings(const ConfigCenter& config) {
       self_hosted ? config.GetSignalServerHost() : config.GetDefaultServerHost(),
       self_hosted ? config.GetSignalServerPort()
                   : config.GetDefaultSignalServerPort());
+}
+
+// The proxy changes the signaling route, but does not change the ID namespace.
+inline auto GetSignalingRoute(const ConfigCenter& config) {
+  return std::make_pair(GetSignalServerSettings(config), config.GetProxySettings());
 }
 
 }  // namespace odesk

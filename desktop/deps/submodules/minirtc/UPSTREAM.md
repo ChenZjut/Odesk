@@ -18,39 +18,39 @@ ABI 冻结范围、许可证边界和后续接管策略。P0 阶段只做事实�
 
 上游仓库：`https://github.com/kunkundi/minirtc`，`mcp` 分支。
 
-### 已固化的基线：`eb20825`
+### 已固化的基线：`7455218`
 
 | 项目 | 值 |
 | --- | --- |
-| commit | `eb20825de6b58335d9e5a14981efc252c6749dec` |
-| tree | `49ed1ac5223ad820315e667ee50cecbb47cd5ce2` |
-| 提交时间 | 2026-12-01T12:42:22+08:00 |
-| 提交标题 | `[fix] check H.265 hardware support by video direction` |
+| commit | `74552184ecd04a67eafff4362f030703264b70a4` |
+| tree | `c2127723478b2339c5bab2b47f44ebeb27b3b596` |
+| 提交时间 | 2026-12-09T01:58:27+08:00 |
+| 提交标题 | `[fix] call FreeMibTable with the correct Windows x86 calling convention, refs #823` |
 
-固化结论（2026-12-04 复核）：
+该提交即 CrossDesk `v1.7.9-1` 固定的 MiniRTC 版本（`deps/submodules/minirtc`）。
 
-- 固化时本地快照共 543 个文件，其中 542 个与 `eb20825` 的原始 Git blob 逐字节
-  一致（SHA-256 全部相同），唯一多出的文件是本说明 `UPSTREAM.md`；基线本身
-  **不存在本地源码补丁**。
-- 早先“15 个文件差异”的结论来自工作区换行/导出方式造成的比对误差，已用
-  `git archive` 导出的原始 blob 重新校验并推翻。
-- `eb20825` 是 `mcp` 分支 HEAD `aa3f9c9` 的祖先，落后 7 个提交。
-- 基线固化之后新增了 1 处 Odesk 构建补丁：`xmake.lua` 的 `minirtc` 目标改为
-  可按 `MINIRTC_SHARED` 切换静态/共享库（见第 6 节）。除该行与 `UPSTREAM.md`
-  外，其余 541 个文件仍与 `eb20825` 一致。
+固化结论（2026-12-10 复核）：
+
+- 本地快照共 568 个文件，其中 567 个与 `7455218` 的原始 Git blob 逐字节
+  一致（SHA-256 全部相同），唯一多出的文件是本说明 `UPSTREAM.md`。
+- 基线本身不存在本地源码补丁；唯一的构建补丁是 `xmake.lua` 中
+  `minirtc` 目标按 `MINIRTC_SHARED` 切换静态/共享库（见第 6 节）。
+- 上一版基线 `eb20825`（2026-12-01）已整体替换为 `7455218`，包含
+  `aa3f9c9` 之后的代理、TURN over TLS、ID 会话与 ICE 修复；第 7 节的
+  7 个提交均已随新基线合入。
 
 复核方法：
 
 ```sh
 git clone https://github.com/kunkundi/minirtc upstream
-git -C upstream checkout eb20825
-git -C upstream archive --format=tar -o eb20825.tar eb20825
-mkdir base && tar -xf eb20825.tar -C base
+git -C upstream checkout 7455218
+git -C upstream archive --format=tar -o 7455218.tar 7455218
+mkdir base && tar -xf 7455218.tar -C base
 # 逐文件比较 base 与本地快照；除 UPSTREAM.md 外应完全一致
 ```
 
-后续同步策略（P1）：从 `eb20825` 拉出本地分支，按下面的 7 个上游提交逐个
-评估；涉及协议字段或 ABI 的提交先记录再合入，不直接覆盖快照。
+后续同步策略（P1）：继续跟随上游 `mcp` 分支，涉及协议字段或 ABI 的提交先
+记录再合入，不直接覆盖快照。以下 7 个提交已在 `7455218` 基线中：
 
 | 提交 | 日期 | 标题 |
 | --- | --- | --- |
@@ -196,3 +196,4 @@ mkdir base && tar -xf eb20825.tar -C base
 | 2026-12-04 | P1 依赖镜像：改用 proxy PAC（`scripts/xmake-mirror.lua`）在拉取阶段重写 URL，避免锁文件绑定机器路径；验证锁定校验会拒绝被篡改的版本 |
 | 2026-12-04 | P1 许可证：确认 NVENC 接口头文件为 MIT 风格许可；SDK 示例再分发仍受 EULA 约束 |
 | 2026-12-04 | P1 上游评估：完成 `eb20825..aa3f9c9` 7 个提交的逐项评估，均无协议/ABI 变更 |
+| 2026-12-10 | 对齐 CrossDesk 1.7.9-1：基线整体更新到 `7455218`（567 个文件逐字节一致），仅保留 `MINIRTC_SHARED` 构建补丁与本文 |

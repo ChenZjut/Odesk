@@ -407,8 +407,12 @@ void PeerEventHandler::OnReceiveDataBuffer(
   if (RemoteInputDispatcher::Accepts(remote_action)) {
     if (!runtime->IsAuthorizedController(remote_id)) return;
     if (remote_action.type == ControlType::touch_frame && source_id != runtime->mouse_label_) return;
+    // Web 把可靠控制动作复用在同一条 DataChannel 上，字符与输入法文本
+    // 同样要接受该来源别名，否则网页端可打印字符会被静默丢弃。
     if (remote_action.type == ControlType::text_input &&
-        source_id != runtime->keyboard_label_) return;
+        source_id != runtime->keyboard_label_ &&
+        source_id != kWebControlStream)
+      return;
     if (runtime->remote_input_.Push(remote_id, remote_action) ==
         RemoteInputDispatcher::Result::overflow)
       LOG_WARN(

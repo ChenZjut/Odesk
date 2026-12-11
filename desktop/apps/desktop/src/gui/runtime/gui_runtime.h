@@ -15,6 +15,10 @@
 #include <memory>
 #include <string>
 
+#if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
+namespace odesk::unlock { struct HostExchange; }
+#endif
+
 #include "desktop_automation.h"
 #include "features/clipboard/clipboard_controller.h"
 #include "features/devices/session_device_manager.h"
@@ -112,6 +116,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   int RequestSingleDevicePresence(const std::string& remote_id,
                                   const char* password, bool remember_password);
   bool CanRegisterDevice();
+  void TickSignalReconnect();
   int ForceSignalReconnect(bool register_device = false);
 
   void HandleRecentConnections();
@@ -140,6 +145,13 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool HandleDeviceTrustMessage(const std::string& remote_id, PeerEventHandler* events,
                                const char* data, size_t size);
   void TickControllerTrust();
+  void HandleSessionUnlockMessage(const std::string& id, PeerEventHandler* events,
+                                  const nlohmann::json& message);
+  void SubmitSessionUnlock(const std::shared_ptr<RemoteSession>& session,
+                           std::shared_ptr<unlock::Secret> password, bool remember);
+#if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
+  void TickSessionUnlock();
+#endif
   std::optional<TrustedDevices::Device> VerifiedController(const std::string& remote_id);
   bool TrustController(const std::string& remote_id, const std::string& expected_key);
   bool AddTrustedDevice(const TrustedDevices::Device& device);
@@ -153,6 +165,14 @@ class GuiRuntime : protected gui_detail::GuiState {
     std::string early_host_info;
     const char* failure_reason = nullptr;
     std::chrono::steady_clock::time_point deadline{}, next_challenge{};
+#if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
+    std::shared_ptr<unlock::HostExchange> unlock;
+#ifdef __linux__
+    std::string locked_session;
+#endif
+    bool locked_on_connect = false;
+    bool unlock_requested = false;
+#endif
     bool pending = false, invalid = false, closing = false, capable = false;
     bool IsTrusted(const TrustedDevices* devices) const {
       return devices && !invalid && !closing && verified &&

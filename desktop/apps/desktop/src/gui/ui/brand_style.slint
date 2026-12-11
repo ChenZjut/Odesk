@@ -1,10 +1,82 @@
-// Odesk 品牌色：与 Odesk 桌面端 Palette 保持一致（翡翠绿强调色）。
+// Odesk 视觉体系：中性暖白底 + 翡翠绿单强调色（SaaS 工具风）。
+// 所有颜色、等宽字体都从这里取，页面文件不再写十六进制色值。
+// theme-mode：0 浅色，1 深色，2 跟随系统；system-dark 由后端在启动和轮询时写入。
+import { Palette } from "std-widgets.slint";
+
+export global OdeskTheme {
+    in-out property <int> theme-mode: 0;
+    in property <bool> system-dark: false;
+    out property <bool> dark: root.theme-mode == 1
+        || (root.theme-mode == 2 && root.system-dark);
+
+    // 标准控件（输入框、滚动条、下拉列表）跟随同一套深浅色。
+    changed dark => {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    // 中性基底
+    out property <color> canvas: root.dark ? #151614 : #f7f7f5;
+    out property <color> canvas-alt: root.dark ? #1b1c19 : #f2f2f0;
+    out property <color> surface: root.dark ? #202120 : #ffffff;
+    out property <color> surface-subtle: root.dark ? #262725 : #fafaf9;
+    out property <color> surface-hover: root.dark ? #2b2c29 : #f2f2f0;
+    out property <color> surface-pressed: root.dark ? #34352f : #eaeae7;
+
+    // 描边
+    out property <color> border: root.dark ? #34352f : #e6e6e3;
+    out property <color> border-strong: root.dark ? #45463f : #d6d6d2;
+    out property <color> divider: root.dark ? #2c2d29 : #eeeeec;
+
+    // 文字
+    out property <color> text: root.dark ? #f3f3ef : #191918;
+    out property <color> text-secondary: root.dark ? #b9b9b2 : #575755;
+    out property <color> text-muted: root.dark ? #8d8d85 : #8a8a86;
+    out property <color> text-placeholder: root.dark ? #6f6f68 : #a8a8a4;
+    out property <color> text-disabled: root.dark ? #5c5c56 : #b4b4b0;
+
+    // 翡翠绿强调色
+    out property <color> accent: #10b981;
+    out property <color> accent-hover: root.dark ? #34d399 : #22c993;
+    out property <color> accent-pressed: root.dark ? #0d9f6e : #0d9f6e;
+    out property <color> accent-soft: root.dark ? #12332a : #ecfdf5;
+    out property <color> accent-soft-hover: root.dark ? #174135 : #d7f8e8;
+    out property <color> accent-soft-pressed: root.dark ? #1c4c3e : #c5f2dd;
+    out property <color> accent-soft-edge: root.dark ? #2b6b53 : #a7f3d0;
+    out property <color> accent-text: root.dark ? #6ee7b7 : #047857;
+    out property <color> accent-tint: root.dark ? #10b98120 : #10b98114;
+
+    // 语义色
+    out property <color> success: root.dark ? #34d399 : #0f9d63;
+    out property <color> success-soft: root.dark ? #123128 : #e9f7f0;
+    out property <color> success-text: root.dark ? #6ee7b7 : #0b7a4d;
+    out property <color> warning: root.dark ? #fbbf24 : #b45309;
+    out property <color> warning-soft: root.dark ? #33270f : #fef7e6;
+    out property <color> warning-soft-hover: root.dark ? #3d2f12 : #f9e9c9;
+    out property <color> warning-soft-pressed: root.dark ? #463715 : #f6ddb0;
+    out property <color> warning-edge: root.dark ? #6b5320 : #f4d7a5;
+    out property <color> danger: root.dark ? #f97066 : #d92d20;
+    out property <color> danger-hover: root.dark ? #f04438 : #b42318;
+    out property <color> danger-pressed: root.dark ? #d92d20 : #912018;
+    out property <color> danger-soft: root.dark ? #351a18 : #fef3f2;
+    out property <color> danger-edge: root.dark ? #6a2f2b : #f5c6c2;
+    out property <color> danger-text: root.dark ? #fda29b : #b42318;
+
+    // 浮层
+    out property <color> overlay: root.dark ? #00000066 : #00000038;
+    out property <color> tooltip-bg: root.dark ? #0f100eeb : #1f2023eb;
+    out property <color> tooltip-text: #ffffff;
+
+    // 设备预览里没有缩略图时的深色底。
+    out property <color> platform-tile: root.dark ? #1a1b19 : #2f3134;
+}
+
+// 品牌入口：保留原有字段名，值统一指向 OdeskTheme，避免逐处改动调用方。
 export global BrandStyle {
     // 统一界面字体：Windows 使用微软雅黑 UI，其他平台缺失时回退到系统默认字体。
     out property <string> ui-font: "Microsoft YaHei UI";
-    out property <color> accent: #10b981;
-    out property <color> accent-hover: #22c993;
-    out property <color> accent-pressed: #0d9f6e;
-    out property <color> accent-soft: #d9f3e8;
-    out property <color> success: #1b9a62;
+    out property <color> accent: OdeskTheme.accent;
+    out property <color> accent-hover: OdeskTheme.accent-hover;
+    out property <color> accent-pressed: OdeskTheme.accent-pressed;
+    out property <color> accent-soft: OdeskTheme.accent-soft;
+    out property <color> success: OdeskTheme.success;
 }

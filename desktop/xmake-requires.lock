@@ -109,6 +109,14 @@
             },
             version = "1.7"
         },
+        ["libcurl 8.21.0#f56260b5"] = {
+            repo = {
+                branch = "master",
+                commit = "dc36fed211161ad72d6af40a87f5f1e59a69efd9",
+                url = "https://github.com/xmake-io/xmake-repo.git"
+            },
+            version = "8.21.0"
+        },
         ["libdatachannel 0.24.5#89ecda2a"] = {
             version = "v0.24.5"
         },
@@ -277,8 +285,8 @@
             },
             version = "3.12.10"
         },
-        ["rust 1.92.0#0b3b0fcf"] = {
-            version = "1.92.0"
+        ["rust 1.95.0#0b3b0fcf"] = {
+            version = "1.95.0"
         },
         ["rustup#0b3b0fcf"] = {
             repo = {
@@ -288,8 +296,8 @@
             },
             version = "1.28.1"
         },
-        ["slint 1.17.1#16fb575b"] = {
-            version = "1.17.1"
+        ["slint 1.19.1#16fb575b"] = {
+            version = "1.19.1"
         },
         ["spdlog 1.14.1#f56260b5"] = {
             repo = {

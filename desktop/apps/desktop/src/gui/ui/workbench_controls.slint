@@ -1,17 +1,17 @@
 import { FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { ControlStyle, ButtonStyle } from "common.slint";
-import { BrandStyle } from "brand_style.slint";
+import { BrandStyle, OdeskTheme } from "brand_style.slint";
 // Colors and spacing for the connection workbench; shapes are shared app-wide.
 export global WorkbenchStyle {
-    out property <color> canvas: #edf2f8;
-    out property <color> surface: #ffffff;
-    out property <color> field-surface: #f5f7fb;
+    out property <color> canvas: OdeskTheme.canvas;
+    out property <color> surface: OdeskTheme.surface;
+    out property <color> field-surface: OdeskTheme.surface-subtle;
     out property <color> hover-surface: ControlStyle.hover;
     out property <color> pressed-surface: ControlStyle.pressed;
-    out property <color> separator: #e1e7ef;
-    out property <color> text: #1c2940;
-    out property <color> muted: #69788e;
+    out property <color> separator: OdeskTheme.divider;
+    out property <color> text: OdeskTheme.text;
+    out property <color> muted: OdeskTheme.text-muted;
     out property <color> accent: BrandStyle.accent;
     out property <color> accent-hover: BrandStyle.accent-hover;
     out property <color> accent-pressed: BrandStyle.accent-pressed;
@@ -59,7 +59,7 @@ export component WorkbenchButton inherits FlatSurface {
         : touch.pressed ? ButtonStyle.pressed-border
         : touch.has-hover ? ButtonStyle.hover-border : root.normal-outline-color;
     background: root.destructive
-        ? (touch.pressed ? #912018 : touch.has-hover ? #b42318 : #d92d20)
+        ? (touch.pressed ? OdeskTheme.danger-pressed : touch.has-hover ? OdeskTheme.danger-hover : OdeskTheme.danger)
         : root.soft
         ? (root.primary
             ? (touch.pressed ? BrandStyle.accent-pressed : touch.has-hover || root.show-focus ? BrandStyle.accent : BrandStyle.accent-soft)
@@ -140,7 +140,7 @@ export component WorkbenchButton inherits FlatSurface {
         y: root.tooltip-above ? -self.height - 6px : root.height + 6px;
         width: min(260px, tip.preferred-width + 20px);
         height: max(28px, tip.preferred-height + 12px);
-        background: #24324a;
+        background: OdeskTheme.tooltip-bg;
         border-radius: UiRadius.control;
         z: 20;
         tip := Text {
@@ -163,10 +163,10 @@ export component WorkbenchNotice inherits FlatSurface {
     in property <string> icon;
     in property <bool> error: false;
     in property <length> width-limit: 360px;
-    private property <color> foreground: root.error ? #b42318 : #146c49;
+    private property <color> foreground: root.error ? OdeskTheme.danger-text : OdeskTheme.success-text;
     width: min(root.width-limit, max(280px, message.preferred-width + 64px));
     height: 64px;
-    background: root.error ? #fff1f0 : #e9f6ef;
+    background: root.error ? OdeskTheme.danger-soft : OdeskTheme.success-soft;
     outline-color: root.error ? UiSurface.error : UiSurface.edge;
     border-radius: UiRadius.surface;
     accessible-role: AccessibleRole.text;

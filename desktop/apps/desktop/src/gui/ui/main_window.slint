@@ -16,11 +16,11 @@ import { GalleryNetworkDialog, GalleryNetworkDevice } from "gallery_network_dial
 import { SettingsDialog, SettingsButton, SettingsSelect, SettingsGroup, SettingsRow, SettingsToggleRow, SettingsHintToggleRow } from "settings_controls.slint";
 import { GallerySettings } from "gallery_settings.slint";
 import { GroupFilter } from "group_filter.slint";
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, Palette } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { AnnouncementItem, MessagePanel, MessageStrings } from "message_panel.slint";
 import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle } from "common.slint";
-import { BrandStyle } from "brand_style.slint";
+import { BrandStyle, OdeskTheme } from "brand_style.slint";
 import "../assets/fonts/message_spacing.ttf";
 
 export struct RecentConnection {
@@ -100,12 +100,26 @@ export global UiStrings {
     in-out property <string> delete-connection: "Delete connection";
     in-out property <string> confirm-delete: "Delete this recent connection?";
     in-out property <string> language: "Language";
+    in-out property <string> theme: "Theme";
     in-out property <string> codec: "Video codec";
     in-out property <string> desktop-rate-control-hint: "Prefer low-load encoding for new desktop connections when supported. Existing connections keep their settings.";
     in-out property <string> desktop-rate-control: "Low-load encoding";
     in-out property <string> pause-video-when-minimized: "Pause video when minimized";
     in-out property <string> pause-video-when-minimized-hint: "Pause video reception when the control window is minimized to reduce local decoding resource usage.";
     in-out property <string> force-relay: "Force relay";
+    in-out property <string> proxy-credential-hint: "Use proxy credentials only on a trusted network.";
+    in-out property <string> proxy-host-pending: "Waiting for the background host to confirm settings";
+    in-out property <string> network-proxy: "Network proxy";
+    in-out property <string> proxy-off: "No proxy";
+    in-out property <string> proxy-system: "Use fixed system proxy";
+    in-out property <string> proxy-manual: "Manual setup";
+    in-out property <string> proxy-legacy: "ID only (legacy)";
+    in-out property <string> proxy-user: "Proxy username (optional)";
+    in-out property <string> proxy-password: "Proxy password";
+    in-out property <string> proxy-check;
+    in-out property <string> proxy-address: "Proxy address";
+    in-out property <string> signaling-proxy-label: "HTTP proxy";
+    in-out property <string> signaling-proxy-hint: "proxy:8080 (leave blank for direct access)";
     in-out property <string> self-hosted: "Self-hosted server";
     in-out property <string> autostart: "Start with system";
     in-out property <string> daemon: "Run in background";
@@ -191,7 +205,7 @@ export global UiStrings {
 // established geometry.
 component DialogPromptText inherits Rectangle {
     in property <string> prompt;
-    in property <color> text-color: #30343b;
+    in property <color> text-color: OdeskTheme.text;
     in property <length> text-size: ImGuiFontStyle.base;
     in property <int> text-weight: 400;
 
@@ -232,7 +246,7 @@ component ServicePromptDialog inherits DialogSurface {
     callback primary-action;
     callback secondary-action;
     height: min(root.available-height, content.preferred-height + 113px);
-    background: #f8fafc;
+    background: OdeskTheme.surface;
     outline-color: UiSurface.edge;
     TouchArea { scroll-event(event) => { accept } }
     ScrollView {
@@ -240,8 +254,8 @@ component ServicePromptDialog inherits DialogSurface {
         height: parent.height - 113px;
         horizontal-scrollbar-policy: always-off;
         vertical-scrollbar-policy: as-needed;
-        viewport-width: self.visible-width;
-        viewport-height: content.preferred-height;
+        content-width: self.visible-width;
+        content-height: content.preferred-height;
         content := VerticalLayout {
             // Reserve the scrollbar gutter independently of its visibility.
             x: 0px; y: 0px;
@@ -326,7 +340,7 @@ component PasswordInput inherits FlatSurface {
         text <=> root.text;
         input-type: InputType.text;
         single-line: true;
-        color: #202124;
+        color: OdeskTheme.text;
         font-size: root.text-size;
         vertical-alignment: center;
         selection-foreground-color: white;
@@ -367,8 +381,14 @@ export component MainWindow inherits Window {
     min-height: root.minimum-window-height;
     max-height: root.gallery-mode ? 16384px : root.minimum-window-height;
     no-frame: root.custom-titlebar;
-    background: root.wayland-titlebar ? transparent : white;
+    background: root.wayland-titlebar ? transparent : OdeskTheme.surface;
     default-font-size: ImGuiFontStyle.base;
+    // 标准控件的深浅色与自定义 token 在首帧前保持一致。
+    init => {
+        OdeskTheme.theme-mode = root.theme-index;
+        OdeskTheme.system-dark = root.system-dark;
+        Palette.color-scheme = OdeskTheme.dark ? ColorScheme.dark : ColorScheme.light;
+    }
 
     // Fixed role for this window instance; opening DeskHub creates another window.
     in property <bool> gallery-mode: false;
@@ -522,7 +542,7 @@ export component MainWindow inherits Window {
     callback connection-mode-changed(bool);
     changed lan-mode => {
         root.recent-tooltip-visible = false;
-        recent-scroll.viewport-x = 0px;
+        recent-scroll.content-x = 0px;
         if !root.lan-mode {
             root.lan-port-editing = false;
             if root.lan-port-dirty && root.lan-endpoint-error == "" { root.lan-apply-pending = true; }
@@ -683,7 +703,7 @@ export component MainWindow inherits Window {
     callback recent-group-selected(int);
     public function reset-history-view() {
         recent-group-filter.close-menu();
-        recent-scroll.viewport-x = 0px;
+        recent-scroll.content-x = 0px;
         root.recent-tooltip-visible = false;
         root.recent-tooltip-id = "";
         root.recent-tooltip-index = -1;
@@ -704,7 +724,7 @@ export component MainWindow inherits Window {
     }
     changed recent-group-index => {
         root.recent-tooltip-visible = false;
-        recent-scroll.viewport-x = 0px;
+        recent-scroll.content-x = 0px;
     }
     in property <[AnnouncementItem]> announcements;
     in property <int> announcement-unread;
@@ -782,10 +802,16 @@ export component MainWindow inherits Window {
 
     in-out property <int> language-index: 12;
     in property <[string]> language-options;
+    in-out property <int> theme-index: 0;
+    in property <[string]> theme-options;
+    in property <bool> system-dark: false;
+    changed theme-index => { OdeskTheme.theme-mode = root.theme-index; }
+    changed system-dark => { OdeskTheme.system-dark = root.system-dark; }
     in-out property <int> codec-index: 0;
     in-out property <bool> ip-direct-enabled-draft: true;
     in-out property <bool> lan-listen-all-draft: true;
     in property <string> settings-save-error;
+    in property <bool> host-proxy-save-pending;
     in-out property <bool> force-relay-enabled: false;
     in-out property <bool> self-hosted-enabled: false;
     in-out property <bool> autostart-enabled: false;
@@ -829,6 +855,25 @@ export component MainWindow inherits Window {
     callback trust-action(string, string, string);
     in-out property <string> file-save-path: "";
     in property <bool> receive-folder-pending: false;
+    in-out property <int> proxy-mode-index;
+    in-out property <int> proxy-draft-version;
+    in property <bool> proxy-check-pending;
+    in-out property <string> proxy-check-result;
+    callback check-proxy();
+    function clear-proxy-check() { root.proxy-draft-version += 1; root.proxy-check-result = ""; }
+    changed proxy-mode-index => { root.clear-proxy-check(); }
+    changed proxy-username => { root.clear-proxy-check(); }
+    changed proxy-password => { root.clear-proxy-check(); }
+    changed signaling-proxy => { root.clear-proxy-check(); }
+    changed server-host => { root.clear-proxy-check(); }
+    changed server-port => { root.clear-proxy-check(); }
+    changed self-hosted-enabled => { root.clear-proxy-check(); }
+    in property <bool> legacy-proxy-available;
+    in property <string> system-proxy-display;
+    in-out property <string> proxy-username;
+    in-out property <string> proxy-password;
+    in property <bool> proxy-has-password;
+    in-out property <string> signaling-proxy;
     in-out property <string> server-host: "";
     in-out property <string> server-port: "";
     in-out property <string> self-host-settings-error: "";
@@ -845,6 +890,7 @@ export component MainWindow inherits Window {
     callback recent-disconnect(string);
     callback recent-edit-alias(string, string);
     callback recent-delete(string);
+    callback save-recent-password(string, bool, string) -> string;
     callback save-settings() -> bool;
     callback cancel-settings;
     callback refresh-autostart-status;
@@ -1218,7 +1264,7 @@ export component MainWindow inherits Window {
         y: 0px;
         width: root.width;
         height: 31px;
-        background: #f9f9f9;
+        background: OdeskTheme.canvas-alt;
         z: 100;
 
         Image {
@@ -1234,7 +1280,7 @@ export component MainWindow inherits Window {
             width: parent.width - 122px;
             height: parent.height;
             text: root.title;
-            color: #202124;
+            color: OdeskTheme.text;
             font-size: 12px;
             vertical-alignment: center;
             overflow: elide;
@@ -1253,15 +1299,15 @@ export component MainWindow inherits Window {
             x: parent.width - 92px;
             width: 46px;
             height: parent.height;
-            background: minimize-touch.pressed ? #c7c7c7
-                      : minimize-touch.has-hover ? #e5e5e5
+            background: minimize-touch.pressed ? OdeskTheme.surface-pressed
+                      : minimize-touch.has-hover ? OdeskTheme.surface-hover
                                                  : transparent;
             accessible-role: button;
             accessible-label: UiStrings.window-minimize;
             accessible-action-default => { minimize-touch.clicked(); }
             Text {
                 text: FontAwesomeIcons.minus;
-                color: #202124;
+                color: OdeskTheme.text;
                 font-family: "Font Awesome 6 Free";
                 font-weight: 900;
                 font-size: 10px;
@@ -1283,7 +1329,7 @@ export component MainWindow inherits Window {
             accessible-action-default => { close-touch.clicked(); }
             Text {
                 text: FontAwesomeIcons.xmark;
-                color: close-touch.has-hover || close-touch.pressed ? white : #202124;
+                color: close-touch.has-hover || close-touch.pressed ? white : OdeskTheme.text;
                 font-family: "Font Awesome 6 Free";
                 font-weight: 900;
                 font-size: 12px;
@@ -1310,7 +1356,7 @@ export component MainWindow inherits Window {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: root.gallery-mode ? white : WorkbenchStyle.canvas;
+        background: root.gallery-mode ? OdeskTheme.surface : WorkbenchStyle.canvas;
         border-width: 0px;
         border-radius: 0px;
 
@@ -1359,6 +1405,7 @@ export component MainWindow inherits Window {
             }
             clicked => { focus-sink.focus(); }
         }
+
 
         // Slint owns the client area below the native macOS title bar. Draw
         // the boundary here because AppKit's titlebar separator is not shown
@@ -1421,7 +1468,7 @@ export component MainWindow inherits Window {
             y: connection-mode-switch.y;
             width: 132px; height: 30px;
             border-radius: 8px;
-            normal-background: white;
+            normal-background: OdeskTheme.surface;
             text: GalleryStrings.texts[54];
             z: 8;
             clicked => { root.open-gallery(); }
@@ -1432,8 +1479,8 @@ export component MainWindow inherits Window {
             y: menu-button.y + (menu-button.height - self.height) / 2;
             z: 8;
             width: badge-content.preferred-width; height: 26px;
-            normal-background: #fff1d4; hover-background: #ffe7b5; pressed-background: #ffdc98;
-            normal-outline-color: #eab95f; text-color: #784308;
+            normal-background: OdeskTheme.warning-soft; hover-background: OdeskTheme.warning-soft-hover; pressed-background: OdeskTheme.warning-soft-pressed;
+            normal-outline-color: OdeskTheme.warning-edge; text-color: OdeskTheme.warning;
             tooltip: ServerStrings.heading + " · " + GalleryStrings.device-count(root.controllers.length);
             tooltip-suppressed: root.controller-panel-open;
             accessible-expandable: true;
@@ -1462,7 +1509,7 @@ export component MainWindow inherits Window {
             x: parent.width - 60px; y: 5px;
             width: 40px; height: 32px;
             border-radius: 9px;
-            normal-background: white;
+            normal-background: OdeskTheme.surface;
             icon: FontAwesomeIcons.bars;
             tooltip: GalleryStrings.texts[68];
             z: 8;
@@ -1516,7 +1563,7 @@ export component MainWindow inherits Window {
             height: 16px;
             border-radius: 8px;
             outline-color: UiSurface.edge;
-            background: #d92d20;
+            background: OdeskTheme.danger;
             z: 9;
             accessible-role: button;
             accessible-label: MessageStrings.messages + " · " + MessageStrings.unread + " " + root.announcement-unread;
@@ -1740,7 +1787,7 @@ export component MainWindow inherits Window {
                         y: parent.height + 6px;
                         width: min(parent.width, edit-hint-text.preferred-width + 20px);
                         height: max(28px, edit-hint-text.preferred-height + 12px);
-                        background: #24324a; border-radius: UiRadius.control; z: 20;
+                        background: OdeskTheme.tooltip-bg; border-radius: UiRadius.control; z: 20;
                         edit-hint-text := Text {
                             x: 10px; y: 6px; width: parent.width - 20px; height: parent.height - 12px;
                             text: local-address-field.edit-hint; font-size: 12px; color: white;
@@ -1843,7 +1890,7 @@ export component MainWindow inherits Window {
                     x: 16px; y: 133px; width: parent.width - 32px; height: 24px;
                     text: root.connection-input-error != "" ? root.connection-input-error
                         : root.lan-mode ? GalleryStrings.texts[87] : "";
-                    font-size: 11px; color: root.connection-input-error != "" ? #be3d42 : WorkbenchStyle.muted; wrap: word-wrap;
+                    font-size: 11px; color: root.connection-input-error != "" ? OdeskTheme.danger-text : WorkbenchStyle.muted; wrap: word-wrap;
                 }
                 WorkbenchButton {
                     x: 16px; y: 158px; width: parent.width - 32px; height: 36px;
@@ -1866,9 +1913,9 @@ export component MainWindow inherits Window {
                 && root.recent-tooltip-index < root.recent-connections.length
                 && root.recent-connections[root.recent-tooltip-index].remote-id == root.recent-tooltip-id
                 && self.mouse-x >= max(recent-list.x + recent-scroll.x,
-                    recent-list.x + recent-scroll.x + recent-scroll.viewport-x + root.recent-tooltip-card-x)
+                    recent-list.x + recent-scroll.x + recent-scroll.content-x + root.recent-tooltip-card-x)
                 && self.mouse-x < min(recent-list.x + recent-scroll.x + recent-scroll.width,
-                    recent-list.x + recent-scroll.x + recent-scroll.viewport-x + root.recent-tooltip-card-x + root.recent-preview-width)
+                    recent-list.x + recent-scroll.x + recent-scroll.content-x + root.recent-tooltip-card-x + root.recent-preview-width)
                 && self.mouse-y >= recent-list.y + recent-scroll.y
                 && self.mouse-y < recent-list.y + recent-scroll.y + root.recent-preview-height;
             changed preview-hovered => {
@@ -1880,7 +1927,7 @@ export component MainWindow inherits Window {
                 visible: !root.lan-mode;
                 x: parent.width - self.width - 20px; y: 0px;
                 width: 155px; height: 32px;
-                normal-background: white;
+                normal-background: OdeskTheme.surface;
                 normal-outline-color: UiSurface.edge;
                 hover-outline-color: UiSurface.hover;
                 focus-outline-color: WorkbenchStyle.accent;
@@ -1899,7 +1946,7 @@ export component MainWindow inherits Window {
                 width: parent.width - 40px;
                 height: 142px;
                 // A light flat surface groups the cards and their scrollbar.
-                background: root.recent-connections.length > 0 ? #f5f7fb : transparent;
+                background: root.recent-connections.length > 0 ? OdeskTheme.surface-subtle : transparent;
                 outline-enabled: root.recent-connections.length > 0;
                 outline-color: UiSurface.edge;
                 border-radius: UiRadius.surface;
@@ -1909,8 +1956,8 @@ export component MainWindow inherits Window {
                     x: 0px; y: 6px; width: parent.width; height: 124px;
                     Rectangle {
                         x: 20px; y: 38px; width: 48px; height: 48px;
-                        background: #f0f4fb; border-radius: UiRadius.surface;
-                        Text { text: FontAwesomeIcons.display; font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 20px; color: #8297b9; horizontal-alignment: center; vertical-alignment: center; }
+                        background: OdeskTheme.canvas-alt; border-radius: UiRadius.surface;
+                        Text { text: FontAwesomeIcons.display; font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 20px; color: OdeskTheme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                     }
                     Text {
                         x: 84px; y: 36px; width: parent.width - 104px; height: 24px;
@@ -1937,7 +1984,7 @@ export component MainWindow inherits Window {
                     width: parent.width - 12px;
                     height: parent.height - 6px;
                     horizontal-stretch: 1;
-                    changed viewport-x => {
+                    changed content-x => {
                         root.recent-tooltip-visible = false;
                         root.copy-feedback = CopyFeedback.idle;
                     }
@@ -1953,7 +2000,7 @@ export component MainWindow inherits Window {
                         background: transparent;
                         private property <bool> available: connection.lan || connection.online || connection.connected;
                         private property <length> content-width: self.width;
-                        private property <length> scroll-offset: recent-scroll.viewport-x;
+                        private property <length> scroll-offset: recent-scroll.content-x;
                         private property <string> device-id: connection.remote-id;
                         private property <int> group-index: root.recent-group-index;
                         changed scroll-offset => { card-menu.close-menu(); }
@@ -1964,7 +2011,7 @@ export component MainWindow inherits Window {
                             width: connection-card.content-width;
                             height: 124px;
                             border-radius: UiRadius.surface;
-                            background: white;
+                            background: OdeskTheme.surface;
                             clip: true;
 
                             Rectangle {
@@ -1972,11 +2019,7 @@ export component MainWindow inherits Window {
                                 y: 0px;
                                 width: parent.width;
                                 height: root.recent-preview-height;
-                                background: !connection-card.available ? DeviceCardStyle.offline-preview :
-                                    connection.platform == "windows" ? #296ebc :
-                                    connection.platform == "macos" ? #7d57b9 :
-                                    connection.platform == "linux" ? #ad591a :
-                                    connection.platform == "ios" ? #19786f : #667282;
+                                background: !connection-card.available ? DeviceCardStyle.offline-preview : OdeskTheme.platform-tile;
                                 if connection.has-thumbnail: Image {
                                     width: parent.width;
                                     height: parent.height;
@@ -2003,7 +2046,7 @@ export component MainWindow inherits Window {
                                 Rectangle {
                                     x: 8px; y: 8px;
                                     width: presence-label.preferred-width + 24px; height: 20px;
-                                    background: #fffffff0; border-radius: self.height / 2;
+                                    background: OdeskTheme.surface; border-radius: self.height / 2;
                                     Rectangle {
                                         x: 8px; y: (parent.height - self.height) / 2;
                                         width: 5px; height: 5px; border-radius: self.height / 2;
@@ -2022,7 +2065,7 @@ export component MainWindow inherits Window {
                                 y: 80px;
                                 width: parent.width;
                                 height: 44px;
-                                background: white;
+                                background: OdeskTheme.surface;
                                 SurfaceSeparator { x: 0px; y: 0px; width: parent.width; height: 1px; outline-color: UiSurface.separator; }
                                 Text {
                                     x: 12px; y: 5px; height: 19px;
@@ -2088,10 +2131,10 @@ export component MainWindow inherits Window {
                                     root.recent-tooltip-groups = self.group-names;
                                     root.recent-tooltip-online = self.available;
                                     root.recent-tooltip-pointer-x = recent-panel.x + recent-list.x
-                                        + recent-scroll.x + recent-scroll.viewport-x
+                                        + recent-scroll.x + recent-scroll.content-x
                                         + connection-card.x + card-touch.x + self.x + self.mouse-x;
                                     root.recent-tooltip-pointer-y = recent-panel.y + recent-list.y
-                                        + recent-scroll.y + recent-scroll.viewport-y
+                                        + recent-scroll.y + recent-scroll.content-y
                                         + connection-card.y + card-touch.y + self.y + self.mouse-y;
                                     root.recent-tooltip-visible = true;
                                 }
@@ -2227,7 +2270,7 @@ export component MainWindow inherits Window {
                 ? root.signal-connected : root.host-presence == HostPresence.online;
             y: parent.height - 28px;
             height: 28px;
-            background: white;
+            background: OdeskTheme.surface;
             SurfaceSeparator {
                 y: 0px;
                 height: 1px;
@@ -2235,7 +2278,7 @@ export component MainWindow inherits Window {
             }
             Rectangle {
                 x: 20px; y: 11px; width: 6px; height: 6px; border-radius: 3px;
-                background: root.lan-mode ? (root.lan-message != "" || root.lan-listener-error != "" ? #d6932b : root.lan-listening ? WorkbenchStyle.success : WorkbenchStyle.muted) : status-bar.online ? WorkbenchStyle.success : root.host-presence == HostPresence.checking || root.signal-tls-error || root.signal-reconnecting ? #d6932b : #d65252;
+                background: root.lan-mode ? (root.lan-message != "" || root.lan-listener-error != "" ? OdeskTheme.warning : root.lan-listening ? WorkbenchStyle.success : WorkbenchStyle.muted) : status-bar.online ? WorkbenchStyle.success : root.host-presence == HostPresence.checking || root.signal-tls-error || root.signal-reconnecting ? OdeskTheme.warning : OdeskTheme.danger;
             }
             Text {
                     x: 34px;
@@ -2247,9 +2290,7 @@ export component MainWindow inherits Window {
                           : root.signal-tls-error ? UiStrings.tls-error
                           : root.identity-rejected ? UiStrings.identity-rejected
                           : root.host-presence == HostPresence.checking ? UiStrings.host-checking
-                          : root.host-presence == HostPresence.online ? UiStrings.host-online
-                          : root.host-presence == HostPresence.offline ? UiStrings.host-offline
-                          : root.signal-connected ? UiStrings.signal-connected
+                          : status-bar.online ? UiStrings.signal-connected
                           : root.signal-reconnecting ? UiStrings.signal-reconnecting
                           : UiStrings.signal-disconnected;
                     color: WorkbenchStyle.muted;
@@ -2325,7 +2366,7 @@ export component MainWindow inherits Window {
         tooltip-status := Rectangle {
             x: parent.width - self.width - 12px; y: 10px;
             width: tooltip-status-text.preferred-width + 14px; height: 18px;
-            background: device-tip.online ? #e9f6ef : WorkbenchStyle.field-surface;
+            background: device-tip.online ? OdeskTheme.success-soft : WorkbenchStyle.field-surface;
             border-radius: self.height / 2;
             tooltip-status-text := Text {
                 x: 7px; width: parent.width - 14px; height: parent.height;
@@ -2487,11 +2528,11 @@ export component MainWindow inherits Window {
                     width: max(18px, menu-message-count.preferred-width + 10px);
                     height: 18px;
                     border-radius: 9px;
-                    background: #fee4e2;
+                    background: OdeskTheme.danger-soft;
                     accessible-role: none;
                     menu-message-count := Text {
                         text: root.announcement-unread-label;
-                        font-size: 10px; font-weight: 600; color: #b42318;
+                        font-size: 10px; font-weight: 600; color: OdeskTheme.danger-text;
                         horizontal-alignment: center; vertical-alignment: center;
                         accessible-role: none;
                     }
@@ -2538,11 +2579,11 @@ export component MainWindow inherits Window {
                     width: menu-update-label.preferred-width + 12px;
                     height: 18px;
                     border-radius: 9px;
-                    background: #dbeafe;
+                    background: OdeskTheme.accent-soft;
                     accessible-role: none;
                     menu-update-label := Text {
                         text: UiStrings.new-version;
-                        font-size: 11px; font-weight: 400; color: #1d4ed8;
+                        font-size: 11px; font-weight: 400; color: OdeskTheme.accent-text;
                         horizontal-alignment: center; vertical-alignment: center;
                         accessible-role: none;
                     }
@@ -2584,7 +2625,7 @@ export component MainWindow inherits Window {
     }
 
     if root.feedback-open: Rectangle {
-        background: #15223850;
+        background: OdeskTheme.overlay;
         z: 40;
         TouchArea { clicked => { focus-sink.focus(); } }
         FeedbackPanel {
@@ -2603,7 +2644,7 @@ export component MainWindow inherits Window {
     }
 
     if root.messages-open: Rectangle {
-        background: #15223850;
+        background: OdeskTheme.overlay;
         z: 40;
         TouchArea { clicked => { focus-sink.focus(); } }
         MessagePanel {
@@ -2648,7 +2689,7 @@ export component MainWindow inherits Window {
 
     // Reset password modal.
     if root.reset-password-open: Rectangle {
-        background: #00000042;
+        background: OdeskTheme.overlay;
         z: 40;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -2671,7 +2712,7 @@ export component MainWindow inherits Window {
                     error: root.reset-password-invalid;
                 }
                 if root.reset-password-invalid: Text {
-                    text: UiStrings.invalid-password; color: #b42318; font-size: 12px; wrap: word-wrap;
+                    text: UiStrings.invalid-password; color: OdeskTheme.danger-text; font-size: 12px; wrap: word-wrap;
                 }
                 HorizontalLayout {
                     spacing: 12px; height: 34px;
@@ -2716,7 +2757,7 @@ export component MainWindow inherits Window {
 
     // Recent connection alias modal.
     if root.alias-open: Rectangle {
-        background: #00000042;
+        background: OdeskTheme.overlay;
         z: 40;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -2747,7 +2788,7 @@ export component MainWindow inherits Window {
 
     // Rename group modal.
     if root.rename-group-open: Rectangle {
-        background: #00000042;
+        background: OdeskTheme.overlay;
         z: 42;
         TouchArea { clicked => { rename-group-focus.focus(); } }
         rename-group-focus := FocusScope {
@@ -2778,7 +2819,7 @@ export component MainWindow inherits Window {
                     padding: 20px; spacing: 14px;
                     Text {
                         text: GalleryStrings.texts[220] + (root.rename-group-target == "" ? "" : " · " + root.rename-group-target);
-                        color: #24272d; font-size: 14px; font-weight: 600;
+                        color: OdeskTheme.text; font-size: 14px; font-weight: 600;
                         overflow: elide; horizontal-alignment: center;
                     }
                     rename-group-editor := RoundedLineEdit {
@@ -2791,7 +2832,7 @@ export component MainWindow inherits Window {
                     }
                     if root.rename-group-error != "": Text {
                         text: root.rename-group-error;
-                        color: #c53e3e; font-size: 11px;
+                        color: OdeskTheme.danger-text; font-size: 11px;
                         wrap: word-wrap; horizontal-alignment: center;
                     }
                     HorizontalLayout {
@@ -2827,7 +2868,7 @@ export component MainWindow inherits Window {
             interval: 1ms; running: true;
             triggered => { self.running = false; delete-cancel.focus(); }
         }
-        Rectangle { background: #00000042; }
+        Rectangle { background: OdeskTheme.overlay; }
         TouchArea { scroll-event(event) => { accept } }
         DialogSurface {
             x: (parent.width - self.width) / 2;
@@ -2842,7 +2883,7 @@ export component MainWindow inherits Window {
                 }
                 DialogPromptText { prompt: root.delete-group-name != "" ? GalleryStrings.texts[218] : root.delete-from-gallery ? (root.gallery-group-index > 0 ? GalleryStrings.texts[104] : GalleryStrings.texts[105]) : UiStrings.confirm-delete; }
                 if root.delete-group-failed: Text {
-                    text: GalleryStrings.texts[219]; color: #c53e3e; horizontal-alignment: center;
+                    text: GalleryStrings.texts[219]; color: OdeskTheme.danger-text; horizontal-alignment: center;
                 }
                 HorizontalLayout {
                     alignment: center; spacing: 8px;
@@ -2867,7 +2908,7 @@ export component MainWindow inherits Window {
 
     // Confirm the selected recent session before disconnecting it.
     if root.disconnect-open: Rectangle {
-        background: #14233b66;
+        background: OdeskTheme.overlay;
         z: 48;
         TouchArea { scroll-event(event) => { accept } }
         FocusScope {
@@ -2958,7 +2999,7 @@ export component MainWindow inherits Window {
     }
 
     if root.confirm-registration: Rectangle {
-        z: 42; background: #00000042;
+        z: 42; background: OdeskTheme.overlay;
         TouchArea { clicked => { root.confirm-registration = false; } }
         FocusScope {
             width: parent.width; height: parent.height;
@@ -3006,7 +3047,7 @@ export component MainWindow inherits Window {
 
     // Offline/error warning modal.
     if root.offline-warning != "": Rectangle {
-        background: #00000042;
+        background: OdeskTheme.overlay;
         z: 39;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -3021,7 +3062,7 @@ export component MainWindow inherits Window {
 
     // Connection feedback follows the workbench spacing and action hierarchy.
     if root.connection-dialog-open || root.lan-open: Rectangle {
-        background: #15223850;
+        background: OdeskTheme.overlay;
         z: 48;
         TouchArea { clicked => { if !root.lan-open { focus-sink.focus(); } } }
         WorkbenchCard {
@@ -3095,7 +3136,7 @@ export component MainWindow inherits Window {
 
     // macOS permission gate. On other platforms this remains hidden.
     if root.permission-dialog-open: Rectangle {
-        background: #15223850;
+        background: OdeskTheme.overlay;
         z: 50;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -3103,17 +3144,17 @@ export component MainWindow inherits Window {
             y: (parent.height - self.height) / 2;
             width: min(400px, parent.width - 40px);
             height: min(permission-content.preferred-height, parent.height - 32px);
-            background: #f8fafc; outline-color: UiSurface.edge;
+            background: OdeskTheme.surface; outline-color: UiSurface.edge;
             TouchArea { clicked => { focus-sink.focus(); } }
             permission-scroll := ScrollView {
                 width: parent.width; height: parent.height;
-                viewport-width: self.visible-width;
-                viewport-height: permission-content.preferred-height;
+                content-width: self.visible-width;
+                content-height: permission-content.preferred-height;
                 horizontal-scrollbar-policy: always-off;
                 vertical-scrollbar-policy: as-needed;
                 Rectangle {
-                    width: permission-scroll.viewport-width;
-                    height: permission-scroll.viewport-height;
+                    width: permission-scroll.content-width;
+                    height: permission-scroll.content-height;
                     permission-content := VerticalLayout {
                         padding: 24px; spacing: 20px;
                         VerticalLayout {
@@ -3221,7 +3262,7 @@ export component MainWindow inherits Window {
 
     // Both tabs share one draft and the same save/cancel actions.
     if root.settings-open: Rectangle {
-        background: #15223850;
+        background: OdeskTheme.overlay;
         z: 45;
         TouchArea { clicked => { focus-sink.focus(); } }
         settings-dialog := DialogSurface {
@@ -3232,13 +3273,13 @@ export component MainWindow inherits Window {
             y: (parent.height - self.height) / 2;
             width: min(400px, parent.width - 40px);
             height: min(446px, parent.height - 16px);
-            background: #f8fafc; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
+            background: OdeskTheme.surface; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
 
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
                 x: settings-dialog.content-inset; y: 18px;
                 width: parent.width - 2 * settings-dialog.content-inset; height: 27px;
-                text: UiStrings.settings; font-size: 20px; font-weight: 600; color: #22324a;
+                text: UiStrings.settings; font-size: 20px; font-weight: 600; color: OdeskTheme.text;
             }
             // Match the compact connection-mode switch, centered in the tab row.
             FlatSurface {
@@ -3275,23 +3316,27 @@ export component MainWindow inherits Window {
                 width: parent.width - 2 * settings-dialog.content-inset
                     + settings-dialog.scrollbar-gutter;
                 height: parent.height - 174px - (root.settings-save-error == "" ? 0px : 28px);
-                viewport-width: self.visible-width;
-                viewport-height: settings-content.preferred-height;
-                viewport-y <=> root.settings-scroll-y;
+                content-width: self.visible-width;
+                content-height: settings-content.preferred-height;
+                content-y <=> root.settings-scroll-y;
                 horizontal-scrollbar-policy: always-off;
                 vertical-scrollbar-policy: as-needed;
                 // Fluent's scrollbar expands over the viewport on hover.
                 // Keep its full 14px track plus an 8px gap outside the groups.
                 Rectangle {
                     x: 0px; y: 0px;
-                    width: settings-scroll.viewport-width;
-                    height: settings-scroll.viewport-height;
+                    width: settings-scroll.content-width;
+                    height: settings-scroll.content-height;
                     settings-content := VerticalLayout {
                         padding: 0px;
                         padding-right: settings-dialog.scrollbar-gutter; padding-bottom: 4px;
                         spacing: 14px;
                         SettingsGroup {
-                            title: GalleryStrings.texts[114]; rows: 1;
+                            title: GalleryStrings.texts[114]; rows: 2;
+                            SettingsRow {
+                                label: UiStrings.theme;
+                                SettingsSelect { x: parent.width - 192px; y: 4px; width: 180px; model: root.theme-options; current-index <=> root.theme-index; }
+                            }
                             SettingsRow {
                                 label: UiStrings.language; divider: false;
                                 SettingsSelect { x: parent.width - 192px; y: 4px; width: 180px; model: root.language-options; current-index <=> root.language-index; }
@@ -3330,7 +3375,13 @@ export component MainWindow inherits Window {
                             }
                         }
                         SettingsGroup {
-                            title: GalleryStrings.texts[116]; rows: 4;
+                            title: GalleryStrings.texts[116];
+                            rows: 5
+                                + (root.proxy-mode-index > 0 ? (proxy-row.stacked ? 2 : 1) : 0)
+                                + (root.proxy-mode-index == 2 ? 2 : 0)
+                                + (root.proxy-mode-index == 2 && root.proxy-username != "" ? 2 : 0)
+                                + (root.proxy-mode-index != 0 ? 1 : 0)
+                                + (root.proxy-check-result != "" ? 2 : 0);
                             SettingsToggleRow {
                                 label: GalleryStrings.texts[117];
                                 checked <=> root.ip-direct-enabled-draft;
@@ -3340,11 +3391,20 @@ export component MainWindow inherits Window {
                                 checked <=> root.lan-listen-all-draft;
                                 enabled: root.ip-direct-enabled-draft;
                             }
-                            SettingsToggleRow { label: UiStrings.force-relay; checked <=> root.force-relay-enabled; enabled: !root.settings-session-active; }
+                            if root.proxy-mode-index == 0 || root.proxy-mode-index == 3: SettingsToggleRow {
+                                label: UiStrings.force-relay;
+                                checked <=> root.force-relay-enabled;
+                                enabled: !root.settings-session-active;
+                            }
+                            if root.proxy-mode-index == 1 || root.proxy-mode-index == 2: SettingsToggleRow {
+                                label: UiStrings.force-relay;
+                                checked: true;
+                                enabled: false;
+                            }
                             SettingsToggleRow {
                                 label: UiStrings.self-hosted;
                                 label-reserve: self-host-edit.width + 84px;
-                                checked <=> root.self-hosted-enabled; enabled: !root.settings-session-active; divider: false;
+                                checked <=> root.self-hosted-enabled; enabled: !root.settings-session-active;
                                 self-host-edit := SettingsButton {
                                     x: parent.width - self.width - 60px; y: 4px;
                                     width: self-host-edit-metrics.preferred-width + 24px; height: 28px;
@@ -3356,6 +3416,80 @@ export component MainWindow inherits Window {
                                         text: parent.text; font-size: 12px;
                                     }
                                 }
+                            }
+                            SettingsRow {
+                                label: UiStrings.network-proxy; label-reserve: 208px;
+                                SettingsSelect {
+                                    x: parent.width - self.width - 12px; y: 4px; width: 180px;
+                                    enabled: !root.settings-session-active;
+                                    model: root.legacy-proxy-available ? [UiStrings.proxy-off, UiStrings.proxy-system, UiStrings.proxy-manual, UiStrings.proxy-legacy] : [UiStrings.proxy-off, UiStrings.proxy-system, UiStrings.proxy-manual];
+                                    current-index <=> root.proxy-mode-index;
+                                }
+                            }
+                            proxy-row := Rectangle {
+                                visible: root.proxy-mode-index != 0;
+                                private property <bool> editable: root.proxy-mode-index >= 2 && !root.settings-session-active;
+                                private property <length> field-width: max(180px, proxy-hint-metrics.preferred-width + 24px);
+                                private property <bool> stacked: proxy-label.preferred-width + self.field-width + 36px > self.width;
+                                height: !self.visible ? 0px : self.stacked ? 72px : 36px;
+                                proxy-label := Text {
+                                    x: 12px; y: parent.stacked ? 6px : 0px;
+                                    width: parent.width - 24px - (parent.stacked ? 0px : parent.field-width + 12px);
+                                    height: parent.stacked ? 22px : parent.height;
+                                    text: UiStrings.proxy-address; font-size: 12px;
+                                    color: parent.editable ? OdeskTheme.text : OdeskTheme.text-secondary;
+                                    vertical-alignment: center;
+                                }
+                                proxy-hint-metrics := Text {
+                                    visible: false; accessible-role: none;
+                                    text: "socks5://proxy:1080"; font-size: 12px;
+                                }
+                                if root.proxy-mode-index == 1: Text {
+                                    x: parent.width - self.width - 12px; y: parent.stacked ? 32px : 4px;
+                                    width: parent.stacked ? parent.width - 24px : parent.field-width; height: 28px;
+                                    text: root.system-proxy-display; font-size: 12px;
+                                    vertical-alignment: center; overflow: elide;
+                                }
+                                if root.proxy-mode-index != 1: RoundedLineEdit {
+                                    x: parent.width - self.width - 12px; y: parent.stacked ? 32px : 4px;
+                                    width: parent.stacked ? parent.width - 24px : parent.field-width; height: 28px;
+                                    tint-opacity: 0.25;
+                                    text <=> root.signaling-proxy; enabled: parent.editable;
+                                    placeholder-text: root.proxy-mode-index == 3 ? "http://proxy:8080" : "socks5://proxy:1080";
+                                }
+                            }
+                            if root.proxy-mode-index == 2: SettingsRow {
+                                label: UiStrings.proxy-user; label-reserve: 180px;
+                                RoundedLineEdit { x: parent.width - 172px; y: 4px; width: 160px; height: 28px;
+                                    enabled: !root.settings-session-active;
+                                    text <=> root.proxy-username; }
+                            }
+                            if root.proxy-mode-index == 2: SettingsRow {
+                                label: UiStrings.proxy-password; label-reserve: 180px;
+                                RoundedLineEdit { x: parent.width - 172px; y: 4px; width: 160px; height: 28px;
+                                    enabled: !root.settings-session-active;
+                                    placeholder-text: root.proxy-has-password ? "••••••••" : "";
+                                    input-type: InputType.password; text <=> root.proxy-password; }
+                            }
+                            if root.proxy-mode-index == 2 && root.proxy-username != "": Rectangle {
+                                height: 72px;
+                                Text { x: 12px; width: parent.width - 24px; height: parent.height;
+                                    wrap: word-wrap; vertical-alignment: center; font-size: 12px;
+                                    text: UiStrings.proxy-credential-hint; color: OdeskTheme.text-secondary; }
+                            }
+                            if root.proxy-mode-index != 0: SettingsRow {
+                                SettingsButton {
+                                    x: parent.width - self.width - 12px; y: 4px; height: 28px;
+                                    width: self.label-width + 16px; text: UiStrings.proxy-check;
+                                    enabled: !root.proxy-check-pending;
+                                    clicked => { root.check-proxy(); }
+                                }
+                            }
+                            if root.proxy-check-result != "": Rectangle {
+                                height: 72px;
+                                Text { x: 12px; width: parent.width - 24px; height: parent.height;
+                                    wrap: word-wrap; vertical-alignment: center; font-size: 12px;
+                                    text: root.proxy-check-result; color: OdeskTheme.text-secondary; }
                             }
                         }
                         SettingsGroup {
@@ -3436,10 +3570,11 @@ export component MainWindow inherits Window {
                 bandwidth-index <=> root.gallery-bandwidth-draft;
                 error: root.gallery-settings-error;
             }
-            if root.settings-save-error != "": Text {
+            if root.settings-save-error != "" || root.host-proxy-save-pending: Text {
                 x: settings-dialog.content-inset; y: parent.height - 92px;
                 width: parent.width - 2 * settings-dialog.content-inset; height: 24px;
-                text: root.settings-save-error; font-size: 11px; color: #c53e3e; wrap: word-wrap;
+                text: root.host-proxy-save-pending ? UiStrings.proxy-host-pending : root.settings-save-error;
+                font-size: 11px; color: OdeskTheme.danger-text; wrap: word-wrap;
             }
             SurfaceSeparator {
                 x: settings-dialog.content-inset; y: parent.height - 64px;
@@ -3456,7 +3591,7 @@ export component MainWindow inherits Window {
                 SettingsButton {
                     width: max(92px, self.label-width); primary: true;
                     text: GalleryStrings.texts[34];
-                    enabled: !root.receive-folder-pending;
+                    enabled: !root.receive-folder-pending && !root.host-proxy-save-pending;
                     clicked => { if root.save-settings() { root.settings-open = false; root.self-host-settings-open = false; } }
                 }
             }
@@ -3469,7 +3604,7 @@ export component MainWindow inherits Window {
                 private property <length> pointer-y: root.settings-toggle-hint-y - settings-dialog.absolute-position.y;
                 y: self.pointer-y + 8px + self.height <= parent.height - 8px
                     ? self.pointer-y + 8px : self.pointer-y - self.height - 8px;
-                background: #24324a;
+                background: OdeskTheme.tooltip-bg;
                 border-radius: UiRadius.control; z: 20;
                 settings-toggle-hint-text := Text {
                     x: 10px; y: 6px;
@@ -3483,13 +3618,13 @@ export component MainWindow inherits Window {
     }
 
     if root.autostart-guide-open && root.settings-open: Rectangle {
-        background: #15223835; z: 49;
+        background: OdeskTheme.overlay; z: 49;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             width: min(460px, parent.width - 32px);
             height: min(380px, parent.height - 24px);
-            background: #f8fafc; outline-color: UiSurface.edge;
+            background: OdeskTheme.surface; outline-color: UiSurface.edge;
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
                 x: 24px; y: 18px; width: parent.width - 48px; height: 26px;
@@ -3498,9 +3633,9 @@ export component MainWindow inherits Window {
             }
             ScrollView {
                 x: 24px; y: 58px; width: parent.width - 48px; height: parent.height - 120px;
-                viewport-width: self.visible-width;
+                content-width: self.visible-width;
                 horizontal-scrollbar-policy: always-off;
-                viewport-height: guide-content.preferred-height;
+                content-height: guide-content.preferred-height;
                 guide-content := VerticalLayout {
                     width: parent.width; padding: 0px; spacing: 12px;
                     Text { text: root.autostart-status-text; color: WorkbenchStyle.accent; font-size: 13px; wrap: word-wrap; }
@@ -3544,36 +3679,36 @@ export component MainWindow inherits Window {
     }
 
     if root.self-host-settings-open: Rectangle {
-        background: #15223835;
+        background: OdeskTheme.overlay;
         z: 49;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: 360px; height: root.self-host-settings-error == "" ? 266px : 322px;
-            border-radius: UiRadius.surface; outline-color: UiSurface.edge; background: #f8fafc;
+            border-radius: UiRadius.surface; outline-color: UiSurface.edge; background: OdeskTheme.surface;
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
                 x: 18px; y: 18px; width: parent.width - 36px; height: 24px;
-                text: UiStrings.self-hosted-settings; font-size: 16px; font-weight: 600; color: #22324a;
+                text: UiStrings.self-hosted-settings; font-size: 16px; font-weight: 600; color: OdeskTheme.text;
             }
-            Text { x: 18px; y: 56px; width: parent.width - 36px; height: 20px; text: UiStrings.server-host; color: #34445a; font-size: 12px; overflow: elide; vertical-alignment: center; }
+            Text { x: 18px; y: 56px; width: parent.width - 36px; height: 20px; text: UiStrings.server-host; color: OdeskTheme.text-secondary; font-size: 12px; overflow: elide; vertical-alignment: center; }
             RoundedLineEdit {
                 x: 18px; y: 80px; width: parent.width - 36px; height: 30px;
-                surrounding-background: #f8fafc;
+                surrounding-background: OdeskTheme.surface;
                 normal-outline-color: UiSurface.edge;
                 text <=> root.server-host;
             }
-            Text { x: 18px; y: 120px; width: parent.width - 36px; height: 20px; text: UiStrings.server-port; color: #34445a; font-size: 12px; overflow: elide; vertical-alignment: center; }
+            Text { x: 18px; y: 120px; width: parent.width - 36px; height: 20px; text: UiStrings.server-port; color: OdeskTheme.text-secondary; font-size: 12px; overflow: elide; vertical-alignment: center; }
             RoundedLineEdit {
                 x: 18px; y: 144px; width: parent.width - 36px; height: 30px;
-                surrounding-background: #f8fafc;
+                surrounding-background: OdeskTheme.surface;
                 normal-outline-color: UiSurface.edge;
                 text <=> root.server-port; input-type: InputType.number;
             }
             if root.self-host-settings-error != "": Text {
                 x: 18px; y: 186px; width: parent.width - 36px; height: 48px;
-                text: root.self-host-settings-error; color: #c53e3e; font-size: 11px; wrap: word-wrap;
+                text: root.self-host-settings-error; color: OdeskTheme.danger-text; font-size: 11px; wrap: word-wrap;
             }
             SurfaceSeparator { x: 18px; y: parent.height - 66px; width: parent.width - 36px; height: 1px; outline-color: UiSurface.separator; }
             SettingsButton { x: parent.width - 114px; y: parent.height - 50px; width: 92px; primary: true; text: UiStrings.ok; clicked => { if root.save-self-hosted-settings() { root.self-host-settings-open = false; } } }
@@ -3582,7 +3717,7 @@ export component MainWindow inherits Window {
     }
 
     if root.release-welcome-open && root.main-unobstructed: Rectangle {
-        background: #15223850;
+        background: OdeskTheme.overlay;
         z: 38;
         TouchArea { clicked => { focus-sink.focus(); } }
         SettingsDialog {
@@ -3606,12 +3741,12 @@ export component MainWindow inherits Window {
                     notes-scroll := ScrollView {
                         x: 12px; y: 10px;
                         width: parent.width - 24px; height: parent.height - 20px;
-                        viewport-width: self.visible-width;
-                        viewport-height: highlights.preferred-height;
+                        content-width: self.visible-width;
+                        content-height: highlights.preferred-height;
                         horizontal-scrollbar-policy: always-off;
                         vertical-scrollbar-policy: as-needed;
                         highlights := VerticalLayout {
-                            width: notes-scroll.viewport-width; height: self.preferred-height;
+                            width: notes-scroll.content-width; height: self.preferred-height;
                             padding-right: 4px; spacing: 7px;
                             for note in root.installed-release-notes: Rectangle {
                                 height: note-text.preferred-height;
@@ -3621,7 +3756,7 @@ export component MainWindow inherits Window {
                                     accessible-role: none;
                                 }
                                 note-text := Text {
-                                    x: 16px; width: notes-scroll.viewport-width - self.x - 4px;
+                                    x: 16px; width: notes-scroll.content-width - self.x - 4px;
                                     height: self.preferred-height;
                                     text: note; font-size: 13px; wrap: word-wrap;
                                     font-family: BrandStyle.ui-font;
@@ -3647,7 +3782,7 @@ export component MainWindow inherits Window {
         // Use the same bounds throughout the About navigation stack.
         private property <length> dialog-width: min(480px, self.width - 40px);
         private property <length> dialog-height: min(520px, self.height - 32px);
-        background: #15223850;
+        background: OdeskTheme.overlay;
         z: 46;
         TouchArea { clicked => { focus-sink.focus(); } }
         if root.about-page != AboutPage.overview: AboutPanel {
@@ -3684,10 +3819,10 @@ export component MainWindow inherits Window {
                 x: 24px; y: parent.content-top;
                 width: parent.width - 48px + 22px;
                 height: about-footer.y - self.y - 16px;
-                viewport-width: self.visible-width;
-                viewport-height: about-content.preferred-height;
+                content-width: self.visible-width;
+                content-height: about-content.preferred-height;
                 // Keep the position when navigation recreates the overview.
-                viewport-y <=> root.about-scroll-y;
+                content-y <=> root.about-scroll-y;
                 horizontal-scrollbar-policy: always-off;
                 vertical-scrollbar-policy: as-needed;
                 about-content := VerticalLayout {
@@ -3791,7 +3926,7 @@ export component MainWindow inherits Window {
                 SurfaceSeparator { height: 1px; outline-color: UiSurface.separator; }
                 if root.update-status-text != "": Text {
                     text: root.update-status-text;
-                    color: root.update-check-status == UpdateCheckStatus.failed ? #b3261e
+                    color: root.update-check-status == UpdateCheckStatus.failed ? OdeskTheme.danger-text
                         : root.update-check-status == UpdateCheckStatus.up-to-date ? WorkbenchStyle.success : WorkbenchStyle.muted;
                     font-size: 12px; wrap: word-wrap;
                 }
@@ -3822,7 +3957,7 @@ export component MainWindow inherits Window {
 
     // Update notification modal.
     if root.update-dialog-visible: Rectangle {
-        background: #14233b45;
+        background: OdeskTheme.overlay;
         z: 47;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -3882,12 +4017,12 @@ export component MainWindow inherits Window {
                             y: 12px;
                             width: parent.width - 24px;
                             height: parent.height - 24px;
-                            viewport-width: self.width - 12px;
-                            viewport-height: update-notes-content.preferred-height;
+                            content-width: self.width - 12px;
+                            content-height: update-notes-content.preferred-height;
                             horizontal-scrollbar-policy: always-off;
                             vertical-scrollbar-policy: as-needed;
                             update-notes-content := VerticalLayout {
-                                width: update-notes-scroll.viewport-width;
+                                width: update-notes-scroll.content-width;
                                 alignment: start;
                                 spacing: 8px;
                                 padding-bottom: 6px;
@@ -3897,7 +4032,7 @@ export component MainWindow inherits Window {
                                         y: block.section-gap ? 6px : 0px;
                                         // Measure wrapped paragraphs at the viewport
                                         // width before stacking the following block.
-                                        width: update-notes-scroll.viewport-width;
+                                        width: update-notes-scroll.content-width;
                                         height: self.preferred-height;
                                         text: block.content;
                                         default-color: WorkbenchStyle.text;
@@ -3958,7 +4093,7 @@ export component MainWindow inherits Window {
     // Keep confirmation inside the app instead of relying on external native
     // dialogs and their platform-specific button labels.
     if root.update-confirm-open: Rectangle {
-        background: #14233b66;
+        background: OdeskTheme.overlay;
         z: 48;
         TouchArea {}
         FocusScope {
@@ -4040,7 +4175,7 @@ export component MainWindow inherits Window {
 
     // Linux Wayland sessions show this advisory once per application launch.
     if root.wayland-notice-open: Rectangle {
-        background: #14233b66;
+        background: OdeskTheme.overlay;
         z: 50;
         TouchArea { clicked => { focus-sink.focus(); } }
         DialogSurface {
@@ -4057,21 +4192,21 @@ export component MainWindow inherits Window {
                     spacing: 7px;
                     Text {
                         text: UiStrings.wayland-notice-title;
-                        color: #1c2b43;
+                        color: OdeskTheme.text;
                         font-size: 20px;
                         font-weight: 700;
                         wrap: word-wrap;
                     }
                     Text {
                         text: UiStrings.wayland-notice-subtitle;
-                        color: #68758a;
+                        color: OdeskTheme.text-secondary;
                         font-size: ImGuiFontStyle.base;
                         wrap: word-wrap;
                     }
                 }
 
                 FlatSurface {
-                    background: #fff8eb;
+                    background: OdeskTheme.warning-soft;
                     outline-color: UiSurface.edge;
 
                     border-radius: UiRadius.surface;
@@ -4079,14 +4214,14 @@ export component MainWindow inherits Window {
                         padding: 14px; spacing: 8px;
                         Text {
                             text: UiStrings.wayland-permission-title;
-                            color: #805719;
+                            color: OdeskTheme.warning;
                             font-size: 13px;
                             font-weight: 600;
                             wrap: word-wrap;
                         }
                         Text {
                             text: UiStrings.wayland-notice-message;
-                            color: #6c5a3d;
+                            color: OdeskTheme.warning;
                             font-size: ImGuiFontStyle.base;
                             wrap: word-wrap;
                         }
@@ -4094,7 +4229,7 @@ export component MainWindow inherits Window {
                 }
 
                 FlatSurface {
-                    background: #f3f7fd;
+                    background: OdeskTheme.accent-soft;
                     outline-color: UiSurface.edge;
 
                     border-radius: UiRadius.surface;
@@ -4102,14 +4237,14 @@ export component MainWindow inherits Window {
                         padding: 14px; spacing: 8px;
                         Text {
                             text: UiStrings.wayland-recommendation-title;
-                            color: #244c87;
+                            color: OdeskTheme.accent-text;
                             font-size: 13px;
                             font-weight: 600;
                             wrap: word-wrap;
                         }
                         Text {
                             text: UiStrings.wayland-recommendation-message;
-                            color: #59677c;
+                            color: OdeskTheme.text-secondary;
                             font-size: ImGuiFontStyle.base;
                             wrap: word-wrap;
                         }
@@ -4136,7 +4271,7 @@ export component MainWindow inherits Window {
 
     // Portable Windows builds prompt for the optional lock-screen service.
     if root.portable-service-dialog-open: Rectangle {
-        background: #15223835;
+        background: OdeskTheme.overlay;
         z: 50;
         TouchArea { clicked => { focus-sink.focus(); } }
         ServicePromptDialog {
@@ -4164,7 +4299,7 @@ export component MainWindow inherits Window {
     }
 
     if root.portable-service-suppressed-notice-open: Rectangle {
-        background: #15223835;
+        background: OdeskTheme.overlay;
         z: 51;
         TouchArea { clicked => { focus-sink.focus(); } }
         ServicePromptDialog {
@@ -4210,7 +4345,7 @@ export component MainWindow inherits Window {
     // Each explicit validation failure opens one modal, without a focus loop.
     if root.lan-access-warning != "": Rectangle {
         width: parent.width; height: parent.height;
-        background: #00000042;
+        background: OdeskTheme.overlay;
         z: 300;
         TouchArea { scroll-event(event) => { accept } }
         lan-warning-focus := FocusScope {
@@ -4261,7 +4396,7 @@ export component MainWindow inherits Window {
                             height: self.preferred-height;
                             spacing: 6px;
                             for line in (lan-warning-message.lines[0] != "" ? lan-warning-message.lines : [LanStrings.error-message(root.lan-access-warning)]): Text {
-                                text: line; font-size: ImGuiFontStyle.base; color: #30343b;
+                                text: line; font-size: ImGuiFontStyle.base; color: OdeskTheme.text;
                                 horizontal-alignment: center; wrap: word-wrap;
                                 accessible-role: none;
                             }

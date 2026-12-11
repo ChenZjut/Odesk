@@ -1,6 +1,6 @@
 import { FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
-import { BrandStyle } from "brand_style.slint";
+import { BrandStyle, OdeskTheme } from "brand_style.slint";
 
 // Keep codec names readable in narrow status panels without changing row height.
 export component ScrollingText inherits Rectangle {
@@ -39,7 +39,7 @@ export component HoverTooltip inherits Rectangle {
     in property <TextWrap> wrap: word-wrap;
     width: min(root.available-width, measure.preferred-width + 16px);
     height: contents.preferred-height + 12px;
-    background: #30343bf5;
+    background: OdeskTheme.tooltip-bg;
     border-radius: UiRadius.control;
     measure := Text {
         visible: false; text: root.text; font-size: ImGuiFontStyle.body;
@@ -57,32 +57,32 @@ export global FloatingBarStyle {
 
 // Fields and selection controls share a muted fill.
 export global ControlStyle {
-    out property <color> surface: #dce6f3;
-    out property <color> hover: #cedef1;
-    out property <color> pressed: #bfd2ec;
-    out property <color> selected: #bcd4f7;
-    out property <color> selected-hover: #adcaf1;
-    out property <color> selected-pressed: #99bce8;
-    out property <color> selected-text: #1d4e9e;
-    out property <color> disabled: #f0f2f5;
-    out property <color> icon: #52657f;
-    out property <color> input-surface: #edf1f8;
-    out property <color> input-focused: #f2f6fb;
-    out property <color> input-placeholder: #9aa6b8;
+    out property <color> surface: OdeskTheme.surface-subtle;
+    out property <color> hover: OdeskTheme.surface-hover;
+    out property <color> pressed: OdeskTheme.surface-pressed;
+    out property <color> selected: OdeskTheme.accent-soft;
+    out property <color> selected-hover: OdeskTheme.accent-soft-hover;
+    out property <color> selected-pressed: OdeskTheme.accent-soft-pressed;
+    out property <color> selected-text: OdeskTheme.accent-text;
+    out property <color> disabled: OdeskTheme.canvas-alt;
+    out property <color> icon: OdeskTheme.text-secondary;
+    out property <color> input-surface: OdeskTheme.surface-subtle;
+    out property <color> input-focused: OdeskTheme.surface;
+    out property <color> input-placeholder: OdeskTheme.text-placeholder;
     // These tints over white match the field fills for standard LineEdit.
-    out property <color> input-tint: #10b98126;
-    out property <color> input-focus-tint: #10b9811e;
+    out property <color> input-tint: #19191808;
+    out property <color> input-focus-tint: #00000000;
 }
 
 // Action buttons use a light surface and a crisp edge, distinct from fields.
 export global ButtonStyle {
-    out property <color> surface: #ffffff;
-    out property <color> hover: #f0f5ff;
-    out property <color> pressed: #dfe9fa;
-    out property <color> border: #b8c7db;
-    out property <color> hover-border: #7e9fd1;
-    out property <color> pressed-border: #6488bf;
-    out property <color> disabled-border: #dce2eb;
+    out property <color> surface: OdeskTheme.surface;
+    out property <color> hover: OdeskTheme.surface-hover;
+    out property <color> pressed: OdeskTheme.surface-pressed;
+    out property <color> border: OdeskTheme.border;
+    out property <color> hover-border: OdeskTheme.border-strong;
+    out property <color> pressed-border: OdeskTheme.dark ? #4a4b44 : #c4c4c0;
+    out property <color> disabled-border: OdeskTheme.dark ? #2e2f2b : #ececea;
     out property <color> selected: BrandStyle.accent;
     out property <color> selected-hover: BrandStyle.accent-hover;
     out property <color> selected-pressed: BrandStyle.accent-pressed;
@@ -155,8 +155,8 @@ export component IconButton inherits Rectangle {
 
     width: 30px;
     height: 30px;
-    background: touch.pressed ? (danger ? #d92d20 : root.pressed-background)
-                              : touch.has-hover ? (danger ? #f04438 : root.hover-background)
+    background: touch.pressed ? (danger ? OdeskTheme.danger-pressed : root.pressed-background)
+                              : touch.has-hover ? (danger ? OdeskTheme.danger-hover : root.hover-background)
                                                 : root.normal-background;
     border-radius: UiRadius.control;
     opacity: root.enabled ? 1 : 0.4;
@@ -190,7 +190,7 @@ export component IconButton inherits Rectangle {
         y: root.tooltip-above ? -self.height - 3px : root.height + 3px;
         width: tip.preferred-width + 12px;
         height: 24px;
-        background: #22252be8;
+        background: OdeskTheme.tooltip-bg;
         border-radius: UiRadius.control;
         z: 20;
         tip := Text {
@@ -215,8 +215,8 @@ export component ImageButton inherits Rectangle {
 
     width: 30px;
     height: 30px;
-    background: touch.pressed ? (danger ? #d92d20 : ControlStyle.pressed)
-                              : touch.has-hover ? (danger ? #f04438 : ControlStyle.hover)
+    background: touch.pressed ? (danger ? OdeskTheme.danger-pressed : ControlStyle.pressed)
+                              : touch.has-hover ? (danger ? OdeskTheme.danger-hover : ControlStyle.hover)
                                                 : transparent;
     border-radius: UiRadius.control;
 
@@ -238,7 +238,7 @@ export component ImageButton inherits Rectangle {
         y: root.height + 3px;
         width: tip.preferred-width + 12px;
         height: 24px;
-        background: #22252be8;
+        background: OdeskTheme.tooltip-bg;
         border-radius: UiRadius.control;
         z: 20;
         tip := Text {
@@ -304,7 +304,7 @@ export component CompactComboBox inherits FlatSurface {
         width: parent.width - self.x - (root.show-arrow ? 28px : self.x);
         height: parent.height;
         text: root.model[root.current-index];
-        color: root.enabled ? #202124 : #8b8f95;
+        color: root.enabled ? OdeskTheme.text : OdeskTheme.text-disabled;
         font-size: root.subtle ? 12px : ImGuiFontStyle.body;
         overflow: elide;
         vertical-alignment: center;
@@ -315,7 +315,7 @@ export component CompactComboBox inherits FlatSurface {
         width: 18px; height: parent.height;
         // Switch glyphs so the software renderer also shows the open state.
         text: combo-popup.is-open ? FontAwesomeIcons.angle-up : FontAwesomeIcons.angle-down;
-        color: !root.enabled ? #98a2b3 : combo-popup.is-open ? UiSurface.focus : ControlStyle.icon;
+        color: !root.enabled ? OdeskTheme.text-disabled : combo-popup.is-open ? UiSurface.focus : ControlStyle.icon;
         font-family: "Font Awesome 6 Free";
         font-weight: 900;
         font-size: 10px;
@@ -361,7 +361,7 @@ export component CompactComboBox inherits FlatSurface {
             width: parent.width;
             height: parent.height * root.popup-progress;
             opacity: root.popup-progress;
-            background: white;
+            background: OdeskTheme.surface;
             outline-color: root.normal-outline-color;
             border-radius: UiRadius.menu;
             clip: true;
@@ -369,8 +369,8 @@ export component CompactComboBox inherits FlatSurface {
                 x: 4px; y: 4px;
                 width: parent.width - 8px;
                 height: max(0px, parent.height - 8px);
-                viewport-width: self.width;
-                viewport-height: root.model.length * 23px;
+                content-width: self.width;
+                content-height: root.model.length * 23px;
                 for choice[index] in root.model: Rectangle {
                     y: index * 23px;
                     width: parent.width;
@@ -378,10 +378,10 @@ export component CompactComboBox inherits FlatSurface {
                     border-radius: UiRadius.control;
                     background: index == root.current-index
                         ? (option-touch.pressed ? ButtonStyle.pressed : ButtonStyle.hover)
-                        : option-touch.pressed ? ButtonStyle.pressed : option-touch.has-hover ? ButtonStyle.hover : white;
+                        : option-touch.pressed ? ButtonStyle.pressed : option-touch.has-hover ? ButtonStyle.hover : OdeskTheme.surface;
                     Text {
                         x: 6px; width: parent.width - 28px; height: parent.height; text: choice;
-                        color: index == root.current-index ? ControlStyle.selected-text : #202124;
+                        color: index == root.current-index ? ControlStyle.selected-text : OdeskTheme.text;
                         font-weight: index == root.current-index ? 600 : 400;
                         font-size: root.subtle ? 12px : ImGuiFontStyle.body; overflow: elide; vertical-alignment: center;
                     }
@@ -434,7 +434,7 @@ export component ImGuiCheckBox inherits FlatSurface {
     border-radius: 4px;
     if root.checked: Text {
         text: FontAwesomeIcons.check;
-        color: root.enabled ? white : #8b8f95;
+        color: root.enabled ? white : OdeskTheme.text-disabled;
         font-family: "Font Awesome 6 Free";
         font-weight: 900;
         font-size: 16px;
@@ -454,8 +454,8 @@ export component MiniToggleSwitch inherits Rectangle {
 
     width: 29px;
     height: 16px;
-    background: !root.enabled ? (root.checked ? #6e9ddacc : #9a9a9acc)
-              : root.checked ? BrandStyle.accent : #9a9a9a;
+    background: !root.enabled ? (root.checked ? OdeskTheme.accent-soft-edge : OdeskTheme.surface-pressed)
+              : root.checked ? BrandStyle.accent : OdeskTheme.border-strong;
     border-radius: 8px;
     Rectangle {
         x: root.checked ? parent.width - self.width - 2px : 2px;
@@ -494,7 +494,7 @@ export component CompactButton inherits FlatSurface {
     animate background, outline-color { duration: 100ms; }
     Text {
         text: root.text;
-        color: root.enabled ? (root.primary ? white : #24272d) : #8e9298;
+        color: root.enabled ? (root.primary ? white : OdeskTheme.text) : OdeskTheme.text-disabled;
         font-size: root.text-size;
         overflow: elide;
         horizontal-alignment: center;
@@ -511,7 +511,7 @@ export component PrimaryButton inherits FlatSurface {
 
     min-width: 72px;
     height: 32px;
-    background: !root.enabled ? #b8c1d1
+    background: !root.enabled ? OdeskTheme.accent-soft-edge
               : touch.pressed ? BrandStyle.accent-pressed
               : touch.has-hover ? BrandStyle.accent-hover
               : BrandStyle.accent;
@@ -521,7 +521,7 @@ export component PrimaryButton inherits FlatSurface {
 
     Text {
         text: root.text;
-        color: white;
+        color: root.enabled ? white : OdeskTheme.accent-text;
         font-size: root.text-size;
         font-weight: 600;
         horizontal-alignment: center;
@@ -553,7 +553,7 @@ export component SecondaryButton inherits FlatSurface {
 
     Text {
         text: root.text;
-        color: root.enabled ? #303f55 : #949aa5;
+        color: root.enabled ? OdeskTheme.text : OdeskTheme.text-disabled;
         font-size: root.text-size;
         font-weight: 500;
         horizontal-alignment: center;
@@ -576,7 +576,7 @@ export component ToggleSwitch inherits Rectangle {
 
     width: 36px;
     height: 20px;
-    background: !root.enabled ? #d0d5dd : root.checked ? BrandStyle.accent : #98a2b3;
+    background: !root.enabled ? OdeskTheme.surface-pressed : root.checked ? BrandStyle.accent : OdeskTheme.border-strong;
     border-radius: self.height / 2;
 
     Rectangle {
@@ -602,14 +602,14 @@ export component ToggleSwitch inherits Rectangle {
 }
 
 export component SectionTitle inherits Text {
-    color: #00000080;
+    color: OdeskTheme.text-secondary;
     font-size: ImGuiFontStyle.section-title;
-    font-weight: 500;
+    font-weight: 600;
     vertical-alignment: center;
 }
 
 export component DialogSurface inherits FlatSurface {
-    background: white;
+    background: OdeskTheme.surface;
     outline-color: UiSurface.edge;
     border-radius: UiRadius.surface;
 }

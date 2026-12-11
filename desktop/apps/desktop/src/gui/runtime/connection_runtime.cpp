@@ -26,6 +26,7 @@ namespace {
 constexpr auto kPresenceProbeTimeout = std::chrono::seconds(5);
 constexpr auto kPresenceRefreshInterval = std::chrono::seconds(30);
 constexpr auto kPresenceRetryInterval = std::chrono::seconds(1);
+constexpr auto kSignalRetryInterval = std::chrono::minutes(2);
 }  // namespace
 
 bool GuiRuntime::HasActiveSession() {
@@ -319,6 +320,27 @@ bool GuiRuntime::CanRegisterDevice() {
   return peer_events_ && peer_events_->Login().IdentityRejected();
 }
 
+void GuiRuntime::TickSignalReconnect() {
+  const auto status = signal_status_.load();
+  // MiniRTC 自己负责传输层退避（含服务端 retry_after 与 TLS 失败）。
+  // 但初始化/登录停滞时可能没有任何重试排队，需要这里兜底补一次。
+  if (managed_host_frontend_ || !peer_ ||
+      status == MiniRtcSignalStatus::MiniRtcSignalConnected ||
+      status == MiniRtcSignalStatus::MiniRtcSignalReconnecting ||
+      status == MiniRtcSignalStatus::MiniRtcSignalTlsCertError ||
+      (peer_events_ && peer_events_->Login().IdentityRejected())) {
+    signal_retry_at_ = {};
+    return;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (signal_retry_at_ == std::chrono::steady_clock::time_point{}) {
+    signal_retry_at_ = now + kSignalRetryInterval;
+  } else if (now >= signal_retry_at_) {
+    LOG_INFO("Signaling still offline after two minutes; retrying connection");
+    ForceSignalReconnect();
+  }
+}
+
 int GuiRuntime::ForceSignalReconnect(bool register_device) {
   if (!peer_) {
     LOG_WARN("Signal reconnect requested with no connection peer");
@@ -348,6 +370,7 @@ int GuiRuntime::ForceSignalReconnect(bool register_device) {
   }
 #endif
   if (register_device && !peer_events_->Login().RequestRegistration()) return -1;
+  signal_retry_at_ = {};
   const int result = PeerReconnectSignal(peer_);
   if (register_device && result != 0) peer_events_->Login().CancelRegistration();
   return result;
@@ -469,6 +492,7 @@ void GuiRuntime::CloseServerController(const std::string& remote_id) {
 }
 
 void GuiRuntime::CloseConnectionPeer() {
+  signal_retry_at_ = {};
   if (!peer_) {
     announcements_.Reset();
     return;
@@ -719,6 +743,7 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
         !stale->connection_established_) {
       const auto status = stale->connection_status_.load();
       if (status == MiniRtcConnectionStatus::MiniRtcConnectionDisconnected ||
+          status == MiniRtcConnectionStatus::MiniRtcConnectionProxyRelayUnavailable ||
           status == MiniRtcConnectionStatus::MiniRtcConnectionFailed ||
           status == MiniRtcConnectionStatus::MiniRtcConnectionClosed) {
         // The recreated session starts with an empty password; callers that
@@ -762,7 +787,7 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
         props->params_.on_receive_video_frame = PeerEventHandler::OnReceiveVideoBuffer;
         props->peer_events_ = std::make_shared<PeerEventHandler>(*this);
         props->params_.user_data = props->peer_events_.get();
-        props->peer_ = MiniRtcCreatePeerWithVideoCodec(
+        props->peer_ = config_center_->CreateIdPeer(
             &props->params_, dll_log_path_.c_str(), preferred_video_codec_);
 
         props->connection_status_.store(MiniRtcConnectionStatus::MiniRtcConnectionConnecting);

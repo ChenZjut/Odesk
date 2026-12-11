@@ -1,22 +1,23 @@
 import { UiRadius } from "ui_radius.slint";
 import { IconButton, FontAwesomeIcons } from "common.slint";
 import { GalleryStrings } from "device_strings.slint";
+import { OdeskTheme } from "brand_style.slint";
 
 export global DeviceCardStyle {
     out property <length> toolbar-width: 104px;
-    out property <color> offline-preview: #626870;
-    out property <color> offline-background: #e4e6e9;
-    out property <color> offline-border: #c9cdd2;
-    out property <color> offline-text: #68707a;
-    out property <color> offline-placeholder: #eceef1;
+    out property <color> offline-preview: OdeskTheme.dark ? #3a3b38 : #767672;
+    out property <color> offline-background: OdeskTheme.dark ? #242523 : #e9e9e6;
+    out property <color> offline-border: OdeskTheme.dark ? #34352f : #dcdcd8;
+    out property <color> offline-text: OdeskTheme.dark ? #8d8d85 : #6f6f6b;
+    out property <color> offline-placeholder: OdeskTheme.dark ? #2c2d29 : #ececeb;
 }
 
 component CardAction inherits IconButton {
     width: 26px; height: 23px;
     border-radius: UiRadius.control;
     icon-size: 12px; icon-color: white;
-    hover-background: #ffffff2e;
-    pressed-background: #598cf273;
+    hover-background: #ffffff24;
+    pressed-background: #10b98166;
     tooltip-above: true;
 }
 
@@ -30,7 +31,7 @@ export component DeviceCardActions inherits Rectangle {
     callback connect-device();
     callback disconnect-device();
     width: DeviceCardStyle.toolbar-width; height: 23px;
-    background: #4a4e55dc; border-radius: UiRadius.control;
+    background: #1f2023d9; border-radius: UiRadius.control;
     HorizontalLayout {
         spacing: 0px;
         CardAction {
