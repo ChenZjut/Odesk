@@ -224,6 +224,10 @@ export default function FilePanel({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const filePickerRef = useRef<HTMLInputElement>(null);
   const folderPickerRef = useRef<HTMLInputElement>(null);
+  // 主动关闭（点 × 或 Esc）时置位，避免被“意外关闭后重开”的逻辑拦回。
+  const selfClosing = useRef(false);
+  // 选择器是否仍处于打开状态；返回后延迟复位，覆盖 UA 事件的先后顺序。
+  const pickerActive = useRef(false);
   const localRef = useRef<LocalDirectory | null>(null);
   const connectedRef = useRef(connected);
   connectedRef.current = connected;
@@ -342,18 +346,31 @@ export default function FilePanel({
   );
 
   const close = useCallback(() => {
+    selfClosing.current = true;
     const dialog = dialogRef.current;
     if (dialog?.open) dialog.close();
     onClose();
   }, [onClose]);
 
   // 原生 dialog 提供居中、遮罩和焦点管理；打开时进入模态层级。
+  // iOS 在系统文件选择器返回后会自行摘掉 open 属性（对话框被 UA 关闭），
+  // 表现为“只有文件面板消失、远端画面还在”。这里监听 close 并重开，
+  // 让 DOM 状态与 React 的打开状态保持一致。
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    const reopen = () => {
+      if (selfClosing.current || !dialog.isConnected) return;
+      dialog.showModal();
+      dialog.focus({ preventScroll: true });
+    };
+    dialog.addEventListener("close", reopen);
     if (!dialog.open) dialog.showModal();
     dialog.focus({ preventScroll: true });
     return () => {
+      // 先摘监听再关闭，避免卸载时把已断开的 dialog 重新打开。
+      dialog.removeEventListener("close", reopen);
+      selfClosing.current = true;
       if (dialog.open) dialog.close();
     };
   }, []);
@@ -363,6 +380,18 @@ export default function FilePanel({
     if (!input) return;
     input.setAttribute("webkitdirectory", "");
     input.setAttribute("directory", "");
+  }, []);
+
+  // 从系统选择器返回时页面会重新获得焦点；延迟一小段时间再复位，
+  // 保证紧随其后的 cancel/close 事件仍被识别为“选择器返回”。
+  useEffect(() => {
+    const reset = () => {
+      window.setTimeout(() => {
+        pickerActive.current = false;
+      }, 800);
+    };
+    window.addEventListener("focus", reset);
+    return () => window.removeEventListener("focus", reset);
   }, []);
 
   // 连接建立（或窗口在已连接状态下重新打开）时加载远端默认目录。
@@ -432,6 +461,7 @@ export default function FilePanel({
 
   const chooseDirectory = async () => {
     if (!canPickDirectory()) {
+      pickerActive.current = true;
       folderPickerRef.current?.click();
       return;
     }
@@ -447,7 +477,10 @@ export default function FilePanel({
     }
   };
 
-  const chooseFiles = () => filePickerRef.current?.click();
+  const chooseFiles = () => {
+    pickerActive.current = true;
+    filePickerRef.current?.click();
+  };
 
   const changeSort = (side: Side, sort: SortKey) => {
     updatePane(side, (pane) => ({
@@ -1257,6 +1290,8 @@ export default function FilePanel({
       aria-labelledby="fm-title"
       onCancel={(event) => {
         event.preventDefault();
+        // iOS 从系统选择器返回时会补发 cancel，此时保持面板打开。
+        if (pickerActive.current) return;
         if (context || treeSide) {
           setContext(null);
           setTreeSide(null);
