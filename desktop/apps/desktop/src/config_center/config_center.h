@@ -9,6 +9,7 @@
 
 #include <minirtc.h>
 
+#include <array>
 #include <atomic>
 #include <initializer_list>
 #include <map>
@@ -38,7 +39,11 @@ class ConfigCenter {
   // 0 浅色，1 深色，2 跟随系统。
   enum class THEME { LIGHT = 0, DARK = 1, SYSTEM = 2 };
   enum class CONNECTION_MODE { DEVICE_ID = 0, DIRECT_IP = 1 };
-  enum class VIDEO_ENCODE_FORMAT { H264_H265 = 0, AV1 = 1 };
+  // Persisted values. Zero was the combined H.264/H.265 option.
+  enum class VIDEO_ENCODE_FORMAT { H264 = 3, H265 = 2, AV1 = 1 };
+  // Display order shared by the desktop and console settings.
+  static constexpr std::array kVideoEncodeFormats{
+      VIDEO_ENCODE_FORMAT::H264, VIDEO_ENCODE_FORMAT::H265, VIDEO_ENCODE_FORMAT::AV1};
   enum class TURN_MODE {
     DISABLED = 0,
     AUTO_UDP_TCP = 1,
@@ -116,6 +121,7 @@ class ConfigCenter {
   CONNECTION_MODE GetConnectionMode() const;
   bool IsIpDirectEnabled() const;
   VIDEO_ENCODE_FORMAT GetVideoEncodeFormat() const;
+  int GetVideoEncodeFormatIndex() const;
   MiniRtcVideoCodec GetPreferredVideoCodec() const;
   bool IsDesktopRealtimeRateControlEnabled() const { return desktop_realtime_rate_control_.load(); }
   MiniRtcDesktopEncodingMode GetDesktopEncodingMode() const {
@@ -176,7 +182,9 @@ class ConfigCenter {
   CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DEVICE_ID;
   bool enable_ip_direct_ = true;
   std::atomic<bool> desktop_realtime_rate_control_{true};
-  VIDEO_ENCODE_FORMAT video_encode_format_ = VIDEO_ENCODE_FORMAT::H264_H265;
+  // Odesk: default keeps the previous combined behaviour (H.264 preferred for
+  // browser clients); H.265 is selected explicitly in settings.
+  VIDEO_ENCODE_FORMAT video_encode_format_ = VIDEO_ENCODE_FORMAT::H264;
   TURN_MODE turn_mode_ = TURN_MODE::AUTO_UDP_TCP;
   static constexpr int kDefaultDirectStartBitrateBps = 2'500'000;
   static constexpr int kDefaultRelayStartBitrateBps = 1'500'000;

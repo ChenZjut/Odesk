@@ -19,11 +19,9 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {" 台", {" 台", "", "", " 臺", " ", " ", " ", " ", " ", " ", " cihaz", ""}},
   {" 台已连接", {" 台已连接", " connected", " подключено", " 臺已連線", " 接続されています", " 연결됨", " verbunden", " connecté", " conectado", " conectado", " cihaz bağlı", " מחוברים"}},
   {"9 位设备 ID", {"9 位设备 ID", "9-digit device ID", "ID из 9 цифр", "9 位裝置 ID", "9桁のデバイスID", "9자리 기기 ID", "9-stellige Geräte-ID", "ID d'appareil à 9 chiffres", "ID del dispositivo de 9 dígitos", "ID do dispositivo de 9 dígitos", "9 haneli cihaz kimliği", "מזהה מכשיר בן 9 ספרות"}},
-  {"AV1", {"AV1", "AV1", "AV1", "AV1", "AV1", "AV1", "AV1", "AV1", "AV1", "AV1", "AV1", "AV1"}},
   {"Odesk 已停止，退出码", {"Odesk 已停止，退出码", "Odesk stopped; exit code", "Odesk остановлен; код выхода", "Odesk 已停止，退出碼", "Odeskが停止しました。終了コード", "Odesk가 중지되었습니다. 종료 코드", "Odesk gestoppt; Exit-Code", "Odesk arrêté ; code de sortie", "Odesk detenido; código de salida", "Odesk parado; código de saída", "Odesk durdu. Çıkış kodu", "Odesk נעצר, קוד יציאה"}},
   {"Odesk 已退出。", {"Odesk 已退出。", "Odesk exited.", "Odesk завершён.", "Odesk 已退出。", "Odeskが終了しました。", "Odesk가 종료되었습니다.", "Odesk beendet.", "Odesk est sorti.", "Odesk salió.", "Odesk saiu.", "Odesk kapatıldı.", "Odesk נסגר."}},
   {"Odesk 无头控制台", {"Odesk 无头控制台", "Odesk headless console", "Консоль Odesk без графического интерфейса", "Odesk 無頭控制檯", "Odeskヘッドレス コンソール", "Odesk헤드리스 콘솔", "Odesk Headless-Konsole", "Console sans tête Odesk", "Consola sin cabeza Odesk", "Console sem cabeça Odesk", "Odesk başsız konsolu", "מסוף Odesk ללא ממשק גרפי"}},
-  {"H.264 / H.265（优先 H.265）", {"H.264 / H.265（优先 H.265）", "H.264 / H.265 (prefer H.265)", "H.264 / H.265 (приоритет H.265)", "H.264 / H.265（優先 H.265）", "H.264 / H.265（H.265 優先）", "H.264 / H.265 (H.265 우선)", "H.264 / H.265 (H.265 bevorzugt)", "H.264 / H.265 (priorité au H.265)", "H.264 / H.265 (preferir H.265)", "H.264 / H.265 (preferir H.265)", "H.264 / H.265 (H.265 öncelikli)", "H.264 / H.265 (עדיפות ל־H.265)"}},
   {"ID 连接", {"ID 连接", "ID mode", "Режим ID", "ID 連線", "IDモード", "ID 모드", "ID-Modus", "Mode identification", "Modo de identificación", "Modo ID", "Kimlikle", "לפי מזהה"}},
   {"IP 和端口已复制", {"IP 和端口已复制", "IP and port copied", "IP и порт скопированы", "IP 和埠已複製", "IP とポートがコピーされました", "IP와 포트가 복사되었습니다.", "IP und Port kopiert", "IP et port copiés", "IP y puerto copiados", "IP e porta copiados", "IP adresi ve bağlantı noktası kopyalandı", "ה-IP והפורט הועתקו"}},
   {"IP 连接", {"IP 连接", "IP mode", "Режим IP", "IP 連線", "IPモード", "IP 모드", "IP-Modus", "Mode IP", "Modo IP", "Modo IP", "IP ile", "לפי IP"}},
@@ -835,8 +833,6 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"video_quality_medium", "中"},
   {"video_quality_low", "低"},
   {"video_encode_format", "视频编码格式"},
-  {"av1", "AV1"},
-  {"codec_auto", "H.264 / H.265（优先 H.265）"},
   {"force_relay", "强制中继连接"},
   {"self_hosted_server_config", "自托管配置"},
   {"self_hosted_server_settings", "自托管设置"},
@@ -1429,8 +1425,6 @@ inline constexpr const char* kSlintLiterals[] = {
   X(video_quality_medium) \
   X(video_quality_low) \
   X(video_encode_format) \
-  X(av1) \
-  X(codec_auto) \
   X(force_relay) \
   X(self_hosted_server_config) \
   X(self_hosted_server_settings) \
