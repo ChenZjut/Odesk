@@ -798,7 +798,10 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
           return -1;
         }
 
-        MiniRtcAddAudioStream(props->peer_, props->audio_label_.c_str());
+        // 系统音频走 Opus AUDIO 模式，避免 Speech/VOIP 模式对音乐和混音产生失真。
+        MiniRtcAddAudioStreamWithContentType(
+            props->peer_, props->audio_label_.c_str(),
+            MiniRtcAudioContentType::SystemAudio);
         MiniRtcAddDataStream(props->peer_, props->data_label_.c_str(), false);
         MiniRtcAddDataStream(props->peer_, props->mouse_label_.c_str(), true);
         MiniRtcAddDataStream(props->peer_, props->keyboard_label_.c_str(), true);
