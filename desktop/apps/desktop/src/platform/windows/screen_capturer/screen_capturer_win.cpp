@@ -497,10 +497,10 @@ int ScreenCapturerWin::Init(const int fps, cb_desktop_data cb) {
     }
     if (native_cursor_transition_.load(std::memory_order_acquire)) return;
     if ((data || native_frame) && size > 0 && w > 0 && h > 0) {
-      backend_frame_received_.store(true, std::memory_order_relaxed);
+      const auto now = GetTickCount64();
+      last_backend_delivery_tick_.store(now, std::memory_order_relaxed);
       backend_reset_pending_.store(false, std::memory_order_relaxed);
-      last_capture_progress_tick_.store(GetTickCount64(),
-                                     std::memory_order_relaxed);
+      last_capture_progress_tick_.store(now, std::memory_order_relaxed);
     }
     if (secure_desktop_capture_active_.load(std::memory_order_relaxed)) {
       SharedDxgiCursorState().Reset();
@@ -750,7 +750,7 @@ bool ScreenCapturerWin::PrepareBackend(std::unique_ptr<ScreenCapturer> candidate
   }
   if (ret == 0 && start_capture) {
     UpdateNativeCursor(candidate.get());
-    backend_frame_received_.store(false, std::memory_order_relaxed);
+    last_backend_delivery_tick_.store(0, std::memory_order_relaxed);
     backend_reset_pending_.store(false, std::memory_order_relaxed);
     last_capture_progress_tick_.store(GetTickCount64(), std::memory_order_relaxed);
     ret = candidate->Start(BackendCursorCapture(candidate.get(), show_cursor));
@@ -1350,9 +1350,15 @@ void ScreenCapturerWin::RestorePhysicalDisplay() {
 
 void ScreenCapturerWin::CheckCaptureProgress(ULONGLONG now) {
   if (!running_.load() || !impl_) return;
-  if (dynamic_cast<WgcPluginCapturer*>(impl_.get()) && backend_frame_received_.load() &&
-      !backend_reset_pending_.load()) return;  // Static WGC images have no new events.
-  const auto last_progress = last_capture_progress_tick_.load(std::memory_order_relaxed);
+  auto last_progress = last_capture_progress_tick_.load(std::memory_order_relaxed);
+  if (dynamic_cast<WgcPluginCapturer*>(impl_.get()) &&
+      !backend_reset_pending_.load(std::memory_order_relaxed)) {
+    // Static WGC images have no new events. Odesk 的 WGC 插件没有 idle 重复帧
+    // 导出，因此只要收到过一帧就视为健康。
+    const auto delivered = last_backend_delivery_tick_.load(std::memory_order_relaxed);
+    if (delivered) return;
+    last_progress = (std::max)(last_progress, delivered);
+  }
   if (!last_progress || now < last_progress || now - last_progress < kCaptureStallTimeoutMs) return;
   if (last_capture_retry_tick_ && now - last_capture_retry_tick_ < kCaptureStallTimeoutMs) return;
   if (auto* dxgi = dynamic_cast<ScreenCapturerDxgi*>(impl_.get());
