@@ -124,7 +124,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 
 | 里程碑 | 内容 | 状态 | 提交 |
 |---|---|---|---|
-| M0 | Web 文件面板改动收尾 + 手机 Safari 实测 + 基线写入提交说明 | 进行中 | `287b90b`（仅下载入口） |
+| M0 | Web 文件面板改动收尾 + 手机 Safari 实测 + 基线写入提交说明 | 代码已收尾，待真机实测 | `287b90b`、`ae0e11b`、`5d2dd7b`、`5fb8846`、`207bb7b` |
 | M1 | 服务端可观测（`2bc2c8b` + `5d15c38`）+ 桌面端时延四段测量埋点 | 待开始 | — |
 | M2 | 办公可用：非默认输出音频、无人值守稳定性、coturn 限制 | 待开始 | — |
 | M3 | 游戏地基：相对鼠标 → 光标渲染 → HEVC → DXGI 调度 | 待开始 | — |
@@ -132,7 +132,9 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 | M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏、Web 首屏优化 | 待开始 | — |
 | M6 | 游戏模式 profile（办公/游戏双档） | 待开始 | — |
 
-**在途未提交改动**（截至最后更新）：`web/index.html`、`web/src/FilePanel.tsx`、`web/src/SessionView.tsx`、`web/src/remoteSession.ts`，以及未跟踪的 `web/public/`、`web/src/fileDownloadWriter.ts`、`web/src/fileManager.css`、`web/src/localDirectory.ts`、`web/src/vite-env.d.ts`。
+**在途未提交改动**（截至最后更新）：无。工作区干净。
+
+**M0 剩余动作**：手机 Safari 真机验证——双指轻点右键、单指点击、双指缩放贴边、软键盘遮挡、竖屏旋转、文件面板窄屏抽屉、大文件下载。
 
 ---
 
@@ -157,3 +159,4 @@ HDR 色调映射、iOS / 鸿蒙 / Android / macOS / Linux 相关提交、游戏�
 | 日期 | 变更 |
 |---|---|
 | 2026-12-11 | 建立本文件；合并原视觉规格与采集性能计划；加入 H1~H8 硬约束与进度快照机制；按"办公为主 + 游戏加分"重排里程碑 |
+| 2026-12-11 | M0 代码收尾：在途 Web 改动按主题拆成 4 个提交（文件面板 / 协议层 / 移动端交互 / 视口与 PWA），工作区转干净；仅剩真机实测 |
