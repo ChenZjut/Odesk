@@ -6,6 +6,8 @@
 
 #include <ApplicationServices/ApplicationServices.h>
 #include <CoreGraphics/CoreGraphics.h>
+#include <CoreAudio/CoreAudio.h>
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #include <cstdlib>
 #include <string>
@@ -14,6 +16,29 @@ namespace odesk {
 
 namespace {
 constexpr uint32_t kPermissionRefreshIntervalVisibleMs = 500;
+
+NSURL* BundledMicrophoneInstaller() {
+  NSBundle* bundle = NSBundle.mainBundle;
+  if ([bundle.bundleURL.pathExtension isEqualToString:@"app"]) {
+    return [bundle URLForResource:@"odeskMicrophone" withExtension:@"pkg"];
+  }
+  // xmake run launches the executable with the component package beside it.
+  NSURL* directory = [bundle.executableURL URLByDeletingLastPathComponent];
+  NSURL* installer = [directory URLByAppendingPathComponent:@"odeskMicrophone.pkg"];
+  return [installer checkResourceIsReachableAndReturnError:nil] ? installer : nil;
+}
+
+bool HasodeskMicrophone() {
+  AudioObjectPropertyAddress address{kAudioHardwarePropertyTranslateUIDToDevice,
+                                     kAudioObjectPropertyScopeGlobal,
+                                     kAudioObjectPropertyElementMain};
+  CFStringRef uid = CFSTR("cn.odesk.microphone.device");
+  AudioDeviceID device = kAudioObjectUnknown;
+  UInt32 size = sizeof(device);
+  return AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, sizeof(uid),
+                                    &uid, &size, &device) == noErr &&
+         device != kAudioObjectUnknown;
+}
 
 void OpenPrivacyPreferences(const char *pane) {
   if (pane == nullptr || pane[0] == '\0') {
@@ -55,6 +80,12 @@ bool GuiRuntime::CheckAccessibilityPermission() {
   bool trusted =
       AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
   return trusted;
+}
+
+void GuiRuntime::OpenMacMicrophoneInstaller() {
+  NSURL* installer = BundledMicrophoneInstaller();
+  if (installer && ![NSWorkspace.sharedWorkspace openURL:installer])
+    LOG_WARN("Cannot open the bundled odesk Microphone installer");
 }
 
 void GuiRuntime::OpenAccessibilityPreferences() {
@@ -101,6 +132,18 @@ void GuiRuntime::RefreshMacPermissionStatus(bool force) {
     return;
   }
 
+  if (!mac_permission_status_initialized_ || show_request_permission_window_ ||
+      mac_permission_dialog_requested_) {
+    mac_microphone_installer_available_ = BundledMicrophoneInstaller() != nil;
+    if (HasodeskMicrophone()) {
+      mac_microphone_state_ = MacMicrophoneState::ready;
+    } else {
+      NSString* binary = @"/Library/Audio/Plug-Ins/HAL/odeskMicrophone.driver/Contents/MacOS/odeskMicrophone";
+      mac_microphone_state_ = [NSFileManager.defaultManager isExecutableFileAtPath:binary]
+                                  ? MacMicrophoneState::restart_required
+                                  : MacMicrophoneState::missing;
+    }
+  }
   const bool old_screen_recording_granted =
       mac_screen_recording_permission_granted_;
   const bool old_accessibility_granted = mac_accessibility_permission_granted_;

@@ -170,6 +170,10 @@ export global UiStrings {
     in-out property <string> permission-required: "The application requires the following permissions:";
     in-out property <string> screen-recording-permission: "Screen recording permission";
     in-out property <string> accessibility-permission: "Accessibility permission";
+    in-out property <string> built-in-microphone: "Built-in virtual microphone";
+    in-out property <string> microphone-setup-description;
+    in-out property <string> microphone-restart-description;
+    in-out property <string> microphone-package-description;
     in-out property <string> system-permissions: "System permissions";
     in-out property <string> manage-system-permissions: "Manage system permissions";
     in-out property <string> permission-migration-running: "Migrating permissions…";
@@ -788,6 +792,9 @@ export component MainWindow inherits Window {
     in property <bool> mac-permission-settings-visible: false;
     in property <bool> permission-migration-running: false;
     in property <bool> permission-migration-failed: false;
+    in property <bool> microphone-installer-available: true;
+    in property <bool> microphone-installed: false;
+    in property <bool> microphone-restart-required: false;
     in property <bool> screen-recording-granted: true;
     in property <bool> accessibility-granted: true;
     in-out property <bool> wayland-notice-open: false;
@@ -913,6 +920,7 @@ export component MainWindow inherits Window {
     callback reset-remote-id;
     callback request-screen-recording-permission;
     callback request-accessibility-permission;
+    callback install-virtual-microphone;
     callback open-permissions;
     callback dismiss-permissions;
     callback retry-permission-migration;

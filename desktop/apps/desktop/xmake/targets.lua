@@ -924,9 +924,27 @@ function setup_targets()
                 add_deps("odesk_unlock", {inherit = false})
             end
             add_files(odesk_windows_resource, {defines = windows_resource_defines})
+        elseif is_os("macosx") then
+            -- xmake run 直接运行裸可执行文件时，TCC 同样需要用途说明。
+            add_ldflags("-Wl,-sectcreate,__TEXT,__info_plist," ..
+                path.join(os.projectdir(), "apps/desktop/resources/macos/microphone_usage.plist"), {force = true})
         elseif is_os("linux") then
             add_files("apps/desktop/src/platform/linux/headless/headless_session.cpp")
         end
         add_rules("odesk.slint_runtime")
-        after_build(copy_usbmmidd_package)
+        if is_os("macosx") then
+            after_build(function(target)
+                import("core.project.depend")
+                local desktop = path.join(os.projectdir(), "apps/desktop")
+                local script = path.join(desktop, "scripts/macos/bundle_microphone.sh")
+                local package = path.join(target:targetdir(), "OdeskMicrophone.pkg")
+                depend.on_changed(function()
+                    os.vrunv("bash", {script, package})
+                end, {dependfile = target:dependfile(package), changed = not os.isfile(package),
+                    files = {script, path.join(desktop, "resources/macos/odeskMicrophone-Info.plist"),
+                        path.join(desktop, "src/platform/macos/virtual_microphone/odesk_microphone.cpp")}})
+            end)
+        elseif is_os("windows") then
+            after_build(copy_usbmmidd_package)
+        end
 end
