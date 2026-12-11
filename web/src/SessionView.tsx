@@ -390,6 +390,9 @@ export default function SessionView({
   // 浏览器自动播放策略可能拒绝有声播放；此时显示“开启声音”，点击后重试。
   const [audioBlocked, setAudioBlocked] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  // 触摸输入层：用原生非 passive 监听，才能 preventDefault 阻止 iOS 把
+  // 双指手势当成页面缩放/滚动（React 的 touch 监听是 passive 的）。
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   // 隐藏输入框：承载本机输入法的组合过程，提交后整段发给被控端。
   // 没有可编辑元素时浏览器不会启动输入法组合，中文就永远打不出来。
@@ -447,9 +450,9 @@ export default function SessionView({
     () => localStorage.getItem(VM_FOLLOW_KEY) === "1",
   );
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  // 输入模式：铺一层真实可点击的输入框，手机浏览器才会稳定弹出系统键盘。
+  const [inputMode, setInputMode] = useState(false);
   const [vmPos, setVmPos] = useState({ x: 16, y: 16 });
-  // 相对鼠标模式下触摸拖动的锚点。
-  const touchAnchor = useRef<{ x: number; y: number } | null>(null);
   const mouseModeRef = useRef(mouseMode);
   const [stats, setStats] = useState<SessionStats | null>(null);
   // 连接后前 3 秒滑动平均尚未收敛（编码器初始化、首帧 IDR、码率爬升），
@@ -457,11 +460,58 @@ export default function SessionView({
   const [statsSettled, setStatsSettled] = useState(false);
   // 解码帧计数与时间戳：4 秒不增长判定为“真卡住”，区别于静止重发。
   const decodedRef = useRef({ frames: 0, at: 0 });
+  // Ctrl+V 同步本地剪贴板期间，物理 V 的抬键不能转发，避免被控端收到孤立 keyup。
+  const pasteSyncRef = useRef(false);
+  const pasteKeyUpGuardRef = useRef(0);
+  // 与上游一致：50ms 内只处理一次滚轮，避免触控板高频事件把页面滚飞。
+  const lastWheelAtRef = useRef(0);
+  // 本地视图缩放：双指捏合或 Ctrl+滚轮调整，只影响网页显示，不改变远端分辨率。
+  const [zoomView, setZoomView] = useState({ zoom: 1, x: 0, y: 0 });
+  const zoomViewRef = useRef(zoomView);
+  const applyZoomView = (next: { zoom: number; x: number; y: number }) => {
+    zoomViewRef.current = next;
+    setZoomView(next);
+  };
+  const clampZoomPan = (x: number, y: number, zoom: number) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    const maxX = ((rect?.width ?? 0) * (zoom - 1)) / 2;
+    const maxY = ((rect?.height ?? 0) * (zoom - 1)) / 2;
+    return {
+      x: Math.max(-maxX, Math.min(maxX, x)),
+      y: Math.max(-maxY, Math.min(maxY, y)),
+    };
+  };
+  // 触摸捏合状态：记录起点距离、中点与当时的缩放，移动时按比例换算。
+  const touchPointsRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{
+    distance: number;
+    midpoint: { x: number; y: number };
+    zoom: number;
+    pan: { x: number; y: number };
+    // 双指轻点会有轻微抖动；超过阈值后才真正进入缩放/平移。
+    active: boolean;
+  } | null>(null);
+  // 自动同步本机剪贴板时，记录最近一次远端文本，避免把刚同步下来的内容推回去。
+  const remoteClipboardRef = useRef("");
+  const lastPushedClipboardRef = useRef("");
+  // 触摸手势状态：与上游一致，按下不立即发左键，全部手指抬起后才判定点击。
+  const touchGestureRef = useRef<{
+    startedAt: number;
+    moved: boolean;
+    cancelled: boolean;
+    // 双指轻点要等所有手指抬起才判定，需记住本次手势最多几根手指。
+    maxFingers: number;
+  } | null>(null);
+  const touchLastPosRef = useRef<{ x: number; y: number } | null>(null);
+  const lastTapRef = useRef<{ x: number; y: number; at: number } | null>(null);
   const [stalled, setStalled] = useState(false);
+  // 连接后 20 秒仍未解出任何帧：给出重新连接入口，避免一直黑屏等待。
+  const [firstFrameTimedOut, setFirstFrameTimedOut] = useState(false);
   const [clipboardText, setClipboardText] = useState("");
   const [remoteClipboard, setRemoteClipboard] = useState("");
+  // 与上游一致：自动同步默认关闭，开启后双向同步（需浏览器剪贴板权限）。
   const [autoClipboard, setAutoClipboard] = useState(
-    () => localStorage.getItem(CLIPBOARD_AUTO_KEY) !== "0",
+    () => localStorage.getItem(CLIPBOARD_AUTO_KEY) === "1",
   );
   const [confirmExit, setConfirmExit] = useState(false);
   const [insideVideo, setInsideVideo] = useState(false);
@@ -538,8 +588,56 @@ export default function SessionView({
     // 隐藏输入框聚焦时，字符与死键都由本地输入法/布局合成，再整段提交。
     const imeOwnsInput = () =>
       !!imeRef.current && document.activeElement === imeRef.current;
+    // 会话内的本地输入框（如剪贴板编辑框）由页面自己处理键盘，
+    // 否则字符会被转发到被控端、本地也无法退格与粘贴。
+    const localEditableOwnsInput = (target: EventTarget | null) => {
+      const element = target as HTMLElement | null;
+      if (!element || element === imeRef.current) return false;
+      return (
+        element.tagName === "INPUT" ||
+        element.tagName === "TEXTAREA" ||
+        element.isContentEditable
+      );
+    };
+    // Ctrl/Cmd+V：先把本地剪贴板推到被控端，再补一条完整的粘贴组合键。
+    // 不这样做的话，用户只能打开剪贴板面板手动发送，快捷键形同虚设。
+    const sendPasteChord = () => {
+      session.sendKey("ControlLeft", true, 17);
+      session.sendKey("KeyV", true, 86);
+      session.sendKey("KeyV", false, 86);
+      session.sendKey("ControlLeft", false, 17);
+    };
+    const syncPaste = async () => {
+      if (pasteSyncRef.current) return;
+      pasteSyncRef.current = true;
+      pasteKeyUpGuardRef.current = performance.now() + 3000;
+      let text = "";
+      const clipboard = navigator.clipboard;
+      if (window.isSecureContext && clipboard?.readText) {
+        try {
+          text = await clipboard.readText();
+        } catch {
+          onNotice("读取本机剪贴板被拒绝，已改为发送粘贴键");
+        }
+      } else {
+        onNotice("当前环境无法读取本机剪贴板，已改为发送粘贴键");
+      }
+      if (text) {
+        const sent = await session.sendClipboard(text);
+        if (sent) lastPushedClipboardRef.current = text;
+      }
+      pasteSyncRef.current = false;
+      sendPasteChord();
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (viewOnly) return;
+      if (localEditableOwnsInput(event.target)) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+          event.code === "KeyV") {
+        event.preventDefault();
+        void syncPaste();
+        return;
+      }
       // 输入法组合过程中的按键不能转发，否则被控端会收到一串原始字母。
       if (event.isComposing || event.keyCode === 229) return;
       // 非 US 布局的死键（如 AZERTY 的 ^）不能转发扫描码：
@@ -558,6 +656,13 @@ export default function SessionView({
     };
     const onKeyUp = (event: KeyboardEvent) => {
       if (viewOnly) return;
+      if (localEditableOwnsInput(event.target)) return;
+      if (event.code === "KeyV" &&
+          performance.now() < pasteKeyUpGuardRef.current) {
+        pasteKeyUpGuardRef.current = 0;
+        event.preventDefault();
+        return;
+      }
       if (event.isComposing || event.keyCode === 229) return;
       // 文本注入没有对应的 keyup，避免目标端收到孤立的抬键。
       if (isPrintable(event)) return;
@@ -574,11 +679,22 @@ export default function SessionView({
       window.removeEventListener("blur", onBlur);
       session.releaseKeys();
     };
-  }, [session, state, viewOnly]);
+  }, [session, state, viewOnly, onNotice]);
+
+  // 输入模式切换时，在同一个点击任务内聚焦/失焦，手机浏览器才认作用户激活。
+  useLayoutEffect(() => {
+    if (inputMode) {
+      imeRef.current?.focus({ preventScroll: true });
+    } else {
+      imeRef.current?.blur();
+    }
+  }, [inputMode]);
 
   // 会话期间保持隐藏输入框聚焦，输入法候选框才会跟随光标出现。
+  // 触屏设备不自动聚焦：否则连上就弹软键盘，改由输入模式显式唤起。
   useEffect(() => {
     if (state !== "connected" || viewOnly) return;
+    if (window.matchMedia("(pointer: coarse)").matches) return;
     const focus = () => imeRef.current?.focus({ preventScroll: true });
     focus();
     window.addEventListener("focus", focus);
@@ -660,8 +776,37 @@ export default function SessionView({
     };
   }, [session, connected]);
 
+  // 切换显示器或重新连接后回到 1:1，避免沿用上一路的缩放偏移。
+  useEffect(() => {
+    pinchRef.current = null;
+    touchPointsRef.current.clear();
+    touchGestureRef.current = null;
+    touchLastPosRef.current = null;
+    zoomViewRef.current = { zoom: 1, x: 0, y: 0 };
+    setZoomView({ zoom: 1, x: 0, y: 0 });
+  }, [displayId, connected, viewOnly]);
+
+  useEffect(() => {
+    if (!connected) {
+      setFirstFrameTimedOut(false);
+      return;
+    }
+    const deadline = performance.now() + 20000;
+    setFirstFrameTimedOut(false);
+    const timer = window.setInterval(() => {
+      if (decodedRef.current.frames > 0) {
+        setFirstFrameTimedOut(false);
+        window.clearInterval(timer);
+        return;
+      }
+      if (performance.now() >= deadline) setFirstFrameTimedOut(true);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [connected]);
+
   useEffect(() => {
     if (!clipboardEvent?.text) return;
+    remoteClipboardRef.current = clipboardEvent.text;
     setRemoteClipboard(clipboardEvent.text);
     const clipboard = navigator.clipboard;
     if (autoClipboard && window.isSecureContext && clipboard?.writeText) {
@@ -673,6 +818,43 @@ export default function SessionView({
       onNotice("远端剪贴板已更新，可在剪贴板面板查看");
     }
   }, [clipboardEvent, autoClipboard, onNotice]);
+
+  // 本机→远端自动同步：定时读取本机剪贴板，内容变化且不是远端刚同步来的才推送。
+  // 浏览器要求用户授权读取剪贴板；被拒绝时自动关闭，避免反复弹窗。
+  useEffect(() => {
+    if (!connected || viewOnly || !autoClipboard) return;
+    let stopped = false;
+    const tick = async () => {
+      if (stopped || document.visibilityState !== "visible") return;
+      const clipboard = navigator.clipboard;
+      if (!window.isSecureContext || !clipboard?.readText) return;
+      try {
+        const text = await clipboard.readText();
+        if (stopped || !text) return;
+        if (
+          text === remoteClipboardRef.current ||
+          text === lastPushedClipboardRef.current
+        ) {
+          return;
+        }
+        const sent = await session.sendClipboard(text);
+        if (sent && !stopped) {
+          lastPushedClipboardRef.current = text;
+          onNotice("已自动同步本机剪贴板到远端");
+        }
+      } catch {
+        if (stopped) return;
+        onNotice("自动同步本机剪贴板失败，已关闭该功能");
+        setAutoClipboard(false);
+        localStorage.setItem(CLIPBOARD_AUTO_KEY, "0");
+      }
+    };
+    const timer = window.setInterval(tick, 1500);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [connected, viewOnly, autoClipboard, session, onNotice]);
 
   const readLocalClipboard = async () => {
     const clipboard = navigator.clipboard;
@@ -1094,25 +1276,12 @@ export default function SessionView({
   };
 
   const onPointerMove = (event: React.PointerEvent) => {
+    if (inputMode) return;
+    if (event.pointerType === "touch") return;
     if (!connected || viewOnly) return;
     // 锁定后由 document 的 mousemove 处理相对移动，这里不再重复发送。
     if (locked) return;
     if (mouseMode === "relative") {
-      if (event.pointerType === "touch") {
-        // 移动端相对鼠标：按两次触摸之间的位移移动远端指针。
-        const anchor = touchAnchor.current;
-        if (!anchor) {
-          touchAnchor.current = { x: event.clientX, y: event.clientY };
-          return;
-        }
-        const dx = event.clientX - anchor.x;
-        const dy = event.clientY - anchor.y;
-        if (dx || dy) {
-          touchAnchor.current = { x: event.clientX, y: event.clientY };
-          movePointerBy(dx, dy);
-        }
-        return;
-      }
       if (event.movementX || event.movementY) {
         movePointerBy(event.movementX, event.movementY);
         return;
@@ -1134,14 +1303,264 @@ export default function SessionView({
     }
   };
 
-  const onPointerDown = (event: React.PointerEvent) => {
-    if (!connected || viewOnly) return;
-    if (event.pointerType === "touch" && mouseMode === "relative") {
-      touchAnchor.current = { x: event.clientX, y: event.clientY };
+  // 与上游一致，触摸走原生 touch 事件：iOS Safari 下 pointer 事件在多指
+  // 手势里会丢 up/cancel，导致双指轻点无法判定。
+  const beginPinch = (touches: ArrayLike<{ clientX: number; clientY: number }>) => {
+    const first = touches[0];
+    const second = touches[1];
+    pinchRef.current = {
+      distance: Math.max(
+        1,
+        Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY),
+      ),
+      midpoint: {
+        x: (first.clientX + second.clientX) / 2,
+        y: (first.clientY + second.clientY) / 2,
+      },
+      zoom: zoomViewRef.current.zoom,
+      pan: { x: zoomViewRef.current.x, y: zoomViewRef.current.y },
+      active: false,
+    };
+  };
+
+  const onTouchStart = (event: TouchEvent) => {
+    if (inputMode) return;
+    // 关键：阻止 Safari 的原生页面手势，否则双指轻点会被 touchcancel 吞掉。
+    event.preventDefault();
+    let gesture = touchGestureRef.current;
+    if (!gesture) {
+      gesture = {
+        startedAt: performance.now(),
+        moved: false,
+        cancelled: viewOnly || !connected,
+        maxFingers: event.touches.length,
+      };
+      touchGestureRef.current = gesture;
+      const first = event.touches[0];
+      touchLastPosRef.current = { x: first.clientX, y: first.clientY };
+      if (connected && !viewOnly) {
+        if (mouseMode === "relative") {
+          movePointerBy(0, 0);
+        } else {
+          const point = normalize(first.clientX, first.clientY);
+          virtualRef.current = point;
+          moveLocalCursor(first.clientX, first.clientY, drawLocalCursor);
+          session.sendMouse("move", point.x, point.y);
+        }
+      }
     }
+    const current = gesture;
+    current.maxFingers = Math.max(current.maxFingers, event.touches.length);
+    for (const touch of Array.from(event.changedTouches)) {
+      if (!touchPointsRef.current.has(touch.identifier)) {
+        touchPointsRef.current.set(touch.identifier, {
+          x: touch.clientX,
+          y: touch.clientY,
+        });
+      }
+    }
+    if (event.touches.length > 2) current.cancelled = true;
+    if (event.touches.length === 2 && !pinchRef.current) {
+      // 双指落下进入缩放；双指轻点时不会先发左键。
+      lastTapRef.current = null;
+      touchLastPosRef.current = null;
+      current.moved = true;
+      // 以第二根手指落下作为轻点计时起点，避免两指先后落下时超时。
+      current.startedAt = performance.now();
+      beginPinch(event.touches);
+    }
+    imeRef.current?.blur();
+  };
+
+  const onTouchMove = (event: TouchEvent) => {
+    if (inputMode) return;
+    const gesture = touchGestureRef.current;
+    if (!gesture) return;
+    event.preventDefault();
+    for (const touch of Array.from(event.changedTouches)) {
+      const start = touchPointsRef.current.get(touch.identifier);
+      if (!start) continue;
+      if (
+        Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10
+      ) {
+        gesture.moved = true;
+        gesture.cancelled = true;
+      }
+    }
+    const pinch = pinchRef.current;
+    if (pinch && event.touches.length >= 2) {
+      const first = event.touches[0];
+      const second = event.touches[1];
+      const distance = Math.max(
+        1,
+        Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY),
+      );
+      const midpoint = {
+        x: (first.clientX + second.clientX) / 2,
+        y: (first.clientY + second.clientY) / 2,
+      };
+      if (!pinch.active) {
+        // 6px 距离 / 8px 中点以内的抖动视为双指轻点，不触发缩放。
+        const distanceDelta = Math.abs(distance - pinch.distance);
+        const midpointDelta = Math.hypot(
+          midpoint.x - pinch.midpoint.x,
+          midpoint.y - pinch.midpoint.y,
+        );
+        if (distanceDelta < 6 && midpointDelta < 8) return;
+        pinch.active = true;
+      }
+      const zoom = Math.min(
+        3,
+        Math.max(1, pinch.zoom * (distance / Math.max(1, pinch.distance))),
+      );
+      const pan = clampZoomPan(
+        pinch.pan.x + midpoint.x - pinch.midpoint.x,
+        pinch.pan.y + midpoint.y - pinch.midpoint.y,
+        zoom,
+      );
+      applyZoomView({ zoom, x: pan.x, y: pan.y });
+      return;
+    }
+    if (!connected || viewOnly || !gesture.moved) return;
+    const touch = event.touches[0];
+    if (!touch) return;
+    if (mouseMode === "relative") {
+      const last = touchLastPosRef.current;
+      if (last) {
+        const dx = touch.clientX - last.x;
+        const dy = touch.clientY - last.y;
+        if (dx || dy) movePointerBy(dx, dy);
+      }
+      touchLastPosRef.current = { x: touch.clientX, y: touch.clientY };
+      const zoom = zoomViewRef.current.zoom;
+      const rect = videoRef.current?.getBoundingClientRect();
+      const view = containerRef.current?.getBoundingClientRect();
+      if (zoom > 1 && rect && view && rect.width > 0 && rect.height > 0) {
+        const inset = 18;
+        const cursorX = rect.left + virtualRef.current.x * rect.width;
+        const cursorY = rect.top + virtualRef.current.y * rect.height;
+        const panX =
+          Math.min(Math.max(cursorX, view.left + inset), view.right - inset) -
+          cursorX;
+        const panY =
+          Math.min(Math.max(cursorY, view.top + inset), view.bottom - inset) -
+          cursorY;
+        if (panX || panY) {
+          const pan = clampZoomPan(
+            zoomViewRef.current.x + panX,
+            zoomViewRef.current.y + panY,
+            zoom,
+          );
+          applyZoomView({ zoom, x: pan.x, y: pan.y });
+        }
+      }
+      session.sendMouse(
+        "move",
+        virtualRef.current.x,
+        virtualRef.current.y,
+      );
+      return;
+    }
+    const point = normalize(touch.clientX, touch.clientY);
+    virtualRef.current = point;
+    moveLocalCursor(touch.clientX, touch.clientY, drawLocalCursor);
+    session.sendMouse("move", point.x, point.y);
+  };
+
+  const onTouchEnd = (event: TouchEvent) => {
+    const gesture = touchGestureRef.current;
+    if (!gesture) return;
+    event.preventDefault();
+    for (const touch of Array.from(event.changedTouches)) {
+      touchPointsRef.current.delete(touch.identifier);
+    }
+    if (event.touches.length > 0) {
+      if (event.touches.length < 2) pinchRef.current = null;
+      return;
+    }
+    pinchRef.current = null;
+    touchGestureRef.current = null;
+    touchLastPosRef.current = null;
+    const now = performance.now();
+    if (gesture.cancelled || now - gesture.startedAt > 300) {
+      lastTapRef.current = null;
+      return;
+    }
+    if (!connected || viewOnly) return;
+    const point = virtualRef.current;
+    if (gesture.maxFingers === 2) {
+      // 双指轻点 = 右键。
+      session.sendMouse("right_down", point.x, point.y);
+      session.sendMouse("right_up", point.x, point.y);
+      return;
+    }
+    session.sendMouse("left_down", point.x, point.y);
+    session.sendMouse("left_up", point.x, point.y);
+    const tap = event.changedTouches[0];
+    if (!tap) return;
+    const last = lastTapRef.current;
+    if (
+      last &&
+      now - last.at <= 300 &&
+      Math.hypot(tap.clientX - last.x, tap.clientY - last.y) <= 12
+    ) {
+      lastTapRef.current = null;
+      zoomViewRef.current = { zoom: 1, x: 0, y: 0 };
+      setZoomView({ zoom: 1, x: 0, y: 0 });
+    } else {
+      lastTapRef.current = { x: tap.clientX, y: tap.clientY, at: now };
+    }
+  };
+
+  const onTouchCancel = () => {
+    touchPointsRef.current.clear();
+    touchGestureRef.current = null;
+    touchLastPosRef.current = null;
+    pinchRef.current = null;
+    lastTapRef.current = null;
+  };
+
+  // 原生监听只绑一次，通过 ref 调用最新回调；passive:false 才能真正阻止
+  // iOS 的原生缩放/滚动，双指轻点才会收到完整的 touchend。
+  const touchHandlersRef = useRef({
+    start: onTouchStart,
+    move: onTouchMove,
+    end: onTouchEnd,
+    cancel: onTouchCancel,
+  });
+  touchHandlersRef.current = {
+    start: onTouchStart,
+    move: onTouchMove,
+    end: onTouchEnd,
+    cancel: onTouchCancel,
+  };
+  useEffect(() => {
+    const element = surfaceRef.current;
+    if (!element) return;
+    const start = (event: TouchEvent) => touchHandlersRef.current.start(event);
+    const move = (event: TouchEvent) => touchHandlersRef.current.move(event);
+    const end = (event: TouchEvent) => touchHandlersRef.current.end(event);
+    const cancel = () => touchHandlersRef.current.cancel();
+    const options = { passive: false } as const;
+    element.addEventListener("touchstart", start, options);
+    element.addEventListener("touchmove", move, options);
+    element.addEventListener("touchend", end, options);
+    element.addEventListener("touchcancel", cancel);
+    return () => {
+      element.removeEventListener("touchstart", start);
+      element.removeEventListener("touchmove", move);
+      element.removeEventListener("touchend", end);
+      element.removeEventListener("touchcancel", cancel);
+    };
+  }, []);
+
+  const onPointerDown = (event: React.PointerEvent) => {
+    if (inputMode) return;
+    if (event.pointerType === "touch") return;
+    if (!connected || viewOnly) return;
     setEngaged(true);
     setInsideVideo(true);
-    // 点击画面后重新把焦点交回隐藏输入框，否则输入法组合不会生效。
+    // 鼠标点击画面后把焦点交回隐藏输入框，输入法组合才会生效。
     imeRef.current?.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     const relative = locked || mouseMode === "relative";
@@ -1165,8 +1584,9 @@ export default function SessionView({
   };
 
   const onPointerUp = (event: React.PointerEvent) => {
+    if (inputMode) return;
+    if (event.pointerType === "touch") return;
     if (!connected || viewOnly) return;
-    touchAnchor.current = null;
     const relative = locked || mouseMode === "relative";
     const point = relative
       ? virtualRef.current
@@ -1185,18 +1605,46 @@ export default function SessionView({
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      if (inputMode) return;
+      // Ctrl+滚轮（含触控板捏合）只调整本地显示大小，不发送给被控端。
+      if (event.ctrlKey) {
+        const nextZoom = Math.min(
+          3,
+          Math.max(
+            1,
+            zoomViewRef.current.zoom * Math.exp(-event.deltaY * 0.005),
+          ),
+        );
+        const pan = clampZoomPan(
+          zoomViewRef.current.x,
+          zoomViewRef.current.y,
+          nextZoom,
+        );
+        applyZoomView({ zoom: nextZoom, x: pan.x, y: pan.y });
+        return;
+      }
       if (!connected || viewOnly) return;
       const relative = locked || mouseMode === "relative";
       const point = relative
         ? virtualRef.current
         : normalize(event.clientX, event.clientY);
-      session.sendMouse("wheel", point.x, point.y, {
-        delta: Math.round(event.deltaY),
-      });
+      // 与上游一致：每个事件发送一格；垂直正值向上。
+      const horizontal = event.deltaY === 0 && event.deltaX !== 0;
+      const step = Math.sign(horizontal ? event.deltaX : -event.deltaY);
+      if (!step) return;
+      const now = performance.now();
+      if (now - lastWheelAtRef.current < 50) return;
+      lastWheelAtRef.current = now;
+      session.sendMouse(
+        horizontal ? "wheel_horizontal" : "wheel",
+        point.x,
+        point.y,
+        { notches: step },
+      );
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [connected, normalize, session, locked, viewOnly, mouseMode]);
+  }, [connected, normalize, session, locked, viewOnly, mouseMode, inputMode]);
 
   const toggleAudio = () => {
     const audio = audioRef.current;
@@ -1234,8 +1682,9 @@ export default function SessionView({
   };
 
   return (
-    <div ref={containerRef} className="fixed inset-0 bg-[#06100c]">
+    <div ref={containerRef} className="fixed inset-0 overflow-hidden bg-[#06100c]">
       <div
+        ref={surfaceRef}
         className={`absolute inset-0 touch-none select-none ${
           connected && insideVideo && !viewOnly ? "cursor-none" : ""
         }`}
@@ -1253,6 +1702,9 @@ export default function SessionView({
           muted
           autoPlay
           playsInline
+          style={{
+            transform: `translate(${zoomView.x}px, ${zoomView.y}px) scale(${zoomView.zoom})`,
+          }}
           className="h-full w-full object-contain"
         />
         <audio ref={audioRef} autoPlay playsInline className="hidden" />
@@ -1263,7 +1715,11 @@ export default function SessionView({
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          className="pointer-events-none absolute z-[7] h-4 w-4 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent opacity-0 outline-none"
+          className={
+            inputMode
+              ? "absolute inset-0 z-[9] h-full w-full resize-none overflow-hidden border-0 bg-transparent p-3 text-transparent caret-transparent outline-none"
+              : "pointer-events-none absolute z-[7] h-4 w-4 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent opacity-0 outline-none"
+          }
           onInput={(event) => {
             if (composingRef.current) return;
             const element = event.currentTarget;
@@ -1305,6 +1761,30 @@ export default function SessionView({
           </div>
         )}
       </div>
+
+      {firstFrameTimedOut && (
+        <div className="absolute inset-0 z-[20] flex items-center justify-center bg-black/45">
+          <div className="flex w-[300px] flex-col items-center gap-3 rounded-2xl border border-slate-700/70 bg-slate-950/95 p-5 text-center shadow-2xl backdrop-blur">
+            <p className="type-body-strong text-slate-100">仍未收到远端画面</p>
+            <p className="type-caption text-slate-400">
+              网络可能刚恢复，重新连接通常能重新取到首帧。
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setFirstFrameTimedOut(false);
+                // 与上游一致：断开整条连接后重连，再重新加入同一目标。
+                void session.reconnect().catch(() => {
+                  onNotice("重连失败，请返回重新连接");
+                });
+              }}
+              className="w-full rounded-xl bg-brand-500 px-3 py-2 type-body-strong text-white transition hover:bg-brand-400"
+            >
+              重新连接
+            </button>
+          </div>
+        </div>
+      )}
 
       {menuOpen && (
         <>
@@ -1380,6 +1860,18 @@ export default function SessionView({
                     onClick={() => {
                       setKeyboardOpen((open) => !open);
                       closeMenu();
+                    }}
+                  >
+                    <KeyboardIcon className="h-[22px] w-[22px]" />
+                  </MenuTile>
+                  <MenuTile
+                    label="系统键盘"
+                    active={inputMode}
+                    onClick={() => {
+                      closeMenu();
+                      // 切换输入模式：覆盖层是真实可点击的输入框，
+                      // 手机浏览器才会在同一次点击里弹出软键盘。
+                      setInputMode((on) => !on);
                     }}
                   >
                     <KeyboardIcon className="h-[22px] w-[22px]" />
@@ -1465,8 +1957,10 @@ export default function SessionView({
               <MenuTile
                 label="隐私屏"
                 active={privacyEnabled}
-                disabled={!connected || !privacySupported}
-                onClick={() => session.setPrivacy(!privacyEnabled)}
+                disabled={!connected}
+                onClick={() =>
+                  onNotice("Web 端暂不支持隐私屏，请在桌面客户端中使用")
+                }
               >
                 <ShieldIcon className="h-[22px] w-[22px]" />
               </MenuTile>
@@ -1483,7 +1977,7 @@ export default function SessionView({
               </MenuTile>
               {connected && !privacySupported && (
                 <p className="col-span-3 type-caption text-amber-300/80 landscape:col-span-4">
-                  隐私屏需被控端以系统服务运行，当前不可用
+                  隐私屏暂不支持 Web 端，请在桌面客户端中使用
                 </p>
               )}
               </div>
@@ -1776,7 +2270,7 @@ export default function SessionView({
                     onChange={toggleAutoClipboard}
                     className="h-3.5 w-3.5 rounded border-slate-600 text-brand-500"
                   />
-                  自动同步远端剪贴板到本机
+                  自动同步剪贴板（双向）
                 </label>
                 <div className="rounded-lg bg-slate-800/60 p-2 type-caption text-slate-400">
                   <span className="text-slate-500">远端剪贴板：</span>
@@ -1823,12 +2317,36 @@ export default function SessionView({
         />
       </button>
 
+      {zoomView.zoom > 1.01 && (
+        <button
+          type="button"
+          onClick={() => {
+            zoomViewRef.current = { zoom: 1, x: 0, y: 0 };
+            setZoomView({ zoom: 1, x: 0, y: 0 });
+          }}
+          className="absolute left-1/2 top-3 z-[31] -translate-x-1/2 touch-none rounded-full border border-white/20 bg-slate-950/80 px-3 py-1.5 type-caption text-slate-100 backdrop-blur"
+          title="还原画面大小；两指拖动可平移缩放后的画面"
+        >
+          {zoomView.zoom.toFixed(1)}× · 还原
+        </button>
+      )}
+
+      {inputMode && (
+        <button
+          type="button"
+          onClick={() => setInputMode(false)}
+          className="absolute left-1/2 top-16 z-[31] -translate-x-1/2 touch-none rounded-full border border-white/20 bg-slate-950/80 px-3 py-1.5 type-caption text-slate-100 backdrop-blur"
+        >
+          完成输入
+        </button>
+      )}
 
       {filesOpen && (
         <FilePanel
           session={session}
           connected={connected}
           transfers={fileTransfers}
+          peer={target}
           onNotice={onNotice}
           onClose={() => setFilesOpen(false)}
         />
@@ -1867,7 +2385,7 @@ export default function SessionView({
               "wheel",
               virtualRef.current.x,
               virtualRef.current.y,
-              { delta },
+              { notches: -Math.sign(delta) },
             )
           }
           onClose={() => setVirtualMouse(false)}
