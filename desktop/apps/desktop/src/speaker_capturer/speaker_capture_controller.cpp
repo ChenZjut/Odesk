@@ -58,6 +58,9 @@ struct SpeakerCaptureController::State {
   std::condition_variable wake;
   bool enabled = false;
   bool shutdown = false;
+  bool mute_local_output = false;
+  bool muted_capture_in_flight = false;
+  std::atomic<bool> mute_failed{false};
   uint64_t generation = 0;
   std::atomic<bool> running{false};
 
@@ -105,6 +108,7 @@ void SpeakerCaptureController::SetEnabled(bool enabled) {
   std::unique_lock lock(state_->mutex);
   if (!state_->shutdown && state_->enabled != enabled) {
     state_->enabled = enabled;
+    state_->mute_failed = false;
     ++state_->generation;
     if (!enabled) state_->running = false;
     state_->wake.notify_one();
@@ -117,7 +121,20 @@ void SpeakerCaptureController::SetEnabled(bool enabled) {
   }
 }
 
+void SpeakerCaptureController::SetMuteLocalOutput(bool mute) {
+  std::lock_guard lock(state_->mutex);
+  if (state_->shutdown || state_->mute_local_output == mute) return;
+  state_->mute_local_output = mute;
+  state_->mute_failed = false;
+  ++state_->generation;
+  state_->wake.notify_all();
+}
+
 bool SpeakerCaptureController::IsRunning() const { return state_->running; }
+
+bool SpeakerCaptureController::TakeMuteFailure() {
+  return state_->mute_failed.exchange(false);
+}
 
 void SpeakerCaptureController::Shutdown() {
   std::unique_lock lock(state_->mutex);
@@ -126,7 +143,11 @@ void SpeakerCaptureController::Shutdown() {
   state_->running = false;
   state_->delivery_idle.wait(lock, [&] { return !state_->delivering_attempt; });
   state_->callback = nullptr;
-  state_->wake.notify_one();
+  state_->wake.notify_all();
+  // 退出前让原生工作线程有机会把用户的输出音量恢复，否则进程结束后会永久静音。
+  if (!state_->wake.wait_for(lock, std::chrono::seconds(5),
+                             [&] { return !state_->muted_capture_in_flight; }))
+    LOG_WARN("Timed out restoring local audio output");
 }
 
 void SpeakerCaptureController::Run(const std::shared_ptr<State>& state) {
@@ -144,6 +165,8 @@ void SpeakerCaptureController::Run(const std::shared_ptr<State>& state) {
     for (unsigned attempt = 1; !cancelled(); ++attempt) {
       const uint64_t current_attempt = ++callback_attempt;
       state->callback_attempt = current_attempt;
+      const bool mute = state->mute_local_output;
+      state->muted_capture_in_flight = mute;
       lock.unlock();
       auto capturer = state->factory();
       std::weak_ptr<State> weak = state;
@@ -161,6 +184,7 @@ void SpeakerCaptureController::Run(const std::shared_ptr<State>& state) {
             current->wake.notify_one();
         }
       };
+      if (capturer) capturer->SetMuteLocalOutput(mute);
       const bool initialized = capturer && capturer->Init(callback) == 0;
       lock.lock();
       const bool should_start = initialized && !cancelled();
@@ -204,12 +228,15 @@ void SpeakerCaptureController::Run(const std::shared_ptr<State>& state) {
       if (capturer) capturer->Destroy();
       capturer.reset();
       lock.lock();
+      state->muted_capture_in_flight = false;
+      state->wake.notify_all();
       if (cancelled()) break;
       if (attempt >= state->policy.max_attempts) {
         LOG_ERROR(
             "System audio capture disabled after {} attempts; toggle audio "
             "or reconnect to retry",
             attempt);
+        state->mute_failed = mute;
         state->wake.wait(lock, cancelled);
         break;
       }

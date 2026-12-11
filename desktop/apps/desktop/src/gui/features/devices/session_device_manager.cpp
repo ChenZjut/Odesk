@@ -754,6 +754,10 @@ void SessionDeviceManager::RefreshIdleDisplays() {
 
 void SessionDeviceManager::UpdateInteractions() {
   auto controllers = owner_.ConnectedControllers();
+  // 交互式前台在镜像 Windows 会话时同样承担采集；仅主控端播放时需要静音本机。
+  speaker_capture_.SetMuteLocalOutput(!owner_.unattended_host_ &&
+      SpeakerCapturer::SupportsMutedOutput() && owner_.config_center_->IsMuteLocalAudio() &&
+      owner_.preview_subscriptions_.WantsAudio(controllers));
   if (owner_.managed_host_frontend_) {
     // The Windows service owns capture for mirrored (non-LAN) controllers.
     std::erase_if(controllers, [](const auto& id) { return id.rfind("lan/", 0) != 0; });

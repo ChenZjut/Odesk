@@ -1870,6 +1870,8 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   main->set_save_remote_previews(config_center_->IsSaveRemotePreviews());
   main->set_desktop_realtime_rate_control(config_center_->IsDesktopRealtimeRateControlEnabled());
   main->set_pause_video_when_minimized(config_center_->IsPauseVideoWhenMinimized());
+  main->set_mute_local_audio_available(SpeakerCapturer::SupportsMutedOutput());
+  main->set_mute_local_audio(config_center_->IsMuteLocalAudio());
   main->set_privacy_on_connect_enabled(
       config_center_->IsEnablePrivacyScreen());
   main->set_privacy_local_unlock_allowed(config_center_->IsPrivacyLocalUnlockAllowed());
@@ -3263,6 +3265,8 @@ void GuiApplication::Tick() {
   SyncStreamKeyboardFocus();
 #endif
   devices_.UpdateInteractions();
+  if (devices_.TakeLocalMuteFailure())
+    ui_->main->set_offline_warning(UiText(localization::mute_local_audio_failed[localization_language_index_]));
   if (!ui_->gallery_control_id.empty()) keyboard_.SendHeartbeat(false);
   ShareLocalCursorState();
 
@@ -5771,6 +5775,12 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   }
   reload_recent_connections_ = true;
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
+  if (main->get_mute_local_audio_available() &&
+      config_center_->SetMuteLocalAudio(main->get_mute_local_audio()) != 0) {
+    main->set_settings_save_error(UiText(
+        localization::Literal("保存失败，请重试", localization_language_index_)));
+    return false;
+  }
   if (config_center_->SetPrivacyScreen(main->get_privacy_on_connect_enabled()) !=
       0) {
     main->set_privacy_on_connect_enabled(

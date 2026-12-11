@@ -655,7 +655,8 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"无法通过代理连接 ID 服务", {"无法通过代理连接 ID 服务", "Cannot reach ID service through proxy", "Служба ID недоступна через прокси", "無法透過代理連接 ID 服務", "プロキシ経由で ID サービスに接続できません", "프록시를 통해 ID 서비스에 연결할 수 없습니다", "ID-Dienst über Proxy nicht erreichbar", "Service ID inaccessible via le proxy", "Servicio ID inaccesible mediante el proxy", "Serviço de ID inacessível via proxy", "ID hizmetine proxy üzerinden erişilemiyor", "אין גישה לשירות המזהים דרך השרת"}},
   {"无法通过代理取得中继地址", {"无法通过代理取得中继地址", "Could not obtain a relay address through the proxy", "Не удалось получить адрес ретранслятора через прокси", "無法透過代理取得中繼位址", "プロキシ経由でリレーアドレスを取得できません", "프록시를 통해 릴레이 주소를 가져올 수 없습니다", "Über den Proxy konnte keine Relay-Adresse bezogen werden", "Impossible d’obtenir une adresse de relais via le proxy", "No se pudo obtener una dirección de retransmisión mediante el proxy", "Não foi possível obter um endereço de retransmissão pelo proxy", "Proxy üzerinden aktarma adresi alınamadı", "לא ניתן לקבל כתובת ממסר דרך שרת ה־Proxy"}},
   {"正在等待后台宿主确认设置", {"正在等待后台宿主确认设置", "Waiting for the background host to confirm settings", "Ожидание подтверждения настроек фоновой службой", "正在等待背景服務確認設定", "バックグラウンドサービスによる設定の確認を待っています", "백그라운드 서비스의 설정 확인을 기다리는 중", "Warten auf die Bestätigung der Einstellungen durch den Hintergrunddienst", "En attente de la confirmation des réglages par le service", "Esperando que el servicio en segundo plano confirme los ajustes", "Aguardando confirmação das configurações pelo serviço", "Arka plan hizmetinin ayarları onaylaması bekleniyor", "בהמתנה לאישור ההגדרות משירות הרקע"}},
-  {"代理认证信息通过明文连接发送，请仅在可信网络中使用。", {"代理认证信息通过明文连接发送，请仅在可信网络中使用。", "Credentials are sent over an unencrypted connection to the proxy. Use a trusted network.", "Учётные данные передаются прокси без шифрования. Используйте доверенную сеть.", "代理認證資料會透過未加密連線傳送，請使用可信任的網路。", "認証情報はプロキシへ暗号化されずに送信されます。信頼できるネットワークで使用してください。", "프록시 인증 정보는 암호화되지 않은 연결로 전송됩니다. 신뢰할 수 있는 네트워크에서 사용하세요.", "Die Zugangsdaten werden unverschlüsselt an den Proxy übertragen. Verwenden Sie ein vertrauenswürdiges Netzwerk.", "Les identifiants sont transmis au proxy sans chiffrement. Utilisez un réseau de confiance.", "Las credenciales se envían al proxy sin cifrar. Use una red de confianza.", "As credenciais são enviadas ao proxy sem criptografia. Use uma rede confiável.", "Kimlik bilgileri proxy’ye şifrelenmeden gönderilir. Güvenilir bir ağ kullanın.", "פרטי האימות נשלחים לשרת ה־Proxy בחיבור לא מוצפן. יש להשתמש ברשת מהימנה."}},
+  {"仅在控制端播放音频", {"仅在控制端播放音频", "Sound on controller only", "Звук только на управляющем устройстве", "僅在控制端播放音訊", "操作側だけで音を再生", "제어 기기에서만 소리 재생", "Ton nur am Steuergerät", "Son sur l’appareil de contrôle uniquement", "Sonido solo en el dispositivo de control", "Som só no dispositivo de controle", "Ses yalnızca kontrol cihazında", "שמע במכשיר השולט בלבד"}},
+  {"本机音频输出静音失败。请检查输出设备和系统音频录制权限。", {"本机音频输出静音失败。请检查输出设备和系统音频录制权限。", "Could not mute local audio. Check the output device and system audio recording permission.", "Не удалось отключить местный звук. Проверьте устройство вывода и разрешение на запись системного звука.", "本機音訊輸出靜音失敗。請檢查輸出裝置和系統音訊錄製權限。", "ローカル出力を消音できません。出力機器とシステム音声の録音権限を確認してください。", "로컬 출력을 음소거할 수 없습니다. 출력 장치와 시스템 오디오 녹음 권한을 확인하세요.", "Lokale Audioausgabe konnte nicht stummgeschaltet werden. Ausgabegerät und Berechtigung zur Systemaudioaufnahme prüfen.", "Impossible de couper le son local. Vérifiez le périphérique de sortie et l’autorisation d’enregistrer le son système.", "No se pudo silenciar la salida local. Compruebe el dispositivo de salida y el permiso para grabar el audio del sistema.", "Não foi possível silenciar o áudio local. Verifique o dispositivo de saída e a permissão para gravar o áudio do sistema.", "Yerel ses kapatılamadı. Çıkış aygıtını ve sistem sesini kaydetme iznini kontrol edin.", "לא ניתן להשתיק את הפלט המקומי. יש לבדוק את התקן הפלט ואת ההרשאה להקלטת שמע המערכת."}},
 };
 
 struct NamedTranslation { const char* name; const char* literal; };
@@ -946,6 +947,8 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"desktop_rate_control_hint", "从下一次桌面连接起，优先使用编码器支持的低负载设置。已有连接沿用原设置。"},
   {"pause_video_when_minimized", "最小化时暂停视频"},
   {"pause_video_when_minimized_hint", "控制窗口最小化时暂停接收视频，降低本机解码资源占用。"},
+  {"mute_local_audio", "仅在控制端播放音频"},
+  {"mute_local_audio_failed", "本机音频输出静音失败。请检查输出设备和系统音频录制权限。"},
   {"system_permissions", "系统权限"},
   {"manage_system_permissions", "管理系统权限"},
   {"permission_migration_running", "正在迁移旧版权限…"},
@@ -1569,7 +1572,9 @@ inline constexpr const char* kSlintLiterals[] = {
   X(proxy_relay_unavailable) \
   X(proxy_host_pending) \
   X(proxy_credential_hint) \
-  X(host_other_session)
+  X(host_other_session) \
+  X(mute_local_audio) \
+  X(mute_local_audio_failed)
 
 }  // namespace localization
 }  // namespace odesk
