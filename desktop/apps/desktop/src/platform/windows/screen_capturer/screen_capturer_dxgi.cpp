@@ -13,6 +13,7 @@
 #include "captured_cursor_state.h"
 #include "cursor_frame_compositor.h"
 #include "display_label.h"
+#include "dxgi_capture_schedule.h"
 #include "dxgi_cursor_state.h"
 #include "dxgi_nv12_frames.h"
 #include "libyuv.h"
@@ -146,7 +147,7 @@ int ScreenCapturerDxgi::Resume(int monitor_index) {
 }
 
 int ScreenCapturerDxgi::SwitchTo(int monitor_index) {
-  std::lock_guard<std::mutex> lock(switch_mutex_);
+  std::unique_lock lock(switch_mutex_);
   if (monitor_index < 0 || monitor_index >= (int)display_info_list_.size()) {
     LOG_ERROR("DXGI: invalid monitor index {}", monitor_index);
     return -1;
@@ -158,6 +159,9 @@ int ScreenCapturerDxgi::SwitchTo(int monitor_index) {
     return 0;
   }
   paused_ = true;
+  // Let the capture thread release any frame returned by the in-flight acquire
+  // before retiring this duplication or creating its replacement.
+  acquire_finished_.wait(lock, [this] { return !acquiring_; });
   const int previous = monitor_index_.exchange(monitor_index);
   ReleaseDuplication();
   if (!CreateDuplicationForMonitor(monitor_index)) {
@@ -343,14 +347,27 @@ bool ScreenCapturerDxgi::CreateDuplicationForMonitor(int monitor_index) {
       gpu_frames_ = std::make_unique<DxgiNv12Frames>(d3d_device_.Get());
   }
   DXGI_OUTPUT_DESC output_desc{};
+  const bool has_output_desc =
+      SUCCEEDED(outputs_[monitor_index]->GetDesc(&output_desc));
   software_cursor_output_ =
-      SUCCEEDED(outputs_[monitor_index]->GetDesc(&output_desc)) &&
-      IsUsbmmiddDisplayDevice(output_desc.DeviceName);
+      has_output_desc && IsUsbmmiddDisplayDevice(output_desc.DeviceName);
+  int refresh_hz = 0;
+  if (has_output_desc) {
+    DEVMODEW display_mode{};
+    display_mode.dmSize = sizeof(display_mode);
+    if (EnumDisplaySettingsW(output_desc.DeviceName, ENUM_CURRENT_SETTINGS,
+                             &display_mode) &&
+        display_mode.dmDisplayFrequency > 1) {
+      refresh_hz = static_cast<int>(display_mode.dmDisplayFrequency);
+    }
+  }
+  display_refresh_hz_.store(refresh_hz, std::memory_order_relaxed);
   SharedDxgiCursorState().BeginOutput(
       display_info_list_[monitor_index].handle, software_cursor_output_);
   last_logged_cursor_embedding_ = -1;
-  LOG_INFO("DXGI: duplication ready, monitor={}, rotation={}, adapter='{}'",
-           monitor_index, static_cast<int>(rotation_),
+  LOG_INFO("DXGI: duplication ready, monitor={}, rotation={}, refresh_hz={}, "
+           "adapter='{}'",
+           monitor_index, static_cast<int>(rotation_), refresh_hz,
            WideToUtf8(adapter_desc.Description));
   return true;
 }
@@ -362,6 +379,7 @@ void ScreenCapturerDxgi::ReleaseDuplication() {
   ++duplication_generation_;
   gpu_frames_.reset();
   intel_demand_.Reset();
+  display_refresh_hz_.store(0, std::memory_order_relaxed);
   readback_ = {};
   read_slot_ = pending_readbacks_ = 0;
   ReleaseAcquiredFrame();
@@ -378,7 +396,8 @@ HRESULT ScreenCapturerDxgi::ReleaseAcquiredFrame() {
   return result;
 }
 
-bool ScreenCapturerDxgi::QueueReadback(ID3D11Texture2D* texture, bool cursor_embedded) {
+bool ScreenCapturerDxgi::QueueReadback(ID3D11Texture2D* texture, bool cursor_embedded,
+                                       bool cursor_refresh) {
   D3D11_TEXTURE2D_DESC desc{};
   texture->GetDesc(&desc);
   const auto matches = [&](ID3D11Texture2D* target) {
@@ -401,6 +420,7 @@ bool ScreenCapturerDxgi::QueueReadback(ID3D11Texture2D* texture, bool cursor_emb
   }
   d3d_context_->CopyResource(slot.texture.Get(), texture);
   slot.cursor_embedded = cursor_embedded;
+  slot.cursor_refresh = cursor_refresh;
   pending_readbacks_ = pending_readbacks_ ? 2 : 1;
   return true;
 }
@@ -491,6 +511,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
   CursorFrameCompositor cursor_compositor;
   CaptureFramePacer pacer;
   CaptureFramePacer::Clock::time_point last_sample{};
+  DxgiAcquireOutcome last_outcome = DxgiAcquireOutcome::kNone;
   int sample_fps = 0;
   bool cached_frame_valid = false;
   bool cached_cursor_embedded = false;
@@ -528,6 +549,8 @@ void ScreenCapturerDxgi::CaptureLoop() {
       cached_cpu.reset();
       cached_frame_valid = false;
       last_sample = {};
+      last_outcome = DxgiAcquireOutcome::kNone;
+      pacer.Reset();
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
     }
@@ -538,13 +561,24 @@ void ScreenCapturerDxgi::CaptureLoop() {
       sample_fps = fps;
       LOG_INFO("DXGI: sampling desktop at {} fps", fps);
     }
-    // Leave desktop updates pending in DXGI until we can use them. Dropping
-    // an acquired present here could lose the final update after scrolling.
-    if (last_sample != CaptureFramePacer::Clock::time_point{})
-      pacer.Wait(last_sample, fps);
+    // Leave desktop updates pending in DXGI while capping high-refresh outputs,
+    // and let blocking AcquireNextFrame phase-lock to DWM VSync when idle or
+    // streaming at native refresh.
+    const auto pace_plan = ComputeDxgiPacePlan(
+        last_outcome, fps, display_refresh_hz_.load(std::memory_order_relaxed));
+    if (last_sample != CaptureFramePacer::Clock::time_point{}) {
+      if (pace_plan.mode == DxgiPaceMode::kFullFrame) {
+        pacer.Wait(last_sample, fps);
+      } else if (pace_plan.mode == DxgiPaceMode::kMinInterval) {
+        pacer.WaitUntil(last_sample + pace_plan.min_interval);
+      } else {
+        pacer.Reset();
+      }
+    } else {
+      pacer.Reset();
+    }
 
-    // Duplication/staging textures belong to one monitor. Do not release or
-    // replace them in SwitchTo while AcquireNextFrame/Map is using them.
+    // Protect the selected output and its staging textures during processing.
     std::unique_lock capture_lock(switch_mutex_);
     if (paused_ || !running_) continue;
     if (cached_generation != duplication_generation_) {
@@ -553,6 +587,9 @@ void ScreenCapturerDxgi::CaptureLoop() {
       cached_gpu.Reset();
       cached_cpu.reset();
       cached_frame_valid = false;
+      last_sample = {};
+      last_outcome = DxgiAcquireOutcome::kNone;
+      pacer.Reset();
     }
     const auto now = std::chrono::steady_clock::now();
     const auto revision = SharedDxgiCursorState().CursorVisibilityRevision();
@@ -567,6 +604,9 @@ void ScreenCapturerDxgi::CaptureLoop() {
       const bool changed = EnumerateDisplays();
       if (changed || refresh || !duplication_) {
         cached_frame_valid = false;
+        last_sample = {};
+        last_outcome = DxgiAcquireOutcome::kNone;
+        pacer.Reset();
         ReleaseDuplication();
         CreateDuplicationForMonitor(monitor_index_.load());
         capture_lock.unlock();
@@ -578,6 +618,9 @@ void ScreenCapturerDxgi::CaptureLoop() {
     }
     if (!duplication_) {
       cached_frame_valid = false;
+      last_sample = {};
+      last_outcome = DxgiAcquireOutcome::kNone;
+      pacer.Reset();
       capture_lock.unlock();
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
@@ -585,6 +628,8 @@ void ScreenCapturerDxgi::CaptureLoop() {
 
     const int frame_monitor = monitor_index_.load();
     DXGI_OUTDUPL_FRAME_INFO frame_info{};
+    Microsoft::WRL::ComPtr<IDXGIResource> desktop_resource;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> acquired_tex;
     const auto read_cursor = [&](std::optional<bool> embedded = std::nullopt) {
       return FrameCursor(display_info_list_[frame_monitor],
                          show_cursor_.load(std::memory_order_relaxed), embedded);
@@ -611,7 +656,9 @@ void ScreenCapturerDxgi::CaptureLoop() {
       if (callback_ && running_ && !paused_ && frame_monitor == monitor_index_.load())
         deliver(stream_id, embedded);
     };
-    const auto drain_readback = [&] {
+    // Report only cursor-driven publications to the pacer. A desktop readback
+    // was paced when it was submitted, and a static refresh leaves us idle.
+    const auto drain_readback = [&]() -> bool {
       const auto& slot = readback_[read_slot_];
       const auto cursor = read_cursor(slot.cursor_embedded);
       bool embedded = false;
@@ -621,24 +668,26 @@ void ScreenCapturerDxgi::CaptureLoop() {
         // An idle desktop may never submit another copy. Submit outstanding
         // work and retry this same slot at the next tick without blocking.
         d3d_context_->Flush();
-        return;
+        return false;
       }
       read_slot_ = 1 - read_slot_;
       --pending_readbacks_;
       cached_frame_valid = SUCCEEDED(hr);
       if (cached_frame_valid) {
+        const bool cursor_refresh = slot.cursor_refresh;
         cached_cpu.reset();
         publish(cursor, embedded, true);
+        return cursor_refresh;
       }
+      return false;
     };
-    const auto deliver_cached = [&](bool pointer_shape_changed) {
+    const auto deliver_cached = [&](bool pointer_shape_changed) -> bool {
       // Drain before the static refresh gate. A timeout or pointer-only
       // acquire may be the first opportunity to deliver the last present.
       if (pending_readbacks_) {
-        drain_readback();
-        return;
+        return drain_readback();
       }
-      if (!cached_frame_valid || cached_monitor != frame_monitor || !callback_) return;
+      if (!cached_frame_valid || cached_monitor != frame_monitor || !callback_) return false;
       const auto& last_read = readback_[1 - read_slot_];
       const auto cursor = cached_gpu ? read_cursor() : read_cursor(last_read.cursor_embedded);
       const bool redraw = !cursor.SameImageAs(cached_cursor) ||
@@ -648,13 +697,14 @@ void ScreenCapturerDxgi::CaptureLoop() {
       // after a 15 fps preview period, then use the idle cadence.
       const auto interval = final_refresh_pending ? kFinalFrameRefreshDelay : kIdleRefreshInterval;
       if (!redraw && !need_cpu && std::chrono::steady_clock::now() - last_delivery < interval)
-        return;
+        return false;
       if (cached_gpu && ((redraw && cursor.draw) || need_cpu)) {
-        if (!QueueReadback(gpu_frames_->CleanDesktop(), cached_cursor.already_embedded)) return;
+        if (!QueueReadback(gpu_frames_->CleanDesktop(), cached_cursor.already_embedded,
+                           redraw))
+          return false;
         cached_gpu.Reset();
         cached_frame_valid = false;
-        drain_readback();
-        return;
+        return drain_readback();
       }
       bool embedded = cached_gpu ? cursor.already_embedded : cached_cursor_embedded;
       if (!cached_gpu && (redraw || (cursor.draw && !embedded))) {
@@ -662,30 +712,89 @@ void ScreenCapturerDxgi::CaptureLoop() {
                                         cursor, &embedded, cursor_compositor);
         if (FAILED(hr)) {
           if (hr != DXGI_ERROR_WAS_STILL_DRAWING) cached_frame_valid = false;
-          return;
+          return false;
         }
         cached_cpu.reset();
       }
       publish(cursor, embedded, redraw);
+      return redraw;
     };
-    Microsoft::WRL::ComPtr<IDXGIResource> desktop_resource;
-    // 阻塞最多一帧时间：0ms 轮询会因与桌面呈现的相位抖动整帧漏采，
-    // 表现为 60Hz 屏幕上只能稳定在 50 多帧；等待到下一帧可消除漏采。
-    HRESULT hr = duplication_->AcquireNextFrame(
-        16, &frame_info, desktop_resource.GetAddressOf());
+    const auto submit_desktop = [&](ID3D11Texture2D* texture, const FrameCursor& cursor) -> bool {
+      cached_gpu.Reset();
+      if (!cursor.draw && gpu_frames_ && (!intel_demand_ || intel_demand_->TryNative()))
+        cached_gpu = gpu_frames_->Convert(texture);
+      const bool submitted = cached_gpu || QueueReadback(texture, cursor.already_embedded);
+      acquired_tex.Reset();
+      desktop_resource.Reset();
+      // All GPU reads of the acquired surface have been submitted. Release it
+      // before mapping, converting, or calling back with either staging slot.
+      if (FAILED(ReleaseAcquiredFrame())) {
+        ReleaseDuplication();
+        next_topology_check = std::chrono::steady_clock::now();
+        return false;
+      }
+      if (!submitted) {
+        pending_readbacks_ = 0;
+        cached_frame_valid = false;
+        return false;
+      }
+      if (cached_gpu) {
+        pending_readbacks_ = 0;  // This newer native frame supersedes queued CPU frames.
+        cached_cpu.reset();
+        publish(cursor, cursor.already_embedded, true);
+      } else if (pending_readbacks_ == 2 || !cached_frame_valid) {
+        drain_readback();
+      }
+      return true;
+    };
+    DxgiAcquireTimeoutInput timeout_input{};
+    timeout_input.last_outcome = last_outcome;
+    timeout_input.has_pending_readback = pending_readbacks_ > 0;
+    timeout_input.cached_frame_valid =
+        cached_frame_valid && cached_monitor == frame_monitor;
+    timeout_input.final_refresh_pending = final_refresh_pending;
+    timeout_input.now = CaptureFramePacer::Clock::now();
+    timeout_input.next_topology_check = next_topology_check;
+    timeout_input.last_delivery = last_delivery;
+    timeout_input.final_refresh_delay = kFinalFrameRefreshDelay;
+    timeout_input.idle_refresh_interval = kIdleRefreshInterval;
+    const uint32_t acquire_timeout_ms =
+        ComputeDxgiAcquireTimeoutMs(timeout_input);
+    // Queries and Pause need no duplication access. Only a real output switch
+    // must wait for this call. Stop joins the capture thread before teardown.
+    acquiring_ = true;
+    capture_lock.unlock();
+    const HRESULT hr = duplication_->AcquireNextFrame(
+        acquire_timeout_ms, &frame_info, desktop_resource.GetAddressOf());
     // 以真正拿到帧的时间作为下一轮节奏起点；若在 Acquire 之前记录，
     // 阻塞等待的一帧会被 pacer 再算一次，反而把 60 压到 45 左右。
     last_sample = CaptureFramePacer::Clock::now();
+    capture_lock.lock();
+    acquiring_ = false;
+    acquire_finished_.notify_all();
+    frame_acquired_ = SUCCEEDED(hr);
+    // Pause followed by Resume can invalidate the sample while DXGI waits.
+    if (!running_ || paused_ || cached_generation != duplication_generation_) {
+      desktop_resource.Reset();
+      if (FAILED(ReleaseAcquiredFrame())) {
+        ReleaseDuplication();
+        next_topology_check = CaptureFramePacer::Clock::now();
+      }
+      last_outcome = DxgiAcquireOutcome::kNone;
+      continue;
+    }
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
       // DXGI explicitly reports an unchanged desktop. Re-emit only a frame
       // successfully acquired for this monitor to keep delivering static frames.
-      deliver_cached(false);
+      last_outcome = deliver_cached(false) ? DxgiAcquireOutcome::kCursorFrame
+                                           : DxgiAcquireOutcome::kTimeout;
       continue;
     }
     // Never replay a cached image after an acquisition/conversion failure or
     // a backend rebuild. Display recovery retains the session privacy state.
     if (FAILED(hr)) {
       cached_frame_valid = false;
+      last_outcome = DxgiAcquireOutcome::kError;
       LOG_ERROR("DXGI: AcquireNextFrame failed, hr={}", (int)hr);
       ReleaseDuplication();
       // A single ACCESS_LOST (mode switch, fullscreen toggle, UAC return) is
@@ -697,7 +806,6 @@ void ScreenCapturerDxgi::CaptureLoop() {
       }
       continue;
     }
-    frame_acquired_ = true;
     acquire_failures = 0;
 
     if (frame_monitor >= 0 &&
@@ -714,47 +822,28 @@ void ScreenCapturerDxgi::CaptureLoop() {
     if (frame_info.LastPresentTime.QuadPart == 0) {
       if (FAILED(ReleaseAcquiredFrame())) {
         cached_frame_valid = false;
+        last_outcome = DxgiAcquireOutcome::kError;
         ReleaseDuplication();
         next_topology_check = std::chrono::steady_clock::now();
       } else {
-        deliver_cached(frame_info.PointerShapeBufferSize != 0);
+        last_outcome = deliver_cached(frame_info.PointerShapeBufferSize != 0)
+                           ? DxgiAcquireOutcome::kCursorFrame
+                           : DxgiAcquireOutcome::kCursorOnly;
       }
       continue;
     }
-    Microsoft::WRL::ComPtr<ID3D11Texture2D> acquired_tex;
     if (!desktop_resource || FAILED(desktop_resource.As(&acquired_tex))) {
       pending_readbacks_ = 0;
       cached_frame_valid = false;
+      last_outcome = DxgiAcquireOutcome::kError;
       if (FAILED(ReleaseAcquiredFrame())) ReleaseDuplication();
       continue;
     }
 
     const auto cursor = read_cursor();
-    cached_gpu.Reset();
-    if (!cursor.draw && gpu_frames_ && (!intel_demand_ || intel_demand_->TryNative()))
-      cached_gpu = gpu_frames_->Convert(acquired_tex.Get());
-    const bool submitted = cached_gpu || QueueReadback(acquired_tex.Get(), cursor.already_embedded);
-    acquired_tex.Reset();
-    desktop_resource.Reset();
-    // All GPU reads of the acquired surface have been submitted. Release it
-    // before mapping, converting, or calling back with either staging slot.
-    if (FAILED(ReleaseAcquiredFrame())) {
-      ReleaseDuplication();
-      next_topology_check = std::chrono::steady_clock::now();
-      continue;
-    }
-    if (!submitted) {
-      pending_readbacks_ = 0;
-      cached_frame_valid = false;
-      continue;
-    }
-    if (cached_gpu) {
-      pending_readbacks_ = 0;  // This newer native frame supersedes queued CPU frames.
-      cached_cpu.reset();
-      publish(cursor, cursor.already_embedded, true);
-    } else if (pending_readbacks_ == 2 || !cached_frame_valid) {
-      drain_readback();
-    }
+    last_outcome = submit_desktop(acquired_tex.Get(), cursor)
+                       ? DxgiAcquireOutcome::kPresented
+                       : DxgiAcquireOutcome::kError;
   }
 }
 
