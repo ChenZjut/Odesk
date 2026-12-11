@@ -59,7 +59,9 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
                              ? displays[state->display_id].handle
                              : nullptr;
   // The controller sees the last delivered frame. A newer DXGI pointer update
-  // can arrive before the desktop pixels reflecting it.
+  // can arrive before the desktop pixels reflecting it, so never infer
+  // embedding from the live pointer plane: only the capture path may report
+  // that a delivered frame already contains the cursor.
   const bool embedded = SharedCapturedCursorState().IsEmbedded(cursor_monitor);
   impl_->cursor.Sample(info, embedded, state);
   if (bitmap && state->visible && info.hCursor) {

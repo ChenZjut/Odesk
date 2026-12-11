@@ -20,7 +20,6 @@
 #include <vector>
 
 #include "screen_capturer.h"
-#include "capture_dib.h"
 #include "screen_capture_method.h"
 #include "privacy_controller.h"
 // Relative: platform include directories stay private to the capture target.
@@ -44,10 +43,6 @@ class ScreenCapturerWin : public ScreenCapturer {
   int Start(bool show_cursor) override;
   int Stop() override;
   void SetCaptureFrameRate(int fps) override;
-  // Desktop controllers draw their local pointer. Prepare a separate image for
-  // Web peers that require cursor pixels, without switching the desktop stream.
-  void EnableWebCursorFrames() { web_cursor_frames_ = true; }  // Before Init.
-  bool PrepareWebCursorFrame(const std::string& stream_id, MiniRtcVideoFrame& frame);
   // Applied on the capture-management thread, including secure-desktop capture.
   void SetCursorCapture(bool enabled) {
     show_cursor_.store(enabled, std::memory_order_relaxed);
@@ -83,9 +78,6 @@ class ScreenCapturerWin : public ScreenCapturer {
   // Lock order: impl_mutex_ before alias_mutex_; never the reverse.
   std::mutex impl_mutex_;
   bool unattended_host_ = false;
-  bool web_cursor_frames_ = false;
-  CaptureDib web_cursor_patch_;
-  std::vector<uint8_t> web_cursor_nv12_;  // Borrowed through the synchronous send.
   bool PrepareUnattendedDisplay();
   void UpdateNativeCursor(ScreenCapturer* backend);
   void ReleaseNativeCursor();

@@ -38,10 +38,6 @@ int OdeskSetWgcCursorCapture(odesk::ScreenCapturer* capturer, bool enabled) {
   return static_cast<odesk::ScreenCapturerWgc*>(capturer)->SetCursorCapture(enabled);
 }
 
-void OdeskSetWgcPointerRefresh(odesk::ScreenCapturer* capturer, bool enabled) {
-  static_cast<odesk::ScreenCapturerWgc*>(capturer)->SetPointerRefresh(enabled);
-}
-
 bool OdeskWgcFrameCapturesCursor() {
   return odesk::current_frame_has_cursor;
 }

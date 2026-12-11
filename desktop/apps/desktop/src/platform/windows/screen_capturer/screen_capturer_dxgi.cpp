@@ -689,30 +689,24 @@ void ScreenCapturerDxgi::CaptureLoop() {
       }
       if (!cached_frame_valid || cached_monitor != frame_monitor || !callback_) return false;
       const auto& last_read = readback_[1 - read_slot_];
-      // Pointer-only updates can change the hardware plane while these desktop
-      // pixels stay unchanged. Keep the embedding of the source texture.
-      const auto cursor = read_cursor(cached_gpu ? cached_cursor.already_embedded
-                                                : last_read.cursor_embedded);
+      const auto cursor = cached_gpu ? read_cursor() : read_cursor(last_read.cursor_embedded);
       const bool redraw = !cursor.SameImageAs(cached_cursor) ||
                           (cursor.draw && pointer_shape_changed);
-      const bool refresh_pointer = refresh_pointer_.load(std::memory_order_relaxed) &&
-          (pointer_shape_changed || CursorImageChanged(cached_cursor.info, cursor.info));
       const bool need_cpu = cached_gpu && intel_demand_ && intel_demand_->PrefersCpu();
       // A throttled viewer may have missed the last present. Offer it once
       // after a 15 fps preview period, then use the idle cadence.
       const auto interval = final_refresh_pending ? kFinalFrameRefreshDelay : kIdleRefreshInterval;
-      if (!redraw && !refresh_pointer && !need_cpu &&
-          std::chrono::steady_clock::now() - last_delivery < interval)
+      if (!redraw && !need_cpu && std::chrono::steady_clock::now() - last_delivery < interval)
         return false;
       if (cached_gpu && ((redraw && cursor.draw) || need_cpu)) {
         if (!QueueReadback(gpu_frames_->CleanDesktop(), cached_cursor.already_embedded,
-                           redraw || refresh_pointer))
+                           redraw))
           return false;
         cached_gpu.Reset();
         cached_frame_valid = false;
         return drain_readback();
       }
-      bool embedded = cached_cursor_embedded;
+      bool embedded = cached_gpu ? cursor.already_embedded : cached_cursor_embedded;
       if (!cached_gpu && (redraw || (cursor.draw && !embedded))) {
         const HRESULT hr = ConvertFrame(last_read.texture.Get(), frame_monitor,
                                         cursor, &embedded, cursor_compositor);
@@ -722,8 +716,8 @@ void ScreenCapturerDxgi::CaptureLoop() {
         }
         cached_cpu.reset();
       }
-      publish(cursor, embedded, redraw || refresh_pointer);
-      return redraw || refresh_pointer;
+      publish(cursor, embedded, redraw);
+      return redraw;
     };
     const auto submit_desktop = [&](ID3D11Texture2D* texture, const FrameCursor& cursor) -> bool {
       cached_gpu.Reset();

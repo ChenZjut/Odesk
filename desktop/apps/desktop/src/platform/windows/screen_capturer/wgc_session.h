@@ -41,8 +41,7 @@ class WgcSession {
   virtual int Resume() = 0;
   // Returns the next scheduled repeat deadline, or a default time_point when
   // no cached delivery is pending.
-  virtual std::chrono::steady_clock::time_point Sample(
-      int fps, bool pointer_changed) = 0;
+  virtual std::chrono::steady_clock::time_point Sample(int fps) = 0;
 
   virtual ~WgcSession() {};
 };
