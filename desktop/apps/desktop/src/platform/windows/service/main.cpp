@@ -85,7 +85,7 @@ int main(int argc, char* argv[]) {
     const auto error = UpgradeVerificationError(expected);
     if (!error.empty()) {
       odesk::PathManager paths("Odesk");
-      odesk::InitLogger(paths.GetLogPath(), "crossdesk-service-cli");
+      odesk::InitLogger(paths.GetLogPath(), "odesk-service-cli");
       odesk::get_logger()->error("Service upgrade incomplete: {} Expected build: {}", error, expected);
       std::cerr << error << '\n';
       return 1;

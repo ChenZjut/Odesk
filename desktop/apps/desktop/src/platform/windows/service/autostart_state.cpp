@@ -13,7 +13,7 @@ namespace odesk {
 namespace {
 
 std::wstring ServiceExecutable() {
-  return platform::SiblingExecutablePath(L"crossdesk_service.exe").wstring();
+  return platform::SiblingExecutablePath(L"odesk_service.exe").wstring();
 }
 
 bool SharedHostArmed() {

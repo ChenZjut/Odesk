@@ -82,7 +82,7 @@ fs::path PrivateDirectory() {
   return fs::path(pattern);
 }
 fs::path HelperPath(const fs::path& application) {
-  return application.parent_path() / "crossdesk_updater";
+  return application.parent_path() / "odesk_updater";
 }
 std::shared_ptr<void> PinHelper(const fs::path&) { return {}; }
 void RestoreServices() {}

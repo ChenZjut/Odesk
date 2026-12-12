@@ -99,7 +99,7 @@ fs::path ExecutablePath() {
 }
 
 fs::path HelperPath(const fs::path& application) {
-  return application.parent_path() / L"crossdesk_updater.exe";
+  return application.parent_path() / L"odesk_updater.exe";
 }
 
 bool SupportedInstallation(const fs::path& application) {

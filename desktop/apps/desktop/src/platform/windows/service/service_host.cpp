@@ -42,7 +42,7 @@ using Json = nlohmann::json;
 constexpr char kSecureDesktopKeyboardIpcCommandPrefix[] = "secure-input-key:";
 constexpr char kSecureDesktopMouseIpcCommandPrefix[] = "secure-input-mouse:";
 constexpr char kRelativeMouseIpcCommandPrefix[] = "secure-input-relative-mouse:";
-constexpr wchar_t kOdeskClientProcessName[] = L"crossdesk.exe";
+constexpr wchar_t kOdeskClientProcessName[] = L"odesk.exe";
 constexpr DWORD kOdeskClientMonitorIntervalMs = 1000;
 constexpr ULONGLONG kOdeskClientMonitorStartupGraceMs = 5000;
 constexpr ULONGLONG kSasSecureDesktopGraceMs = 15000;
@@ -1209,7 +1209,7 @@ void OdeskServiceHost::ClientProcessMonitorLoop() {
       continue;
     }
 
-    LOG_INFO("No crossdesk client process detected, stopping service");
+    LOG_INFO("No odesk client process detected, stopping service");
     RequestStop();
     return;
   }
@@ -1711,7 +1711,7 @@ std::string OdeskServiceHost::ResolveInteractiveDesktopLocked(
 }
 
 std::wstring OdeskServiceHost::GetSessionHelperPath() const {
-  return platform::SiblingExecutablePath(L"crossdesk_session_helper.exe").wstring();
+  return platform::SiblingExecutablePath(L"odesk_session_helper.exe").wstring();
 }
 
 std::wstring OdeskServiceHost::GetSessionHelperStopEventName(
@@ -2784,7 +2784,7 @@ ServiceRegistrationState QueryOdeskServiceRegistration(
   if (config->dwStartType == SERVICE_DISABLED ||
       !std::filesystem::is_regular_file(expected, error) ||
       !std::filesystem::is_regular_file(
-          expected.parent_path() / L"crossdesk_session_helper.exe", error)) {
+          expected.parent_path() / L"odesk_session_helper.exe", error)) {
     return ServiceRegistrationState::repair_required;
   }
   return ServiceRegistrationState::current;
@@ -2888,7 +2888,7 @@ bool RepairOdeskService(const std::wstring& binary_path) {
   std::error_code error;
   if (!std::filesystem::is_regular_file(service_path, error) ||
       !std::filesystem::is_regular_file(
-          service_path.parent_path() / L"crossdesk_session_helper.exe", error)) {
+          service_path.parent_path() / L"odesk_session_helper.exe", error)) {
     LOG_ERROR("Service repair failed: service binaries missing");
     return false;
   }
