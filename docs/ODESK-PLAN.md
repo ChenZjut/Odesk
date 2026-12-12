@@ -193,6 +193,8 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 **G2 UI 文案与可见性修复**（`ab60bf0`）：真机检查发现设置「主题」标签、主题下拉「浅色/深色」、关于页两条诊断入口与反馈附件提示整行为空白；根因是 `localization::Literal` 未命中翻译表时返回空串，上述 6 个 key 在 `localization_data.h` 缺失，已补齐（786→792 行，×12 语言）。托盘右键菜单固定白色背景刷，系统深色菜单调色板下白底白字导致「显示主界面 / 设置 / 退出」不可见，改为交由系统着色。关于页第三方许可数据中的 crossdesk 组件（id、name、文档正文共 3 处）改为 odesk / Odesk。启动日志新增 `UI localization applied`（language/theme/languages/themes）用于确认运行时文案状态。
 
+**G2 资源补齐**（`35a355b`）：与上游 1.7.10 逐文件比对发现虚拟声卡安装链缺失——`vb_cable_setup.cpp` 已移植，但 `install_vb_cable.ps1`、`VBCABLE_Driver_Pack46.zip` 与 RC 的 `VBCABLE_INSTALL` 资源均未带入，`targets.lua` 也缺驱动包复制与 RC 哈希依赖。已按上游补齐，并把脚本中的 `SOFTWARE\CrossDesk` 改为 `SOFTWARE\Odesk`（与 C++ 读取的 `VbCablePendingRestart` 键对齐），同时补入 `AMF-LICENSE.txt`。比对结论：`libs` 57=57 完全一致；`apps/desktop/src` 仅差品牌改名、赞助删除、Odesk 自有 UI 与上游测试文件；minirtc 已升至 `19446f0`。
+
 **在途未提交改动**（截至最后更新）：无。G0~G2 已完成并本地提交，下一阶段是 G0~G4 全部完成后的统一真机测试。
 
 **M3-1 验证状态**（`6689150`）：Windows 真机确认——控制端工具栏在“隐私 / 音量”之间出现手柄按钮，说明 `supports_relative_mouse` 协商与新 UI 均已生效。**相对鼠标手感、锁定光标、Esc 退出、游戏内表现未验证**：当前无手柄、无可测游戏，留待有环境补测，不阻塞 M3-2。
