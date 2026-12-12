@@ -191,6 +191,8 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 **G2 登录被拒修复**（`24745fe`）：真机首次联调时客户端底部显示“服务器拒绝了本机设备 ID”。排查结论：信令服务 `121.40.139.130:9099`（`/opt/odesk/server`，systemd，12-08 构建）实测支持 `device_key` 挑战登录，数据库 `devices` 表中 `913893987` 的 `login_public_key` 与本机 `%APPDATA%\Odesk\trusted-devices\identity.json` 推导的公钥完全一致，服务端与密钥均正常；根因是 G2 换树把域分隔串带回上游 `crossdesk.*`，与服务端校验的 `odesk.device-login.v1` 不一致，签名校验失败后服务端返回 `AUTHENTICATION_FAILED`。逐项对照 `4d91185` 回退：`device_login.cpp`（`odesk.device-login.v1`）、`trusted_devices.cpp`（`odesk.device-trust.v1`、`odesk-pairing`）、`unlock_runtime.cpp` / `unlock_exchange.cpp`（`odesk.*-unlock.*`）、`lan_identity.cpp`（`odesk.lan.password.v1`）、`lan_transport.cpp`（`/odesk/lan/v2`、`odesk.lan.v2`）、`privacy_band_guard.cpp`（品牌文案与 `RuntimeBroker_odesk.exe`）。同时补诊断链路：`DeviceLogin::LastFailure()` 记录最近失败码，经 `PublishLocalHostStatus` 同步给 GUI，日志输出 `Machine host login rejected: <code>`（host 日志在 SYSTEM 账户目录，客户端读不到）。验证：服务端实测以本机私钥按 `odesk.device-login.v1` 签名返回 `login success`；`xmake -y` 通过，`odesk.exe` 47.7 MB。
 
+**G2 UI 文案与可见性修复**（`ab60bf0`）：真机检查发现设置「主题」标签、主题下拉「浅色/深色」、关于页两条诊断入口与反馈附件提示整行为空白；根因是 `localization::Literal` 未命中翻译表时返回空串，上述 6 个 key 在 `localization_data.h` 缺失，已补齐（786→792 行，×12 语言）。托盘右键菜单固定白色背景刷，系统深色菜单调色板下白底白字导致「显示主界面 / 设置 / 退出」不可见，改为交由系统着色。关于页第三方许可数据中的 crossdesk 组件（id、name、文档正文共 3 处）改为 odesk / Odesk。启动日志新增 `UI localization applied`（language/theme/languages/themes）用于确认运行时文案状态。
+
 **在途未提交改动**（截至最后更新）：无。G0~G2 已完成并本地提交，下一阶段是 G0~G4 全部完成后的统一真机测试。
 
 **M3-1 验证状态**（`6689150`）：Windows 真机确认——控制端工具栏在“隐私 / 音量”之间出现手柄按钮，说明 `supports_relative_mouse` 协商与新 UI 均已生效。**相对鼠标手感、锁定光标、Esc 退出、游戏内表现未验证**：当前无手柄、无可测游戏，留待有环境补测，不阻塞 M3-2。
