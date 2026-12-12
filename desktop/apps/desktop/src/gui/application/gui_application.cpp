@@ -4837,6 +4837,15 @@ void GuiApplication::UpdateLocalization() {
 #endif
   about::SetInstalledReleaseNotes(ui_->main, locale);
   ui_localization::ApplyMainWindowStrings(ui_->main, language);
+  {
+    const auto languages_model = ui_->main->get_language_options();
+    const auto themes_model = ui_->main->get_theme_options();
+    LOG_INFO("UI localization applied: language={} theme='{}' languages={} themes={}",
+             language,
+             std::string(ui_->main->global<ui::UiStrings>().get_theme().data()),
+             languages_model ? languages_model->row_count() : -1,
+             themes_model ? themes_model->row_count() : -1);
+  }
   ui_localization::ApplyServerStrings(ui_->main, language);
   ui_localization::ApplyStreamWindowStrings(ui_->main, language);
   ui_localization::ApplyMainWindowStrings(ui_->wall, language);

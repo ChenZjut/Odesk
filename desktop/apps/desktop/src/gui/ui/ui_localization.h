@@ -88,6 +88,8 @@ inline int ApplyMainWindowStrings(
   feedback.set_export_hint(Text(localization::Literal("将 Odesk、MiniRTC 日志和基本版本信息保存为 ZIP 文件。", language)));
   feedback.set_exporting(Text(localization::Literal("正在导出…", language)));
   feedback.set_attachment_hint(Text(localization::Literal("请将导出的 ZIP 日志包发送给 Odesk 支持渠道，便于排查问题。", language)));
+  feedback.set_copy_current(Text(localization::Literal("复制当前诊断信息", language)));
+  feedback.set_copy_failure(Text(localization::Literal("复制失败诊断信息", language)));
   feedback.set_close(Text(localization::message_close[language]));
   auto& strings = window->global<ui::UiStrings>();
   strings.set_built_in_microphone(Text(localization::built_in_microphone[language]));
