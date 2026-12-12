@@ -162,7 +162,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 ## 5. 进度快照（每次开工先读这里）
 
-> 最后更新：2026-12-11
+> 最后更新：2026-12-12
 
 | 里程碑 | 内容 | 状态 | 提交 |
 |---|---|---|---|
@@ -173,6 +173,10 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | M4 | 全屏与多屏：独立显示窗口、全屏、多显示器切换（全部上游） | 待开始 | — |
 | M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏（上游）+ Web 首屏优化（自研） | 待开始 | — |
 | M6 | 游戏模式：入口照上游 `17401f3e`；办公/游戏双档参数自研 | 待开始 | — |
+| G0 | 基线重建第一组：采集与虚拟显示层换上游 `v1.7.10` | 代码完成，构建通过；真机四项待验证 | `4053639` |
+| G1 | 基线重建第二组：界面与主题（27 个 `.slint` 三方合并） | 待开始 | — |
+
+**G0 真机待验证四项**：分辨率 1920x1080 与 1680x1050 来回切能切回、Web 端单光标、日志全程 DXGI 无 `advancing from`、帧率与采集耗时无回退。
 
 **在途未提交改动**（截至最后更新）：无。工作区干净。
 
@@ -289,7 +293,7 @@ Start-Process 'D:\code\Odesk\desktop\build\windows\x64\release\odesk.exe' -Argum
 
 | 阶段 | 范围 | 说明 |
 |---|---|---|
-| G0 | 采集与虚拟显示器 | `screen_capturer/` 38 文件 + `virtual_display/` 5 文件 + `cursor_state_provider.cpp`。该范围内无自研文件，上游 6 个修复直接命中"切换分辨率切不回去"（`1b65a988`、`62748d72`） |
+| G0 | 采集与虚拟显示器 | `screen_capturer/` 38 文件 + `virtual_display/` 5 文件 + `cursor_state_provider.cpp`。该范围内无自研文件，上游 6 个修复直接命中"切换分辨率切不回去"（`1b65a988`、`62748d72`）。**已完成 `4053639`** |
 | G1 | 界面与主题 | 27 个 `.slint` 三方合并（实测零冲突 14 个、共 104 处冲突：纯颜色 47、含结构 57） |
 | G2 | 应用与运行时 | `gui_application.cpp`（854 行新增中仅约 62 行需重放）、`gui_runtime`、`peer_*`、`config_center` |
 | G3 | 音频与输入 | 上游已覆盖我们的自研（`c2d4e199`、`0fdca35b` 等），以上游为准 |
@@ -304,10 +308,11 @@ Start-Process 'D:\code\Odesk\desktop\build\windows\x64\release\odesk.exe' -Argum
 
 **必须保住的裁剪**
 
-1. 关闭主机端光标合成（`443f005`，仅 `screen_capturer_dxgi.cpp` 11 行）——双光标根因，上游默认仍开。
-2. `b40c100a` 裁剪一：不引入 `ReportsIdleFrames()`，`CheckCaptureProgress` 走"旧插件"分支。
-3. `b40c100a` 裁剪二：minirtc 暂锁 `7455218`（上游已升 `19446f0`），换树后先验证能编过。
+1. 关闭主机端光标合成（`443f005`）——双光标根因，上游默认仍开。实现位置是 `session_device_manager.cpp` 的 `ShouldCaptureCursor()` 恒返回 false（不在 G0 替换范围，天然保留），不是 `screen_capturer_dxgi.cpp`。
+2. `b40c100a` 裁剪一**已取消**：G0 换入上游 `wgc_plugin_entry.cpp` 后插件导出 `OdeskWgcFrameIsRepeat`，`ReportsIdleFrames()` 成立，`CheckCaptureProgress` 走上游新分支。
+3. `b40c100a` 裁剪二：minirtc 暂锁 `7455218`（上游已升 `19446f0`），换树后已确认能编过。
 4. 默认编码档保持 H.264（M3-3 结论）。
+5. HDR 采集（上游 `hdr_capture.*`、`hdr_tone_map_math.h`）是新采集层的硬依赖，G0 随之引入；"不跟 HDR" 指不做色调映射调参与画质打磨，SDR 输出下 `ReadHdrWhiteScale` 返回 0，管线不启用。
 
 ---
 
@@ -338,3 +343,4 @@ Start-Process 'D:\code\Odesk\desktop\build\windows\x64\release\odesk.exe' -Argum
 | 2026-12-12 | 决策转向：放弃逐提交 cherry-pick，改"上游为基座 + 自有补丁层"（见第 8 节）。依据是 966 个改动文件中 92 个（53%）的 C 类文件与上游一致或仅差 ≤20 行，真正上游不存在的自研只有 6 个文件 |
 | 2026-12-12 | `gui_application.cpp` 三方比对完成：我们 854 行新增中，6 个"移植上游"提交 362 行直接丢弃，`2e45b0a` 的 401 行经 17 个符号核对有 13 个上游 1:1 已有（`SyncSessionUnlock` 函数体 73 行 vs 73 行仅差 8 行），真自研只剩主题 48 行 + 关更新入口 6 行 + 删赞助条 9 行 |
 | 2026-12-12 | 主题重放方案定稿并拍板三项：深色全量支持所有窗口、上游新增语义色复用现有令牌不扩表、翡翠绿借本次对齐上游新版对比度。实测 27 个 slint 三方合并：零冲突 14 个，104 处冲突（纯颜色 47、含结构 57），集中在 `main_window` 43 与 `stream_window` 35 |
+| 2026-12-12 | G0 完成（`4053639`，保险分支 `archive/presplit`）：采集与虚拟显示层 39 文件整目录换为上游 `v1.7.10`，改名后逐文件校验一致（53/53）。两处 API 适配：光标嵌入判定改上游 `CapturedFrameMetadata` 机制（`0a33340` 的 usbmmidd 语义由 `software_cursor_output_` 承接）；HDR 采集作为新采集层硬依赖一并引入（SDR 下不启用）。xmake 新增 `windows_hdr_capture` 目标。`b40c100a` 裁剪一因插件已导出 `OdeskWgcFrameIsRepeat` 而取消。Windows 完整构建通过（`odesk.exe` 45,836,800 / 10:27），真机四项待验证。下一步 G1 主题 |
