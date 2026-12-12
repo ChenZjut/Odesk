@@ -71,6 +71,11 @@ function setup_targets()
         local destination = path.join(target:targetdir(), "usbmmidd_v2")
         os.tryrm(destination)
         os.cp(source, destination)
+        -- The embedded VB-Cable installer extracts this package at install time.
+        local vb_cable = path.join(os.projectdir(),
+            "apps/desktop/resources/windows/VBCABLE_Driver_Pack46.zip")
+        assert(os.isfile(vb_cable), "VB-Cable driver package not found: " .. vb_cable)
+        os.cp(vb_cable, target:targetdir())
     end
 
     local odesk_windows_resource = "apps/desktop/resources/windows/odesk.rc"
@@ -943,6 +948,14 @@ function setup_targets()
                 add_deps("odesk_unlock", {inherit = false})
             end
             add_files(odesk_windows_resource, {defines = windows_resource_defines})
+            before_build(function(target)
+                import("core.project.depend")
+                -- RC does not report files embedded via RCDATA as dependencies.
+                local script = path.join(os.projectdir(), "apps/desktop/resources/windows/install_vb_cable.ps1")
+                local object = target:objectfile(odesk_windows_resource)
+                depend.on_changed(function() os.tryrm(object) end,
+                    {dependfile = target:dependfile(object) .. ".vbcable", files = {script}, values = {hash.sha256(script)}})
+            end)
         elseif is_os("macosx") then
             -- xmake run 直接运行裸可执行文件时，TCC 同样需要用途说明。
             add_ldflags("-Wl,-sectcreate,__TEXT,__info_plist," ..
