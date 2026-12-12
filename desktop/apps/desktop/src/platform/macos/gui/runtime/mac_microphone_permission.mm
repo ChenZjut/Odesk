@@ -21,7 +21,7 @@ MicrophoneCapture::Permission MicrophoneCapture::CheckPermission(bool request) {
       }
       return Permission::pending;
     default:
-      error_ = "Allow odesk to use the microphone in System Settings > Privacy & Security > Microphone.";
+      error_ = "Allow Odesk to use the microphone in System Settings > Privacy & Security > Microphone.";
       return Permission::denied;
   }
 }

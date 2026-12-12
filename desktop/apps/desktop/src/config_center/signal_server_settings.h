@@ -8,7 +8,6 @@
 #define _SIGNAL_SERVER_SETTINGS_H_
 
 #include <tuple>
-#include <utility>
 
 #include "config_center.h"
 

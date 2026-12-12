@@ -24,6 +24,11 @@ inline constexpr char kOdeskSessionHelperStatusCommand[] = "status";
 inline constexpr char kOdeskSecureInputKeyboardCommandPrefix[] =
     "keyboard:";
 inline constexpr char kOdeskSecureInputMouseCommandPrefix[] = "mouse:";
+inline constexpr char kOdeskRelativeMouseCommandPrefix[] = "relative-mouse:";
+// Local IPC flags following legacy mouse flags 0..8. Older helpers reject these
+// instead of interpreting a high-resolution delta as a number of notches.
+inline constexpr int kServicePreciseWheelVertical = 9;
+inline constexpr int kServicePreciseWheelHorizontal = 10;
 inline constexpr char kOdeskSecureInputCaptureCommandPrefix[] = "capture:";
 inline constexpr char kOdeskSecureInputCaptureStartCommandPrefix[] =
     "capture-start:";

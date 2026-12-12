@@ -174,13 +174,22 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏（上游）+ Web 首屏优化（自研） | 待开始 | — |
 | M6 | 游戏模式：入口照上游 `17401f3e`；办公/游戏双档参数自研 | 待开始 | — |
 | G0 | 基线重建第一组：采集与虚拟显示层换上游 `v1.7.10` | 代码完成，构建通过；真机四项待验证 | `4053639` |
-| G1 | 基线重建第二组：界面与主题（27 个 `.slint` 三方合并） | 代码完成，Windows 构建通过；真机待验证 | `9f2a136`、`f7ab581` |
+| G1 | 基线重建第二组：界面与主题（27 个 `.slint` 三方合并） | 已完成，Windows 构建通过；真机待验证 | `9f2a136`、`f7ab581` |
+| G2 | 基线重建第三组：`apps/desktop/src` 全量换上游 `v1.7.10` + MiniRTC 升 `19446f0` + 重放 R1~R5（原 G3/G4 的 platform 与构建文件一并落地） | 代码完成，Windows 构建通过；真机待统一验证 | 见下 |
 
 **G0 真机待验证四项**：分辨率 1920x1080 与 1680x1050 来回切能切回、Web 端单光标、日志全程 DXGI 无 `advancing from`、帧率与采集耗时无回退。
 
 **G1 已落地**（`9f2a136` + `f7ab581`）：27 个 `.slint` 三方合并完成（130 处冲突块逐块裁定：结构/布局/回调/属性/文案取上游，颜色字体取 `brand_style` 令牌，import 取上游再追加品牌层），随上游引入 `DisplayWindow` 独立显示窗口、`LinuxTitlebar`、主题设置行、会话解锁对话框、`HostCursorPosition`/`StreamCursorSprite` 光标模型、`secure-attention-available`。Odesk 自有项在合并中保住：视频画面拖放发送文件（补回 `can-drop-file`/`file-dropped` 与 `DropArea`）、隐私屏纯黑画面开关（补回 `privacy-black-screen(-available)` 与设置行）、主题三档属性（`theme-index`/`system-dark`/`theme-options`）。C++ 侧同步适配上游接口：`wayland-titlebar` 取消统一 `custom-titlebar`、`ip-direct-enabled-draft` 改由 `network-mode-index` 推导、privacy 属性按上游重命名、LAN 连接增加 view-only 参数、光标缩放改为 C++ 计算 `remote-cursor-bitmap-scale`、删除随上游改名的三条文案注入。
 
-**在途未提交改动**（截至最后更新）：无。工作区干净。G2 执行清单见 `.work/g2-plan.md`（上游 `gui_application` 替换 + 59 个缺失文件补齐 + R1~R5 补丁重放）。
+**G2 已落地**：`apps/desktop/src` 按上游 `v1.7.10` 全量替换（`gui/`、`platform/`、`common/`、`config_center/`、`network/`、`privacy/`、`tools/`、`updater/`、`version_checker/`、`device_controller/`，外加 `libs/wire` 与 `libs/controller`），排除 `gui/ui/`（G1 已合并）与 Odesk 自有 `odesk/business_reporter.*`。新增上游文件 59 个、wire 头 2 个（`remote_cursor_bitmap.h`、`remote_cursor_presentation.h`）。**MiniRTC 由 `7455218` 升到 `19446f0`**（用户决策；提供 `MiniRtcStartTrackedJoin` 等连接进度接口与 `screen_bitrate.h`，补丁来自 `github.com/kunkundi/minirtc` mcp 分支，55 文件 +1303/−413）。
+
+重放清单：R1 主题（`SystemPrefersDark()` 读 `AppsUseLightTheme`、`ApplyThemeMode()` 同步 main/wall、启动与 `ResetSettingsUi` 各调用一次、`Tick` 每 2 秒轮询、保存 `SetTheme`）；R2 更新入口（`UpdateServiceAvailable()` + `set_update_service_available`，关闭时状态回 `Idle`）；R3 品牌删除（赞助三回调、GitHub 反馈回调、`on_open_website`；`on_open_manual_download` 仅在 `download_url` 非空时打开）；R5 视频画面拖放发送文件（`can-drop-file`/`file-dropped` + `DecodeDroppedPath` + `ProcessSelectedFile`）。**R4 隐私黑屏不再单列**：上游 `PrivacyScreenMode`（含 black / 关物理显示器）已覆盖该能力，删除自有 `IsPrivacyBlackScreen` 与 slint 的 `privacy-black-screen` 开关行，避免两个入口互相覆盖。
+
+品牌回填：信令默认 `121.40.139.130`、`odesk_service.exe`、凭据 `org.odesk.*`、日志名 `odesk-*`、更新包名 `odesk-*`、版本服务 `version.odesk.online`（地址留空 → `UpdateServiceAvailable()` 恒 false，不请求上游域名）。构建文件：`targets.lua` 给 `rd_log` 补 `common` include、`unattended_config` 增加 `OESK_VERSION` 定义与 `rd_log` 依赖、`odesk` 链接补 `Oleacc`。删除上游已重构的 Odesk 文件：`remote_resolution_store.*`（改由 `remote_display_settings_store.*`）、`privacy_window_visibility.h`。
+
+**G2 验证状态**：`xmake -y` 通过，`odesk.exe` 47.7 MB。**真机一律未测**（按用户要求 G0~G4 全部移植完再统一测）。Linux/macOS 源码已随上游更新但本地未编译，待 CI（H9）。
+
+**在途未提交改动**（截至最后更新）：`gui/ui/` 之外的 `apps/desktop/src` 全量替换、`libs/` 与 MiniRTC 升级、`targets.lua` 构建适配。
 
 **M3-1 验证状态**（`6689150`）：Windows 真机确认——控制端工具栏在“隐私 / 音量”之间出现手柄按钮，说明 `supports_relative_mouse` 协商与新 UI 均已生效。**相对鼠标手感、锁定光标、Esc 退出、游戏内表现未验证**：当前无手柄、无可测游戏，留待有环境补测，不阻塞 M3-2。
 

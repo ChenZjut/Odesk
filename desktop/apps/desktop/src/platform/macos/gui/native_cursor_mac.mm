@@ -42,7 +42,7 @@ NSCursor* TransparentCursor() {
 
 }  // namespace
 
-@interface odeskNativeStreamCursor : NSObject {
+@interface OdeskNativeStreamCursor : NSObject {
  @public
   Class originalClass;
   Class cursorClass;
@@ -60,7 +60,7 @@ NSCursor* TransparentCursor() {
 - (void)focusChanged:(NSNotification*)notification;
 @end
 
-@implementation odeskNativeStreamCursor
+@implementation OdeskNativeStreamCursor
 - (BOOL)isEligible {
   return self.cursor && NSApp.isActive && self.view.window.isKeyWindow;
 }
@@ -107,7 +107,7 @@ NSCursor* TransparentCursor() {
 
 namespace {
 
-odeskNativeStreamCursor* State(NSView* view) {
+OdeskNativeStreamCursor* State(NSView* view) {
   return objc_getAssociatedObject(view, &cursor_state_key);
 }
 
@@ -131,10 +131,20 @@ void CursorUpdate(NSView* view, SEL selector, NSEvent* event) {
   }
 }
 
-odeskNativeStreamCursor* Install(NSView* view) {
+void MouseMovedOrEntered(NSView* view, SEL selector, NSEvent* event) {
+  const auto original = class_getMethodImplementation(State(view)->originalClass, selector);
+  reinterpret_cast<void (*)(id, SEL, NSEvent*)>(original)(view, selector, event);
+
+  // System-owned areas can replace the cursor without changing Slint's hover
+  // state or the remote image. Reapply it after Winit handles re-entry.
+  auto* state = State(view);
+  if (state.isEligible && state.containsMouse) [state.cursor set];
+}
+
+OdeskNativeStreamCursor* Install(NSView* view) {
   const Class original = object_getClass(view);
   if (original != view.class) return nil;  // A KVO view reports its original class.
-  NSString* name = [@"odeskNativeCursor_" stringByAppendingString:NSStringFromClass(original)];
+  NSString* name = [@"OdeskNativeCursor_" stringByAppendingString:NSStringFromClass(original)];
   Class subclass = objc_lookUpClass(name.UTF8String);
   if (!subclass) {
     subclass = objc_allocateClassPair(original, name.UTF8String, 0);
@@ -143,10 +153,14 @@ odeskNativeStreamCursor* Install(NSView* view) {
                     method_getTypeEncoding(class_getInstanceMethod(original, @selector(resetCursorRects))));
     class_addMethod(subclass, @selector(cursorUpdate:), reinterpret_cast<IMP>(CursorUpdate),
                     method_getTypeEncoding(class_getInstanceMethod(original, @selector(cursorUpdate:))));
+    for (SEL selector : {@selector(mouseMoved:), @selector(mouseEntered:)}) {
+      class_addMethod(subclass, selector, reinterpret_cast<IMP>(MouseMovedOrEntered),
+                      method_getTypeEncoding(class_getInstanceMethod(original, selector)));
+    }
     objc_registerClassPair(subclass);
   }
 
-  auto* state = [odeskNativeStreamCursor new];
+  auto* state = [OdeskNativeStreamCursor new];
   state.view = view;
   state->originalClass = original;
   state->cursorClass = subclass;
@@ -155,7 +169,7 @@ odeskNativeStreamCursor* Install(NSView* view) {
   return state;
 }
 
-NSCursor* GetBitmapCursor(odeskNativeStreamCursor* state, const odesk::NativeCursorSpec& spec) {
+NSCursor* GetBitmapCursor(OdeskNativeStreamCursor* state, const odesk::NativeCursorSpec& spec) {
   const auto& bitmap = *spec.bitmap;
   const NativeCursorKey key{spec.image_id, odesk::NativeCursorExtent(bitmap.width, spec.scale),
                            odesk::NativeCursorExtent(bitmap.height, spec.scale)};
@@ -173,7 +187,7 @@ NSCursor* GetBitmapCursor(odeskNativeStreamCursor* state, const odesk::NativeCur
   return cursor;
 }
 
-void SetCursorState(odeskNativeStreamCursor* state, NSCursor* cursor, NativeCursorBounds bounds) {
+void SetCursorState(OdeskNativeStreamCursor* state, NSCursor* cursor, NativeCursorBounds bounds) {
   NSCursor* previous = state.cursor;
   if (previous == cursor && state.bounds == bounds) return;
   state.cursor = cursor;

@@ -12,8 +12,8 @@
 namespace odesk::platform {
 namespace {
 
-constexpr const char* kInstalledExecutable = "/usr/lib/odesk/odesk-bin";
-constexpr const char* kInstalledLauncher = "/usr/bin/odesk";
+constexpr const char* kInstalledExecutable = "/usr/lib/crossdesk/crossdesk-bin";
+constexpr const char* kInstalledLauncher = "/usr/bin/crossdesk";
 
 std::string LoginCommand(const std::string& executable) {
   std::string command = "Exec=\"";

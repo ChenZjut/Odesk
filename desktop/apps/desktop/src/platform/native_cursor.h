@@ -1,5 +1,5 @@
-#ifndef odesk_NATIVE_CURSOR_H_
-#define odesk_NATIVE_CURSOR_H_
+#ifndef ODESK_NATIVE_CURSOR_H_
+#define ODESK_NATIVE_CURSOR_H_
 
 #include <algorithm>
 #include <cmath>

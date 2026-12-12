@@ -99,7 +99,7 @@ fs::path ExecutablePath() {
 }
 
 fs::path HelperPath(const fs::path& application) {
-  return application.parent_path() / L"odesk_updater.exe";
+  return application.parent_path() / L"crossdesk_updater.exe";
 }
 
 bool SupportedInstallation(const fs::path& application) {
@@ -262,6 +262,7 @@ void InstallPackage(const fs::path& package, const fs::path& application) {
   GetExitCodeProcess(process.hProcess, &code);
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
+  if (code == ServiceUpgradeIncomplete::exit_code) throw ServiceUpgradeIncomplete(application);
   if (code != 0) throw std::runtime_error("Odesk installer failed: " + std::to_string(code));
 }
 

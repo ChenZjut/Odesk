@@ -19,9 +19,8 @@ struct SharedCursorState {
   CursorHiddenReason hidden_reason = CursorHiddenReason::sampling_failed;
 };
 
-void PublishSharedCursorState(
-    CursorRenderMode mode, RemoteCursorShape shape,
-    std::shared_ptr<const CapturedCursorImage> bitmap = {});
+void PublishSharedCursorState(CursorRenderMode mode, RemoteCursorShape shape,
+                              std::shared_ptr<const CapturedCursorImage> bitmap = {});
 bool GetSharedCursorState(SharedCursorState* state);
 void ClearSharedCursorState();
 

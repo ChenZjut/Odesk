@@ -18,9 +18,11 @@ constexpr int kMaxQueueBytes = kSampleRate * sizeof(std::int16_t) / 4;
 
 bool IsVirtualCable(std::string_view name) {
 #if defined(__APPLE__)
-  return name == "odesk Microphone";
+  return name == "Odesk Microphone";
 #elif defined(_WIN32)
-  return name == "CABLE Input (VB-Audio Virtual Cable)" || name == "CABLE Input";
+  // Windows can localize or rename the speaker pin (e.g. 扬声器). The
+  // standard driver keeps its adapter name distinct from A+B, C+D and Hi-Fi.
+  return name.ends_with(" (VB-Audio Virtual Cable)") || name == "CABLE Input";
 #else
   return false;
 #endif
@@ -35,6 +37,13 @@ SDL_AudioDeviceID FindVirtualCable() {
   for (int i = 0; i < count; ++i) {
     const char* name = SDL_GetAudioDeviceName(devices[i]);
     if (name && IsVirtualCable(name)) {
+#ifdef _WIN32
+      // Prefer the main playback pin; Pack46 also exposes a 16-channel line.
+      if (std::string_view(name).starts_with("CABLE In 16")) {
+        if (!match) match = devices[i];
+        continue;
+      }
+#endif
       match = devices[i];
       break;
     }
@@ -44,6 +53,10 @@ SDL_AudioDeviceID FindVirtualCable() {
 }
 
 }  // namespace
+#endif
+
+#ifdef _WIN32
+bool VirtualMicrophone::HasCableEndpoint() { return FindVirtualCable() != 0; }
 #endif
 
 VirtualMicrophone::VirtualMicrophone() = default;
@@ -59,7 +72,7 @@ bool VirtualMicrophone::Open() {
   const auto device = FindVirtualCable();
   if (!device) {
 #ifdef __APPLE__
-    LOG_WARN("Core Audio did not publish the bundled odesk Microphone");
+    LOG_WARN("Core Audio did not publish the bundled Odesk Microphone");
 #else
     LOG_WARN("Microphone forwarding requires a virtual audio cable on the host");
 #endif

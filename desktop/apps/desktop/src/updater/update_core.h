@@ -7,13 +7,12 @@
 #ifndef _UPDATE_CORE_H_
 #define _UPDATE_CORE_H_
 
+#include "network/https_proxy.h"
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
-
-#include "network/https_proxy.h"
 
 namespace odesk::updater {
 namespace fs = std::filesystem;

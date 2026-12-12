@@ -412,9 +412,7 @@ target("pc")
     add_includedirs("src/pc", "src/api", {public = true})
 
 target("minirtc")
-    -- Odesk build patch: MINIRTC_SHARED switches the library kind for LGPL
-    -- dynamic-linking/replaceability. Standalone MiniRTC builds stay static.
-    set_kind(has_config("MINIRTC_SHARED") and "shared" or "static")
+    set_kind("static")
     add_deps("log", "pc")
     add_files("src/rtc/*.cpp")
     add_includedirs("src/rtc", "src/api")
@@ -441,7 +439,7 @@ target("minirtc")
 
     end
 
-    add_installfiles("src/api/minirtc.h", {prefixdir = "include"})
+    add_installfiles("src/api/minirtc.h", "src/api/screen_bitrate.h", {prefixdir = "include"})
 
     -- add_rules("utils.symbols.export_all", {export_classes = true})
 -- after_install(function (target)

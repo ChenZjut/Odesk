@@ -1,5 +1,5 @@
-#ifndef odesk_WINDOWS_CURSOR_IMAGE_H_
-#define odesk_WINDOWS_CURSOR_IMAGE_H_
+#ifndef ODESK_WINDOWS_CURSOR_IMAGE_H_
+#define ODESK_WINDOWS_CURSOR_IMAGE_H_
 
 #include <windows.h>
 

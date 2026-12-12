@@ -83,6 +83,7 @@ function setup_targets()
         add_rules("odesk.build_identity")
         add_packages("spdlog", {public = true})
         add_files("apps/desktop/src/log/rd_log.cpp")
+        add_includedirs("apps/desktop/src/common")
         add_includedirs("apps/desktop/src/log", {public = true})
 
     -- MiniRTC owns a target named "common". Reusing it merges the two targets
@@ -122,7 +123,8 @@ function setup_targets()
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/system_info.cpp",
                 "apps/desktop/src/platform/windows/screen_lock.cpp",
-                "apps/desktop/src/platform/windows/desktop_automation.cpp")
+                "apps/desktop/src/platform/windows/desktop_automation.cpp",
+                "apps/desktop/src/platform/windows/drop_directory.cpp")
             add_syslinks("Advapi32", "Wtsapi32", "Ole32", "OleAut32", "Uiautomationcore", {public = true})
         elseif is_os("macosx") then
             add_files("apps/desktop/src/platform/macos/system_info.cpp",
@@ -555,10 +557,11 @@ function setup_targets()
     if is_os("windows") then
         target("windows_unattended_config")
             set_kind("object")
-            add_deps("private_file")
+            add_deps("private_file", "rd_log")
             add_packages("nlohmann_json")
             add_files("apps/desktop/src/platform/windows/service/unattended_security.cpp")
-            add_files("apps/desktop/src/platform/windows/service/unattended_config.cpp")
+            add_files("apps/desktop/src/platform/windows/service/unattended_config.cpp",
+                {defines = version_define})
             add_files("apps/desktop/src/platform/windows/service/shared_identity.cpp")
             add_includedirs("apps/desktop/src")
             add_includedirs("apps/desktop/src/platform/windows/service")
@@ -807,6 +810,11 @@ function setup_targets()
                 "apps/desktop/src/platform/common/gui/cuda_opengl_interop.cpp",
                 "apps/desktop/src/platform/common/gui/video_renderer_factory_opengl.cpp",
                 "apps/desktop/src/platform/windows/gui/runtime/windows_service_runtime.cpp",
+                "apps/desktop/src/platform/windows/gui/runtime/vb_cable_setup.cpp",
+                "apps/desktop/src/platform/windows/gui/runtime/session_microphone_defaults.cpp",
+                "apps/desktop/src/platform/windows/gui/stream_fullscreen.cpp",
+                "apps/desktop/src/platform/windows/gui/stream_titlebar.cpp",
+                "apps/desktop/src/platform/windows/gui/window_fullscreen_shortcut.cpp",
                 "apps/desktop/src/platform/windows/gui/application/portable_service_integration.cpp")
             add_includedirs("apps/desktop/src/platform/common/gui",
                 "apps/desktop/src/platform/windows/gui/tray")
@@ -929,7 +937,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/service/rdp_session_handoff.cpp")
             add_includedirs("apps/desktop/src/platform/windows/service",
                 "apps/desktop/src/platform/windows/screen_capturer")
-            add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv")
+            add_links("Advapi32", "Wtsapi32", "Ole32", "Oleacc", "Userenv")
             add_deps("wgc_plugin", "odesk_service", "odesk_session_helper")
             if not is_config("ODESK_PORTABLE", true) then
                 add_deps("odesk_unlock", {inherit = false})

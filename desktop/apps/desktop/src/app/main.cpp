@@ -12,15 +12,20 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <system_error>
+#include <utility>
 
 #ifdef _WIN32
 #include <cstdio>
 
 #include "platform/windows/autostart_task.h"
 #include "platform/windows/executable_path.h"
+#include "platform/windows/privacy/privacy_display_off.h"
 #include "platform/windows/gui/slint_backend.h"
+#include "platform/windows/gui/runtime/vb_cable_setup.h"
 #include "platform/windows/runtime_daemon.h"
 #include "platform/windows/service/autostart_control.h"
+#include "platform/windows/virtual_display/usbmmidd_virtual_display.h"
 #include "service_host.h"
 #include "service_lifetime.h"
 #include "shutdown_order.h"
@@ -50,6 +55,7 @@
 
 #ifdef __APPLE__
 #include "platform/macos/runtime_daemon.h"
+#include "platform/macos/privacy/privacy_display_off.h"
 #endif
 
 #ifdef _WIN32
@@ -112,6 +118,7 @@ bool IsServiceCliCommand(const char* arg) {
          std::strcmp(arg, "--unattended-disable") == 0 ||
          std::strcmp(arg, "--unattended-status") == 0 ||
          std::strcmp(arg, "--purge-unattended-profile") == 0 ||
+         std::strcmp(arg, "--purge-local-data") == 0 ||
          std::strcmp(arg, "--service-uninstall") == 0 ||
          std::strcmp(arg, "--service-start") == 0 ||
          std::strcmp(arg, "--service-stop") == 0 ||
@@ -122,16 +129,17 @@ bool IsServiceCliCommand(const char* arg) {
 }
 
 void TryStartManagedWindowsService() {
-  std::filesystem::path service_path = GetSiblingServiceExecutablePath();
-  if (service_path.empty() || !std::filesystem::exists(service_path)) {
+  const auto service_path = GetSiblingServiceExecutablePath();
+  const auto registration =
+      odesk::QueryOdeskServiceRegistration(service_path.wstring());
+  if (registration != odesk::ServiceRegistrationState::current) {
+    // The optional portable service can be repaired from its existing prompt.
+    // Never start a host belonging to a different copy on ordinary launch.
     return;
   }
 
-  if (!odesk::IsOdeskServiceInstalled()) {
-    return;
-  }
-
-  if (odesk::IsUnattendedEnabled() && !odesk::IsSharedIdentityServiceConfigured()) {
+  if (odesk::SupportsServiceAutostart() && odesk::IsUnattendedEnabled() &&
+      !odesk::IsSharedIdentityServiceConfigured()) {
     if (!odesk::RepairOdeskService(service_path.wstring()))
       odesk::get_logger()->warn("Could not prepare the service for shared-identity migration");
     return;
@@ -187,7 +195,7 @@ int HandleServiceCliCommand(const std::string& command) {
     return success ? 0 : 1;
   }
 
-  if (command == "--purge-unattended-profile") {
+  if (command == "--purge-unattended-profile" || command == "--purge-local-data") {
     odesk::platform::SingleInstanceGuard gui;
     std::string error;
     if (gui.TryAcquire(odesk::platform::InstanceRole::kClient, error) !=
@@ -198,10 +206,11 @@ int HandleServiceCliCommand(const std::string& command) {
       std::cerr << "Close Odesk and remove its service before deleting the machine profile.\n";
       return 1;
     }
-    const auto result = odesk::unattended_detail::RemovePrivateDirectory(
-        odesk::UnattendedDataPath());
-    if (result) std::cerr << "Could not delete the machine profile (Win32 " << result << ").\n";
-    return result == ERROR_SUCCESS ? 0 : 1;
+    const auto result = command == "--purge-local-data"
+        ? odesk::RemoveUninstallData()
+        : odesk::unattended_detail::RemovePrivateDirectory(odesk::UnattendedDataPath());
+    if (result) std::cerr << "Could not delete Odesk data (Win32 " << result << ").\n";
+    return static_cast<int>(result);
   }
 
   if (command == "--service-uninstall") {
@@ -286,7 +295,7 @@ static int ExitForExistingInstance(
 static int RunApplication(int argc, char* argv[], bool login_launch) {
   // The instance guards are held before any configuration or logger is opened.
   auto path_manager = std::make_unique<odesk::PathManager>("Odesk");
-  odesk::InitLogger(path_manager->GetLogPath().string());
+  odesk::InitLogger(path_manager->GetLogPath());
 
 #ifdef _WIN32
 #if ODESK_PORTABLE
@@ -308,18 +317,16 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   TryStartManagedWindowsService();
 #endif
 
-  bool enable_daemon = false;
-  if (path_manager) {
-    std::string cache_path = path_manager->GetCachePath().string();
-    odesk::ConfigCenter config_center(cache_path + "/config.ini");
-    enable_daemon = config_center.IsEnableDaemon();
+  // Keep the startup configuration: loading it also repairs invalid settings.
+  auto config = std::make_unique<odesk::ConfigCenter>(
+      path_manager->GetCachePath() / "config.ini");
+  bool enable_daemon = config->IsEnableDaemon();
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
-    if (!config_center.MigrateAutostart()) {
-      odesk::get_logger()->warn(
-          "Could not migrate the legacy autostart entry");
-    }
-#endif
+  if (!config->MigrateAutostart()) {
+    odesk::get_logger()->warn(
+        "Could not migrate the legacy autostart entry");
   }
+#endif
 
 #ifdef __linux__
   // The headless supervisor owns the display and application lifetime. A
@@ -345,7 +352,7 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
     odesk::get_logger()->warn("Could not start daemon: {}", daemon_error);
   }
 #endif
-  odesk::Render render;
+  odesk::Render render(std::move(config));
   const int result = render.Run(login_launch);
 #if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
   runtime_daemon.Shutdown(result != 0);
@@ -354,6 +361,20 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 }
 
 int main(int argc, char* argv[]) {
+#ifdef _WIN32
+  if (argc > 1 && std::strcmp(argv[1], "--windows-privacy-display-guard") == 0) {
+    odesk::PathManager paths("Odesk");
+    odesk::InitLogger(paths.GetLogPath(), "odesk-display-guard");
+    return odesk::RunWindowsPrivacyDisplayGuard(argc, argv);
+  }
+#endif
+#ifdef __APPLE__
+  if (argc == 2 && std::strcmp(argv[1], "--mac-privacy-display-guard") == 0) {
+    odesk::PathManager paths("Odesk");
+    odesk::InitLogger(paths.GetLogPath(), "odesk-display-guard");
+    return odesk::RunMacPrivacyDisplayGuard();
+  }
+#endif
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (argc == 2 && std::strcmp(argv[1], "--autostart-migrate") == 0) {
     odesk::PathManager paths("Odesk");
@@ -364,11 +385,10 @@ int main(int argc, char* argv[]) {
     odesk::platform::SingleInstanceGuard client;
     std::string reason;
     const auto acquired = client.TryAcquire(odesk::platform::InstanceRole::kClient, reason);
-    if (acquired == odesk::platform::InstanceResult::kAlreadyRunning)
-      return odesk::ConfigCenter::MigrateAutostartWhileRunning(config.string()) ? 0 : 1;
-    if (acquired != odesk::platform::InstanceResult::kAcquired) return 1;
-    odesk::InitLogger(paths.GetLogPath().string(), "odesk-autostart-cli");
-    return odesk::ConfigCenter(config.string()).MigrateAutostart() ? 0 : 1;
+    if (acquired == odesk::platform::InstanceResult::kError) return 1;
+    odesk::InitLogger(paths.GetLogPath(), "odesk-autostart-cli");
+    return odesk::ConfigCenter::MigrateAutostartFromFile(
+        config.string(), acquired == odesk::platform::InstanceResult::kAlreadyRunning) ? 0 : 1;
   }
 #endif
 #ifdef __APPLE__
@@ -442,7 +462,7 @@ int main(int argc, char* argv[]) {
       CloseHandle(stop);
       return 1;
     }
-    odesk::InitLogger(log_directory.string());
+    odesk::InitLogger(log_directory);
     odesk::UnattendedPower power(wide_name);
     odesk::Render render;
     const int result = render.RunUnattended(stop, power);
@@ -450,14 +470,27 @@ int main(int argc, char* argv[]) {
     return result;
   }
   // Installer maintenance must not start the GUI or the process supervisor.
+  if (argc == 2 && (std::strcmp(argv[1], "--install-display-driver") == 0 ||
+                    std::strcmp(argv[1], "--install-audio-driver") == 0)) {
+    if (!odesk::IsAdministratorProcess()) return ERROR_ELEVATION_REQUIRED;
+    odesk::PathManager paths("Odesk");
+    odesk::InitLogger(paths.GetLogPath(), "odesk-driver-setup");
+    if (std::strcmp(argv[1], "--install-audio-driver") == 0)
+      return static_cast<int>(odesk::InstallVbCableDriver());
+    std::string error;
+    const auto result = odesk::InstallUsbmmiddDriver(odesk::LocateUsbmmiddPackage(), &error);
+    if (!error.empty()) odesk::get_logger()->warn("Virtual display driver setup: {}", error);
+    return static_cast<int>(result);
+  }
   if (argc == 2 && (std::strcmp(argv[1], "--autostart-migrate") == 0 ||
                     std::strcmp(argv[1], "--autostart-uninstall") == 0)) {
     odesk::PathManager paths("Odesk");
-    odesk::InitLogger(paths.GetLogPath().string(),
+    odesk::InitLogger(paths.GetLogPath(),
                           "odesk-autostart-cli");
+    std::string migration_error;
     const bool success =
         std::strcmp(argv[1], "--autostart-migrate") == 0
-            ? odesk::MigrateServiceAutostart(false)
+            ? odesk::MigrateServiceAutostart(false, migration_error)
             : odesk::platform::RemoveInstalledAutostart("Odesk");
     return success ? 0 : 1;
   }
@@ -474,8 +507,11 @@ int main(int argc, char* argv[]) {
     if (!unattended_change &&
         AcquireInstance(cli_instance, odesk::platform::InstanceRole::kServiceCli) !=
             odesk::platform::InstanceResult::kAcquired) return 1;
-    odesk::PathManager paths("Odesk");
-    odesk::InitLogger(paths.GetLogPath().string(), "odesk-service-cli");
+    // The uninstaller removes the log directory, so never open a sink in it.
+    if (std::strcmp(argv[1], "--purge-local-data") != 0) {
+      odesk::PathManager paths("Odesk");
+      odesk::InitLogger(paths.GetLogPath(), "odesk-service-cli");
+    }
     return HandleServiceCliCommand(argv[1]);
   }
 #endif
@@ -520,6 +556,26 @@ int main(int argc, char* argv[]) {
           "; " + console.Text("console_log_file") + ": " + console.diagnostic_path());
   }
   return exit_code;
+#elif defined(_WIN32)
+  try {
+    return RunApplication(argc, argv, login_launch);
+  } catch (const std::exception& error) {
+    odesk::platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
+    std::string message = "Odesk could not continue.\n\n";
+    message += error.what();
+    if (const auto* system = dynamic_cast<const std::system_error*>(&error)) {
+      message += " (" + std::string(system->code().category().name()) + " " +
+                 std::to_string(system->code().value()) + ")";
+    }
+    try {
+      odesk::get_logger()->error("{}", message);
+    } catch (const std::exception&) {
+      // The failure itself may have prevented the file logger from opening.
+      std::cerr << message << '\n';
+    }
+    MessageBoxA(nullptr, message.c_str(), "Odesk", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+    return 1;
+  }
 #else
   return RunApplication(argc, argv, login_launch);
 #endif

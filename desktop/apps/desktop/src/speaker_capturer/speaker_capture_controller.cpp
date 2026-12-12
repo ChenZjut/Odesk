@@ -14,14 +14,14 @@
 
 namespace odesk {
 namespace {
-// MiniRTC 每次编码 10 ms 单声道 S16 48 kHz，即 480 个采样。
+// MiniRTC encodes 10 ms of mono S16 at 48 kHz per call.
 using AudioFrame = std::array<int16_t, 480>;
 
-// 采集侧只做定长拷贝；投递侧按 480 采样取帧，保证编码器永远拿到完整帧。
 class CaptureQueue {
  public:
   void Push(const unsigned char* data, size_t size) {
-    // 投递阻塞时保留最近 80 ms，生产端不等空间，拷贝时间有界。
+    // Keep the most recent 80 ms if delivery stalls. The producer never
+    // waits for space, and a large native callback takes bounded copy time.
     const size_t count = std::min(size, bytes_.size());
     data += size - count;
     const size_t first = std::min(count, bytes_.size() - write_);
@@ -76,8 +76,7 @@ struct SpeakerCaptureController::State {
     if (!callback) return;
     delivering_attempt = callback_attempt;
     lock.unlock();
-    callback(reinterpret_cast<unsigned char*>(frame.data()), sizeof(frame),
-             "audio");
+    callback(reinterpret_cast<unsigned char*>(frame.data()), sizeof(frame), "audio");
     lock.lock();
     delivering_attempt = 0;
     delivery_idle.notify_all();
@@ -113,11 +112,9 @@ void SpeakerCaptureController::SetEnabled(bool enabled) {
     if (!enabled) state_->running = false;
     state_->wake.notify_one();
   }
-  // 关闭时等待正在投递的回调退出，避免回调目标先于采集线程失效。
   if (!enabled && state_->delivering_attempt) {
     const auto revoked = state_->delivering_attempt;
-    state_->delivery_idle.wait(
-        lock, [&] { return state_->delivering_attempt != revoked; });
+    state_->delivery_idle.wait(lock, [&] { return state_->delivering_attempt != revoked; });
   }
 }
 
@@ -144,7 +141,7 @@ void SpeakerCaptureController::Shutdown() {
   state_->delivery_idle.wait(lock, [&] { return !state_->delivering_attempt; });
   state_->callback = nullptr;
   state_->wake.notify_all();
-  // 退出前让原生工作线程有机会把用户的输出音量恢复，否则进程结束后会永久静音。
+  // Allow the native worker to restore the user's output before process exit.
   if (!state_->wake.wait_for(lock, std::chrono::seconds(5),
                              [&] { return !state_->muted_capture_in_flight; }))
     LOG_WARN("Timed out restoring local audio output");
@@ -170,18 +167,16 @@ void SpeakerCaptureController::Run(const std::shared_ptr<State>& state) {
       lock.unlock();
       auto capturer = state->factory();
       std::weak_ptr<State> weak = state;
-      auto callback = [weak, generation, current_attempt](
-                          unsigned char* data, size_t size, const char*) {
+      auto callback = [weak, generation, current_attempt](unsigned char* data,
+                                                         size_t size, const char*) {
         if (!data || !size || size % sizeof(int16_t)) return;
         if (auto current = weak.lock()) {
           std::lock_guard lock(current->mutex);
           if (current->shutdown || current->generation != generation ||
-              current->callback_attempt != current_attempt)
-            return;
+              current->callback_attempt != current_attempt) return;
           const bool had_frame = current->queue.HasFrame();
           current->queue.Push(data, size);
-          if (!had_frame && current->queue.HasFrame())
-            current->wake.notify_one();
+          if (!had_frame && current->queue.HasFrame()) current->wake.notify_one();
         }
       };
       if (capturer) capturer->SetMuteLocalOutput(mute);
@@ -193,11 +188,9 @@ void SpeakerCaptureController::Run(const std::shared_ptr<State>& state) {
       lock.lock();
       if (started && !cancelled()) {
         state->running = true;
-        LOG_INFO("System audio capture started (attempt {})", attempt);
-        const auto stable_after =
-            std::chrono::steady_clock::now() + state->policy.initial_delay;
-        auto next_health_check =
-            std::chrono::steady_clock::now() + state->policy.health_interval;
+        LOG_INFO("System audio capture started (attempt {}, mute local output: {})", attempt, mute);
+        const auto stable_after = std::chrono::steady_clock::now() + state->policy.initial_delay;
+        auto next_health_check = std::chrono::steady_clock::now() + state->policy.health_interval;
         while (!cancelled()) {
           state->wake.wait_until(lock, next_health_check, [&] {
             return cancelled() || state->queue.HasFrame();

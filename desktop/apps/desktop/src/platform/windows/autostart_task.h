@@ -1,11 +1,12 @@
 #ifndef ODESK_WINDOWS_AUTOSTART_TASK_H_
 #define ODESK_WINDOWS_AUTOSTART_TASK_H_
 
+#include <functional>
 #include <string>
 
 namespace odesk::platform {
 
-// Keep this in sync with odesk.rc and odesk_portable.rc. Elevating a
+// Keep this in sync with crossdesk.rc and crossdesk_portable.rc. Elevating a
 // portable build manually must not change its normal login startup policy.
 #if !defined(ODESK_DEBUG) && \
     (!defined(ODESK_PORTABLE) || !ODESK_PORTABLE)
@@ -78,6 +79,11 @@ inline std::wstring BuildAutostartTaskXml(const std::wstring& user_sid,
          L"</WorkingDirectory></Exec></Actions></Task>";
 }
 
+// Complete the host handoff while the previous logon task can still be
+// restored. The legacy Run entry is removed only after the handoff succeeds.
+bool EnableAutostart(const std::string& app_name, const std::string& executable_path,
+                     const std::function<bool()>& finish_setup);
+
 // Installer cleanup: remove tasks for this executable across users, preserving
 // registrations belonging to other installation/portable directories.
 bool RemoveInstalledAutostart(const std::string& app_name);
@@ -86,6 +92,8 @@ bool RemoveInstalledAutostart(const std::string& app_name);
 // across users and this user's legacy Run entry for the current executable.
 // False means either a matching registration remains or a query failed.
 bool IsInstalledAutostartAbsent(const std::string& app_name);
+
+bool MigrateInstalledAutostart(const std::string& app_name, bool relocate_login_task);
 
 }  // namespace odesk::platform
 

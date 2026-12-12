@@ -49,7 +49,7 @@ int DeviceLogin::Exchange(MiniRtcSignalExchangeStage stage, const nlohmann::json
       reply["user_id"] = id + "@" + password_;
     }
     const auto transcript = nlohmann::json::array(
-        {"odesk.device-login.v1", id, identity->PublicKey(), nonce}).dump();
+        {"crossdesk.device-login.v1", id, identity->PublicKey(), nonce}).dump();
     reply["device_key"]["nonce"] = nonce;
     reply["device_key"]["signature"] = identity->Sign(transcript);
     phase_ = Phase::AwaitingResult;

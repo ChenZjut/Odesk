@@ -17,12 +17,12 @@
 
 namespace odesk {
 
-// 在交互式主机进程内订阅电源事件：现代待机会挂起本进程，而 session 0 的
-// 服务仍有机会运行看门狗。通过事件名与服务侧协调挂起与恢复。
+// Subscribe in the interactive host: Modern Standby can suspend this process
+// while the service in session zero still gets time to run its watchdog.
 class UnattendedPower {
  public:
   explicit UnattendedPower(const std::wstring& stop_event_name) {
-    // 旧版服务可能不提供这两个事件，任一缺失都按可选处理。
+    // Either event can be absent when an older service launches a newer host.
     heartbeat_ = OpenEventW(EVENT_MODIFY_STATE, FALSE,
                             (stop_event_name + L".heartbeat").c_str());
     suspended_ = OpenEventW(EVENT_MODIFY_STATE, FALSE,
@@ -41,16 +41,12 @@ class UnattendedPower {
     if (heartbeat_) CloseHandle(heartbeat_);
   }
 
-  UnattendedPower(const UnattendedPower&) = delete;
-  UnattendedPower& operator=(const UnattendedPower&) = delete;
-
-  void SignalHeartbeat() {
+  void SignalHeartbeat() const {
     if (heartbeat_) SetEvent(heartbeat_);
   }
 
-  // 主循环每次迭代调用一次：返回 true 表示刚从待机恢复，需要重新探测信令。
   bool ConsumeResume() {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard lock(mutex_);
     if (state_ != State::resumed) return false;
     state_ = State::running;
     return true;
@@ -61,19 +57,20 @@ class UnattendedPower {
 
   static ULONG CALLBACK OnPowerEvent(void* context, ULONG type, void*) {
     auto& host = *static_cast<UnattendedPower*>(context);
-    std::lock_guard<std::mutex> lock(host.mutex_);
+    std::lock_guard lock(host.mutex_);
     if (type == PBT_APMSUSPEND) {
       if (host.suspended_) SetEvent(host.suspended_);
       host.state_ = State::suspended;
     } else if (type == PBT_APMRESUMEAUTOMATIC ||
                (type == PBT_APMRESUMESUSPEND && host.state_ == State::suspended)) {
       if (host.state_ == State::suspended) {
-        // 即使监控线程在挂起与恢复之间没有运行，也要给主循环留一个正常
-        // 看门狗窗口；重复唤醒不会额外延长时间。
+        // Give the main loop one normal watchdog window, even if the monitor
+        // did not run between suspend and resume. Duplicate wakes add no time.
         host.SignalHeartbeat();
         if (host.suspended_) ResetEvent(host.suspended_);
       }
-      // 自动唤醒可能与已观察到的挂起不配对，此时同样需要探测传输层。
+      // An automatic wake can arrive without an observed suspend. Probe the
+      // transport then too; the follow-up user-activity wake needs no probe.
       host.state_ = State::resumed;
     }
     return ERROR_SUCCESS;

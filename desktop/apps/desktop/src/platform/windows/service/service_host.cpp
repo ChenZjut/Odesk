@@ -24,6 +24,7 @@
 #include "desktop_transition_policy.h"
 #include "named_pipe_deadline.h"
 #include "path_manager.h"
+#include "platform/windows/executable_path.h"
 #include "rd_log.h"
 #include "session_helper_shared.h"
 #include "session_ui_processes.h"
@@ -40,7 +41,8 @@ using Json = nlohmann::json;
 
 constexpr char kSecureDesktopKeyboardIpcCommandPrefix[] = "secure-input-key:";
 constexpr char kSecureDesktopMouseIpcCommandPrefix[] = "secure-input-mouse:";
-constexpr wchar_t kOdeskClientProcessName[] = L"odesk.exe";
+constexpr char kRelativeMouseIpcCommandPrefix[] = "secure-input-relative-mouse:";
+constexpr wchar_t kOdeskClientProcessName[] = L"crossdesk.exe";
 constexpr DWORD kOdeskClientMonitorIntervalMs = 1000;
 constexpr ULONGLONG kOdeskClientMonitorStartupGraceMs = 5000;
 constexpr ULONGLONG kSasSecureDesktopGraceMs = 15000;
@@ -79,6 +81,7 @@ struct InputDesktopInfo {
 };
 
 struct SecureDesktopMouseRequest {
+  bool relative = false;
   int x = 0;
   int y = 0;
   int wheel = 0;
@@ -97,15 +100,6 @@ struct ScopedEnvironmentBlock {
 
 std::wstring Utf8ToWide(const std::string& value);
 std::string WideToUtf8(const std::wstring& value);
-
-std::wstring GetCurrentExecutablePathW() {
-  wchar_t path[MAX_PATH] = {0};
-  DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-  if (length == 0 || length >= MAX_PATH) {
-    return L"";
-  }
-  return std::wstring(path, length);
-}
 
 std::wstring QuoteWindowsArgument(const std::wstring& value) {
   std::wstring escaped = L"\"";
@@ -126,7 +120,7 @@ void InitializeServiceLogger() {
     PathManager path_manager("Odesk");
     std::filesystem::path log_path = path_manager.GetLogPath() / "service";
     if (!log_path.empty() && path_manager.CreateDirectories(log_path)) {
-      InitLogger(log_path.string());
+      InitLogger(log_path);
       return;
     }
     InitLogger("logs/service");
@@ -316,9 +310,10 @@ std::string BuildSecureDesktopKeyboardIpcCommand(int key_code, bool is_down,
 }
 
 std::string BuildSecureDesktopMouseIpcCommand(int x, int y, int wheel,
-                                              int flag) {
+                                             int flag, bool relative) {
   std::ostringstream stream;
-  stream << kSecureDesktopMouseIpcCommandPrefix << x << ":" << y << ":" << wheel
+  stream << (relative ? kRelativeMouseIpcCommandPrefix : kSecureDesktopMouseIpcCommandPrefix)
+         << x << ":" << y << ":" << wheel
          << ":" << flag;
   return stream.str();
 }
@@ -340,11 +335,12 @@ std::string BuildSecureInputHelperKeyboardCommand(
 }
 
 std::string BuildSecureInputHelperMouseCommand(
-    int x, int y, int wheel, int flag,
+    int x, int y, int wheel, int flag, bool relative,
     const std::string& interactive_stage,
     const std::string& interactive_desktop) {
   std::ostringstream stream;
-  stream << kOdeskSecureInputMouseCommandPrefix << x << ":" << y << ":"
+  stream << (relative ? kOdeskRelativeMouseCommandPrefix : kOdeskSecureInputMouseCommandPrefix)
+         << x << ":" << y << ":"
          << wheel << ":" << flag;
   if (!interactive_stage.empty()) {
     stream << ":" << interactive_stage;
@@ -434,11 +430,13 @@ bool ParseSecureDesktopMouseIpcCommand(const std::string& command,
     return false;
   }
 
-  if (command.rfind(kSecureDesktopMouseIpcCommandPrefix, 0) != 0) {
+  request_out->relative = command.rfind(kRelativeMouseIpcCommandPrefix, 0) == 0;
+  if (!request_out->relative && command.rfind(kSecureDesktopMouseIpcCommandPrefix, 0) != 0) {
     return false;
   }
 
-  const size_t x_begin = sizeof(kSecureDesktopMouseIpcCommandPrefix) - 1;
+  const size_t x_begin = request_out->relative ? sizeof(kRelativeMouseIpcCommandPrefix) - 1
+                                               : sizeof(kSecureDesktopMouseIpcCommandPrefix) - 1;
   size_t separator = command.find(':', x_begin);
   if (separator == std::string::npos) {
     return false;
@@ -1168,14 +1166,15 @@ void OdeskServiceHost::ClientProcessMonitorLoop() {
       StopUnattendedHost();
     }
     if (unattended_process_) {
-      // 手动重置的挂起事件优先：把心跳留在队列里，等 Windows 让主机继续运行。
+      // The manual-reset suspend event takes priority. Leave any heartbeat
+      // queued until Windows lets the host run again.
       const HANDLE activity[] = {unattended_suspended_, unattended_heartbeat_};
       const DWORD signal = WaitForMultipleObjects(2, activity, FALSE, 0);
       const bool progressed = signal == WAIT_OBJECT_0 + 1;
       if (signal != WAIT_OBJECT_0 &&
           unattended_health_.Expired(progressed, kOdeskClientMonitorIntervalMs)) {
         const DWORD pid = GetProcessId(unattended_process_);
-        // 读取旧版状态文件的这段时间里，主机也可能刚好挂起或恢复。
+        // The host can suspend or resume while the legacy status file is read.
         if (HasRecentHostStatus(pid, unattended_session_) ||
             WaitForMultipleObjects(2, activity, FALSE, 0) != WAIT_TIMEOUT) {
           unattended_health_.Expired(true, kOdeskClientMonitorIntervalMs);
@@ -1210,7 +1209,7 @@ void OdeskServiceHost::ClientProcessMonitorLoop() {
       continue;
     }
 
-    LOG_INFO("No odesk client process detected, stopping service");
+    LOG_INFO("No crossdesk client process detected, stopping service");
     RequestStop();
     return;
   }
@@ -1233,9 +1232,11 @@ bool OdeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
         "Repaired machine identity directory permissions before host launch: {}",
         directory_diagnostic);
   }
-  const auto executable =
-      std::filesystem::path(GetCurrentExecutablePathW()).parent_path() /
-      L"Odesk.exe";
+  const auto executable = platform::SiblingExecutablePath(L"Odesk.exe");
+  if (executable.empty()) {
+    LOG_ERROR("Cannot resolve the unattended host next to the running service");
+    return false;
+  }
   GUID nonce{};
   wchar_t guid[40]{};
   if (FAILED(CoCreateGuid(&nonce)) || !StringFromGUID2(nonce, guid, 40))
@@ -1299,6 +1300,7 @@ bool OdeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
     return false;
   }
   unattended_process_ = process.hProcess;
+  unattended_process_id_ = process.dwProcessId;
   unattended_stop_event_ = event;
   unattended_heartbeat_ = heartbeat;
   unattended_suspended_ = suspended;
@@ -1310,6 +1312,7 @@ bool OdeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
 }
 
 void OdeskServiceHost::StopUnattendedHost() {
+  unattended_process_id_ = 0;
   if (unattended_stop_event_) SetEvent(unattended_stop_event_);
   if (unattended_process_) WaitForSingleObject(unattended_process_, 5000);
   if (unattended_process_ &&
@@ -1708,14 +1711,7 @@ std::string OdeskServiceHost::ResolveInteractiveDesktopLocked(
 }
 
 std::wstring OdeskServiceHost::GetSessionHelperPath() const {
-  std::wstring current_executable = GetCurrentExecutablePathW();
-  if (current_executable.empty()) {
-    return L"";
-  }
-
-  return (std::filesystem::path(current_executable).parent_path() /
-          L"odesk_session_helper.exe")
-      .wstring();
+  return platform::SiblingExecutablePath(L"crossdesk_session_helper.exe").wstring();
 }
 
 std::wstring OdeskServiceHost::GetSessionHelperStopEventName(
@@ -2314,6 +2310,14 @@ std::string OdeskServiceHost::HandleIpcCommand(const std::string& command,
     return "{\"ok\":true,\"reply\":\"pong\"}";
   }
   if (normalized == "host-presence") return ReadUnattendedHostPresence();
+  if (normalized == "runtime-builds") {
+    const auto pid = unattended_process_id_.load();
+    const auto host = ReadLiveHostBuildId(pid);
+    const auto registration = QueryOdeskServiceRegistration(platform::CurrentExecutablePath());
+    return Json{{"service", WindowsHostBuildId()},
+                {"registered_binary", registration == ServiceRegistrationState::current},
+                {"host", unattended_process_id_.load() == pid ? host : ""}}.dump();
+  }
   if (normalized == "status") {
     return BuildStatusResponse(client_session_id);
   }
@@ -2333,7 +2337,7 @@ std::string OdeskServiceHost::HandleIpcCommand(const std::string& command,
   if (ParseSecureDesktopMouseIpcCommand(normalized, &mouse_request)) {
     return SendSecureDesktopMouseInput(client_session_id, mouse_request.x,
                                         mouse_request.y, mouse_request.wheel,
-                                        mouse_request.flag);
+                                        mouse_request.flag, mouse_request.relative);
   }
   return BuildErrorJson("unknown_command");
 }
@@ -2690,14 +2694,14 @@ std::string OdeskServiceHost::SendSecureDesktopKeyboardInput(
 }
 
 std::string OdeskServiceHost::SendSecureDesktopMouseInput(
-    DWORD client_session_id, int x, int y, int wheel, int flag) {
+    DWORD client_session_id, int x, int y, int wheel, int flag, bool relative) {
   SecureInputTarget target;
   const auto error = ResolveSecureInputTarget(client_session_id, target);
   if (!error.empty()) return error;
 
   return QueryNamedPipeMessage(
       GetOdeskSecureInputHelperPipeName(target.session_id),
-      BuildSecureInputHelperMouseCommand(x, y, wheel, flag, target.stage,
+      BuildSecureInputHelperMouseCommand(x, y, wheel, flag, relative, target.stage,
                                          target.desktop),
       1000);
 }
@@ -2713,7 +2717,9 @@ std::string OdeskServiceHost::SendSecureDesktopTextInput(
 }
 
 ServiceRegistrationState QueryOdeskServiceRegistration(
-    const std::wstring& binary_path, DWORD* error_code, DWORD* start_type) {
+    const std::wstring& binary_path, DWORD* error_code, DWORD* start_type,
+    bool* matches_binary) {
+  if (matches_binary) *matches_binary = false;
   if (error_code) *error_code = ERROR_SUCCESS;
   if (start_type) *start_type = SERVICE_DEMAND_START;
   const auto failed = [error_code](DWORD error) {
@@ -2744,8 +2750,7 @@ ServiceRegistrationState QueryOdeskServiceRegistration(
   if (!queried) return failed(query_error);
   if (start_type) *start_type = config->dwStartType;
 
-  if (!config->lpBinaryPathName || binary_path.empty() ||
-      config->dwStartType == SERVICE_DISABLED) {
+  if (!config->lpBinaryPathName || binary_path.empty()) {
     return ServiceRegistrationState::repair_required;
   }
   const DWORD expanded_size =
@@ -2774,16 +2779,23 @@ ServiceRegistrationState QueryOdeskServiceRegistration(
                            -1, TRUE) != CSTR_EQUAL) {
     return ServiceRegistrationState::repair_required;
   }
+  if (matches_binary) *matches_binary = true;
   std::error_code error;
-  if (!std::filesystem::is_regular_file(expected, error) ||
+  if (config->dwStartType == SERVICE_DISABLED ||
+      !std::filesystem::is_regular_file(expected, error) ||
       !std::filesystem::is_regular_file(
-          expected.parent_path() / L"odesk_session_helper.exe", error)) {
+          expected.parent_path() / L"crossdesk_session_helper.exe", error)) {
     return ServiceRegistrationState::repair_required;
   }
   return ServiceRegistrationState::current;
 }
 
 bool InstallOdeskService(const std::wstring& binary_path) {
+  return InstallOdeskService(binary_path, IsUnattendedEnabled() ? SERVICE_AUTO_START
+                                                                  : SERVICE_DEMAND_START);
+}
+
+bool InstallOdeskService(const std::wstring& binary_path, DWORD start_type) {
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_ALL_ACCESS);
   if (manager == nullptr) {
     LOG_ERROR("OpenSCManagerW failed, error={}", GetLastError());
@@ -2791,8 +2803,6 @@ bool InstallOdeskService(const std::wstring& binary_path) {
   }
 
   std::wstring service_command = L"\"" + binary_path + L"\" --service";
-  const DWORD start_type =
-      IsUnattendedEnabled() ? SERVICE_AUTO_START : SERVICE_DEMAND_START;
   SC_HANDLE service = CreateServiceW(
       manager, kOdeskServiceName, kOdeskServiceDisplayName,
       SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, start_type,
@@ -2854,47 +2864,23 @@ bool InstallOdeskService(const std::wstring& binary_path) {
 }
 
 bool SetOdeskServiceAutoStart(bool enabled) {
+  return SetOdeskServiceStartType(enabled ? SERVICE_AUTO_START : SERVICE_DEMAND_START);
+}
+
+bool SetOdeskServiceStartType(DWORD start_type) {
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!manager) return false;
   SC_HANDLE service =
       OpenServiceW(manager, kOdeskServiceName, SERVICE_CHANGE_CONFIG);
   const DWORD open_error = service ? ERROR_SUCCESS : GetLastError();
   CloseServiceHandle(manager);
-  if (!service) return !enabled && open_error == ERROR_SERVICE_DOES_NOT_EXIST;
+  if (!service) return start_type == SERVICE_DEMAND_START && open_error == ERROR_SERVICE_DOES_NOT_EXIST;
   const bool changed =
-      ChangeServiceConfigW(service, SERVICE_NO_CHANGE,
-                           enabled ? SERVICE_AUTO_START : SERVICE_DEMAND_START,
+      ChangeServiceConfigW(service, SERVICE_NO_CHANGE, start_type,
                            SERVICE_NO_CHANGE, nullptr, nullptr, nullptr,
                            nullptr, nullptr, nullptr, nullptr) != FALSE;
   CloseServiceHandle(service);
   return changed;
-}
-
-bool IsOdeskServiceInstalled() {
-  SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-  if (manager == nullptr) {
-    LOG_ERROR("OpenSCManagerW failed, error={}", GetLastError());
-    return false;
-  }
-
-  SC_HANDLE service =
-      OpenServiceW(manager, kOdeskServiceName, SERVICE_QUERY_STATUS);
-  if (service == nullptr) {
-    DWORD error = GetLastError();
-    CloseServiceHandle(manager);
-    if (error == ERROR_SERVICE_DOES_NOT_EXIST) {
-      return false;
-    }
-    if (error == ERROR_ACCESS_DENIED) {
-      return true;
-    }
-    LOG_ERROR("OpenServiceW failed, error={}", error);
-    return false;
-  }
-
-  CloseServiceHandle(service);
-  CloseServiceHandle(manager);
-  return true;
 }
 
 bool RepairOdeskService(const std::wstring& binary_path) {
@@ -2902,29 +2888,30 @@ bool RepairOdeskService(const std::wstring& binary_path) {
   std::error_code error;
   if (!std::filesystem::is_regular_file(service_path, error) ||
       !std::filesystem::is_regular_file(
-          service_path.parent_path() / L"odesk_session_helper.exe", error)) {
+          service_path.parent_path() / L"crossdesk_session_helper.exe", error)) {
     LOG_ERROR("Service repair failed: service binaries missing");
     return false;
   }
-  // Updating ImagePath does not replace an already running process. Keep the
-  // existing service identity and unattended profile, then restart it so the
-  // service and its helpers all come from the current directory.
-  if (!InstallOdeskService(binary_path) || !StopOdeskService() ||
-      !StartOdeskService()) {
-    return false;
-  }
+  // If the old process cannot stop, leave its path registered so the next
+  // launch can still detect and retry the relocation.
+  return StopOdeskService() && InstallOdeskService(binary_path) &&
+         StartAndWaitForOdeskService() &&
+         QueryOdeskServiceRegistration(binary_path) == ServiceRegistrationState::current;
+}
+
+bool StartAndWaitForOdeskService() {
+  if (!StartOdeskService()) return false;
   const ULONGLONG deadline = GetTickCount64() + 10000;
   while (GetTickCount64() < deadline) {
     const auto response = Json::parse(QueryOdeskService("ping", 500),
                                       nullptr, false);
     if (response.is_object() && response.value("ok", false) &&
         response.value("reply", std::string{}) == "pong") {
-      return QueryOdeskServiceRegistration(binary_path) ==
-             ServiceRegistrationState::current;
+      return true;
     }
     Sleep(100);
   }
-  LOG_ERROR("Service repair failed: service did not become ready");
+  LOG_ERROR("Windows service did not become ready");
   return false;
 }
 
@@ -2996,8 +2983,8 @@ bool StopOdeskService(DWORD timeout_ms) {
     }
   }
 
-  DWORD deadline = GetTickCount() + timeout_ms;
-  while (GetTickCount() < deadline) {
+  const auto deadline = GetTickCount64() + timeout_ms;
+  while (GetTickCount64() < deadline) {
     if (!QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
                               reinterpret_cast<LPBYTE>(&status), sizeof(status),
                               &bytes_needed)) {
@@ -3100,9 +3087,9 @@ std::string SendOdeskSecureDesktopKeyInput(int key_code, bool is_down,
 }
 
 std::string SendOdeskSecureDesktopMouseInput(int x, int y, int wheel,
-                                                 int flag, DWORD timeout_ms) {
+                                                 int flag, bool relative, DWORD timeout_ms) {
   return QueryDesktopInput(
-      BuildSecureDesktopMouseIpcCommand(x, y, wheel, flag), timeout_ms);
+      BuildSecureDesktopMouseIpcCommand(x, y, wheel, flag, relative), timeout_ms);
 }
 
 std::string SendOdeskSecureDesktopTextInput(const std::string& text,

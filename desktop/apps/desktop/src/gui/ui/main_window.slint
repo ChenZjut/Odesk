@@ -166,11 +166,7 @@ export global UiStrings {
     in-out property <string> device-name: "Device Name";
     in-out property <string> remote-id: "Remote ID";
     in-out property <string> online: "Online";
-    in-out property <string> host-online: "Host online";
-    in-out property <string> host-offline: "Host offline";
-    in-out property <string> host-checking: "Checking host";
     in-out property <string> theme: "Theme";
-    in-out property <string> privacy-black-screen: "Turn off physical displays during control";
     in-out property <string> offline: "Offline";
     in-out property <string> password: "Password";
     in-out property <string> refresh-password: "Refresh random password";
@@ -1039,9 +1035,6 @@ export component MainWindow inherits Window {
     in property <[string]> privacy-mode-options;
     in property <[bool]> privacy-modes-enabled;
     in-out property <int> privacy-mode-index: 0;
-    // Odesk 自有：受控端隐私屏使用纯黑画面（上游没有对应开关）。
-    in property <bool> privacy-black-screen-available: false;
-    in-out property <bool> privacy-black-screen: false;
     in property <bool> lock-on-disconnect-available: false;
     in-out property <bool> lock-on-disconnect-enabled: false;
     in-out property <bool> trusted-devices-only: false;
@@ -3828,7 +3821,7 @@ export component MainWindow inherits Window {
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[120];
-                            rows: 6 + (root.privacy-black-screen-available ? 1 : 0)
+                            rows: 6
                                 + (root.privacy-mode-options.length > 0 ? 1 : 0) + (root.mute-local-audio-available ? 1 : 0)
                                 + (root.vb-cable-setup-visible ? 1 : 0)
                                 + (root.mac-permission-settings-visible ? 1 : 0)
@@ -3865,7 +3858,6 @@ export component MainWindow inherits Window {
                                 }
                             }
                             SettingsToggleRow { label: UiStrings.privacy-local-unlock; checked <=> root.privacy-local-unlock-allowed; enabled: root.privacy-setting-available; }
-                            if root.privacy-black-screen-available: SettingsToggleRow { label: UiStrings.privacy-black-screen; checked <=> root.privacy-black-screen; }
                             SettingsToggleRow { label: UiStrings.lock-on-disconnect; checked <=> root.lock-on-disconnect-enabled; enabled: root.lock-on-disconnect-available; }
                             SettingsToggleRow { label: TrustStrings.only; checked <=> root.trusted-devices-only; }
                             SettingsRow {

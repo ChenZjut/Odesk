@@ -92,13 +92,13 @@ MiniRtcParams ControllerSession::Parameters() {
                 options_.log_directory.c_str());
   p.signal_server_port = options_.port;
   p.hardware_acceleration = options_.hardware_acceleration;
+#if !defined(__OHOS__)
   p.native_video_output = true;
+#endif
   p.av1_encoding = false;
-  p.turn_mode = MiniRtcTurnAutoUdpTcp;
+  p.turn_mode = options_.force_relay ? MiniRtcTurnForceUdpTcp : MiniRtcTurnAutoUdpTcp;
   p.enable_srtp = true;
-  // Web/relay 场景按实时视频模型估算码率，避免 1080p 被 screen 模型
-  // 的 5.6 Mbps 门槛挡在 720p；高码率下清晰度仍由编码器保证。
-  p.video_content_type = MiniRtcVideoContentType::RealtimeVideo;
+  p.video_content_type = MiniRtcVideoContentType::ScreenContent;
   p.video_quality = MiniRtcVideoQualityLow;
   p.video_frame_rate = 30;
   p.video_degradation_preference =
@@ -122,6 +122,8 @@ void ControllerSession::Connect(SessionOptions options, std::string device,
     throw std::invalid_argument("device ID must contain 9 digits");
   if (password.size() > 256 || password.find('\0') != std::string::npos)
     throw std::invalid_argument("invalid password length or encoding");
+  if (options.network_proxy.empty() && (!options.proxy_username.empty() || !options.proxy_password.empty()))
+    throw std::invalid_argument("proxy credentials require a network proxy");
   if (options.host.empty() || options.host.size() >= 256 || options.port < 1 ||
       options.port > 65535 || options.log_directory.empty() ||
       options.log_directory.size() >= 256 || options.display < 0 ||
@@ -165,11 +167,19 @@ void ControllerSession::Connect(SessionOptions options, std::string device,
   InitializeControllerDiagnostics(options_.log_directory);
   WriteControllerDiagnostic("Session registering");
   auto p = Parameters();
-  peer_ = MiniRtcCreatePeer(&p);
+  if (options_.network_proxy.empty()) {
+    peer_ = MiniRtcCreatePeer(&p);
+  } else {
+    MiniRtcNetworkProxy proxy{sizeof(proxy), MiniRtcNetworkProxyVersion, options_.network_proxy.c_str(),
+        options_.proxy_username.c_str(), options_.proxy_password.c_str()};
+    peer_ = MiniRtcCreatePeerWithNetworkProxy(&p, nullptr, MiniRtcVideoCodec::H264, &proxy);
+  }
   if (!peer_) {
     Fail("media_initialization_failed");
     return;
   }
+  if (!options_.diagnostic_directory.empty())
+    MiniRtcSetDiagnosticDirectory(peer_, options_.diagnostic_directory.c_str());
   MiniRtcAddAudioStream(peer_, kAudioStream);
   MiniRtcAddDataStream(peer_, kDataStream, false);
   for (auto stream : {kMouseStream, kKeyboardStream, kControlStream})
@@ -213,13 +223,14 @@ void ControllerSession::Tick() {
       }
       // The initial signaling transport can recover before a remote join is
       // sent. Keep its backoff worker alive within the original deadline.
-      if (e.code == MiniRtcSignalReconnecting && state_ == "registering") {
+      const bool server_restart = e.code == MiniRtcSignalServerRestarting;
+      if ((e.code == MiniRtcSignalReconnecting || server_restart) && state_ == "registering") {
         WriteControllerDiagnostic("Initial signaling retry within connection deadline");
         continue;
       }
       if (e.code == MiniRtcSignalClosed || e.code == MiniRtcSignalServerClosed ||
-          e.code == MiniRtcSignalReconnecting) {
-        Fail("signaling_disconnected");
+          e.code == MiniRtcSignalReconnecting || server_restart) {
+        Fail(server_restart ? "server_restarting" : "signaling_disconnected");
         break;
       }
       if (e.code != MiniRtcSignalConnected)
@@ -256,6 +267,8 @@ void ControllerSession::Tick() {
         Fail("device_not_found");
       else if (e.code == MiniRtcConnectionRemoteUnavailable)
         Fail("device_offline_or_unavailable");
+      else if (e.code == MiniRtcConnectionProxyRelayUnavailable)
+        Fail("proxy_relay_unavailable");
       else if (e.code == MiniRtcConnectionFailed)
         Fail(Connected() ? "connection_lost" : "connection_failed");
       else if (e.code == MiniRtcConnectionClosed || e.code == MiniRtcConnectionDisconnected)
@@ -285,7 +298,7 @@ void ControllerSession::Tick() {
       if (!j.is_object())
         continue;
       if (j.value("type", json{}) == "file_browser") {
-        if (files_) files_->Message(std::move(j));
+        if (files_) files_->Message(std::move(j), host_platform_);
         continue;
       }
       if (j.value("type", json{}) == "automation_result" &&
@@ -350,8 +363,7 @@ void ControllerSession::Tick() {
     }
     if (first_frame_retry_.Due(waiting, std::chrono::steady_clock::now())) {
       const auto stream = MakeDisplayStreamId(options_.display);
-      MiniRtcRequestRemoteVideoKeyFrame(peer_, device_.data(), device_.size(),
-                                        stream.c_str());
+      MiniRtcRequestRemoteVideoKeyFrame(peer_, device_.data(), device_.size(), stream.c_str());
     }
   }
   if (files_) files_->Tick();
@@ -597,6 +609,7 @@ json ControllerSession::Status() const {
            {{"video_bps", network_.video_inbound_stats.bitrate},
             {"rtt_ms", network_.rtt_ms},
             {"srtp", network_.srtp_active},
-            {"traversal", int(traversal_)}}}};
+            {"traversal", int(traversal_)},
+            {"relay_protocol", network_.relay_protocol}}}};
 }
 } // namespace odesk

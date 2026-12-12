@@ -11,6 +11,8 @@
 
 namespace odesk {
 
+inline constexpr char kOdeskVirtualDisplayName[] = "Odesk Virtual Display";
+
 class DisplayInfo {
  public:
   DisplayInfo(std::string name, int left, int top, int right, int bottom)

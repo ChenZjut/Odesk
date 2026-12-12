@@ -11,6 +11,8 @@
 
 #include <array>
 #include <atomic>
+#include <filesystem>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -18,10 +20,12 @@
 #include <optional>
 #include <utility>
 #include <string>
+#include <vector>
 
-#include "network/https_proxy.h"
 #include "proxy_settings.h"
-
+#include "network/https_proxy.h"
+#include "privacy/privacy_screen_mode.h"
+#include "slint_backend_preference.h"
 
 namespace odesk {
 
@@ -36,23 +40,26 @@ class ConfigCenter {
   static constexpr int kSystemLanguageSetting = 10;
   static LANGUAGE LanguageFromSetting(long value);
   static int LanguageSettingValue(LANGUAGE language);
-  // 0 浅色，1 深色，2 跟随系统。
-  enum class THEME { LIGHT = 0, DARK = 1, SYSTEM = 2 };
   enum class CONNECTION_MODE { DEVICE_ID = 0, DIRECT_IP = 1 };
+  // Odesk 自有：主题三档（浅色 / 深色 / 跟随系统）。
+  enum class THEME { LIGHT = 0, DARK = 1, SYSTEM = 2 };
   // Persisted values. Zero was the combined H.264/H.265 option.
   enum class VIDEO_ENCODE_FORMAT { H264 = 3, H265 = 2, AV1 = 1 };
   // Display order shared by the desktop and console settings.
   static constexpr std::array kVideoEncodeFormats{
       VIDEO_ENCODE_FORMAT::H264, VIDEO_ENCODE_FORMAT::H265, VIDEO_ENCODE_FORMAT::AV1};
   enum class TURN_MODE {
-    DISABLED = 0,
-    AUTO_UDP_TCP = 1,
-    FORCE_UDP = 2,
-    FORCE_TCP = 3
+    DISABLED = MiniRtcTurnDisabled,
+    AUTO_UDP_TCP = MiniRtcTurnAutoUdpTcp,
+    FORCE_UDP = MiniRtcTurnForceUdp,
+    FORCE_TCP = MiniRtcTurnForceTcp,
+    FORCE_UDP_TCP = MiniRtcTurnForceUdpTcp
   };
 
  public:
-  explicit ConfigCenter(const std::string& config_path = "config.ini");
+  enum class LoadMode { RepairFile, ReadOnly };
+  explicit ConfigCenter(const std::filesystem::path& config_path = "config.ini",
+                        LoadMode mode = LoadMode::RepairFile);
   ~ConfigCenter();
 
   struct StreamWindowSize {
@@ -66,8 +73,10 @@ class ConfigCenter {
   // write config
   int SetLanguage(LANGUAGE language);
   int SetTheme(THEME theme);
+  int SetSlintBackend(SlintBackendPreference backend);
   int SetConnectionMode(CONNECTION_MODE mode);
-  int SetIpDirectEnabled(bool enabled);
+  int SetNetworkAccess(bool enable_ip, bool ip_only);
+  // The Windows transport host stores this even though it has no LAN listener.
   int SetDesktopRealtimeRateControl(bool enabled);
   int SetVideoEncodeFormat(VIDEO_ENCODE_FORMAT video_encode_format);
   int SetTurnMode(TURN_MODE turn_mode);
@@ -83,23 +92,28 @@ class ConfigCenter {
   HttpProxyRoute GetUpdateProxy() const;
   int SetProxySettings(ProxySettings draft, const std::optional<std::string>& new_password = {});
   bool GetProxyPassword(const ProxySettings& proxy, std::string& password) const;
-  MiniRtcPeerPtr* CreateIdPeer(const MiniRtcParams* params, const char* log,
-                               MiniRtcVideoCodec codec) const;
+  MiniRtcPeerPtr* CreateIdPeer(const MiniRtcParams* params, const char* log, MiniRtcVideoCodec codec) const;
   int SetSignalingProxy(const std::string& proxy);
   int SetServerEndpoint(const std::string& address, int port);
   int SetSelfHosted(bool enable_self_hosted);
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   bool MigrateAutostart();
-  static bool MigrateAutostartWhileRunning(const std::string& config_path);
+  static bool MigrateAutostartFromFile(const std::string& config_path,
+                                       bool client_running);
 #endif
   int SetAutostart(bool enabled);
+#ifdef _WIN32
+  int SetAutostart(bool enabled, std::string& error,
+                   const std::function<bool(std::string&)>& attach_gui = {});
+#endif
   int SetDaemon(bool enable_daemon);
   int SetPrivacyScreen(bool enable_privacy_screen);
   int SetPrivacyLocalUnlock(bool allowed);
-  int SetPrivacyBlackScreen(bool enabled);
 #ifdef __APPLE__
   int SetAutoVirtualDisplay(bool enabled);
   bool IsAutoVirtualDisplay() const { return auto_virtual_display_.load(); }
+  int SetMacosImmersiveFullscreen(bool enabled);
+  bool IsMacosImmersiveFullscreenEnabled() const { return macos_immersive_fullscreen_.load(); }
 #endif
   int SetMuteLocalAudio(bool enabled);
   bool IsMuteLocalAudio() const { return mute_local_audio_.load(); }
@@ -108,6 +122,9 @@ class ConfigCenter {
   int SetSaveRemotePreviews(bool enabled);
   int SetPauseVideoWhenMinimized(bool enabled);
   int SetUseRemoteCursor(bool enabled);
+  int SetClipboardSyncEnabled(bool enabled);
+  int SetDeviceClipboardSyncEnabled(const std::string& device, bool enabled);
+  int SetSwapMacosCtrlCmd(bool enabled);
   int SetInputSensitivity(const std::string& device, int mouse_percent, int wheel_percent);
   int SetStreamWindowSize(const std::string& device, StreamWindowSize size);
   int SetPortableServicePromptSuppressed(bool suppressed);
@@ -118,8 +135,10 @@ class ConfigCenter {
 
   LANGUAGE GetLanguage() const;
   THEME GetTheme() const { return theme_; }
+  SlintBackendPreference GetSlintBackend() const;
   CONNECTION_MODE GetConnectionMode() const;
   bool IsIpDirectEnabled() const;
+  bool IsIpDirectOnly() const { return ip_direct_only_.load(); }
   VIDEO_ENCODE_FORMAT GetVideoEncodeFormat() const;
   int GetVideoEncodeFormatIndex() const;
   MiniRtcVideoCodec GetPreferredVideoCodec() const;
@@ -131,13 +150,16 @@ class ConfigCenter {
   TURN_MODE GetTurnMode() const;
   int GetDirectStartBitrateBps() const;
   int GetRelayStartBitrateBps() const;
+  struct StartingBitrateCorrection {
+    std::string key;
+    std::string entered;
+    int fallback_bps;
+  };
+  std::vector<StartingBitrateCorrection> TakeInvalidStartingBitrates();
   bool IsReceiverPaddingProbingDisabled() const;
   bool IsForceRelay() const;
   bool IsEnableSrtp() const;
-  std::string GetSignalingProxy() const {
-    auto p = GetProxySettings();
-    return p.mode == ProxyMode::SignalingOnly ? p.url : "";
-  }
+  std::string GetSignalingProxy() const { auto p = GetProxySettings(); return p.mode == ProxyMode::SignalingOnly ? p.url : ""; }
   bool HasValidSignalingProxy() const { return ValidProxySettings(GetProxySettings()); }
   std::string GetSignalServerHost() const;
   int GetSignalServerPort() const;
@@ -149,12 +171,20 @@ class ConfigCenter {
   bool IsEnableDaemon() const;
   bool IsEnablePrivacyScreen() const;
   bool IsPrivacyLocalUnlockAllowed() const;
-  bool IsPrivacyBlackScreen() const { return privacy_black_screen_.load(); }
+#if defined(_WIN32) || defined(__APPLE__)
+  int SetPrivacyScreenMode(PrivacyScreenMode mode);
+  PrivacyScreenMode GetPrivacyScreenMode() const { return privacy_screen_mode_.load(); }
+#else
+  static constexpr PrivacyScreenMode GetPrivacyScreenMode() { return PrivacyScreenMode::black; }
+#endif
   bool IsLockOnDisconnect() const;
   bool IsTrustedDevicesOnly() const;
   bool IsSaveRemotePreviews() const;
   bool IsPauseVideoWhenMinimized() const;
   bool UseRemoteCursor() const { return use_remote_cursor_.load(); }
+  bool IsClipboardSyncEnabled() const { return clipboard_sync_enabled_.load(); }
+  bool IsDeviceClipboardSyncEnabled(const std::string& device) const;
+  bool IsSwapMacosCtrlCmd() const { return swap_macos_ctrl_cmd_.load(); }
   int GetMouseSensitivityPercent() const { return mouse_sensitivity_percent_.load(); }
   int GetWheelSensitivityPercent(const std::string& device) const;
   std::optional<StreamWindowSize> GetStreamWindowSize(const std::string& device) const;
@@ -162,17 +192,26 @@ class ConfigCenter {
   std::string GetLastPresentedRelease() const;
   std::string GetFileTransferSavePath() const;
 
-  int Load();
+  int Load(LoadMode mode = LoadMode::RepairFile);
   int Save();
   // Only connection/admission preferences cross into the SYSTEM host profile.
-  std::string ExportSharedHostConfig() const;
-  int ApplySharedHostConfig(const std::string& contents, bool* save_failed = nullptr);
+  std::string ExportSharedHostConfig(std::optional<bool> ip_only = {},
+                                     std::optional<bool> enable_ip = {}) const;
+  // The protected machine snapshot is authoritative for the SYSTEM host.
+  // The caller must successfully publish it before changing live policy.
+  void UsePersistedHostIpPolicy(bool only, std::optional<bool> enable_ip = {}) {
+    if (enable_ip) enable_ip_direct_ = *enable_ip;
+    ip_direct_only_ = only;
+  }
+  int MirrorHostIpPolicy(bool only, std::optional<bool> enable_ip = {});
+  int ApplySharedHostConfig(const std::string& contents, bool* save_failed = nullptr,
+                            bool import_ip_policy = false, bool apply_lan_availability = false);
 
  private:
   int CommitIni(bool warn_only = false);
   int StoreValues(std::initializer_list<std::pair<const char*, std::string>> values);
   mutable std::mutex file_path_mutex_;
-  std::string config_path_;
+  std::filesystem::path config_path_;
   struct IniStorage;
   std::unique_ptr<IniStorage> ini_;
   const char* section_ = "Settings";
@@ -181,10 +220,9 @@ class ConfigCenter {
   THEME theme_ = THEME::LIGHT;
   CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DEVICE_ID;
   bool enable_ip_direct_ = true;
+  std::atomic<bool> ip_direct_only_{false};
   std::atomic<bool> desktop_realtime_rate_control_{true};
-  // Odesk: default keeps the previous combined behaviour (H.264 preferred for
-  // browser clients); H.265 is selected explicitly in settings.
-  VIDEO_ENCODE_FORMAT video_encode_format_ = VIDEO_ENCODE_FORMAT::H264;
+  VIDEO_ENCODE_FORMAT video_encode_format_ = VIDEO_ENCODE_FORMAT::H265;
   TURN_MODE turn_mode_ = TURN_MODE::AUTO_UDP_TCP;
   static constexpr int kDefaultDirectStartBitrateBps = 2'500'000;
   static constexpr int kDefaultRelayStartBitrateBps = 1'500'000;
@@ -195,7 +233,6 @@ class ConfigCenter {
   mutable std::mutex proxy_mutex_;
   ProxySettings proxy_;
   std::string signal_server_host_ = "";
-  // 域名备案完成前默认连接当前可用的公网信令服务，域名就绪后只需改这里。
   std::string signal_server_host_default_ = "121.40.139.130";
   int signal_server_port_ = 0;
   int server_port_default_ = 9099;
@@ -204,9 +241,12 @@ class ConfigCenter {
   bool enable_daemon_ = false;
   std::atomic<bool> enable_privacy_screen_{false};
   std::atomic<bool> privacy_local_unlock_allowed_{true};
-  std::atomic<bool> privacy_black_screen_{false};
+#if defined(_WIN32) || defined(__APPLE__)
+  std::atomic<PrivacyScreenMode> privacy_screen_mode_{kDefaultPrivacyScreenMode};
+#endif
 #ifdef __APPLE__
   std::atomic<bool> auto_virtual_display_{true};
+  std::atomic<bool> macos_immersive_fullscreen_{true};
 #endif
   std::atomic<bool> mute_local_audio_{false};
   std::atomic<bool> lock_on_disconnect_{false};
@@ -214,6 +254,8 @@ class ConfigCenter {
   std::atomic<bool> save_remote_previews_{true};
   std::atomic<bool> pause_video_when_minimized_{true};
   std::atomic<bool> use_remote_cursor_{true};
+  std::atomic<bool> clipboard_sync_enabled_{true};
+  std::atomic<bool> swap_macos_ctrl_cmd_{false};
   std::atomic<int> mouse_sensitivity_percent_{100};
   int legacy_wheel_sensitivity_percent_ = 100;
   std::map<std::string, int> device_wheel_sensitivity_;

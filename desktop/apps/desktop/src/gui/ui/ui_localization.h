@@ -179,7 +179,6 @@ inline int ApplyMainWindowStrings(
   strings.set_unknown_platform(Text(localization::unknown_platform[language]));
   strings.set_privacy_local_unlock(Text(localization::privacy_local_unlock[language]));
   strings.set_auto_virtual_display(Text(localization::auto_virtual_display[language]));
-  strings.set_privacy_black_screen(Text(localization::privacy_black_screen[language]));
   strings.set_mute_local_audio(Text(localization::mute_local_audio[language]));
   strings.set_privacy_on_connect(Text(localization::privacy_on_connect[language]));
   strings.set_lock_on_disconnect(Text(localization::lock_on_disconnect[language]));
@@ -192,9 +191,6 @@ inline int ApplyMainWindowStrings(
       Text(localization::self_hosted_server_port[language]));
   strings.set_version(Text(localization::version[language]));
   strings.set_signal_connected(Text(localization::signal_connected[language]));
-  strings.set_host_online(Text(localization::host_online[language]));
-  strings.set_host_offline(Text(localization::host_offline[language]));
-  strings.set_host_checking(Text(localization::host_checking[language]));
   strings.set_signal_disconnected(
       Text(localization::signal_disconnected[language]));
   strings.set_tls_error(Text(localization::signal_tls_cert_error[language]));

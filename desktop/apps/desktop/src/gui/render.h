@@ -11,6 +11,7 @@
 
 namespace odesk {
 
+class ConfigCenter;
 class GuiApplication;
 class UnattendedPower;
 
@@ -19,6 +20,7 @@ class UnattendedPower;
 class Render {
 public:
   Render();
+  explicit Render(std::unique_ptr<ConfigCenter> config);
   ~Render();
 
   Render(const Render &) = delete;

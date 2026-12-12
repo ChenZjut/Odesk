@@ -33,7 +33,7 @@ namespace updater { class Controller; }
 // device, clipboard, transfer and settings behavior.
 class GuiApplication final : private GuiRuntime {
 public:
-  GuiApplication();
+  explicit GuiApplication(std::unique_ptr<ConfigCenter> config = nullptr);
   ~GuiApplication();
 
   int Run(bool login_launch = false);
@@ -45,8 +45,6 @@ private:
   struct SlintUi;
   struct StreamView;
   StreamView* FindStreamView(const std::string& id);
-  // 跟随系统主题时的轮询节流点。
-  std::chrono::steady_clock::time_point last_system_theme_poll_{};
   struct CursorDeliveryState {
     CursorState last_sent{};
     uint64_t connection_epoch = 0;
@@ -68,18 +66,32 @@ private:
   bool MinimizeMainWindowToTray();
   void BindMainCallbacks(bool gallery_window = false);
   void BindTrustedDeviceCallbacks(bool gallery_window = false);
+#ifndef __OHOS__
+  bool HandleFileDrag(StreamView& view, int button, int kind, VideoPoint position);
+  void FinishFileDrag(StreamView& view);
+  void CancelFileDrag(StreamView& view, bool escape_pressed = false);
+  void CancelRemoteDrag();
+#endif
   void BindStreamCallbacks(StreamView& view);
   void Tick();
   void UpdateTickInterval();
 #ifdef _WIN32
+  bool stop_service_on_tray_exit_ = false;
   void TickLocalHost();
+  void FinishHostProxySave(uint64_t request, bool accepted);
+  uint64_t host_proxy_save_request_ = 0;
+  bool host_proxy_save_gallery_ = false;
+  int host_proxy_draft_version_ = 0;
+  std::string previous_host_proxy_;
   void PollHostPresence(uint64_t now);
   std::unique_ptr<ServiceQueryWorker> host_presence_worker_;
   uint64_t next_host_presence_query_ = 0;
   std::optional<bool> service_host_online_;
+  bool service_host_restarting_ = false;
   bool service_host_in_other_session_ = false;
 #endif
   void PollUpdateCheck();
+  std::string DiagnosticReport(bool failure) const;
   void ExportDiagnosticLogs();
   void PollDiagnosticExport();
   void ShareLocalCursorState();
@@ -87,6 +99,10 @@ private:
   void HandlePasswordChangeResult();
   void HandleCredentialRecovery();
   void SyncMainWindow();
+  void ManageInvite(bool lan, const std::string& action, int minutes = 0,
+                    int uses = TemporaryPassword::unlimited);
+  void SyncTemporaryPassword();
+  bool invite_was_online_ = false;
   void ShowGalleryWindow();
   void CloseGalleryWindow();
   void SyncWindowGeometry(bool gallery_window);
@@ -118,8 +134,12 @@ private:
   void SyncStreamWindows();
   void InitializeStreamWindow(StreamView& view);
   void SyncStreamWindow(StreamView& view);
-  void SyncStreamCursor(StreamView& view);
+  void SyncStreamDisplayTabs(StreamView& view, bool connected);
+  void SyncDisplayWindows(StreamView& view);
+  void BindDisplayWindowInput(StreamView& view, int slot);
+  bool SwitchStreamDisplay(StreamView& view, int slot);
   void SyncSessionUnlock(StreamView& view);
+  void SyncStreamCursor(StreamView& view);
   void ShowStreamWindow(const std::shared_ptr<RemoteSession>& session);
 #if defined(__APPLE__)
   void ShowWindowForDockReopen();
@@ -134,13 +154,17 @@ private:
   void RequestVideoPresent();
   void UpdateVideoFrameScheduler();
   void SyncStreamKeyboardFocus();
-  void SetStreamKeyboardFocus(StreamView& view, bool focused);
-  bool AcceptStreamInput(StreamView& view);
+  bool RequestWindowFullscreen(StreamView& view);
+  bool WindowFullscreenKeyDown();
+  void SetStreamKeyboardFocus(StreamView& view, bool focused, int slot = -1);
+  void RestoreClipboardFocus(RemoteSession& session);
+  bool UpdateStreamKeyboardCapture(StreamView& view);
+  bool AcceptStreamInput(StreamView& view, int slot = -1);
   void SyncIncomingControllers();
   void SyncTrustedDevices();
   void SyncFileTransferNotifications();
-  void SyncClipboardFileNotification();
-  void OpenFileManager(const std::string& remote);
+  void SyncClipboardNotification();
+  void OpenFileManager(const std::string& remote, bool expand_tasks = false);
   std::string SessionDisplayName(const std::string& remote);
   void CancelFileTransfer(uint32_t file_id);
 #if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)
@@ -148,30 +172,51 @@ private:
 #endif
   void UpdateLocalization();
   void ResetSettingsUi(bool gallery_window = false);
-  // 把 theme-mode（0 浅色/1 深色/2 跟随系统）下发给 Slint 全局并同步下拉框。
+  // 把主题三档（0 浅色/1 深色/2 跟随系统）下发给 Slint 全局并同步下拉框。
   void ApplyThemeMode(int mode);
   // 读取当前系统深色偏好（非 Windows 平台始终返回 false）。
   static bool SystemPrefersDark();
+  bool SaveClipboardSyncSetting(bool enabled);
+  void SyncMacosModifierSwapSetting();
   bool ValidateSelfHostedSettingsFromUi(bool gallery_window = false);
   bool SaveSettingsFromUi(bool gallery_window = false);
   bool PersistSettingsFromUi(bool gallery_window);
+  void StopIdConnections();
+  bool CanChangeIpOnlyPolicy() const;
+  bool SaveNetworkAccess(bool enable_ip, bool only);
+  void SyncIpOnlyPolicyUi();
+#if _WIN32
+  uint64_t next_ip_only_conflict_check_ = 0;
+  bool ip_only_conflict_ = false;
+#endif
   void ApplySettingsFromConfig(bool reconnect);
 #if _WIN32 && ODESK_PORTABLE
   void CheckPortableWindowsService();
   void StartPortableWindowsServiceInstall();
   void JoinPortableWindowsServiceInstallThread();
 #endif
-  void ConnectFromUi(const std::string &remote_id);
+  void ConnectFromUi(const std::string &remote_id, bool view_only);
+  void SetSessionViewOnly(const std::shared_ptr<RemoteSession>& session, bool view_only);
   void DisconnectSession(const std::string &remote_id);
+  void RequestDisconnectLock(StreamView& view);
+  uint32_t next_disconnect_lock_request_ = 0;
   void CloseDisconnectedSessions();
   void ResetPointerMotion();
+  bool PrepareSensitivityCapture(StreamView& view, VideoPoint local, bool pressed);
+  bool FlushSensitivityCapture(StreamView& view);
+  void EndSensitivityCapture(StreamView& view, std::optional<VideoPoint> handoff = {},
+                             std::optional<VideoEdge> edge = {}, bool keep_drag = false);
   std::optional<VideoPoint> MapRemotePointer(RemoteSession& session, float x, float y,
                                              bool apply_sensitivity = true);
   void SyncPointerShift(bool shift);
+  void FlushPointerMove();
   void SendPointerInput(int button, int kind, float x, float y, bool shift,
                         bool relative = false);
   void SendScrollInput(float delta_x, float delta_y, float x, float y, bool shift,
-                       bool relative = false);
+                       bool precise, bool relative = false);
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
+  KeyboardLayoutMode CurrentKeyboardLayoutMode();
+#endif
   void SendKeyInput(const std::string &text, bool pressed, bool control,
                     bool alt, bool shift, bool meta);
   void Cleanup();
@@ -185,6 +230,7 @@ private:
   bool OpenUrl(const std::string &url);
 
   std::unique_ptr<SlintUi> ui_;
+  std::shared_ptr<std::function<void()>> drain_keyboard_;
   std::unique_ptr<UpdateChecker> update_checker_;
 #if ODESK_HAS_UPDATER
   std::unique_ptr<updater::Controller> updater_;
@@ -198,6 +244,8 @@ private:
   uint32_t cursor_state_sequence_ = 0;
   std::chrono::steady_clock::time_point next_video_frame_time_{};
   std::chrono::steady_clock::time_point last_video_frame_gap_log_time_{};
+  // 跟随系统主题时的轮询节流点。
+  std::chrono::steady_clock::time_point last_system_theme_poll_{};
   std::atomic<bool> video_present_queued_{false};
   std::atomic<bool> video_present_enabled_{false};
   SignalConnectionIndicator signal_connection_indicator_;

@@ -54,13 +54,13 @@ struct VirtualMicrophone::PulseCable {
   pa_mainloop* loop = pa_mainloop_new();
   pa_context* context = nullptr;
   pa_stream* stream = nullptr;
-  Device sink{"odesk_mic_feed", "module-null-sink",
-              "sink_name=odesk_mic_feed rate=48000 channels=1 channel_map=mono "
-              "sink_properties='device.description=odesk-Microphone-Feed "
+  Device sink{"crossdesk_mic_feed", "module-null-sink",
+              "sink_name=crossdesk_mic_feed rate=48000 channels=1 channel_map=mono "
+              "sink_properties='device.description=Odesk-Microphone-Feed "
               "device.class=abstract priority.session=-1'"};
-  Device source{"odesk_microphone", "module-remap-source",
-                "master=odesk_mic_feed.monitor source_name=odesk_microphone "
-                "source_properties='device.description=odesk-Microphone priority.session=-1' "
+  Device source{"crossdesk_microphone", "module-remap-source",
+                "master=crossdesk_mic_feed.monitor source_name=crossdesk_microphone "
+                "source_properties='device.description=Odesk-Microphone priority.session=-1' "
                 "channels=1 channel_map=mono"};
   Clock::time_point deadline = Clock::now() + 2s;
 
@@ -124,7 +124,7 @@ struct VirtualMicrophone::PulseCable {
             }
           }, &module);
       if (!Finish(op) || module.name != device.module ||
-          (&device == &source && module.master != "odesk_mic_feed.monitor")) {
+          (&device == &source && module.master != "crossdesk_mic_feed.monitor")) {
         LOG_WARN("Existing {} has an incompatible microphone route", device.name);
         return false;
       }
@@ -135,7 +135,7 @@ struct VirtualMicrophone::PulseCable {
 
   bool Open() {
     if (!loop) return false;
-    context = pa_context_new(pa_mainloop_get_api(loop), "odesk microphone");
+    context = pa_context_new(pa_mainloop_get_api(loop), "Odesk microphone");
     if (!context || pa_context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) < 0 ||
         !WaitFor([&] { return pa_context_get_state(context) == PA_CONTEXT_READY; })) return false;
 

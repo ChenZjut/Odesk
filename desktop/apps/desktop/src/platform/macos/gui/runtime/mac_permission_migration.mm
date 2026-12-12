@@ -29,7 +29,7 @@ bool IsDeveloperIdProcess() {
   SecCodeRef code = nullptr;
   SecRequirementRef requirement = nullptr;
   const auto compiled = SecRequirementCreateWithString(
-      CFSTR("anchor apple generic and identifier \"cn.odesk.app\" and "
+      CFSTR("anchor apple generic and identifier \"cn.crossdesk.app\" and "
             "certificate 1[field.1.2.840.113635.100.6.2.6] exists and "
             "certificate leaf[field.1.2.840.113635.100.6.1.13] exists"),
       kSecCSDefaultFlags, &requirement);
@@ -42,9 +42,9 @@ bool IsDeveloperIdProcess() {
 }
 
 bool KnownBundleId(const std::string& value) {
-  return value == "cn.odesk.app" || value == "cn.odesk.Odesk" ||
-         value == "com.odesk.app" || value == "com.odesk.Odesk" ||
-         value == "com.kunkundi.odesk" || value == "com.kunkundi.Odesk";
+  return value == "cn.crossdesk.app" || value == "cn.crossdesk.Odesk" ||
+         value == "com.crossdesk.app" || value == "com.crossdesk.Odesk" ||
+         value == "com.kunkundi.crossdesk" || value == "com.kunkundi.Odesk";
 }
 
 bool PermissionGranted(const std::string& service) {
@@ -109,19 +109,25 @@ MacPermissionMigrationResult Migrate(bool retry) {
       URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask
       appropriateForURL:nil create:YES error:nullptr];
   if (!support) throw std::runtime_error("Cannot find the user's application support directory");
-  const std::filesystem::path directory =
-      std::filesystem::path(support.fileSystemRepresentation) / "Odesk" / "PermissionMigration";
+  const std::filesystem::path support_directory(support.fileSystemRepresentation);
+  // Older installers could leave the Odesk directory owned by root.
+  const auto directory = support_directory / "cn.crossdesk.app" / "PermissionMigration";
   private_file::EnsureDirectory(directory, true);
   const auto state_file = directory / "progress.json";
+  auto previous_file = state_file;
+  if (!std::filesystem::exists(state_file)) {
+    previous_file = support_directory / "Odesk" / "PermissionMigration" / "progress.json";
+  }
   json state = {{"schema", 1}, {"migration_id", generation}, {"services", json::object()}};
-  if (std::filesystem::exists(state_file)) {
-    state = json::parse(private_file::Read(state_file));
+  if (std::filesystem::exists(previous_file)) {
+    state = json::parse(private_file::Read(previous_file));
     if (state.at("schema") != 1 || !state.at("services").is_object()) {
       throw std::runtime_error("Invalid per-user permission migration progress");
     }
     if (state.at("migration_id") != generation) {
       state = {{"schema", 1}, {"migration_id", generation}, {"services", json::object()}};
     }
+    if (previous_file != state_file) private_file::Write(state_file, state.dump());
   }
 
   MacPermissionMigrationResult result;

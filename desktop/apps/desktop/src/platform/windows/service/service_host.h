@@ -95,7 +95,8 @@ class OdeskServiceHost {
                                              uint32_t scan_code = 0,
                                              bool extended = false);
   std::string SendSecureDesktopMouseInput(DWORD client_session_id,
-                                          int x, int y, int wheel, int flag);
+                                          int x, int y, int wheel, int flag,
+                                          bool relative);
   std::string SendSecureDesktopTextInput(DWORD client_session_id,
                                          const std::string& text);
 
@@ -114,6 +115,7 @@ class OdeskServiceHost {
   std::thread client_process_monitor_thread_;
   // Owned exclusively by the monitor, then drained after it joins.
   HANDLE unattended_process_ = nullptr;
+  std::atomic<DWORD> unattended_process_id_{0};  // Read by the build query on the IPC thread.
   HANDLE unattended_stop_event_ = nullptr;
   HANDLE unattended_heartbeat_ = nullptr;
   HANDLE unattended_suspended_ = nullptr;
@@ -197,7 +199,6 @@ class OdeskServiceHost {
   static OdeskServiceHost* instance_;
 };
 
-bool IsOdeskServiceInstalled();
 enum class ServiceRegistrationState {
   not_installed,
   current,
@@ -205,17 +206,21 @@ enum class ServiceRegistrationState {
   query_failed,
 };
 // start_type receives the registered start type, or SERVICE_DEMAND_START when
-// the service is not installed.
+// the service is not installed. matches_binary also identifies an installation
+// with a disabled service or missing helper.
 ServiceRegistrationState QueryOdeskServiceRegistration(
     const std::wstring& binary_path, DWORD* error_code = nullptr,
-    DWORD* start_type = nullptr);
+    DWORD* start_type = nullptr, bool* matches_binary = nullptr);
 bool InstallOdeskService(const std::wstring& binary_path);
+bool InstallOdeskService(const std::wstring& binary_path, DWORD start_type);
 // Switch between boot and on-demand start; a missing service counts as
 // disabled.
 bool SetOdeskServiceAutoStart(bool enabled);
+bool SetOdeskServiceStartType(DWORD start_type);
 bool RepairOdeskService(const std::wstring& binary_path);
 bool UninstallOdeskService();
 bool StartOdeskService();
+bool StartAndWaitForOdeskService();
 bool StopOdeskService(DWORD timeout_ms = 20000);
 std::string QueryOdeskService(const std::string& command,
                                   DWORD timeout_ms = 1000);
@@ -224,7 +229,7 @@ std::string SendOdeskSecureDesktopKeyInput(int key_code, bool is_down,
                                                bool extended = false,
                                                DWORD timeout_ms = 1000);
 std::string SendOdeskSecureDesktopMouseInput(int x, int y, int wheel,
-                                                 int flag,
+                                                 int flag, bool relative,
                                                  DWORD timeout_ms = 1000);
 std::string SendOdeskSecureDesktopTextInput(const std::string& text,
                                                 DWORD timeout_ms = 1000);

@@ -1,10 +1,12 @@
-﻿#include "speaker_capturer_linux.h"
+#include "speaker_capturer_linux.h"
 
 #include <pulse/error.h>
 #include <pulse/introspect.h>
 
 #include <unistd.h>
 
+#include <algorithm>
+#include <cstring>
 #include <string>
 #include <utility>
 
@@ -12,7 +14,6 @@
 
 namespace odesk {
 namespace {
-constexpr size_t kFrameSizeBytes = 480 * sizeof(int16_t);
 constexpr auto kStartupTimeout = std::chrono::seconds(2);
 constexpr auto kPollInterval = std::chrono::milliseconds(5);
 
@@ -144,9 +145,9 @@ bool SpeakerCapturerLinux::RouteLocalOutput(Deadline deadline) {
   original_sink_ = DefaultSink(deadline);
   if (Monitor(original_sink_, deadline, &original_index_).empty()) return false;
   static std::atomic<unsigned> serial{0};
-  remote_sink_ = "odesk_remote_" + std::to_string(getpid()) + "_" + std::to_string(++serial);
+  remote_sink_ = "crossdesk_remote_" + std::to_string(getpid()) + "_" + std::to_string(++serial);
   const std::string args = "sink_name=" + remote_sink_ +
-      " rate=48000 channels=2 sink_properties='device.description=odesk "
+      " rate=48000 channels=2 sink_properties='device.description=Odesk "
       "device.class=abstract priority.session=-1'";
   if (!WaitOperation(pa_context_load_module(context_, "module-null-sink", args.c_str(),
           [](pa_context*, uint32_t id, void* data) {
@@ -198,7 +199,7 @@ bool SpeakerCapturerLinux::Prepare() {
   if (!mainloop_) return false;
   const bool microphone = input_ == Input::microphone;
   context_ = pa_context_new(pa_mainloop_get_api(mainloop_),
-      microphone ? "odesk microphone capture" : "odesk system audio");
+      microphone ? "Odesk microphone capture" : "Odesk system audio");
   const auto flags = microphone ? PA_CONTEXT_NOAUTOSPAWN : PA_CONTEXT_NOFLAGS;
   if (!context_ ||
       pa_context_connect(context_, nullptr, flags, nullptr) < 0)
@@ -224,7 +225,7 @@ bool SpeakerCapturerLinux::Prepare() {
       this);
   pa_buffer_attr attr{};
   attr.maxlength = static_cast<uint32_t>(-1);
-  attr.fragsize = static_cast<uint32_t>(kFrameSizeBytes);
+  attr.fragsize = static_cast<uint32_t>(frame_.size());
   const auto flags_record = static_cast<pa_stream_flags_t>(
       PA_STREAM_ADJUST_LATENCY | (mute_local_output_ ? PA_STREAM_DONT_MOVE : 0));
   if (pa_stream_connect_record(stream_, microphone ? nullptr : monitor.c_str(), &attr,
@@ -311,17 +312,27 @@ void SpeakerCapturerLinux::ReadAudio(pa_stream* stream) {
   const void* data = nullptr;
   size_t size = 0;
   if (pa_stream_peek(stream, &data, &size) < 0 || size == 0) return;
-  if (data && !paused_ && !stop_flag_ && cb_) {
+  if (!paused_ && !stop_flag_ && cb_) {
     const auto* bytes = static_cast<const uint8_t*>(data);
-    frame_cache_.insert(frame_cache_.end(), bytes, bytes + size);
-    size_t consumed = 0;
-    while (!stop_flag_ && frame_cache_.size() - consumed >= kFrameSizeBytes) {
-      cb_(frame_cache_.data() + consumed, kFrameSizeBytes, "audio");
-      consumed += kFrameSizeBytes;
+    while (size && !stop_flag_) {
+      const size_t count = std::min(size, frame_.size() - filled_bytes_);
+      if (bytes) {
+        std::memcpy(frame_.data() + filled_bytes_, bytes, count);
+        bytes += count;
+      } else {
+        // A PulseAudio hole has a duration. Preserve it as silence, even
+        // when it starts or ends in the middle of an encoder frame.
+        std::memset(frame_.data() + filled_bytes_, 0, count);
+      }
+      filled_bytes_ += count;
+      size -= count;
+      if (filled_bytes_ == frame_.size()) {
+        cb_(frame_.data(), filled_bytes_, "audio");
+        filled_bytes_ = 0;
+      }
     }
-    frame_cache_.erase(frame_cache_.begin(), frame_cache_.begin() + consumed);
   } else {
-    frame_cache_.clear();
+    filled_bytes_ = 0;
   }
   // Drop holes and paused data too, otherwise the read queue cannot advance.
   pa_stream_drop(stream);
@@ -344,7 +355,7 @@ void SpeakerCapturerLinux::Cleanup() {
     pa_mainloop_free(mainloop_);
     mainloop_ = nullptr;
   }
-  frame_cache_.clear();
+  filled_bytes_ = 0;
 }
 
 bool SpeakerCapturerLinux::IsRunning() const { return running_; }

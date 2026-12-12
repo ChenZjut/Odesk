@@ -1,6 +1,6 @@
 #include "runtime/gui_runtime.h"
 
-#if defined(_WIN32)
+#ifdef _WIN32
 #include "platform/windows/unlock/windows_unlock.h"
 #elif defined(__linux__) && !defined(__OHOS__)
 #include "platform/linux/linux_unlock.h"
@@ -98,9 +98,8 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
       const auto session = FindRemoteSession(id);
       if (session && session->peer_events_.get() == events && session->CanPromptForSessionUnlock()) {
         // The first controller HostInfo may have arrived before the host's Connected callback.
-        const auto hello = nlohmann::json{
-            {"type", linux_probe ? unlock::kLinuxType : unlock::kWindowsType},
-            {"op", "hello"}}.dump();
+        const auto hello = nlohmann::json{{"type", linux_probe ? unlock::kLinuxType : unlock::kWindowsType},
+                                          {"op", "hello"}}.dump();
         const auto wire = events->WireId(id);
         PeerSendReliableDataFrameToPeer(session->peer_, hello.data(), hello.size(),
             control_data_label_.c_str(), wire.data(), wire.size());
@@ -129,6 +128,15 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
     catch (const std::exception&) { /* Malformed or obsolete exchange. */ }
     return true;
   }
+  if (type == "device_trust_rejected") {
+    const auto props = FindRemoteSession(id);
+    if (props && !props->closing_ && props->peer_events_.get() == events &&
+        message.contains("reason") && message["reason"] == "public_key_not_trusted") {
+      props->remote_trust_rejected_ = true;
+      props->remote_close_pending_ = true;
+    }
+    return true;
+  }
   if (!trusted_devices_) return true;
   try {
     if (type == "device_trust_challenge") {
@@ -138,6 +146,7 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
       const auto wire = events->WireId(id);
       auto response = trusted_devices_->Prove(message.at("nonce"),
           props->local_id_, GetHostName());
+      response["supports_rejection_notice"] = true;
       if (props->CanPromptForSessionUnlock()) {
         std::lock_guard lock(props->unlock_.mutex);
         if (props->unlock_.step == unlock::Step::idle) {
@@ -159,12 +168,12 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
       // Accept once per fresh challenge; malformed/replayed proofs grant nothing.
       TrustedDevices::ProofFailure failure;
       state.verified = TrustedDevices::Verify(message, state.nonce, &failure);
-#if defined(_WIN32)
-      state.unlock_requested = state.locked_on_connect && state.verified &&
-          message.value("windows_unlock_version", 0) == 2;
+      state.supports_rejection_notice = state.verified &&
+          message.contains("supports_rejection_notice") && message["supports_rejection_notice"] == true;
+#ifdef _WIN32
+      state.unlock_requested = state.locked_on_connect && state.verified && message.value("windows_unlock_version", 0) == 2;
 #elif defined(__linux__) && !defined(__OHOS__)
-      state.unlock_requested = state.locked_on_connect && state.verified &&
-          message.value("linux_unlock_version", 0) == 1;
+      state.unlock_requested = state.locked_on_connect && state.verified && message.value("linux_unlock_version", 0) == 1;
 #endif
       if (!state.verified) {
         state.invalid = true;
@@ -178,11 +187,12 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
 }
 
 void GuiRuntime::TickControllerTrust() {
+  enum class Kind { Challenge, Admit, Reject, NotifyRejection, Close };
   struct Action {
     std::string id;
     PeerEventHandler* events;
     std::string nonce;
-    int kind;
+    Kind kind;
     std::string host_info;
     const char* rejection_reason = nullptr;
   };
@@ -193,7 +203,13 @@ void GuiRuntime::TickControllerTrust() {
     std::lock_guard lock(controller_trust_mutex_);
     for (auto& [id, state] : controller_trust_) {
       if (managed_host_frontend_ && state.events == peer_events_.get()) continue;
-      if (state.closing) continue;
+      if (state.closing) {
+        if (state.rejection_close_at && now >= *state.rejection_close_at) {
+          state.rejection_close_at.reset();
+          actions.push_back({id, state.events, {}, Kind::Close, {}});
+        }
+        continue;
+      }
       const bool trusted = state.IsTrusted(trusted_devices_.get());
       if (required && (state.invalid || (state.verified && !trusted) ||
                        (!state.verified && now >= state.deadline))) {
@@ -202,15 +218,20 @@ void GuiRuntime::TickControllerTrust() {
             : (state.verified ? "public_key_not_trusted" : "proof_timeout");
         state.invalid = true;
         state.closing = true;
-        actions.push_back({id, state.events, {}, -1, {}, reason});
+        // An unadmitted viewer that understands the notice will leave on receipt.
+        // Bound the wait if the reliable frame or the viewer's close is lost.
+        const bool notify = state.pending && state.verified && state.supports_rejection_notice;
+        if (notify) state.rejection_close_at = now + std::chrono::seconds(2);
+        actions.push_back({id, state.events, {}, notify ? Kind::NotifyRejection : Kind::Reject,
+                           {}, reason});
       } else if (state.pending && (!required || trusted)) {
         state.pending = false;
-        actions.push_back({id, state.events, {}, 1, std::exchange(state.early_host_info, {})});
+        actions.push_back({id, state.events, {}, Kind::Admit, std::exchange(state.early_host_info, {})});
       }
       if ((required || state.capable) && !state.invalid && !state.verified &&
           now < state.deadline && now >= state.next_challenge) {
         state.next_challenge = now + std::chrono::seconds(1);
-        actions.push_back({id, state.events, state.nonce, 0});
+        actions.push_back({id, state.events, state.nonce, Kind::Challenge});
       }
     }
   }
@@ -219,13 +240,20 @@ void GuiRuntime::TickControllerTrust() {
     if (!events || events.get() != action.events) continue;
     auto callback = events->EnterCallback();
     if (!callback) continue;
-    if (action.kind < 0) {
+    if (action.kind == Kind::Close) {
+      CloseServerController(action.id);
+    } else if (action.kind == Kind::NotifyRejection || action.kind == Kind::Reject) {
       LOG_WARN("Reject controller: trusted device verification required; reason={}",
                action.rejection_reason);
       transfers_.Cancel(events.get(), action.id);
       remote_input_.Disconnect(action.id);
-      CloseServerController(action.id);
-    } else if (action.kind > 0) {
+      if (action.kind == Kind::NotifyRejection) {
+        SendTrustMessage(action.id, {{"type", "device_trust_rejected"},
+                                     {"reason", action.rejection_reason}});
+      } else {
+        CloseServerController(action.id);
+      }
+    } else if (action.kind == Kind::Admit) {
       events->ApplyConnectionStatus(MiniRtcConnectionStatus::MiniRtcConnectionConnected, action.id);
       if (!action.host_info.empty()) {
         const auto wire = events->WireId(action.id);

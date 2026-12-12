@@ -30,7 +30,7 @@ std::string Route(const PeerEventHandler& events, const ConfigCenter& config,
   return json::array({"signal", self_hosted, host, port, host_id}).dump();
 }
 std::string Receipt(const unlock::Offer& offer, const std::string& outcome) {
-  const char* domain = offer.IsLinux() ? "odesk.linux-unlock.result.v1" : "odesk.windows-unlock.result.v2";
+  const char* domain = offer.IsLinux() ? "crossdesk.linux-unlock.result.v1" : "crossdesk.windows-unlock.result.v2";
   return json::array({domain, offer.nonce, outcome}).dump();
 }
 }  // namespace

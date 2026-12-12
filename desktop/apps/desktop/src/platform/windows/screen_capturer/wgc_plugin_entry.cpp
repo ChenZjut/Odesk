@@ -12,7 +12,7 @@ void InitializePluginLogger() {
   static std::once_flag once;
   std::call_once(once, []() {
     odesk::PathManager path_manager("Odesk");
-    odesk::InitLogger(path_manager.GetLogPath().string(), "odesk-wgc");
+    odesk::InitLogger(path_manager.GetLogPath(), "crossdesk-wgc");
   });
 }
 

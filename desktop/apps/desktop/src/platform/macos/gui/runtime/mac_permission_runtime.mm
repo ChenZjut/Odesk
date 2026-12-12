@@ -20,19 +20,19 @@ constexpr uint32_t kPermissionRefreshIntervalVisibleMs = 500;
 NSURL* BundledMicrophoneInstaller() {
   NSBundle* bundle = NSBundle.mainBundle;
   if ([bundle.bundleURL.pathExtension isEqualToString:@"app"]) {
-    return [bundle URLForResource:@"odeskMicrophone" withExtension:@"pkg"];
+    return [bundle URLForResource:@"OdeskMicrophone" withExtension:@"pkg"];
   }
   // xmake run launches the executable with the component package beside it.
   NSURL* directory = [bundle.executableURL URLByDeletingLastPathComponent];
-  NSURL* installer = [directory URLByAppendingPathComponent:@"odeskMicrophone.pkg"];
+  NSURL* installer = [directory URLByAppendingPathComponent:@"OdeskMicrophone.pkg"];
   return [installer checkResourceIsReachableAndReturnError:nil] ? installer : nil;
 }
 
-bool HasodeskMicrophone() {
+bool HasOdeskMicrophone() {
   AudioObjectPropertyAddress address{kAudioHardwarePropertyTranslateUIDToDevice,
                                      kAudioObjectPropertyScopeGlobal,
                                      kAudioObjectPropertyElementMain};
-  CFStringRef uid = CFSTR("cn.odesk.microphone.device");
+  CFStringRef uid = CFSTR("cn.crossdesk.microphone.device");
   AudioDeviceID device = kAudioObjectUnknown;
   UInt32 size = sizeof(device);
   return AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, sizeof(uid),
@@ -85,7 +85,7 @@ bool GuiRuntime::CheckAccessibilityPermission() {
 void GuiRuntime::OpenMacMicrophoneInstaller() {
   NSURL* installer = BundledMicrophoneInstaller();
   if (installer && ![NSWorkspace.sharedWorkspace openURL:installer])
-    LOG_WARN("Cannot open the bundled odesk Microphone installer");
+    LOG_WARN("Cannot open the bundled Odesk Microphone installer");
 }
 
 void GuiRuntime::OpenAccessibilityPreferences() {
@@ -135,10 +135,10 @@ void GuiRuntime::RefreshMacPermissionStatus(bool force) {
   if (!mac_permission_status_initialized_ || show_request_permission_window_ ||
       mac_permission_dialog_requested_) {
     mac_microphone_installer_available_ = BundledMicrophoneInstaller() != nil;
-    if (HasodeskMicrophone()) {
+    if (HasOdeskMicrophone()) {
       mac_microphone_state_ = MacMicrophoneState::ready;
     } else {
-      NSString* binary = @"/Library/Audio/Plug-Ins/HAL/odeskMicrophone.driver/Contents/MacOS/odeskMicrophone";
+      NSString* binary = @"/Library/Audio/Plug-Ins/HAL/OdeskMicrophone.driver/Contents/MacOS/OdeskMicrophone";
       mac_microphone_state_ = [NSFileManager.defaultManager isExecutableFileAtPath:binary]
                                   ? MacMicrophoneState::restart_required
                                   : MacMicrophoneState::missing;

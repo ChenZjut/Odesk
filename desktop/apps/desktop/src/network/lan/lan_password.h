@@ -11,7 +11,7 @@
 #include <string>
 
 namespace odesk::lan {
-// Keep the password record format aligned with odesk-server.
+// Keep the password record format aligned with crossdesk-server.
 // Stored in identity.json. The hash identifies the algorithm,
 // version and work factors; unrecognized formats never fall back to SHA-256.
 struct DevicePasswordRecord {

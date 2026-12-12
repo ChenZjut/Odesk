@@ -1,8 +1,10 @@
 #include "platform/windows/service/autostart_control.h"
 
 #include "platform/autostart_backend.h"
+#include "platform/single_instance.h"
 #include "platform/windows/autostart_task.h"
 #include "platform/windows/executable_path.h"
+#include "rd_log.h"
 #include "service_host.h"
 #include "shared_identity.h"
 #include "unattended_config.h"
@@ -11,7 +13,7 @@ namespace odesk {
 namespace {
 
 std::wstring ServiceExecutable() {
-  return platform::SiblingExecutablePath(L"odesk_service.exe").wstring();
+  return platform::SiblingExecutablePath(L"crossdesk_service.exe").wstring();
 }
 
 bool SharedHostArmed() {
@@ -24,9 +26,30 @@ bool SharedHostArmed() {
 bool IsServiceAutostartEnabled() {
   DWORD start_type = SERVICE_DEMAND_START;
   return SharedHostArmed() &&
-         QueryOdeskServiceRegistration(ServiceExecutable(), nullptr, &start_type) !=
-             ServiceRegistrationState::query_failed &&
+         QueryOdeskServiceRegistration(ServiceExecutable(), nullptr, &start_type) ==
+             ServiceRegistrationState::current &&
          start_type == SERVICE_AUTO_START;
+}
+
+bool StopInstalledServiceForTrayExit() {
+  platform::SingleInstanceGuard command;
+  std::string error;
+  if (command.TryAcquire(platform::InstanceRole::kServiceCli, error) !=
+      platform::InstanceResult::kAcquired) {
+    LOG_WARN("Cannot stop the service while another service command is active: {}", error);
+    return false;
+  }
+  const auto executable = ServiceExecutable();
+  if (executable.empty()) return false;
+  DWORD query_error = ERROR_SUCCESS;
+  bool same_installation = false;
+  const auto state = QueryOdeskServiceRegistration(
+      executable, &query_error, nullptr, &same_installation);
+  if (state == ServiceRegistrationState::query_failed) {
+    LOG_ERROR("Cannot verify the service installation before tray exit, error={}", query_error);
+    return false;
+  }
+  return !same_installation || StopOdeskService();
 }
 
 bool ServiceAutostartMatches(bool enabled) {

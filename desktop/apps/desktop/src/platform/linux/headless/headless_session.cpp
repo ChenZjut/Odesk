@@ -359,7 +359,7 @@ std::string FindExecutable(const std::string& name) {
 class PrivateAuthority {
  public:
   bool Create() {
-    char directory[] = "/tmp/odesk-headless-XXXXXX";
+    char directory[] = "/tmp/crossdesk-headless-XXXXXX";
     if (!mkdtemp(directory)) return false;  // mode 0700
     directory_ = directory;
     path_ = directory_ + "/Xauthority";
@@ -526,7 +526,7 @@ int RunHeadless(const Options& options, const std::function<int()>& run) {
     Diagnostic() << "No usable display. Headless mode requires Xvfb; on Debian/Ubuntu "
                  "install it with: sudo apt install xvfb\n"
                  "For a complete independent desktop, install the "
-                 "odesk-virtual-desktop-xfce .deb and use "
+                 "crossdesk-virtual-desktop-xfce .deb and use "
                  "--headless-session startxfce4.\n";
     return 1;
   }
@@ -538,7 +538,7 @@ int RunHeadless(const Options& options, const std::function<int()>& run) {
     if (session.empty()) {
       Diagnostic() << "Desktop session executable not found: " << options.session
                    << ". Install that desktop environment first; for Xfce use the "
-                   "odesk-virtual-desktop-xfce .deb.\n";
+                   "crossdesk-virtual-desktop-xfce .deb.\n";
       return 1;
     }
     if (dbus.empty()) {

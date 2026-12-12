@@ -17,7 +17,7 @@
 #include <utility>
 
 namespace odesk::lan {
-// Keep password verification and retry policy aligned with odesk-server.
+// Keep password verification and retry policy aligned with crossdesk-server.
 // Failure budgets keyed by transport peer IP and credential target, never a
 // connection handle. Use separate instances for independent auth domains.
 class DeviceAuthLimiter {
