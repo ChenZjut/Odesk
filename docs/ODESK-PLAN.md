@@ -162,7 +162,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 ## 5. 进度快照（每次开工先读这里）
 
-> 最后更新：2026-12-12（G2 登录修复）
+> 最后更新：2026-12-12（真机测试问题清单 Q1~Q7）
 
 | 里程碑 | 内容 | 状态 | 提交 |
 |---|---|---|---|
@@ -195,7 +195,27 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 **G2 资源补齐**（`35a355b`）：与上游 1.7.10 逐文件比对发现虚拟声卡安装链缺失——`vb_cable_setup.cpp` 已移植，但 `install_vb_cable.ps1`、`VBCABLE_Driver_Pack46.zip` 与 RC 的 `VBCABLE_INSTALL` 资源均未带入，`targets.lua` 也缺驱动包复制与 RC 哈希依赖。已按上游补齐，并把脚本中的 `SOFTWARE\CrossDesk` 改为 `SOFTWARE\Odesk`（与 C++ 读取的 `VbCablePendingRestart` 键对齐），同时补入 `AMF-LICENSE.txt`。比对结论：`libs` 57=57 完全一致；`apps/desktop/src` 仅差品牌改名、赞助删除、Odesk 自有 UI 与上游测试文件；minirtc 已升至 `19446f0`。
 
-**在途未提交改动**（截至最后更新）：无。G0~G2 已完成并本地提交，下一阶段是 G0~G4 全部完成后的统一真机测试。
+### 真机测试问题清单（2026-12-12，已定位根因，**均未改动代码**）
+
+Web 端真机联调（被控端 172.18.68.86 → 浏览器）发现以下问题，按主题独立排期，每项一次构建 + 一次提交。
+
+**Q1 Web 键盘：字母数字与中文无法输入**。现象：Tab / Shift / Enter / 方向键正常，可打印字符与中文全部无效，剪贴板可用。根因：Web 端按键分两路，扫描码走 `sendKey`，可打印字符走 `sendText`（`web/src/remoteSession.ts:470-473`），后者首行 `if (!text || !this.hostSupportsTextInput) return;` 直接丢弃且无提示。`hostSupportsTextInput` 来自 host 的 `supports_text_input`（`gui/runtime/peer_event_handler.cpp:835`），取值 `keyboard_capturer_ && keyboard_capturer_->SupportsTextInput()`（`gui/features/devices/session_device_manager.cpp:1025`），被控端以服务/无人值守方式运行时键盘采集器可能为空。第二道门槛在 host 接收侧：`text_input` 必须来自 `keyboard_label_` 通道否则丢弃（`gui/runtime/peer_data_callbacks.cpp:481-482`），而同段的 `video_settings` 已为 Web 加上 `kWebControlStream` 白名单，`text_input` 没有。方案：为 `text_input` 增加 `kWebControlStream` 白名单；确认无人值守 host 下 `keyboard_capturer_` 的创建条件，必要时改为按会话创建；`sendText` 被丢弃时给出可见提示。
+
+**Q2 Web 鼠标双影**。现象：画面中出现两个光标且移动不同步，低帧率下更明显。根因：Windows 采集器在 Init 前无条件启用 Web 光标帧（`gui/features/devices/session_device_manager.cpp:194`），导致主帧不画光标（`platform/windows/screen_capturer/screen_capturer_win.cpp:104-113`），而发给 Web 的帧副本由 `PrepareWebCursorFrame` 把光标 `DrawIconEx` 合成进去（同文件 740-786）；但光标状态消息按主帧判断，`SharedCapturedCursorState().IsEmbedded()` 为 false → 上报 `separate`（`gui/runtime/cursor_state_provider.cpp:63-64`、`platform/windows/input/windows_cursor_state.h:25-30`），Web 端据此再自绘一个（`web/src/SessionView.tsx:709-713`）。方案：Web 会话上报 `embedded`（或不再合成 Web 帧光标），使两端语义一致；上游同款代码，属上游遗留问题。
+
+**Q3 画质不清晰 / 分辨率停在 720P / 帧率上限 30**。根因：中继服务器 coturn 被 `max-bps=375000`（375 kbps）硬限速，而 720p30 屏幕内容推荐 4 Mbps、1080p60 需 17 Mbps（`deps/submodules/minirtc/src/api/screen_bitrate.h:27-32`）。已处理：`/etc/turnserver.conf` 改为 `max-bps=2400000`（备份 `turnserver.conf.bak.20261212214227`），重启后连接恢复直连、帧率稳定 30。仍需：服务器公网带宽 3 Mbps 仅够 720p30，1080p30 需 8–10 Mbps、1080p60 需 20 Mbps（中继时双向占用）。`screen_bitrate.h` 的 `ScreenQualityMaxPixels()` 中「低」档本身就把上限设成 1280×720，选择「帧率优先」会优先降分辨率，属预期行为。
+
+**Q4 画面偏暗**。根因候选：host 把桌面转 NV12 时使用 BT.601 limited（`platform/windows/screen_capturer/dxgi_nv12_frames.cpp:207-212`，`YCbCr_Matrix = 0`、`Nominal_Range 16_235`），而浏览器对 720p 以上 H.264 默认按 BT.709 解码，深色界面会发闷偏色；若被控端开启 HDR，还会走 `hdr_capture.cpp:110` 的 HDR 路径，缺少色调映射时整体偏暗。方案：核对并统一色彩矩阵/范围标记；确认 HDR 场景是否需 tone-mapping。未验证，需在修完 Q3 后复测。
+
+**Q5 声音：回响、杂噪、音质远差于本机直听**。根因三条：(a) 回响——被控端用 WASAPI 进程回环采集，模式为 `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE` 且只排除 Odesk 自身进程树（`platform/windows/speaker_capturer/process_audio_loopback.cpp:34-42`），浏览器不在排除列表，Web 端在同一台机器播放时形成「采集→编码→播放→再采集」闭环；(b) 音质——采集格式固定 48 kHz / **1 声道** / S16（同文件 64-65 行），立体声被强制下混，且采集的是所有进程的混音；(c) 杂噪——10 ms Opus 帧 + 丢包补偿与低码率。方案：采集排除浏览器进程或改用 `INCLUDE_TARGET_PROCESS_TREE` 定向采集；声道改为 2 并同步 Opus stereo；提高音频码率并加静音门限。验证方法：用另一台设备打开 Web，若回响消失即确认同机回采。
+
+**Q6 剪贴板同步远端经常失败，需要多次尝试**。现象：Web 面板发送文本到远端常失败，反复点若干次才成功。根因：Windows 写入剪贴板时 `OpenClipboard` 失败返回 `Busy`（`platform/windows/clipboard.cpp:86`），controller 的重试只有**一个** `pending_write_` 槽位（`gui/features/clipboard/clipboard_controller.cpp:465-475`）——上一笔正在等待重试时，新的一笔直接以失败回执返回，而 Web 端等待远端回执只有 5 秒（`web/src/remoteSession.ts:630-637`），于是表现为“同步失败、多点几次才行”。另外 `Superseded`（剪贴板在此期间被其它程序改动）未进入重试分支。方案：`pending_write_` 改为小队列或“新写入覆盖旧写入并回调旧写入失败”；`Superseded` 同样短重试；Web 端对 `Busy` 类失败做 2–3 次自动退避重试。排查时还确认：先在本机复制（改变 ChangeCount）再发送成功率更高，与该重试条件吻合。
+
+**Q7 P2P 退化为中继**。现象：早期测试为 P2P 直连，后期只有中继。服务器 ICE 配置正常（`/etc/odesk/server.env` 同时含 `EXTERNAL_IP`/`COTURN_PUBLIC_HOST`/`COTURN_AUTH_SECRET`，服务端会同时下发 `stun:` 与 `turn:`，见 `server/src/signal_server.cpp:59-85`；coturn `external-ip=121.40.139.130/172.26.44.16` 配对正确）。残留候选原因：双方 NAT 打洞失败；或 minirtc 由 `7455218` 升至 `19446f0` 后 ICE/libnice 行为变化（`relay_upgrade`、TURN UDP 路由修订）。现状：解除 coturn 限速并重启后连接已恢复直连，暂不追查；若复现，用旧构建对比并检查被控端（SYSTEM 账户）日志中的候选对选择。
+
+**在途未提交改动**（截至最后更新）：本轮仅修改本文件，无代码改动。Q1~Q6 待排期修复；Q3 的服务器侧 `max-bps` 已调整（375000 → 2400000）；Q7 已恢复直连。
+
+
 
 **M3-1 验证状态**（`6689150`）：Windows 真机确认——控制端工具栏在“隐私 / 音量”之间出现手柄按钮，说明 `supports_relative_mouse` 协商与新 UI 均已生效。**相对鼠标手感、锁定光标、Esc 退出、游戏内表现未验证**：当前无手柄、无可测游戏，留待有环境补测，不阻塞 M3-2。
 
