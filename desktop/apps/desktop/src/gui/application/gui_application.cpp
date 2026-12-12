@@ -4963,6 +4963,15 @@ void GuiApplication::SyncMainWindow() {
   }
 #endif
   const bool identity_rejected = CanRegisterDevice();
+#ifdef _WIN32
+  if (managed_host_frontend_ && local_host_status_.values.contains("login_rejection")) {
+    const auto rejection = local_host_status_.values.value("login_rejection", std::string{});
+    if (!rejection.empty() && rejection != reported_login_rejection_) {
+      reported_login_rejection_ = rejection;
+      LOG_WARN("Machine host login rejected: {}", rejection);
+    }
+  }
+#endif
   const bool signal_reconnecting = signal_connection_indicator_.Update(signal_online);
   for (const auto& main : {ui_->main, ui_->wall}) {
 #if defined(__OHOS__)

@@ -25,6 +25,8 @@ class DeviceLogin {
   bool UsedPassword() const { return used_password_; }
 
   bool IdentityRejected() const { return recovery_ == Recovery::Rejected; }
+  // Stable diagnostic code of the most recent rejected login; empty otherwise.
+  const std::string& LastFailure() const { return failure_; }
   bool RequestRegistration() {
     auto expected = Recovery::Rejected;
     return recovery_.compare_exchange_strong(expected, Recovery::RegisterOnce);
@@ -40,6 +42,7 @@ class DeviceLogin {
   enum class Phase { Idle, AwaitingChallenge, AwaitingResult };
   nlohmann::json request_;
   std::string password_;
+  std::string failure_;
   Phase phase_ = Phase::Idle;
   bool used_password_ = false;
 };

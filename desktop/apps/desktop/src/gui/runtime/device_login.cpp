@@ -18,6 +18,7 @@ int DeviceLogin::Exchange(MiniRtcSignalExchangeStage stage, const nlohmann::json
     phase_ = Phase::Idle;
     used_password_ = false;
     password_.clear();
+    failure_.clear();
     request_ = message;
     if (!identity) return -1;  // Never fall back when local key storage fails.
     auto expected = Recovery::RegisterOnce;
@@ -36,20 +37,28 @@ int DeviceLogin::Exchange(MiniRtcSignalExchangeStage stage, const nlohmann::json
   const auto type = message.value("type", "");
   if (type == "login_challenge") {
     if (!identity || phase_ != Phase::AwaitingChallenge || message.at("device_key_version") != 1 ||
-        message.at("user_id") != request_.at("user_id")) return -1;
+        message.at("user_id") != request_.at("user_id")) {
+      failure_ = "local/challenge_mismatch";
+      return -1;
+    }
     const auto nonce = message.at("nonce").get<std::string>();
     if (nonce.size() != 64 || !std::all_of(nonce.begin(), nonce.end(),
-        [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }))
+        [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); })) {
+      failure_ = "local/challenge_nonce_invalid";
       return -1;
+    }
     const auto id = request_.at("user_id").get<std::string>();
     auto reply = request_;
     used_password_ = message.at("password_required").get<bool>();
     if (used_password_) {
-      if (id.empty() || id.rfind("C-", 0) == 0 || password_.empty()) return -1;
+      if (id.empty() || id.rfind("C-", 0) == 0 || password_.empty()) {
+        failure_ = "local/password_unavailable";
+        return -1;
+      }
       reply["user_id"] = id + "@" + password_;
     }
     const auto transcript = nlohmann::json::array(
-        {"crossdesk.device-login.v1", id, identity->PublicKey(), nonce}).dump();
+        {"odesk.device-login.v1", id, identity->PublicKey(), nonce}).dump();
     reply["device_key"]["nonce"] = nonce;
     reply["device_key"]["signature"] = identity->Sign(transcript);
     phase_ = Phase::AwaitingResult;
@@ -58,17 +67,27 @@ int DeviceLogin::Exchange(MiniRtcSignalExchangeStage stage, const nlohmann::json
   }
   if (type == "login") {
     if (message.at("status") == "success") {
-      if (phase_ != Phase::AwaitingResult || message.value("device_key_version", 0) != 1) return -1;
+      if (phase_ != Phase::AwaitingResult || message.value("device_key_version", 0) != 1) {
+        failure_ = "local/login_reply_invalid";
+        return -1;
+      }
       const auto assigned = message.at("user_id").get<std::string>();
       const auto expected = request_.at("user_id").get<std::string>();
-      if (assigned.empty() || (!expected.empty() && assigned != expected)) return -1;
+      if (assigned.empty() || (!expected.empty() && assigned != expected)) {
+        failure_ = "local/login_identity_changed";
+        return -1;
+      }
       recovery_ = Recovery::Idle;
-    }
-    if (message.at("status") == "fail" &&
-        message.value("error_code", "") == "AUTHENTICATION_FAILED" &&
-        !request_.at("user_id").get_ref<const std::string&>().empty()) {
-      auto expected = Recovery::Idle;
-      recovery_.compare_exchange_strong(expected, Recovery::Rejected);
+      failure_.clear();
+    } else if (message.at("status") == "fail") {
+      // The server reports a stable code; never forward its free-form reason
+      // beyond the log so diagnostics carry no peer-controlled text.
+      failure_ = message.value("error_code", "UNKNOWN");
+      if (failure_ == "AUTHENTICATION_FAILED" &&
+          !request_.at("user_id").get_ref<const std::string&>().empty()) {
+        auto expected = Recovery::Idle;
+        recovery_.compare_exchange_strong(expected, Recovery::Rejected);
+      }
     }
     password_.clear();
     request_.clear();

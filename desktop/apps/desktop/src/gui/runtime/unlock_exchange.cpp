@@ -51,7 +51,7 @@ bool Offer::ValidAccount() const {
 
 std::string Offer::Transcript(const std::string& route) const {
   return nlohmann::json::array(
-             {IsLinux() ? "crossdesk.linux-unlock.v1" : "crossdesk.windows-unlock.v2", nonce, host_key, recipient, account, route})
+             {IsLinux() ? "odesk.linux-unlock.v1" : "odesk.windows-unlock.v2", nonce, host_key, recipient, account, route})
       .dump();
 }
 std::string VaultTarget(const Offer& offer, const std::string& device) {

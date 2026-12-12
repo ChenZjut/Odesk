@@ -374,6 +374,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool local_reconnect_on_attach_ = false;
   uint64_t local_status_deadline_ = 0;
   LocalHostStatus local_host_status_;
+  // Last login rejection reported by the machine host; logged once per change.
+  std::string reported_login_rejection_;
   std::atomic<bool> local_host_profile_dirty_{true};
   nlohmann::json pending_local_config_;
   HostIpPolicy host_ip_policy_;

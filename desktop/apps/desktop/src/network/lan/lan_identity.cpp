@@ -610,7 +610,7 @@ void Identity::SetPassword(const std::string& password,
   next["verifier"] = verifier;
   next["password"] = EncryptPassword(
       password, key.value,
-      "crossdesk.lan.password.v1:" + id_ + ":" + verifier.dump());
+      "odesk.lan.password.v1:" + id_ + ":" + verifier.dump());
   Save(next);
   state_ = std::move(next);
 }
@@ -620,7 +620,7 @@ std::string Identity::ReadPassword() const {
   Secret key{PasswordKey(directory_, false)};
   return DecryptPassword(
       state_.at("password"), key.value,
-      "crossdesk.lan.password.v1:" + id_ + ":" + verifier().dump());
+      "odesk.lan.password.v1:" + id_ + ":" + verifier().dump());
 }
 nlohmann::json Identity::RegisterPassword(const std::string& password) {
   Require(ValidPassword(password),

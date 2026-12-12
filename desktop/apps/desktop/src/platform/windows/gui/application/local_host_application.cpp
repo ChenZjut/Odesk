@@ -116,7 +116,8 @@ void GuiRuntime::PublishLocalHostStatus() {
                   SDL_GetTicks() - host_capture_tick_.load() < 2000},
       {"privacy_virtual_frame", privacy_.DisplayOffFrameTime()},
       {"cursor_owned", devices_.OwnsNativeCursor()},
-      {"password_pending", password_pending}, {"identity_rejected", CanRegisterDevice()}};
+      {"password_pending", password_pending}, {"identity_rejected", CanRegisterDevice()},
+      {"login_rejection", peer_events_ ? peer_events_->Login().LastFailure() : std::string{}}};
   // Settings/trust mutations invalidate this profile; reattachment sends a
   // full snapshot. Frequent heartbeats carry only changed large fields.
   // Do not advertise IP-only until MiniRTC has finished destroying its peers.

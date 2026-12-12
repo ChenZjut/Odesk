@@ -67,8 +67,8 @@ struct NameLookup {
     return true;
   }
 };
-constexpr const char* kPath = "/crossdesk/lan/v2";
-constexpr const char* kProtocol = "crossdesk.lan.v2";
+constexpr const char* kPath = "/odesk/lan/v2";
+constexpr const char* kProtocol = "odesk.lan.v2";
 void ValidateListener(const std::string& address, unsigned port) {
   if (port > 65535) throw std::runtime_error("Invalid LAN port");
   if (address == kAllInterfaces) return;
