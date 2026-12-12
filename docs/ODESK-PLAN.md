@@ -174,11 +174,13 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | M5 | 差异化：IP 直连、仅查看、剪贴板、隐私屏（上游）+ Web 首屏优化（自研） | 待开始 | — |
 | M6 | 游戏模式：入口照上游 `17401f3e`；办公/游戏双档参数自研 | 待开始 | — |
 | G0 | 基线重建第一组：采集与虚拟显示层换上游 `v1.7.10` | 代码完成，构建通过；真机四项待验证 | `4053639` |
-| G1 | 基线重建第二组：界面与主题（27 个 `.slint` 三方合并） | 待开始 | — |
+| G1 | 基线重建第二组：界面与主题（27 个 `.slint` 三方合并） | 代码完成，Windows 构建通过；真机待验证 | `9f2a136`、`f7ab581` |
 
 **G0 真机待验证四项**：分辨率 1920x1080 与 1680x1050 来回切能切回、Web 端单光标、日志全程 DXGI 无 `advancing from`、帧率与采集耗时无回退。
 
-**在途未提交改动**（截至最后更新）：无。工作区干净。
+**G1 已落地**（`9f2a136` + `f7ab581`）：27 个 `.slint` 三方合并完成（130 处冲突块逐块裁定：结构/布局/回调/属性/文案取上游，颜色字体取 `brand_style` 令牌，import 取上游再追加品牌层），随上游引入 `DisplayWindow` 独立显示窗口、`LinuxTitlebar`、主题设置行、会话解锁对话框、`HostCursorPosition`/`StreamCursorSprite` 光标模型、`secure-attention-available`。Odesk 自有项在合并中保住：视频画面拖放发送文件（补回 `can-drop-file`/`file-dropped` 与 `DropArea`）、隐私屏纯黑画面开关（补回 `privacy-black-screen(-available)` 与设置行）、主题三档属性（`theme-index`/`system-dark`/`theme-options`）。C++ 侧同步适配上游接口：`wayland-titlebar` 取消统一 `custom-titlebar`、`ip-direct-enabled-draft` 改由 `network-mode-index` 推导、privacy 属性按上游重命名、LAN 连接增加 view-only 参数、光标缩放改为 C++ 计算 `remote-cursor-bitmap-scale`、删除随上游改名的三条文案注入。
+
+**在途未提交改动**（截至最后更新）：无。工作区干净。G2 执行清单见 `.work/g2-plan.md`（上游 `gui_application` 替换 + 59 个缺失文件补齐 + R1~R5 补丁重放）。
 
 **M3-1 验证状态**（`6689150`）：Windows 真机确认——控制端工具栏在“隐私 / 音量”之间出现手柄按钮，说明 `supports_relative_mouse` 协商与新 UI 均已生效。**相对鼠标手感、锁定光标、Esc 退出、游戏内表现未验证**：当前无手柄、无可测游戏，留待有环境补测，不阻塞 M3-2。
 
