@@ -291,7 +291,6 @@ inline int ApplyStreamWindowStrings(
   strings.set_remote_update_title(Text(localization::remote_update_title[language]));
   strings.set_remote_update(Text(localization::remote_update[language]));
   strings.set_remote_update_dismiss(Text(localization::remote_update_dismiss[language]));
-  strings.set_select_display(Text(localization::select_display[language]));
   strings.set_send_shortcut(Text(localization::send_shortcut[language]));
   strings.set_privacy_unlocked_title(Text(localization::privacy_unlocked_title[language]));
   strings.set_privacy_unlocked_message(Text(localization::privacy_unlocked_message[language]));
@@ -299,8 +298,6 @@ inline int ApplyStreamWindowStrings(
   strings.set_privacy_unlock_lock(Text(localization::privacy_unlock_lock[language]));
   strings.set_privacy_enable(Text(localization::privacy_enable[language]));
   strings.set_privacy_disable(Text(localization::privacy_disable[language]));
-  strings.set_control_mouse(Text(localization::control_mouse[language]));
-  strings.set_release_mouse(Text(localization::release_mouse[language]));
   strings.set_settings(Text(localization::settings[language]));
   strings.set_game_mode(Text(localization::Literal("游戏模式", language)));
   strings.set_exit_game_mode(Text(localization::Literal("退出游戏模式", language)));

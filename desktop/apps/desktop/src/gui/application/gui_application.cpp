@@ -1651,7 +1651,6 @@ void GuiApplication::InitializeUi() {
   // window draws at the caption inset while mouse events use the client origin.
 #if defined(__linux__) && !defined(__OHOS__)
   ui_->main->set_custom_titlebar(use_x11_custom_titlebar_);
-  ui_->main->set_wayland_titlebar(use_xwayland_gui_);
   // Set this only at startup so dismissing the notice lasts until exit.
   ui_->main->set_wayland_notice_open(is_wayland_session);
 #endif
@@ -1664,7 +1663,6 @@ void GuiApplication::InitializeUi() {
   ui_->wall->set_gallery_network_devices(ui_->gallery_network_model);
   ui_->wall->set_gallery_mode(true);
   ui_->wall->set_custom_titlebar(ui_->main->get_custom_titlebar());
-  ui_->wall->set_wayland_titlebar(ui_->main->get_wayland_titlebar());
   ui_->wall->set_release_note_blocks(ui_->release_note_blocks_model);
   ui_->wall->set_update_open(false);
   RegisterFontAwesome(ui_->wall->window());
@@ -1892,7 +1890,8 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   ApplyThemeMode(static_cast<int>(config_center_->GetTheme()));
   main->set_language_index(language_button_value_);
   main->set_codec_index(video_encode_format_button_value_);
-  main->set_ip_direct_enabled_draft(config_center_->IsIpDirectEnabled());
+  // 上游把「网络模式」改成三选一，草稿值由 network-mode-index 推导。
+  main->set_network_mode_index(config_center_->IsIpDirectEnabled() ? 2 : 0);
   main->set_settings_save_error("");
   try {
     bool listen_all = true;
@@ -2296,10 +2295,11 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_lan_connect([this, main](slint::SharedString address,
                               slint::SharedString port,
-                              slint::SharedString password, bool remember) {
+                              slint::SharedString password, bool remember,
+                              bool view_only) {
     try {
       ConnectLan(std::string(address), lan::ParsePort(std::string(port)),
-                 std::string(password), remember, main->get_gallery_mode());
+                 std::string(password), remember, main->get_gallery_mode(), view_only);
       if (lan_connecting_) main->set_lan_key_change("");
     } catch (const std::exception& error) {
       lan_error_ = error.what();
@@ -4612,10 +4612,17 @@ void GuiApplication::SyncStreamCursor(StreamView& view) {
   }
   stream->set_remote_cursor_frame_width(frame_width);
   stream->set_remote_cursor_frame_height(frame_height);
-  stream->set_remote_cursor_scale_factor(
-      bitmap ? std::max(bitmap->scale_factor, 0.01f) : 1.0f);
-  stream->set_remote_cursor_display_width(cursor_space_width);
-  stream->set_remote_cursor_display_height(cursor_space_height);
+  // 上游把光标位图缩放从 slint 移到了 C++：先按「视频帧 / 受控端显示区」
+  // 求渲染比例，再除以光标位图自带的 DPI 缩放。
+  const float display_width =
+      cursor_space_width > 0 ? static_cast<float>(cursor_space_width) : static_cast<float>(frame_width);
+  const float display_height =
+      cursor_space_height > 0 ? static_cast<float>(cursor_space_height) : static_cast<float>(frame_height);
+  const float render_scale =
+      std::min(static_cast<float>(frame_width) / std::max(1.0f, display_width),
+               static_cast<float>(frame_height) / std::max(1.0f, display_height));
+  const float cursor_dpi_scale = bitmap ? std::max(bitmap->scale_factor, 0.01f) : 1.0f;
+  stream->set_remote_cursor_bitmap_scale(render_scale / cursor_dpi_scale);
 
   if (bitmap && bitmap != view.stream_cursor_pixels.lock()) {
     const auto* texture = view.cursor_textures.Find(id);
@@ -4860,7 +4867,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
       EndGameMouse(view);
   }
 #endif
-  stream->set_secure_attention_supported(remote_platform == HostPlatform::Windows);
+  stream->set_secure_attention_available(remote_platform == HostPlatform::Windows);
   stream->set_service_warning(UiText(
       status == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
               remote_platform == HostPlatform::Windows &&
@@ -5925,7 +5932,7 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
-  if (config_center_->SetIpDirectEnabled(main->get_ip_direct_enabled_draft()) != 0) {
+  if (config_center_->SetIpDirectEnabled(main->get_network_mode_index() != 0) != 0) {
     if (wall_changed && !previous_wall.Save(shared_wall_path))
       LOG_ERROR("Failed to restore DeskHub settings after IP direct save failure");
     main->set_settings_save_error(UiText(
@@ -5984,7 +5991,7 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   }
   try {
     const bool listen_all = main->get_lan_listen_all_draft();
-    if (LanAvailable() && main->get_ip_direct_enabled_draft()) {
+    if (LanAvailable() && main->get_network_mode_index() != 0) {
       lan_->SetListenAll(listen_all);
     } else if (lan_) {
       // Persist the preference without rebinding a disabled/stopping listener.
@@ -6230,7 +6237,7 @@ void GuiApplication::ConnectFromUi(const std::string& input) {
     for (const auto& [_, recent] : recent_connections_)
       if (recent.remote_id == input && !recent.lan.address.empty()) {
         ui_->main->invoke_request_lan_connection(
-            UiText(lan::FormatEndpoint(recent.lan.address, recent.lan.port)), "", false);
+            UiText(lan::FormatEndpoint(recent.lan.address, recent.lan.port)), "", false, false);
         return;
       }
     return;
@@ -8041,7 +8048,7 @@ void GuiApplication::SyncGallery() {
   // removing the queued request, outside iteration over batch_operations.
   if (!next_lan_endpoint.empty())
     ui_->wall->invoke_request_lan_connection(UiText(next_lan_endpoint), UiText(next_lan_password),
-                                             remember_lan_password);
+                                             remember_lan_password, false);
   SaveGalleryWindowState();
 
   auto& wall = ui_->gallery;
