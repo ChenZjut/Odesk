@@ -1,4 +1,4 @@
-# Odesk 主计划（Web 优先 + 办公为主 / 游戏为加分项）
+﻿# Odesk 主计划（Web 优先 + 办公为主 / 游戏为加分项）
 
 > 本文件是**唯一有效的主计划**，取代已删除的 `ODESK-CLIENT-VISUAL-SPEC.md` 与 `ODESK-CAPTURE-PERF-PLAN.md`。
 > 定位：轻量化远程桌面，**主打 Web 端随时控制**；办公为主线路，游戏为加分线路。
@@ -27,7 +27,7 @@
 | 仓库 | 路径 | 当前基线 commit | 说明 |
 |---|---|---|---|
 | 桌面端上游 | `.work/crossdesk` | `78ce34a8`（v1.7.10-20261211） | Odesk 导入自 `v1.7.8-1-20261201`，之后落后 440 个提交。注意 `origin/main` 停在 2026-02-12，是死线，开发线在发布标签上 |
-| 服务端上游 | `.work/crossdesk-server` | `5d15c38` | Odesk 落后 21 个提交 |
+| 服务端上游 | `.work/crossdesk-server` | `f3bf658`（v1.1.52-20261211） | Odesk 已对齐该版本（`ab24daa`），原先停在 `5d15c38` |
 | Web 上游 | `.work/crossdesk-web-client` | `90dc2d4` | 仅领先 4 个提交，功能基本追平 |
 | MiniRTC | `desktop/deps/submodules/minirtc` | `7455218` | 上游已升 `19446f0`（`253aba35` AV1 回退、`713d2a1d` VideoToolbox），本仓库暂锁不动 |
 
@@ -36,7 +36,7 @@
 | 模块 | Odesk 文件数 | 上游文件数 | 缺失 |
 |---|---|---|---|
 | `desktop/apps/desktop/src` | 545 | 616 | 77（Windows 相关约 60） |
-| `server/src` | 51 | 56 | 5（+1 测试） |
+| `server/src` | 56 | 56 | 0（已对齐 v1.1.52） |
 
 **核心判断**：媒体引擎版本一致 → 游戏时延的优化战场在**采集 / 编码 / 输入注入 / 呈现**四段，不在传输层。
 
@@ -162,7 +162,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 ## 5. 进度快照（每次开工先读这里）
 
-> 最后更新：2026-12-12（真机测试问题清单 Q1~Q7）
+> 最后更新：2026-12-12（服务端对齐上游 v1.1.52 + 真机测试问题清单 Q1~Q7）
 
 | 里程碑 | 内容 | 状态 | 提交 |
 |---|---|---|---|
@@ -176,6 +176,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | G0 | 基线重建第一组：采集与虚拟显示层换上游 `v1.7.10` | 代码完成，构建通过；真机四项待验证 | `4053639` |
 | G1 | 基线重建第二组：界面与主题（27 个 `.slint` 三方合并） | 已完成，Windows 构建通过；真机待验证 | `9f2a136`、`f7ab581` |
 | G2 | 基线重建第三组：`apps/desktop/src` 全量换上游 `v1.7.10` + MiniRTC 升 `19446f0` + 重放 R1~R5（原 G3/G4 的 platform 与构建文件一并落地） | 代码完成，Windows 构建通过；真机待统一验证 | `76ff1b6` |
+| S1 | 服务端对齐上游 `crossdesk-server v1.1.52`（全量换树 + 品牌化 + 部署定制重放） | 代码完成，Windows 构建通过；服务器仍跑 12-08 旧二进制，待部署 | `ab24daa` |
 
 **G0 真机待验证四项**：分辨率 1920x1080 与 1680x1050 来回切能切回、Web 端单光标、日志全程 DXGI 无 `advancing from`、帧率与采集耗时无回退。
 
@@ -195,6 +196,8 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 **G2 资源补齐**（`35a355b`）：与上游 1.7.10 逐文件比对发现虚拟声卡安装链缺失——`vb_cable_setup.cpp` 已移植，但 `install_vb_cable.ps1`、`VBCABLE_Driver_Pack46.zip` 与 RC 的 `VBCABLE_INSTALL` 资源均未带入，`targets.lua` 也缺驱动包复制与 RC 哈希依赖。已按上游补齐，并把脚本中的 `SOFTWARE\CrossDesk` 改为 `SOFTWARE\Odesk`（与 C++ 读取的 `VbCablePendingRestart` 键对齐），同时补入 `AMF-LICENSE.txt`。比对结论：`libs` 57=57 完全一致；`apps/desktop/src` 仅差品牌改名、赞助删除、Odesk 自有 UI 与上游测试文件；minirtc 已升至 `19446f0`。
 
+**S1 服务端对齐 v1.1.52**（`ab24daa`）：本地 `server` 原本是「更早上游 + 品牌化」，无自有业务文件（唯一自有产物是 `odesk-logo.png`），因此按整树替换对齐。执行内容：(1) `src/`、`tests/`、`docs/`、`updater/`、`windows/`、`thirdparty/`、`.github/`、`compose.update.yaml`、`.env.example` 全量取上游 `f3bf658`，89 个文件；(2) 品牌改名 `crossdesk`→`odesk`（保留 LAN 协议串、`crossdesk.lan.v2` 等线上串不动），管理会话 cookie `cd_admin_session`→`odesk_admin_session` 共 6 处，管理端 Web 静态资源（`index.html`/`admin.js`/`admin-theme.css`）文案与 logo 引用同步改名，删除与 `odesk-logo.png` 重复的 `crossdesk-logo.png`，`updater/crossdesk-update.py` 改名 `odesk-update.py`；(3) 修复换树引入的 CSRF 头不一致——`admin.js` 发 `X-CrossDesk-CSRF` 而服务端校验 `X-Odesk-CSRF`，会让管理端所有 POST 返回 403，已统一为 `X-Odesk-CSRF`；(4) 重放 Odesk 部署定制：`main.cpp` 支持 `ODESK_LOG_DIR`/`ODESK_CERTS_DIR`/`ODESK_DB_PATH` 覆盖并使用三参 `SignalServer(port, certs_dir, db_path)` 构造，Linux 默认路径改 `/var/log/odesk`、`/var/lib/odesk/certs`、`/var/lib/odesk/db/odesk-server.db`；(5) 部署配置以上游为基合并本地项（`ODESK_UPDATE_DIR`、updater 双挂载、`ODESK_ADMIN_PORT`/`ODESK_ADMIN_BIND`、`ODESK_ADMIN_SESSION_HOURS`、`ODESK_RISK_*`），证书域名保留 `signal.odesk.online`；(6) `xmake.lua` 保留本地 `asio 1.32.0`/`websocketpp 0.8.2` 依赖并补 `src/signal_admin_listener.cpp`。验证：`xmake -y` 通过（124s，`odesk_server.exe` 链接成功），`server/src` 内 `crossdesk` 仅剩 About 页指向上游仓库的 GitHub URL（无 Odesk 对应仓库，保留可用链接）。**服务器未部署**：`/opt/odesk/server` 仍是 12-08 构建，新二进制（含按连接记录登录拒绝原因、runtime settings、通知、admin update 等）待在服务器上重编或用 CI 产物替换。
+
 ### 真机测试问题清单（2026-12-12，已定位根因，**均未改动代码**）
 
 Web 端真机联调（被控端 172.18.68.86 → 浏览器）发现以下问题，按主题独立排期，每项一次构建 + 一次提交。
@@ -213,7 +216,7 @@ Web 端真机联调（被控端 172.18.68.86 → 浏览器）发现以下问题�
 
 **Q7 P2P 退化为中继**。现象：早期测试为 P2P 直连，后期只有中继。服务器 ICE 配置正常（`/etc/odesk/server.env` 同时含 `EXTERNAL_IP`/`COTURN_PUBLIC_HOST`/`COTURN_AUTH_SECRET`，服务端会同时下发 `stun:` 与 `turn:`，见 `server/src/signal_server.cpp:59-85`；coturn `external-ip=121.40.139.130/172.26.44.16` 配对正确）。残留候选原因：双方 NAT 打洞失败；或 minirtc 由 `7455218` 升至 `19446f0` 后 ICE/libnice 行为变化（`relay_upgrade`、TURN UDP 路由修订）。现状：解除 coturn 限速并重启后连接已恢复直连，暂不追查；若复现，用旧构建对比并检查被控端（SYSTEM 账户）日志中的候选对选择。
 
-**在途未提交改动**（截至最后更新）：本轮仅修改本文件，无代码改动。Q1~Q6 待排期修复；Q3 的服务器侧 `max-bps` 已调整（375000 → 2400000）；Q7 已恢复直连。
+**在途未提交改动**（截至最后更新）：无。服务端对齐已提交 `ab24daa`；Q1~Q6 待排期修复；Q3 的服务器侧 `max-bps` 已调整（375000 → 2400000）；Q7 已恢复直连。
 
 
 
