@@ -26,10 +26,10 @@
 
 | 仓库 | 路径 | 当前基线 commit | 说明 |
 |---|---|---|---|
-| 桌面端上游 | `.work/crossdesk` | `a427a022`（v1.7.9-1） | Odesk 导入自 `v1.7.8-1-20261201`，之后落后约 300 个提交 |
+| 桌面端上游 | `.work/crossdesk` | `78ce34a8`（v1.7.10-20261211） | Odesk 导入自 `v1.7.8-1-20261201`，之后落后 440 个提交。注意 `origin/main` 停在 2026-02-12，是死线，开发线在发布标签上 |
 | 服务端上游 | `.work/crossdesk-server` | `5d15c38` | Odesk 落后 21 个提交 |
 | Web 上游 | `.work/crossdesk-web-client` | `90dc2d4` | 仅领先 4 个提交，功能基本追平 |
-| MiniRTC | `desktop/deps/submodules/minirtc` | `7455218` | **两端完全一致**，传输层无需跟进 |
+| MiniRTC | `desktop/deps/submodules/minirtc` | `7455218` | 上游已升 `19446f0`（`253aba35` AV1 回退、`713d2a1d` VideoToolbox），本仓库暂锁不动 |
 
 **对齐度实测（文件级对比，非估算）**
 
@@ -268,7 +268,50 @@ Start-Process 'D:\code\Odesk\desktop\build\windows\x64\release\odesk.exe' -Argum
 
 ---
 
-## 8. 变更记录
+## 8. 基线重建方案（2026-12-12 决策）
+
+**结论**：放弃"独立分叉 + 逐提交 cherry-pick"，改为"上游为基座 + 自有补丁层"。旧历史保留成分支 `archive/presplit` 供对照与回滚。
+
+**依据（实测）**
+
+| 项 | 数据 |
+|---|---|
+| 导入基线 `1ea76c3` 的性质 | 单根提交，与上游无共同祖先；实测与上游 `v1.7.8-1-20261201` 仅差 9 行改名 |
+| 因此 `merge` / `rebase` | 不可用，只能整树替换 |
+| 上游更新速度 | 总 537 提交，导入后新增 440（截至 `v1.7.10-20261211`） |
+| 我们同步了多少 | 33 个 desktop 提交里只有 16 条是"移植上游"，覆盖不到 5% |
+| 我方改动面 | 966 个文件，与上游同期改动重叠 383 个（40%） |
+| 分类结果 | A 纯改名 474 / B 移植上游 23 / C 品牌 24 / C 自研 148（核心平台） |
+| C 类与上游比对 | 与上游完全一致 41、差异 ≤20 行 51、21–100 行 37、>100 行 37、**上游无 6** |
+| 真自研（上游不存在） | `brand_style.slint`、`business_reporter.*`、`odeskMicrophone-Info.plist`、`check-requires-lock.py`、`xmake-mirror.lua` |
+
+**分组执行（每阶段独立构建 + 独立提交，可单独回滚）**
+
+| 阶段 | 范围 | 说明 |
+|---|---|---|
+| G0 | 采集与虚拟显示器 | `screen_capturer/` 38 文件 + `virtual_display/` 5 文件 + `cursor_state_provider.cpp`。该范围内无自研文件，上游 6 个修复直接命中"切换分辨率切不回去"（`1b65a988`、`62748d72`） |
+| G1 | 界面与主题 | 27 个 `.slint` 三方合并（实测零冲突 14 个、共 104 处冲突：纯颜色 47、含结构 57） |
+| G2 | 应用与运行时 | `gui_application.cpp`（854 行新增中仅约 62 行需重放）、`gui_runtime`、`peer_*`、`config_center` |
+| G3 | 音频与输入 | 上游已覆盖我们的自研（`c2d4e199`、`0fdca35b` 等），以上游为准 |
+| G4 | 构建与打包 | `xmake/*.lua`、`nsis_script.nsi`、`scripts/*`，改名脚本覆盖 |
+
+**主题重放（G1 的详细方案）**
+
+- 令牌唯一存放处 `brand_style.slint`（82 行、43 个令牌）；上游无此文件，整树替换不覆盖，天然保留。
+- 取值规则：布局/回调/属性/文案/新功能取上游；颜色/字体取令牌；import 取上游 + 追加 `brand_style.slint`。
+- 已决定：**深色全量支持所有窗口**；**上游新增语义色复用现有令牌，不扩表**；**翡翠绿借本次与上游新版对比度对齐**。
+- C++ 侧约 54 行：`ConfigCenter::THEME{LIGHT,DARK,SYSTEM}`、`SystemPrefersDark()` 读 `AppsUseLightTheme`、`ApplyThemeMode(int)`、Tick 每 2 秒轮询、`InitializeUi`/`ResetSettingsUi`/`PersistSettingsFromUi` 三处接入；缺省 `LIGHT`，旧配置零迁移。
+
+**必须保住的裁剪**
+
+1. 关闭主机端光标合成（`443f005`，仅 `screen_capturer_dxgi.cpp` 11 行）——双光标根因，上游默认仍开。
+2. `b40c100a` 裁剪一：不引入 `ReportsIdleFrames()`，`CheckCaptureProgress` 走"旧插件"分支。
+3. `b40c100a` 裁剪二：minirtc 暂锁 `7455218`（上游已升 `19446f0`），换树后先验证能编过。
+4. 默认编码档保持 H.264（M3-3 结论）。
+
+---
+
+## 9. 变更记录
 
 | 日期 | 变更 |
 |---|---|
@@ -291,3 +334,7 @@ Start-Process 'D:\code\Odesk\desktop\build\windows\x64\release\odesk.exe' -Argum
 | 2026-12-11 | 排掉"连不上阿里云信令"：根因是 `OdeskService` 的 `ImagePath` 指向已删除的旧产物目录（`StartServiceW error=2`），导致 GUI 停在等待常驻被控端、信令客户端从未启动；服务端 TCP/TLS 实测正常。用 `odesk.exe --service-repair`（管理员）修复并验证通过。已记入"构建产物坑"。同时约定：本地提交不推送，避免触发 CI 消耗额度 |
 | 2026-12-11 | `bbf5cdca` 移植后真机双光标，已回退（`23333a1`）并固化结论：Odesk 光标统一"独立 `cursor_state` + 控制端自绘"，不把光标烘进共享帧；上游 `EnableWebCursorFrames`/`PrepareWebCursorFrame`/`SetPointerRefresh` 整套不适用，后续同类改动直接跳过。仅保留 `cursor_state_provider` 的 embedded 判定修正 |
 | 2026-12-11 | M3-4 收口（`684434e` 移植 `b40c100a`）：WGC 回调改 `FrameMailbox`（不再抢会话锁）、`frame_event` 共享、`last_backend_delivery_tick_` 替代布尔量、采集指标除零与门禁修复。两处裁剪：不引入 `ReportsIdleFrames()` 插件导出（走"旧插件"分支），不升级 minirtc（关键帧组装留待单独评审）。M3 上游项 4/5 完成，剩自研的四段时延埋点 |
+| 2026-12-12 | 上游拉到 `v1.7.10-20261211`（距导入基线 440 提交 / 634 文件）。确认 `origin/main` 停在 2026-02-12 是死线，开发线在发布标签上；minirtc 已被上游升到 `19446f0` |
+| 2026-12-12 | 决策转向：放弃逐提交 cherry-pick，改"上游为基座 + 自有补丁层"（见第 8 节）。依据是 966 个改动文件中 92 个（53%）的 C 类文件与上游一致或仅差 ≤20 行，真正上游不存在的自研只有 6 个文件 |
+| 2026-12-12 | `gui_application.cpp` 三方比对完成：我们 854 行新增中，6 个"移植上游"提交 362 行直接丢弃，`2e45b0a` 的 401 行经 17 个符号核对有 13 个上游 1:1 已有（`SyncSessionUnlock` 函数体 73 行 vs 73 行仅差 8 行），真自研只剩主题 48 行 + 关更新入口 6 行 + 删赞助条 9 行 |
+| 2026-12-12 | 主题重放方案定稿并拍板三项：深色全量支持所有窗口、上游新增语义色复用现有令牌不扩表、翡翠绿借本次对齐上游新版对比度。实测 27 个 slint 三方合并：零冲突 14 个，104 处冲突（纯颜色 47、含结构 57），集中在 `main_window` 43 与 `stream_window` 35 |
