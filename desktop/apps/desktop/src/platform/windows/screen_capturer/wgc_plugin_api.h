@@ -32,6 +32,9 @@ OdeskCreateWgcCapturerWithFrameRate(OdeskWgcReadFrameRate read_rate,
 ODESK_WGC_PLUGIN_API int OdeskSetWgcCursorCapture(
     odesk::ScreenCapturer* capturer, bool enabled);
 ODESK_WGC_PLUGIN_API bool OdeskWgcFrameCapturesCursor();
+ODESK_WGC_PLUGIN_API bool OdeskWgcFrameIsRepeat();
+ODESK_WGC_PLUGIN_API void OdeskSetWgcPointerRefresh(
+    odesk::ScreenCapturer* capturer, bool enabled);
 }
 
 #endif

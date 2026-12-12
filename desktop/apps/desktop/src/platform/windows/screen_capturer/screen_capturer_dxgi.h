@@ -18,11 +18,14 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "rd_log.h"
+#include "screen_capture_method.h"
 #include "screen_capturer.h"
 #include "stable_display_slots.h"
 
@@ -30,7 +33,8 @@ namespace odesk {
 
 class CursorFrameCompositor;
 class DxgiNv12Frames;
-class IntelCaptureDemand;
+class HdrToneMapper;
+class WmfCaptureDemand;
 
 class ScreenCapturerDxgi : public ScreenCapturer {
  public:
@@ -42,6 +46,7 @@ class ScreenCapturerDxgi : public ScreenCapturer {
   int Destroy() override;
   int Start(bool show_cursor) override;
   int Stop() override;
+  void SetPointerRefresh(bool enabled) { refresh_pointer_.store(enabled); }
   void SetCursorCapture(bool enabled) {
     show_cursor_.store(enabled, std::memory_order_relaxed);
   }
@@ -51,6 +56,8 @@ class ScreenCapturerDxgi : public ScreenCapturer {
 
   int SwitchTo(int monitor_index) override;
   int ResetToInitialMonitor() override;
+
+  ScreenCaptureMethod RequestedFallback() const { return requested_fallback_.load(); }
 
   // Rebuild the selected output on the capture thread, never on the caller.
   void RequestTopologyRefresh() { topology_refresh_requested_.store(true); }
@@ -99,18 +106,24 @@ class ScreenCapturerDxgi : public ScreenCapturer {
   // Oldest queued slot, or the next write slot when the queue is empty.
   unsigned read_slot_ = 0;
   unsigned pending_readbacks_ = 0;
+  std::set<int> cpu_readback_monitors_;
   std::unique_ptr<DxgiNv12Frames> gpu_frames_;
-  Microsoft::WRL::ComPtr<IntelCaptureDemand> intel_demand_;
+  std::unique_ptr<HdrToneMapper> hdr_tone_mapper_;
+  float hdr_white_scale_ = 0;
+  std::atomic<ScreenCaptureMethod> requested_fallback_{ScreenCaptureMethod::Auto};
+  Microsoft::WRL::ComPtr<WmfCaptureDemand> wmf_demand_;
   DXGI_MODE_ROTATION rotation_ = DXGI_MODE_ROTATION_IDENTITY;
   std::atomic<int> display_refresh_hz_{0};
   uint64_t duplication_generation_ = 0;
   bool software_cursor_output_ = false;
+  std::optional<bool> separate_pointer_visible_;  // Per duplication, under switch_mutex_.
   int last_logged_cursor_embedding_ = -1;
 
   std::atomic<bool> running_{false};
   std::atomic<bool> paused_{false};
   std::atomic<int> monitor_index_{0};
   std::atomic<bool> show_cursor_{true};
+  std::atomic<bool> refresh_pointer_{false};
   std::thread thread_;
   int fps_ = 60;
   const std::atomic<int>* const live_frame_rate_;

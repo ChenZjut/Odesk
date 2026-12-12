@@ -30,6 +30,9 @@ class ScreenCapturerWgc : public ScreenCapturer,
   int Start(bool show_cursor) override;
   int Stop() override;
   int SetCursorCapture(bool enabled);
+  void SetPointerRefresh(bool enabled) {
+    if (refresh_pointer_.exchange(enabled) != enabled) FrameAvailable();
+  }
 
   int Pause(int monitor_index) override;
   int Resume(int monitor_index) override;
@@ -49,8 +52,6 @@ class ScreenCapturerWgc : public ScreenCapturer,
   int StartSessions(bool show_cursor);
 
  private:
-  HMONITOR monitor_;
-  MONITORINFOEX monitor_info_;
   std::vector<DisplayInfo> display_info_list_;
   int monitor_index_ = 0;
   int initial_monitor_index_ = 0;
@@ -67,6 +68,7 @@ class ScreenCapturerWgc : public ScreenCapturer,
   std::vector<WgcSessionInfo> sessions_;
 
   std::atomic_bool running_{false};
+  std::atomic_bool refresh_pointer_{false};
   std::atomic_bool inited_{false};
 
   int fps_ = 60;

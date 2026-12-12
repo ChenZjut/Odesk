@@ -13,6 +13,8 @@
 
 namespace odesk {
 
+class HdrToneMapper;
+
 class WgcSessionImpl : public WgcSession {
   struct __declspec(uuid("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1"))
   IDirect3DDxgiInterfaceAccess : ::IUnknown {
@@ -54,15 +56,16 @@ class WgcSessionImpl : public WgcSession {
 
   int Pause() override;
   int Resume() override;
-  std::chrono::steady_clock::time_point Sample(int fps) override;
+  std::chrono::steady_clock::time_point Sample(int fps,
+                                               bool pointer_changed) override;
 
  private:
   auto CreateD3D11Device();
   auto CreateCaptureItemForWindow(HWND hwnd);
   auto CreateCaptureItemForMonitor(HMONITOR hmonitor);
 
-  HRESULT CreateMappedTexture(winrt::com_ptr<ID3D11Texture2D> src_texture,
-                              unsigned int width = 0, unsigned int height = 0);
+  HRESULT CreateMappedTexture(ID3D11Texture2D* source);
+  winrt::Windows::Graphics::DirectX::DirectXPixelFormat CapturePixelFormat() const;
   void RecoverClosedItemLocked();
   void ReadFrameLocked(const winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame& frame);
 
@@ -82,10 +85,14 @@ class WgcSessionImpl : public WgcSession {
   bool is_initialized_ = false;
   bool is_running_ = false;
   bool is_paused_ = false;
+  bool restart_on_sample_ = false;
   bool last_show_cursor_ = false;
   bool frame_failure_reported_ = false;
   int applied_fps_ = 0;
   std::chrono::steady_clock::time_point repeat_after_{};
+  std::chrono::steady_clock::time_point next_hdr_check_{};
+  float hdr_white_scale_ = 0;
+  std::unique_ptr<HdrToneMapper> hdr_tone_mapper_;
   // Each pool has its own mailbox. WinRT callbacks never acquire the session
   // lock, which may be held across frame pool recreation or shutdown.
   struct FrameMailbox {
