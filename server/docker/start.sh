@@ -5,8 +5,8 @@ set -e
 ODESK_SERVER_PORT=${ODESK_SERVER_PORT:-9090}
 # Optional admin dashboard environment variables:
 #   ADMIN_USERNAME and ADMIN_PASSWORD
-# If both are set, odesk-server enables /admin on the HTTPS port. The
-# values are inherited by the server process below.
+#   ODESK_ADMIN_PORT and ODESK_ADMIN_BIND (optional separate listener)
+# These values are inherited by the server process below.
 
 is_uint() {
   [[ "$1" =~ ^[0-9]+$ ]]

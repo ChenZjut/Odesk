@@ -32,8 +32,8 @@ class Server:
         self.proc = None
         subprocess.run([
             'openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
-            '-keyout', str(directory / 'signal.odesk.online.key'),
-            '-out', str(directory / 'signal.odesk.online_bundle.crt'),
+            '-keyout', str(directory / 'api.odesk.cn.key'),
+            '-out', str(directory / 'api.odesk.cn_bundle.crt'),
             '-days', '1', '-subj', '/CN=localhost',
         ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.ssl = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)

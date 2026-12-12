@@ -2,7 +2,7 @@
 
 [Project overview](../README_EN.md) · [中文](DEPLOYMENT.md)
 
-[Run services](#run-services) · [ICE endpoints](#ice) · [Certificates and clients](#clients) · [Status API](#stats) · [Build](#build)
+[Windows x64](WINDOWS_EN.md) · [Linux without Docker](NATIVE_EN.md) · [Run with Docker Compose](#run-services) · [ICE endpoints](#ice) · [Certificates and clients](#clients) · [Status API](#stats) · [Build](#build)
 
 ## Run services
 
@@ -10,7 +10,7 @@
 
 Use a Linux server with **Docker Engine and the Compose plugin** installed, and confirm that `docker compose version` works. Compose uses host networking; `INTERNAL_IP` must be an address the host can bind.
 
-Download **`compose.yaml`** and **`env.example`** from the same [GitHub Release](https://github.com/ZUFE-EMC/Odesk/releases) into a dedicated deployment directory. Run there:
+On a Linux amd64/arm64 systemd host with Python 3.8+, Docker Engine and Compose, extract `odesk-compose.zip` from the [Release](https://github.com/kunkundi/odesk-server/releases) to a dedicated directory writable only by trusted host administrators. For a new installation, run:
 
 ```bash
 cp env.example .env
@@ -34,6 +34,8 @@ Complete these values in a text editor and replace every example address. Public
 | `COTURN_STATELESS_NONCE_SECRET` | Separately generated, persistent nonce secret |
 | `ODESK_DATA_DIR` | Host data/certificate directory; defaults to `/var/lib/odesk` |
 | `ODESK_LOG_DIR` | Host application-log directory; defaults to `/var/log/odesk` |
+
+The optional [separate admin port](ADMIN_EN.md#separate-port) binds to loopback by default and requires no public firewall rule.
 
 Run the following twice and use the two different outputs for the two secret fields above:
 
@@ -59,15 +61,22 @@ Allow these ports through the host firewall and cloud security group:
 After saving `.env`, run:
 
 ```bash
-sudo docker compose config -q
-sudo docker compose pull
-sudo docker compose up -d --no-build
-sudo docker compose ps
+sudo python3 install-linux.py compose
 ```
+
+This starts the Compose stack and enables the host updater at boot. Once signed in, use **About → Server update** to check for a release and confirm installation.
 
 `odesk_server` creates its certificate and database on first startup; `odesk_coturn` waits for the certificate files. The Compose health check only verifies that the key/certificate files exist. Also verify the status API below and an actual client connection.
 
 All connection examples below use the Compose default, **9099**. If you change it, update subsequent URLs and client settings as well. Running the binary directly without a port argument defaults to **9090**.
+
+### TURN relay destinations
+
+The default configuration denies relay traffic to the three private IPv4 ranges (`10.0.0.0/8`, `172.16.0.0/12`, and `192.168.0.0/16`), the link-local range `169.254.0.0/16`, and the Alibaba Cloud instance metadata address `100.100.100.200`. Clients on a LAN can still connect to TURN and reach public peers.
+
+If TURN must reach a specific private device, add an entry such as `--allowed-peer-ip=192.168.50.20` to `services.coturn.command` in the deployment's `compose.yaml`. Substitute the device's address and keep the five deny rules. The explicit allow takes precedence over the matching denied range. Run `sudo docker compose config -q` to validate, then `sudo docker compose up -d --no-deps coturn` to apply. Recreating the container interrupts its active relay sessions.
+
+With an `--external-ip=EXTERNAL_IP/INTERNAL_IP` mapping, Coturn automatically allows the mapped `INTERNAL_IP`. If that address also hosts SSH, HTTP, or other services, the host firewall can restrict Coturn traffic to that address. Allow connections to relay ports within `MIN_PORT` through `MAX_PORT` that Coturn actually owns, along with their return traffic.
 
 <a id="ice"></a>
 
@@ -95,31 +104,31 @@ Default files are stored under `${ODESK_DATA_DIR}/certs/`:
 
 | File | Purpose |
 | --- | --- |
-| `signal.odesk.online_root.crt` | Root certificate distributed to clients |
-| `signal.odesk.online_bundle.crt` | Server certificate chain |
-| `signal.odesk.online.key` | Server private key, retained on the server |
+| `api.odesk.cn_root.crt` | Root certificate distributed to clients |
+| `api.odesk.cn_bundle.crt` | Server certificate chain |
+| `api.odesk.cn.key` | Server private key, retained on the server |
 
-These are **filenames expected by the program**; your server does not need the `signal.odesk.online` domain. The [certificate generator](../docker/generate_certs.sh) includes only `EXTERNAL_IP` as an IP subject alternative name. Use that IP in clients. For a custom domain, supply a valid certificate chain covering that domain and its private key at the `bundle.crt` and `.key` paths listed above.
+These are **filenames expected by the program**; your server does not need the `api.odesk.cn` domain. The [certificate generator](../docker/generate_certs.sh) includes only `EXTERNAL_IP` as an IP subject alternative name. Use that IP in clients. For a custom domain, supply a valid certificate chain covering that domain and its private key at the `bundle.crt` and `.key` paths listed above.
 
 The [startup script](../docker/start.sh) reuses existing certificates across image upgrades and IP changes in `.env`. A certificate issued by a system-trusted CA usually needs no separate root import.
 
-Copy your deployment's `signal.odesk.online_root.crt` to each client and import it into the system trust store:
+Copy your deployment's `api.odesk.cn_root.crt` to each client and import it into the system trust store:
 
 ```powershell
 # Windows: administrator PowerShell; substitute the actual file path
-certutil -addstore "Root" "C:\path\to\signal.odesk.online_root.crt"
+certutil -addstore "Root" "C:\path\to\api.odesk.cn_root.crt"
 ```
 
 ```bash
 # Ubuntu / Debian
-sudo cp /path/to/signal.odesk.online_root.crt /usr/local/share/ca-certificates/
+sudo cp /path/to/api.odesk.cn_root.crt /usr/local/share/ca-certificates/
 sudo update-ca-certificates
 ```
 
 ```bash
 # macOS
 sudo security add-trusted-cert -d -r trustRoot \
-  -k /Library/Keychains/System.keychain /path/to/signal.odesk.online_root.crt
+  -k /Library/Keychains/System.keychain /path/to/api.odesk.cn_root.crt
 ```
 
 After manually installing the root certificate profile on an iPhone or iPad, open **Settings → General → About → Certificate Trust Settings** and enable full trust for that root.
@@ -128,10 +137,10 @@ After manually installing the root certificate profile on an iPhone or iPad, ope
 
 ### Replace certificates issued by the old generator
 
-The old generator issued server certificates valid for 3650 days. iOS rejects them even when the device trusts the root. Run `openssl x509 -in signal.odesk.online_bundle.crt -noout -dates` to check the server certificate's validity dates. The updated generator issues server certificates valid for 825 days. Schedule replacement before expiry.
+The old generator issued server certificates valid for 3650 days. iOS rejects them even when the device trusts the root. Run `openssl x509 -in api.odesk.cn_bundle.crt -noout -dates` to check the server certificate's validity dates. The updated generator issues server certificates valid for 825 days. Schedule replacement before expiry.
 
 1. On the server, run the updated script with `bash docker/generate_certs.sh <EXTERNAL_IP> <absolute-path-to-new-empty-directory>`. Substitute the actual IP and directory. Each run creates a new root and server certificate.
-2. Distribute the new directory's `signal.odesk.online_root.crt` to all clients and enable trust for it. Keep the old root trusted until the switch is complete.
+2. Distribute the new directory's `api.odesk.cn_root.crt` to all clients and enable trust for it. Keep the old root trusted until the switch is complete.
 3. In the deployment directory, run `sudo docker compose down`. Move `${ODESK_DATA_DIR}/certs` to a backup location, put the new directory at the original `certs` path, then run `sudo docker compose up -d --no-build`.
 4. Reconnect using the configured IP. Once all clients connect, remove trust for the old root. To roll back, stop the services, restore the saved certificate directory, and start the services again.
 
@@ -144,8 +153,8 @@ The old generator issued server certificates valid for 3650 days. iOS rejects th
 
 The desktop client uses the **system trust store** and has no certificate-file picker in this dialog. Recheck the device ID after switching servers. Current desktop builds enable SRTP automatically for browser interoperability.
 
-- **Web:** set `window.ODESK_CONFIG.signalingUrl` before loading the main script. Follow the [Web deployment guide](https://github.com/ZUFE-EMC/Odesk/blob/main/web/docs/DEPLOYMENT_EN.md#configuration); the browser must also trust the WSS certificate. Session ICE endpoints come from the server.
-- **Native mobile clients:** configure the same signaling host and port in the app's server settings. Certificate handling depends on the platform; a system-trusted CA certificate is recommended, particularly on Android. See the [iOS](https://github.com/ZUFE-EMC/Odesk/tree/HEAD/apps/ios) and [Android](https://github.com/ZUFE-EMC/Odesk/tree/HEAD/apps/android) app guides for platform-specific setup.
+- **Web:** set `window.ODESK_CONFIG.signalingUrl` before loading the main script. Follow the [Web deployment guide](https://github.com/kunkundi/odesk-web-client/blob/HEAD/docs/DEPLOYMENT_EN.md#configuration); the browser must also trust the WSS certificate. Session ICE endpoints come from the server.
+- **Native mobile clients:** configure the same signaling host and port in the app's server settings. Certificate handling depends on the platform; a system-trusted CA certificate is recommended, particularly on Android. See the [iOS](https://github.com/kunkundi/odesk/tree/HEAD/apps/ios) and [Android](https://github.com/kunkundi/odesk/tree/HEAD/apps/android) app guides for platform-specific setup.
 
 <a id="stats"></a>
 
@@ -154,7 +163,7 @@ The desktop client uses the **system trust store** and has no certificate-file p
 `GET /stats` and `GET /api/stats` share the WSS HTTPS port, return aggregate statistics, allow cross-origin reads, and **do not require admin login**. Check from the server with the command below. Replace the example IP and adjust the root-certificate path if you changed the data directory:
 
 ```bash
-curl --fail --cacert /var/lib/odesk/certs/signal.odesk.online_root.crt \
+curl --fail --cacert /var/lib/odesk/certs/api.odesk.cn_root.crt \
   https://203.0.113.10:9099/stats
 ```
 
@@ -188,13 +197,13 @@ CI builds on **Ubuntu 22.04, amd64 / arm64**. Install Git, a C++17 toolchain, an
 sudo apt-get update
 sudo apt-get install -y ca-certificates git curl unzip build-essential
 
-git clone https://github.com/ZUFE-EMC/Odesk.git
+git clone https://github.com/kunkundi/odesk-server.git
 cd odesk-server
 xmake f -c -m release -y
 xmake b -vy odesk_server
 ```
 
-Ensure `xmake --version` works before the first build. See [xmake.lua](../xmake.lua) for other platform configurations; the current release workflow provides only Linux binaries and images. Select Debug with `xmake f -m debug`; `xmake r -d odesk_server` runs through a debugger.
+Ensure `xmake --version` works before the first build. See [xmake.lua](../xmake.lua) for other platform configurations. For Windows x64, see the [build and deployment instructions](WINDOWS_EN.md). Select Debug with `xmake f -m debug`; `xmake r -d odesk_server` runs through a debugger.
 
 Credential queue regression and legacy WSS integration tests require Python 3, `websockets>=15` and the `openssl` command:
 

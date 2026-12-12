@@ -44,10 +44,20 @@ std::string ResourceQuery(const std::string& resource) {
   return query_pos == std::string::npos ? "" : resource.substr(query_pos + 1);
 }
 
+void AddCapacityFields(nlohmann::json& result, const AdminConnectionCapacity& capacity) {
+  result["connections"] = capacity.connections;
+  result["connection_limit"] = capacity.effective;
+  result["configured_limit"] = capacity.configured;
+  result["limit_ceiling"] = capacity.ceiling;
+  result["environment_limit"] = capacity.environment;
+  result["limit_overridden"] = capacity.overridden;
+}
+
 bool IsAdminPagePath(std::string path) {
   if (!path.empty() && path.back() == '/') path.pop_back();
   return path == "/admin" || path == "/admin/overview" ||
-         path == "/admin/data" || path == "/admin/about" ||
+         path == "/admin/resources" || path == "/admin/data" ||
+         path == "/admin/settings" || path == "/admin/about" ||
          path == "/admin/announcements" || path == "/admin/risk";
 }
 
@@ -206,8 +216,12 @@ std::vector<std::filesystem::path> AdminWebRootCandidates() {
   if (env_root && *env_root) {
     roots.emplace_back(env_root);
   }
+#ifdef _WIN32
+  roots.emplace_back("admin");
+#else
   roots.emplace_back("/odesk-server/admin");
   roots.emplace_back("/usr/share/odesk/admin");
+#endif
   roots.emplace_back("src/admin/web");
   roots.emplace_back("../src/admin/web");
   std::error_code ec;
@@ -224,7 +238,8 @@ std::vector<std::filesystem::path> AdminWebRootCandidates() {
 
 const std::set<std::string>& AdminAllowedWebFiles() {
   static const std::set<std::string> kAllowedFiles = {
-      "index.html", "admin.css", "admin.js", "odesk-logo.png"};
+      "index.html", "admin.css", "admin-theme.css", "admin.js",
+      "odesk-logo.png"};
   return kAllowedFiles;
 }
 
@@ -291,7 +306,7 @@ std::string AdminAssetNameFromPath(const std::string& path) {
 }
 
 std::string AdminAssetContentType(const std::string& file_name) {
-  if (file_name == "admin.css") {
+  if (file_name == "admin.css" || file_name == "admin-theme.css") {
     return "text/css; charset=utf-8";
   }
   if (file_name == "admin.js") {
@@ -376,6 +391,10 @@ AdminHttpResponse AdminController::Handle(const AdminHttpRequest& request) {
     return ErrorResponse(401, "unauthorized");
   }
 
+  if (path == "/api/admin/update") return HandleUpdate(request, ODESK_SERVER_VERSION);
+  if (path == "/api/admin/settings" || path == "/api/admin/settings/retention-preview")
+    return HandleRuntimeSettings(request, path == "/api/admin/settings/retention-preview");
+  if (path == "/api/admin/capacity") return HandleCapacity(request);
   if (path == "/api/admin/risk") return HandleRiskControl(request);
 
   if (NotificationService::IsAdminRoute(path)) {
@@ -402,6 +421,11 @@ AdminHttpResponse AdminController::Handle(const AdminHttpRequest& request) {
   if (path == "/api/admin/logout") {
     return HandleLogout(request);
   }
+  if (path == "/api/admin/resources") {
+    if (request.method != "GET") return ErrorResponse(405, "method_not_allowed");
+    if (!sample_resources_) return ErrorResponse(503, "resources_unavailable");
+    return JsonResponse(200, BuildResources(request.capacity));
+  }
   if (path == "/api/admin/stats") {
     return HandleStats(request);
   }
@@ -415,6 +439,78 @@ AdminHttpResponse AdminController::Handle(const AdminHttpRequest& request) {
   return ErrorResponse(404, "not_found");
 }
 
+AdminHttpResponse AdminController::HandleRuntimeSettings(const AdminHttpRequest& request, bool preview) {
+  if (!runtime_settings_) return ErrorResponse(503, "settings_unavailable");
+  if (request.method == "GET" && !preview)
+    return JsonResponse(200, runtime_settings_->Current()->groups);
+  if (request.method != "POST") return ErrorResponse(405, "method_not_allowed");
+  const auto token = AdminAuth::ExtractCookie(request.cookie, kSessionCookieName);
+  if (!auth_->ValidateCsrf(token, request.csrf_token)) return ErrorResponse(403, "invalid_csrf");
+  if (request.content_type != "application/json" &&
+      request.content_type != "application/json; charset=utf-8") return ErrorResponse(415, "json_required");
+  const auto body = json::parse(request.body, nullptr, false);
+  if (preview) {
+    if (!body.is_object() || !body.contains("offline_days") ||
+        !body.at("offline_days").is_number_integer() || body.at("offline_days") < 1 ||
+        body.at("offline_days") > 3650) return ErrorResponse(400, "invalid_settings");
+    const auto days = body.at("offline_days").get<int>();
+    const auto revision = runtime_settings_->Current()->groups.at("retention").at("revision").get<std::string>();
+    const auto count = db_->CountExpiredDevices(days);
+    auth_->RecordRetentionPreview(token, days, revision);
+    return JsonResponse(200, {{"devices", count}});
+  }
+  if (!apply_settings_) return ErrorResponse(503, "settings_unavailable");
+  if (body.contains("confirmed_offline_days")) {
+    if (!body.at("confirmed_offline_days").is_number_integer() ||
+        !body.contains("expected") || !body.at("expected").is_string() ||
+        !auth_->HasRetentionPreview(token, body.at("confirmed_offline_days").get<int>(),
+                                    body.at("expected").get<std::string>()))
+      return ErrorResponse(409, "retention_confirmation_required");
+  }
+  const auto result = runtime_settings_->Update(body, apply_settings_);
+  return JsonResponse(result.first, result.second);
+}
+
+AdminHttpResponse AdminController::HandleCapacity(const AdminHttpRequest& request) {
+  if (request.method == "GET") {
+    json settings;
+    AddCapacityFields(settings, request.capacity);
+    const char* startup_source = has_environment_limit_ ? "environment" : "builtin";
+    settings["limit_source"] = request.capacity.overridden ? "override" : startup_source;
+    settings["admission_limits"] = nullptr;
+    if (runtime_settings_) {
+      const auto state = runtime_settings_->Current();
+      for (const auto* key : {"max_handshakes", "source_handshake_concurrency",
+                              "source_handshakes_per_minute", "auth_queue_capacity"})
+        settings["admission_limits"][key] = state->values.at(key);
+    }
+    return JsonResponse(200, settings);
+  }
+  if (request.method != "POST") return ErrorResponse(405, "method_not_allowed");
+  const auto token = AdminAuth::ExtractCookie(request.cookie, kSessionCookieName);
+  if (!auth_->ValidateCsrf(token, request.csrf_token)) return ErrorResponse(403, "invalid_csrf");
+  if (request.content_type != "application/json" &&
+      request.content_type != "application/json; charset=utf-8") return ErrorResponse(415, "json_required");
+  const auto body = json::parse(request.body, nullptr, false);
+  if (!body.is_object() || !body.contains("max_connections")) return ErrorResponse(400, "invalid_capacity");
+  const auto& value = body.at("max_connections");
+  // JSON null explicitly clears the override. The environment default can
+  // exceed the OS ceiling and is clamped the same way as on startup.
+  int limit = 0;
+  if (!value.is_null()) {
+    if (!value.is_number_integer() || value < 1 || value > request.capacity.ceiling)
+      return ErrorResponse(400, "invalid_capacity");
+    limit = value.get<int>();
+  }
+  if (!db_ || !apply_connection_limit_ || !db_->WriteConnectionLimit(limit))
+    return ErrorResponse(503, "capacity_unavailable");
+  apply_connection_limit_(limit);
+  const auto configured = limit ? static_cast<size_t>(limit) : request.capacity.environment;
+  return JsonResponse(200, {{"ok", true}, {"limit_overridden", limit != 0},
+                            {"configured_limit", configured},
+                            {"connection_limit", std::min(configured, request.capacity.ceiling)}});
+}
+
 AdminHttpResponse AdminController::HandleRiskControl(const AdminHttpRequest& request) {
   if (!db_ || !auth_limiter_) return ErrorResponse(503, "risk_unavailable");
   const auto now = std::chrono::duration_cast<std::chrono::seconds>(
@@ -423,10 +519,11 @@ AdminHttpResponse AdminController::HandleRiskControl(const AdminHttpRequest& req
     const auto rules = db_->RiskRules();
     if (!rules.is_array()) return ErrorResponse(503, "risk_unavailable");
     std::map<std::pair<std::string, std::string>, json> entries;
+    const auto thresholds = auth_limiter_->Thresholds();
     auto entry = [&](const std::string& scope, const std::string& target) -> json& {
       auto& item = entries[{scope, target}];
       if (item.is_null()) item = {{"scope", scope}, {"target", target}, {"failures", 0},
-          {"threshold", scope == "pair" ? DeviceAuthLimiter::kTargetFailures : DeviceAuthLimiter::kSourceFailures},
+          {"threshold", scope == "pair" ? thresholds.second : thresholds.first},
           {"retry_after", 0}, {"reset_after", 0}, {"manual", false}, {"reason", ""},
           {"operations", json::array()}, {"expires_at", 0}};
       return item;
@@ -634,7 +731,7 @@ AdminHttpResponse AdminController::HandleStats(
     return ErrorResponse(405, "method_not_allowed");
   }
 
-  return JsonResponse(200, {{"stats", BuildAdminStats()}});
+  return JsonResponse(200, {{"stats", BuildAdminStats(request)}});
 }
 
 AdminHttpResponse AdminController::HandleOverview(
@@ -781,7 +878,7 @@ AdminHttpResponse AdminController::HandleOverview(
     }
   }
 
-  nlohmann::json stats = BuildAdminStats();
+  nlohmann::json stats = BuildAdminStats(request);
 
   nlohmann::json devices_page = {{"limit", device_limit},
                                  {"offset", device_offset},
@@ -900,8 +997,18 @@ bool AdminController::IsAuthorized(const AdminHttpRequest& request) {
   return auth_->ValidateSession(token);
 }
 
-nlohmann::json AdminController::BuildAdminStats() const {
+nlohmann::json AdminController::BuildResources(
+    const AdminConnectionCapacity& capacity) const {
+  auto resources = sample_resources_();
+  AddCapacityFields(resources, capacity);
+  if (capacity.open_fds >= 0) resources["fd_open"] = capacity.open_fds;
+  if (capacity.fd_limit >= 0) resources["fd_limit"] = capacity.fd_limit;
+  return resources;
+}
+
+nlohmann::json AdminController::BuildAdminStats(const AdminHttpRequest& request) const {
   auto stats = BuildStats();
+  if (sample_resources_) stats["resources"] = BuildResources(request.capacity);
   stats["daily_active_controllers"] = db_ ? db_->GetDailyControllerStats()
                                         : nlohmann::json(nullptr);
   return stats;

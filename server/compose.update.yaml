@@ -1,0 +1,8 @@
+# Optional override for the host updater. See docs/UPDATES.md.
+services:
+  odesk-server:
+    environment:
+      ODESK_UPDATE_DIR: /run/odesk-update
+    volumes:
+      - /var/lib/odesk-updater/control:/run/odesk-update:ro
+      - /var/lib/odesk-updater/control/requests:/run/odesk-update/requests:rw

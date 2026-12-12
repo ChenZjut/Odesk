@@ -17,6 +17,7 @@
 #include <nlohmann/json.hpp>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 #include <websocketpp/config/asio.hpp>
 #include <websocketpp/http/constants.hpp>
@@ -29,7 +30,6 @@
 #include "notification_service.h"
 #include "presence_manager.h"
 #include "resource_monitor.h"
-#include "retention_policy.h"
 #include "session_recovery.h"
 #include "credential_queue.h"
 #include "signal_negotiation.h"
@@ -37,6 +37,8 @@
 using nlohmann::json;
 
 struct SignalServerConfig : websocketpp::config::asio_tls {
+  // WebSocket++ assembles larger messages across reads.
+  static constexpr size_t connection_read_buffer_size = 4096;
   struct transport_config : websocketpp::config::asio_tls::transport_config {
     static const long timeout_socket_shutdown = 1500;
     static const long timeout_socket_post_init = 10000;
@@ -50,7 +52,7 @@ typedef websocketpp::lib::shared_ptr<websocketpp::lib::asio::ssl::context>
 
 class SignalServer {
  public:
-  SignalServer();
+  explicit SignalServer(uint16_t port = 9090);
   SignalServer(uint16_t port, std::string certs_dir, std::string db_path);
   ~SignalServer();
 
@@ -94,10 +96,48 @@ class SignalServer {
     bool credential_pending = false;
     std::deque<json> deferred_messages;
   };
+  using Tcp = websocketpp::lib::asio::ip::tcp;
+  using Hdl = websocketpp::connection_hdl;
+  static constexpr size_t kAdminConnections = 16;
+  struct AdminListener {
+    server endpoint;
+    std::unique_ptr<Tcp::acceptor> acceptor;
+    std::thread thread;
+    struct Client {
+      server::connection_ptr connection;
+      server::timer_ptr deadline;
+      std::shared_ptr<std::atomic<bool>> alive;
+    };
+    std::map<Hdl, Client, std::owner_less<Hdl>> clients;  // Admin I/O thread only.
+    bool accepting = false;
+    Clock::time_point next_accept_warning{};
+    std::mutex snapshot_mutex;
+    AdminConnectionCapacity capacity;
+  };
+  static std::unique_ptr<Tcp::acceptor> OpenListener(
+      server& endpoint, const Tcp::endpoint& address, int backlog);
+  void PrepareAdminListener();
+  void StartAdminListener();
+  void AcceptAdmin();
+  void OnAdminHttp(Hdl hdl);
+  void FinishAdminHttp(Hdl hdl, const AdminHttpResponse& response);
+  void StopAdminListener();
+  AdminConnectionCapacity ConnectionCapacity() const;
+  void PublishAdminCapacity();
+  static AdminHttpRequest HttpRequest(const server::connection_ptr& con,
+                                      std::string source);
+  static void SetAdminResponse(server::connection_ptr con,
+                               const AdminHttpResponse& response);
+  enum class HttpRoute { PublicStats, SharedAdmin, DedicatedAdmin };
+  bool SubmitHttp(AdminHttpRequest request, HttpRoute route,
+                  std::function<bool()> alive,
+                  std::function<void(AdminHttpResponse)> complete);
+  std::unique_ptr<AdminListener> admin_listener_;
   void AcceptNext();
   bool HandshakeLimitReached();
   void RetryAccept();
   void WakeAccept();
+  void ApplyConnectionLimit(int override_limit);
   size_t SourceTrackingLimit() const;
   bool AdmitSource(const std::string& address);
   void CompleteHandshake(const std::shared_ptr<ConnectionState>& state,
@@ -123,7 +163,10 @@ class SignalServer {
   void SendProbe(ConnectionState& state);
   void ArmProbeTimer(const std::shared_ptr<ConnectionState>& state);
   bool accept_wake_pending_ = false;
+  void RefreshFileDescriptorSample();
   int64_t EstimateFileDescriptors() const;
+  bool FdSampleUnavailable(Clock::time_point now) const;
+  bool FdLimitReached() const;
   std::string DescribeConnectionResources();
   void LogConnectionDiagnostics();
   void FinishConnection(server::connection_ptr con);
@@ -156,7 +199,8 @@ class SignalServer {
   void ScheduleAnnouncementNotification();
 
   void ScheduleRuntimeHeartbeat();
-  void ScheduleRecoveredSessionCleanup();
+  void ScheduleRecoveredSessionCleanup(Clock::time_point deadline);
+  void ApplySettings(const std::string& group, const RuntimeSettings::State& state);
   void ScheduleRetentionCleanup();
 
   server server_;
@@ -173,12 +217,16 @@ class SignalServer {
   bool announcement_timer_pending_ = false;
   int announcement_interval_ms_;
   Clock::time_point fd_sampled_at_{};
-  size_t fd_connections_at_sample_ = 0;
+  int64_t fd_baseline_ = 0;  // Conservative non-connection offset for the estimate.
+  bool fd_sample_pending_ = false;
   const std::string diagnostic_instance_;
   uint64_t next_connection_id_ = 1;
   size_t pending_cleanup_ = 0;
-  size_t max_connections_ = 8192;
-  const size_t fd_reserve_ = 256;
+  size_t max_connections_ = 8192, environment_limit_ = 8192;
+  size_t connection_ceiling_ = 65536;  // Fixed before any requests are served.
+  int override_limit_ = 0;
+  ServerResourceMonitor resource_monitor_;  // Used only on the admin read worker.
+  size_t fd_reserve_ = 256;
   size_t max_handshakes_ = 128;
   std::set<websocketpp::connection_hdl, std::owner_less<websocketpp::connection_hdl>>
       pending_handshakes_;
@@ -209,7 +257,10 @@ class SignalServer {
   bool accept_pending_ = false, accept_retry_pending_ = false;
   bool runtime_job_pending_ = false, tls_job_pending_ = false;
   bool credential_pump_pending_ = false;  // I/O thread only.
-  const RetentionPolicy retention_policy_ = RetentionPolicy::FromEnvironment();
+  std::unique_ptr<RuntimeSettings> runtime_settings_;
+  uint64_t retention_generation_ = 0;  // Network thread.
+  Clock::time_point recovery_started_, recovery_cleanup_due_;  // Application worker.
+  bool recovery_cleanup_done_ = false;
   bool metadata_cleanup_pending_ = false, log_cleanup_pending_ = false;
   Clock::time_point next_metadata_cleanup_{}, next_log_cleanup_{};
   context_ptr
@@ -226,7 +277,7 @@ class SignalServer {
       backpressure_connections_;
   bool backpressure_posted_ = false;
   std::unique_ptr<BoundedExecutor> application_worker_, admin_worker_,
-      maintenance_worker_;
+      maintenance_worker_, fd_sampler_;
   std::vector<std::unique_ptr<BoundedExecutor>> credential_workers_;
   std::unique_ptr<CredentialQueue> credential_queue_;  // Application worker only.
   size_t credential_worker_count_ = 2;
@@ -246,6 +297,10 @@ class SignalServer {
   std::unique_ptr<AdminController> admin_controller_;
   std::unique_ptr<DeviceDBManager> admin_read_db_;
   std::unique_ptr<AdminController> admin_read_controller_;
+  // Split mode keeps public stats off the private read worker and its SQLite connection.
+  std::unique_ptr<DeviceDBManager> public_stats_db_;
+  std::unique_ptr<AdminController> public_stats_controller_;
+  std::unique_ptr<BoundedExecutor> public_stats_worker_;
 };
 
 #endif

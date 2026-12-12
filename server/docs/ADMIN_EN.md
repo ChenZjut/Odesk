@@ -2,13 +2,15 @@
 
 [Project overview](../README_EN.md) · [中文](ADMIN.md)
 
-[Enable the dashboard](#admin) · [Risk controls](#device-risk-controls) · [Daily activity](#daily-active-controllers) · [Authentication](#refresh-and-authentication) · [Device data requests](#device-data-requests)
+[Enable the dashboard](#admin) · [Separate admin port](#separate-port) · [Risk controls](#device-risk-controls) · [Daily activity](#daily-active-controllers) · [Authentication](#refresh-and-authentication) · [Device data requests](#device-data-requests)
 
 <a id="admin"></a>
 
 ## Admin dashboard
 
 Set both `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`, then run `sudo docker compose up -d --no-build` again. Setting only one does not enable the dashboard. Open **`https://server-address:9099/admin`**, trust the certificate, and log in with that account.
+
+Open **About → Server update** to check for and install a stable server release. See the [host updater setup and recovery guide](UPDATES.md#english).
 
 | Area / control | Action |
 | --- | --- |
@@ -18,7 +20,55 @@ Set both `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`, then run `sudo docker 
 | Active Sessions → Disconnect | Confirm to disconnect the selected session; devices stay online |
 | Refresh lists / Logout | Refresh manually / sign out |
 
-The top navigation includes **Overview** (`/admin/overview`) for metrics, clients and active sessions; **Data management** (`/admin/data`) for querying, exporting and cleaning device records; **Risk controls** (`/admin/risk`) for password restrictions; and **About** (`/admin/about`) for the server version, project description, license and project links. Each page supports direct links, reloads and browser back/forward navigation. If authentication is required, signing in opens the originally requested page. `/admin` continues to show the overview by default.
+Wide screens show a sidebar. On narrower screens, scroll the navigation bar horizontally to reach all pages. The navigation includes **Overview** (`/admin/overview`) for clients and active sessions, **Server resources** (`/admin/resources`) for host metrics, process metrics and connection limits, **Data management** (`/admin/data`) for querying, exporting and cleaning device records; **Risk controls** (`/admin/risk`) for password restrictions; **Announcements** (`/admin/announcements`) for editing and publishing announcements, **Settings** (`/admin/settings`) for refresh preferences and server connection limits, and **About** (`/admin/about`) for the server version, project description, license and project links. Each page supports direct links, reloads and browser back/forward navigation. If authentication is required, signing in opens the originally requested page. `/admin` continues to show the overview by default.
+
+<a id="separate-port"></a>
+
+### Separate admin port
+
+Keep the existing `.env` during an upgrade to keep both URLs unchanged. To isolate the dashboard, use the matching `compose.yaml` from a version supporting this feature. Keep the admin credentials and add these settings to `.env`.
+
+```dotenv
+ODESK_ADMIN_PORT=9100
+ODESK_ADMIN_BIND=127.0.0.1
+```
+
+Apply with `sudo docker compose up -d --no-build odesk-server`. For native installations, set the same variables in the service environment and restart the service. Restarting signaling briefly interrupts connections. Choose a port different from the signaling port. The bind address defaults to loopback and accepts a local IPv4 or IPv6 address. Invalid settings and bind failures stop startup. To restore the shared port, review your public access rules, clear `ODESK_ADMIN_PORT` and restart.
+
+| Listener | Routes |
+| --- | --- |
+| Original signaling port | Client WSS and public `/stats` and `/api/stats`. HTTP requests for admin pages, assets and `/api/admin/*` return 404. |
+| Dedicated admin port | HTTPS dashboard, assets and admin API with the same login and CSRF checks. WebSocket upgrades are rejected. |
+
+Both ports use the same TLS certificate. Open `https://admin-host:9100/admin` through localhost, an SSH tunnel or a restricted management network, using a hostname covered by the certificate. With a reverse proxy, point the restricted admin entry point to the new port and keep the public signaling upstream unchanged. Verify that admin login works, and that the signaling port returns 404 for `/admin` and 200 for `/stats`.
+
+The dedicated listener has its own I/O thread, 16 connection slots and reserved capacity for management writes. Public stats and dashboard queries use separate read workers and SQLite connections. Operators can sign in, view resources and change the signaling limit even when signaling connections or handshakes reach capacity. Management writes run on the same writer as signaling state changes and must wait for the current operation. Host resource exhaustion, database stalls or load on the admin listener itself can still cause timeouts.
+
+### Server resources and connection limits
+
+Open **Server resources** to see host and process CPU (100% per core for the process), available and total host memory, process RSS, default IPv4 interface traffic, open file descriptors and signaling connections. On Linux, host and network metrics reflect the namespaces visible to the service. Rates require two consecutive samples. Unavailable readings appear as `—`. Only authenticated admin responses include these metrics.
+
+Open **Settings → Change connection limit** to apply a new admission limit immediately and persist it in SQLite. Existing deployments initially use `ODESK_MAX_CONNECTIONS`. **Use startup default** clears the override. The console reads back the effective limit from the running server and identifies its source as a saved override, a valid environment variable, or the built-in default when the variable is absent or invalid. It also indicates when the process file descriptor budget caps the limit. Lowering the limit preserves existing connections and pauses new admissions until usage falls below the new limit.
+
+If a full shared listener prevents dashboard access, use SSH and the host's SQLite CLI against the **live, mounted database**. Replace the path and example value with the actual database and desired limit (1–65536, or 0 to restore the environment default). The maintenance loop picks up the change, normally within about five seconds, and applies the file descriptor ceiling.
+
+```sh
+sqlite3 -cmd '.timeout 3000' /var/lib/odesk/db/odesk-server.db 'UPDATE server_runtime SET max_connections=22528 WHERE id=1;'
+```
+
+### Runtime settings
+
+Each form shows effective values and their sources. Saving persists the edited fields in SQLite. **Use startup default** clears the overrides in that group and reapplies the current startup environment or built-in defaults. Reload the page if another administrator has changed the same group.
+
+| Page | What changes |
+| --- | --- |
+| Settings → Handshake limits | Global concurrency, per-IP concurrency and per-IP starts per minute apply at the next admission decision. The per-IP limits apply to sources with at least 20 failures and a failure rate above 80% in a one-minute window. |
+| Settings → Authentication queue | Set total and per-source outstanding requests, starts per minute per source, and the new request timeout. Accepted jobs keep their deadlines. Increasing the timeout can extend an active restart recovery window. Worker count is set at startup. |
+| Settings → ICE and TURN | Review the effective URLs by server group and their configuration source. Select **Edit addresses** (**Add address** for an empty list) to edit protocols, hosts, ports and TURN transports. Select both UDP and TCP for the same TURN host and port to publish two URLs, one for each transport. Compare the draft with the active list before saving or cancel the address edits. Expand the startup addresses when an override is active. TURN URLs in a group must use the same secret. New addresses and credential lifetimes apply at the next issuance. Known endpoints retain their deployment secrets and new endpoints use the deployment default. Coturn listener configuration remains a deployment setting. |
+| Settings → Admin sessions | New sessions take the configured lifetime of 1–168 hours. The default is 8 hours. |
+| Announcements → Announcement delivery | The interval applies when the next send is scheduled. |
+| Data management → Automatic cleanup | Change log and audit retention, offline identity retention and the cleanup interval. Before shortening offline retention, including a reset to a lower startup default, review the eligible identity count and confirm. The next cleanup checks eligibility again. |
+| Risk controls → Automatic password limits | Set source and source/destination failure limits (1–1,000 each) and initial and maximum cooldowns (1–86,400 seconds each). Existing counters and active cooldown deadlines are preserved. |
 
 ### Device risk controls
 
@@ -53,9 +103,9 @@ Web and CLI temporary identities, presence and historical associations are remov
 
 ### Refresh and authentication
 
-On wider screens, device and session lists appear side by side with search and pagination kept visible. Mobile layouts keep search and client-type selection available, group platform/version/sort controls under filters, and show compact records or cards with touch-friendly actions.
+On wider screens, device and session lists appear side by side with search and pagination kept visible. Each session shows its controllers pointing to the controlled device. Each controller has a direct, relay or unreported route. Sessions with some controllers recovering show the recovery count. A separate session ID appears when it differs from the device ID. Disconnecting a session ends it for all its controllers. Mobile layouts keep search and client-type selection available, group platform/version/sort controls under filters, and show compact records or cards with touch-friendly actions.
 
-While visible, the overview refreshes data every 5 seconds and updates displayed durations every second. Data management and About do not poll device or session lists. Admin sessions are held in memory, expire after 8 hours by default, and require a new login after a server restart. Dashboard login cookies require HTTPS.
+Overview and Server resources load once when opened and default to manual refresh. In **Settings**, enable auto-refresh and choose an interval of 5, 10, 15, 30 or 60 seconds. The browser saves this preference and shares it across tabs for the same dashboard. With auto-refresh enabled, only visible pages poll, and the overview updates displayed durations every second. Admin sessions are held in memory, expire after 8 hours by default, and require a new login after a server restart. Dashboard login cookies require HTTPS.
 
 Admin login starts a 15-minute cooldown after 5 failures from one source IP or 20 failures across all sources within 15 minutes. Wrong usernames and passwords share these budgets. Changing usernames, cookies or connections does not reset failures, and successful logins do not clear unexpired failures. During cooldown, credentials are not verified and no session cookie is issued; the API returns `429 too_many_login_attempts`, a `Retry-After` header and JSON `retry_after` in seconds. The login page displays the wait time. Rejected requests do not extend cooldown, and existing admin sessions remain valid.
 

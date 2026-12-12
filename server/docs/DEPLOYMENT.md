@@ -2,7 +2,7 @@
 
 [返回项目首页](../README.md) · [English](DEPLOYMENT_EN.md)
 
-[部署服务](#运行服务) · [ICE 节点](#ice) · [证书与客户端](#clients) · [状态接口](#stats) · [源码构建](#build)
+[Windows x64](WINDOWS.md) · [Linux 无 Docker 部署](NATIVE.md) · [Docker Compose 部署](#运行服务) · [ICE 节点](#ice) · [证书与客户端](#clients) · [状态接口](#stats) · [源码构建](#build)
 
 ## 运行服务
 
@@ -10,7 +10,7 @@
 
 在已安装 **Docker Engine 和 Compose 插件**的 Linux 服务器上操作，先确认 `docker compose version` 可用。Compose 使用主机网络；`INTERNAL_IP` 必须是宿主机实际可绑定的地址。
 
-从同一个 [GitHub Release](https://github.com/ZUFE-EMC/Odesk/releases) 下载 **`compose.yaml`** 和 **`env.example`**，放在单独的部署目录中。在该目录执行：
+准备带 systemd、Python 3.8+、Docker Engine 和 Compose 的 Linux amd64／arm64 宿主机。从[发布页](https://github.com/kunkundi/odesk-server/releases)下载 `odesk-compose.zip`，解压到仅受信任的宿主机管理员可写的部署目录。全新安装时执行以下命令。
 
 ```bash
 cp env.example .env
@@ -34,6 +34,8 @@ Release 附件中的 `env.example` 已固定对应镜像 tag。源码仓库中�
 | `COTURN_STATELESS_NONCE_SECRET` | 独立的 nonce 密钥，生成后持久保存 |
 | `ODESK_DATA_DIR` | 数据与证书的宿主机目录，默认 `/var/lib/odesk` |
 | `ODESK_LOG_DIR` | 业务日志的宿主机目录，默认 `/var/log/odesk` |
+
+可选用[独立管理端口](ADMIN.md#separate-port)，默认仅监听回环地址，无需对公网放行。
 
 分别运行两次下面的命令，将两个不同的输出填入上述两个密钥字段：
 
@@ -59,15 +61,22 @@ openssl rand -hex 32
 保存 `.env` 后执行：
 
 ```bash
-sudo docker compose config -q
-sudo docker compose pull
-sudo docker compose up -d --no-build
-sudo docker compose ps
+sudo python3 install-linux.py compose
 ```
+
+这条命令启动 Compose 服务，并将宿主机升级程序设为开机启动。登录管理后台后，在「关于 → 版本升级」中检查版本并确认安装。
 
 `odesk_server` 会首次生成证书并创建数据库；`odesk_coturn` 等待证书文件就绪后启动。Compose 的健康检查只确认密钥和证书文件存在，还需通过下文的状态接口及实际客户端连接验证服务。
 
 本文连接示例均使用 Compose 默认端口 **9099**；如果修改了端口，后续 URL 和客户端配置也要一起修改。直接运行二进制且不传端口参数时，程序默认使用 **9090**。
+
+### TURN 中继目的地址
+
+默认配置拒绝向三个 IPv4 私网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）、链路本地网段 `169.254.0.0/16` 和阿里云实例元数据地址 `100.100.100.200` 转发流量。局域网客户端仍可连接 TURN 服务并使用公网对端。
+
+如果确需通过 TURN 访问某台内网设备，在部署目录的 `compose.yaml` 中，向 `services.coturn.command` 添加一项，例如 `--allowed-peer-ip=192.168.50.20`。请替换为实际设备地址并保留五条拒绝规则。单个地址的允许规则优先于对应网段的拒绝规则。运行 `sudo docker compose config -q` 校验配置，再运行 `sudo docker compose up -d --no-deps coturn` 应用。重建会中断该实例上已有的中继会话。
+
+使用 `--external-ip=EXTERNAL_IP/INTERNAL_IP` 映射时，Coturn 会自动放行映射中的 `INTERNAL_IP`。如果该地址还承载 SSH、Web 等服务，可用宿主机防火墙限制 Coturn 发往此地址的流量，仅放行目的端口在 `MIN_PORT` 到 `MAX_PORT` 范围内且确由 Coturn 使用的中继连接及其回包。
 
 <a id="ice"></a>
 
@@ -95,31 +104,31 @@ ODESK_ICE_SERVERS='[{"urls":["stun:203.0.113.10:3478"]},{"urls":["turn:203.0.113
 
 | 文件 | 用途 |
 | --- | --- |
-| `signal.odesk.online_root.crt` | 分发到客户端的根证书 |
-| `signal.odesk.online_bundle.crt` | 服务端证书链 |
-| `signal.odesk.online.key` | 服务端私钥，保留在服务器 |
+| `api.odesk.cn_root.crt` | 分发到客户端的根证书 |
+| `api.odesk.cn_bundle.crt` | 服务端证书链 |
+| `api.odesk.cn.key` | 服务端私钥，保留在服务器 |
 
-这些是程序约定的**文件名**，不要求服务器使用 `signal.odesk.online` 域名。[自动生成脚本](../docker/generate_certs.sh) 只将 `EXTERNAL_IP` 写入证书的 IP 地址范围；客户端应使用该 IP。使用自定义域名时，需提供包含该域名的有效证书链和私钥，分别放到 `bundle.crt` 和 `.key` 对应的上述路径。
+这些是程序约定的**文件名**，不要求服务器使用 `api.odesk.cn` 域名。[自动生成脚本](../docker/generate_certs.sh) 只将 `EXTERNAL_IP` 写入证书的 IP 地址范围；客户端应使用该 IP。使用自定义域名时，需提供包含该域名的有效证书链和私钥，分别放到 `bundle.crt` 和 `.key` 对应的上述路径。
 
 [启动脚本](../docker/start.sh) 会复用已有证书。升级镜像或修改 `.env` 中的 IP 后，原证书仍会生效。使用受系统信任的 CA 证书时通常无需额外导入根证书。
 
-将自己部署的 `signal.odesk.online_root.crt` 复制到客户端后，按平台导入系统信任库：
+将自己部署的 `api.odesk.cn_root.crt` 复制到客户端后，按平台导入系统信任库：
 
 ```powershell
 # Windows：管理员 PowerShell，替换为实际文件路径
-certutil -addstore "Root" "C:\path\to\signal.odesk.online_root.crt"
+certutil -addstore "Root" "C:\path\to\api.odesk.cn_root.crt"
 ```
 
 ```bash
 # Ubuntu / Debian
-sudo cp /path/to/signal.odesk.online_root.crt /usr/local/share/ca-certificates/
+sudo cp /path/to/api.odesk.cn_root.crt /usr/local/share/ca-certificates/
 sudo update-ca-certificates
 ```
 
 ```bash
 # macOS
 sudo security add-trusted-cert -d -r trustRoot \
-  -k /Library/Keychains/System.keychain /path/to/signal.odesk.online_root.crt
+  -k /Library/Keychains/System.keychain /path/to/api.odesk.cn_root.crt
 ```
 
 在 iPhone 或 iPad 上手动安装根证书描述文件后，打开 **设置 → 通用 → 关于本机 → 证书信任设置**，为该根证书启用完全信任。
@@ -128,10 +137,10 @@ sudo security add-trusted-cert -d -r trustRoot \
 
 ### 更换旧版自动生成的证书
 
-旧版脚本签发的服务器证书有效期为 3650 天，即使设备已信任根证书，iOS 仍会拒绝连接。可用 `openssl x509 -in signal.odesk.online_bundle.crt -noout -dates` 查看服务器证书的起止日期。新版脚本签发的服务器证书有效期为 825 天，请在到期前换证。
+旧版脚本签发的服务器证书有效期为 3650 天，即使设备已信任根证书，iOS 仍会拒绝连接。可用 `openssl x509 -in api.odesk.cn_bundle.crt -noout -dates` 查看服务器证书的起止日期。新版脚本签发的服务器证书有效期为 825 天，请在到期前换证。
 
 1. 在服务器上用新版脚本运行 `bash docker/generate_certs.sh <EXTERNAL_IP> <新建空目录的绝对路径>`，将两个参数替换为实际值。脚本每次生成一套新证书。
-2. 将新目录中的 `signal.odesk.online_root.crt` 分发给所有客户端并启用信任，切换前保留对旧根证书的信任。
+2. 将新目录中的 `api.odesk.cn_root.crt` 分发给所有客户端并启用信任，切换前保留对旧根证书的信任。
 3. 在部署目录运行 `sudo docker compose down`。将 `${ODESK_DATA_DIR}/certs` 移到备份位置，把新目录放到原来的 `certs` 路径，然后运行 `sudo docker compose up -d --no-build`。
 4. 使用配置的 IP 重新连接。确认客户端均可连接后移除旧根证书的信任。如需回退，停止服务、恢复备份的证书目录，再启动服务。
 
@@ -144,8 +153,8 @@ sudo security add-trusted-cert -d -r trustRoot \
 
 桌面端使用**系统信任库**，此弹窗没有证书文件选择器。切换服务器后重新核对设备 ID；当前桌面端自动启用 SRTP，可与浏览器互通。
 
-- **Web：** 在主脚本加载前设置 `window.ODESK_CONFIG.signalingUrl`，详见 [Web 部署指南](https://github.com/ZUFE-EMC/Odesk/blob/main/web/docs/DEPLOYMENT.md#configuration)。浏览器同样需要信任 WSS 证书，会话 ICE 节点由服务端下发。
-- **原生移动端：** 在应用的服务器设置中填写同一信令主机与端口。证书处理受平台影响，建议使用系统受信任 CA 签发的证书，尤其是 Android；具体见 [iOS](https://github.com/ZUFE-EMC/Odesk/tree/HEAD/apps/ios) 和 [Android](https://github.com/ZUFE-EMC/Odesk/tree/HEAD/apps/android) 应用说明。
+- **Web：** 在主脚本加载前设置 `window.ODESK_CONFIG.signalingUrl`，详见 [Web 部署指南](https://github.com/kunkundi/odesk-web-client/blob/HEAD/docs/DEPLOYMENT.md#configuration)。浏览器同样需要信任 WSS 证书，会话 ICE 节点由服务端下发。
+- **原生移动端：** 在应用的服务器设置中填写同一信令主机与端口。证书处理受平台影响，建议使用系统受信任 CA 签发的证书，尤其是 Android；具体见 [iOS](https://github.com/kunkundi/odesk/tree/HEAD/apps/ios) 和 [Android](https://github.com/kunkundi/odesk/tree/HEAD/apps/android) 应用说明。
 
 <a id="stats"></a>
 
@@ -154,7 +163,7 @@ sudo security add-trusted-cert -d -r trustRoot \
 `GET /stats` 和 `GET /api/stats` 与 WSS 共用 HTTPS 端口，**无需管理登录**，返回汇总统计并允许跨域读取。可在服务器上使用以下命令检查；替换示例 IP，若调整了数据目录也需修改根证书路径：
 
 ```bash
-curl --fail --cacert /var/lib/odesk/certs/signal.odesk.online_root.crt \
+curl --fail --cacert /var/lib/odesk/certs/api.odesk.cn_root.crt \
   https://203.0.113.10:9099/stats
 ```
 
@@ -188,13 +197,13 @@ CI 在 **Ubuntu 22.04、amd64 / arm64** 上构建。安装 Git、C++17 编译工
 sudo apt-get update
 sudo apt-get install -y ca-certificates git curl unzip build-essential
 
-git clone https://github.com/ZUFE-EMC/Odesk.git
+git clone https://github.com/kunkundi/odesk-server.git
 cd odesk-server
 xmake f -c -m release -y
 xmake b -vy odesk_server
 ```
 
-首次构建前需确保 `xmake --version` 可用。其他系统的源码配置见 [xmake.lua](../xmake.lua)，当前发布流程只提供 Linux 二进制与容器镜像。切换 Debug 使用 `xmake f -m debug`；`xmake r -d odesk_server` 表示使用调试器运行。
+首次构建前需确保 `xmake --version` 可用。其他系统的源码配置见 [xmake.lua](../xmake.lua)，Windows x64 的构建、打包和运行步骤见 [Windows 部署指南](WINDOWS.md)。切换 Debug 使用 `xmake f -m debug`；`xmake r -d odesk_server` 表示使用调试器运行。
 
 认证队列回归与旧协议 WSS 集成测试（需要 Python 3、`websockets>=15` 和 `openssl` 命令）：
 

@@ -110,6 +110,16 @@ class DeviceDBManager {
   int VerifyDevice(const std::string& device_id, const std::string& password);
   // Snapshot/compute/commit lets credential workers hash without holding the
   // SQLite mutex. The signaling worker rechecks identity before committing.
+  struct Invite {
+    std::string id, mode;
+    int64_t expires_at;
+    DevicePasswordRecord verifier;
+    int remaining_uses = -1;
+  };
+  bool StoreInvite(const std::string& device, const Invite& invite);
+  std::optional<Invite> ReadInvite(const std::string& device);
+  std::optional<int> UseInvite(const std::string& device, const Invite& invite);
+  bool RevokeInvite(const std::string& device, const std::string& id);
   std::optional<DevicePasswordRecord> ReadPassword(
       const std::string& device_id);
   bool CommitPassword(const std::string& device_id,
@@ -141,6 +151,12 @@ class DeviceDBManager {
                               const std::string& client_version,
                               const std::string& client_platform);
   bool RecordRuntimeHeartbeat();
+  // Zero selects the environment default; nullopt means the read failed.
+  nlohmann::json ReadRuntimeOverrides();
+  bool WriteRuntimeOverrides(const nlohmann::json& overrides);
+  int64_t CountExpiredDevices(int retention_days);
+  std::optional<int> ReadConnectionLimit();
+  bool WriteConnectionLimit(int limit);
   // Calendar-day controller counts, available only through the admin API.
   nlohmann::json GetDailyControllerStats();
   // Deletes expired offline identities, presence and associations together.
