@@ -162,7 +162,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 ## 5. 进度快照（每次开工先读这里）
 
-> 最后更新：2026-12-12（G2 完成）
+> 最后更新：2026-12-12（G2 登录修复）
 
 | 里程碑 | 内容 | 状态 | 提交 |
 |---|---|---|---|
@@ -188,6 +188,8 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 品牌回填：信令默认 `121.40.139.130`、`odesk_service.exe`、凭据 `org.odesk.*`、日志名 `odesk-*`、更新包名 `odesk-*`、版本服务 `version.odesk.online`（地址留空 → `UpdateServiceAvailable()` 恒 false，不请求上游域名）。构建文件：`targets.lua` 给 `rd_log` 补 `common` include、`unattended_config` 增加 `OESK_VERSION` 定义与 `rd_log` 依赖、`odesk` 链接补 `Oleacc`。删除上游已重构的 Odesk 文件：`remote_resolution_store.*`（改由 `remote_display_settings_store.*`）、`privacy_window_visibility.h`。
 
 **G2 验证状态**：`xmake -y` 通过，`odesk.exe` 47.7 MB。**真机一律未测**（按用户要求 G0~G4 全部移植完再统一测）。Linux/macOS 源码已随上游更新但本地未编译，待 CI（H9）。
+
+**G2 登录被拒修复**（`24745fe`）：真机首次联调时客户端底部显示“服务器拒绝了本机设备 ID”。排查结论：信令服务 `121.40.139.130:9099`（`/opt/odesk/server`，systemd，12-08 构建）实测支持 `device_key` 挑战登录，数据库 `devices` 表中 `913893987` 的 `login_public_key` 与本机 `%APPDATA%\Odesk\trusted-devices\identity.json` 推导的公钥完全一致，服务端与密钥均正常；根因是 G2 换树把域分隔串带回上游 `crossdesk.*`，与服务端校验的 `odesk.device-login.v1` 不一致，签名校验失败后服务端返回 `AUTHENTICATION_FAILED`。逐项对照 `4d91185` 回退：`device_login.cpp`（`odesk.device-login.v1`）、`trusted_devices.cpp`（`odesk.device-trust.v1`、`odesk-pairing`）、`unlock_runtime.cpp` / `unlock_exchange.cpp`（`odesk.*-unlock.*`）、`lan_identity.cpp`（`odesk.lan.password.v1`）、`lan_transport.cpp`（`/odesk/lan/v2`、`odesk.lan.v2`）、`privacy_band_guard.cpp`（品牌文案与 `RuntimeBroker_odesk.exe`）。同时补诊断链路：`DeviceLogin::LastFailure()` 记录最近失败码，经 `PublishLocalHostStatus` 同步给 GUI，日志输出 `Machine host login rejected: <code>`（host 日志在 SYSTEM 账户目录，客户端读不到）。验证：服务端实测以本机私钥按 `odesk.device-login.v1` 签名返回 `login success`；`xmake -y` 通过，`odesk.exe` 47.7 MB。
 
 **在途未提交改动**（截至最后更新）：无。G0~G2 已完成并本地提交，下一阶段是 G0~G4 全部完成后的统一真机测试。
 
