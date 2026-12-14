@@ -28,7 +28,7 @@
 |---|---|---|---|
 | 桌面端上游 | `.work/crossdesk` | `78ce34a8`（v1.7.10-20261211） | Odesk 导入自 `v1.7.8-1-20261201`，之后落后 440 个提交。注意 `origin/main` 停在 2026-02-12，是死线，开发线在发布标签上 |
 | 服务端上游 | `.work/crossdesk-server` | `8855bb5`（v1.1.53-20261214） | Odesk 已对齐该版本（`8415967`），原先停在 `5d15c38` |
-| Web 上游 | `.work/crossdesk-web-client` | `90dc2d4` | 仅领先 4 个提交，功能基本追平 |
+| Web 上游 | `.work/crossdesk-web-client` | `681bf82`（2026-12-13） | 已同步该提交（`21d37cf`，React 重写按语义实现）；此前为 `a0c0ca6` |
 | MiniRTC | `desktop/deps/submodules/minirtc` | `7455218` | 上游已升 `19446f0`（`253aba35` AV1 回退、`713d2a1d` VideoToolbox），本仓库暂锁不动 |
 
 **对齐度实测（文件级对比，非估算）**
@@ -162,7 +162,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 ## 5. 进度快照（每次开工先读这里）
 
-> 最后更新：2026-12-14（服务端对齐到上游 v1.1.53 + 真机测试问题清单 Q1~Q7）
+> 最后更新：2026-12-14（服务端对齐 v1.1.53 + Web 同步上游 `681bf82` + 真机测试问题清单 Q1~Q7）
 
 | 里程碑 | 内容 | 状态 | 提交 |
 |---|---|---|---|
@@ -177,6 +177,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | G1 | 基线重建第二组：界面与主题（27 个 `.slint` 三方合并） | 已完成，Windows 构建通过；真机待验证 | `9f2a136`、`f7ab581` |
 | G2 | 基线重建第三组：`apps/desktop/src` 全量换上游 `v1.7.10` + MiniRTC 升 `19446f0` + 重放 R1~R5（原 G3/G4 的 platform 与构建文件一并落地） | 代码完成，Windows 构建通过；真机待统一验证 | `76ff1b6` |
 | S1 | 服务端对齐上游 `crossdesk-server v1.1.53`（全量换树 + 品牌化 + 部署定制重放 + Web 端 TURN 凭据收口） | 代码完成，Windows 构建与两项测试通过；服务器仍跑 12-08 旧二进制，待部署 | `ab24daa`、`8415967` |
+| W1 | Web 端同步上游 `crossdesk-web-client 681bf82`：按设备记忆的垂直滚轮翻转 | 已完成，`npm run build` 通过；真机待验 | `21d37cf` |
 
 **G0 真机待验证四项**：分辨率 1920x1080 与 1680x1050 来回切能切回、Web 端单光标、日志全程 DXGI 无 `advancing from`、帧率与采集耗时无回退。
 
@@ -218,7 +219,11 @@ Web 端真机联调（被控端 172.18.68.86 → 浏览器）发现以下问题�
 
 **Q7 P2P 退化为中继**。现象：早期测试为 P2P 直连，后期只有中继。服务器 ICE 配置正常（`/etc/odesk/server.env` 同时含 `EXTERNAL_IP`/`COTURN_PUBLIC_HOST`/`COTURN_AUTH_SECRET`，服务端会同时下发 `stun:` 与 `turn:`，见 `server/src/signal_server.cpp:59-85`；coturn `external-ip=121.40.139.130/172.26.44.16` 配对正确）。残留候选原因：双方 NAT 打洞失败；或 minirtc 由 `7455218` 升至 `19446f0` 后 ICE/libnice 行为变化（`relay_upgrade`、TURN UDP 路由修订）。现状：解除 coturn 限速并重启后连接已恢复直连，暂不追查；若复现，用旧构建对比并检查被控端（SYSTEM 账户）日志中的候选对选择。**与 S1 追加项的关联**：服务端升到 `v1.1.53` 后 Web 控制端不再领 TURN 凭据，中继只能由被控端提供；该版本部署后若 Web 在中继场景连不上，优先查被控端是否已拿到 TURN 凭据并上报 relay 候选。
 
-**在途未提交改动**（截至最后更新）：无。服务端已对齐 v1.1.53（`ab24daa`、`8415967`）；Q1~Q6 待排期修复；Q3 的服务器侧 `max-bps` 已调整（375000 → 2400000）；Q7 已恢复直连。
+**W1 Web 同步上游 `681bf82`**（`21d37cf`）：上游 Web 端 2026-12-13 新增按设备记忆的垂直滚轮翻转（refs #930），实现为原生 JS（`control.js` 的 `invertWheel`、`session_controls.js` 的偏好读写、`index.html` 磁贴、`styles.css` 激活态）。本仓库 Web 是 React/TS 重写，无法逐文件搬运，按语义等价实现：偏好键 `odesk.mouse.invertWheel:` + `JSON.stringify([origin, pathname, deviceId])`（URL 解析失败退化为整串地址）；只在垂直滚轮翻转 `step`，水平滚轮与 50ms 节流不变；控制菜单「远程控制」页在「虚拟鼠标」前新增「翻转滚轮方向」磁贴，仅观看模式下隐藏；`RemoteSession` 新增只读 `signalingUrl`。验证：`npm run build` 通过（44 modules，JS 371.5 kB / gzip 115.0 kB）。**未真机验证**：磁贴交互与远端实际滚动方向需连接真实设备确认。
+
+**Web 与服务端的联动确认**：Web 端连接参数只来自登录回包 `ice`（`web/src/odeskSignaling.ts` 的 `resolveIceServers`），`turn_credentials` 消息仅记录失败日志（`web/src/remoteSession.ts`）。服务端 `v1.1.53` 起 Web 控制端只拿到 STUN、不再签 TURN 凭据，因此 Web 端无需改动代码即可适配——中继候选改由被控桌面端提供。
+
+**在途未提交改动**（截至最后更新）：无。服务端已对齐 v1.1.53（`ab24daa`、`8415967`）；Web 已同步 `681bf82`（`21d37cf`）；Q1~Q6 待排期修复；Q3 的服务器侧 `max-bps` 已调整（375000 → 2400000）；Q7 已恢复直连。
 
 
 
