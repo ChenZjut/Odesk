@@ -162,7 +162,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 ## 5. 进度快照（每次开工先读这里）
 
-> 最后更新：2026-12-14（服务端对齐 v1.1.53 + Web 同步上游 `681bf82` + 真机测试问题清单 Q1~Q7）
+> 最后更新：2026-12-14（服务端对齐 v1.1.53 + Web 同步上游 `681bf82` + Q1 Web 键盘已修复并真机验证 + Q1~Q7 继续排期）
 
 | 里程碑 | 内容 | 状态 | 提交 |
 |---|---|---|---|
@@ -205,7 +205,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 Web 端真机联调（被控端 172.18.68.86 → 浏览器）发现以下问题，按主题独立排期，每项一次构建 + 一次提交。
 
-**Q1 Web 键盘：字母数字与中文无法输入**。现象：Tab / Shift / Enter / 方向键正常，可打印字符与中文全部无效，剪贴板可用。根因：Web 端按键分两路，扫描码走 `sendKey`，可打印字符走 `sendText`（`web/src/remoteSession.ts:470-473`），后者首行 `if (!text || !this.hostSupportsTextInput) return;` 直接丢弃且无提示。`hostSupportsTextInput` 来自 host 的 `supports_text_input`（`gui/runtime/peer_event_handler.cpp:835`），取值 `keyboard_capturer_ && keyboard_capturer_->SupportsTextInput()`（`gui/features/devices/session_device_manager.cpp:1025`），被控端以服务/无人值守方式运行时键盘采集器可能为空。第二道门槛在 host 接收侧：`text_input` 必须来自 `keyboard_label_` 通道否则丢弃（`gui/runtime/peer_data_callbacks.cpp:481-482`），而同段的 `video_settings` 已为 Web 加上 `kWebControlStream` 白名单，`text_input` 没有。方案：为 `text_input` 增加 `kWebControlStream` 白名单；确认无人值守 host 下 `keyboard_capturer_` 的创建条件，必要时改为按会话创建；`sendText` 被丢弃时给出可见提示。
+**Q1 Web 键盘：字母数字与中文无法输入** —— **已完成（`7247f1c`）**，处置见本节末「Q1 修复记录」。现象：Tab / Shift / Enter / 方向键正常，可打印字符与中文全部无效，剪贴板可用。根因：Web 端按键分两路，扫描码走 `sendKey`，可打印字符走 `sendText`（`web/src/remoteSession.ts:470-473`），后者首行 `if (!text || !this.hostSupportsTextInput) return;` 直接丢弃且无提示。`hostSupportsTextInput` 来自 host 的 `supports_text_input`（`gui/runtime/peer_event_handler.cpp:835`），取值 `keyboard_capturer_ && keyboard_capturer_->SupportsTextInput()`（`gui/features/devices/session_device_manager.cpp:1025`），被控端以服务/无人值守方式运行时键盘采集器可能为空。第二道门槛在 host 接收侧：`text_input` 必须来自 `keyboard_label_` 通道否则丢弃（`gui/runtime/peer_data_callbacks.cpp:481-482`），而同段的 `video_settings` 已为 Web 加上 `kWebControlStream` 白名单，`text_input` 没有。方案：为 `text_input` 增加 `kWebControlStream` 白名单；确认无人值守 host 下 `keyboard_capturer_` 的创建条件，必要时改为按会话创建；`sendText` 被丢弃时给出可见提示。
 
 **Q2 Web 鼠标双影**。现象：画面中出现两个光标且移动不同步，低帧率下更明显。根因：Windows 采集器在 Init 前无条件启用 Web 光标帧（`gui/features/devices/session_device_manager.cpp:194`），导致主帧不画光标（`platform/windows/screen_capturer/screen_capturer_win.cpp:104-113`），而发给 Web 的帧副本由 `PrepareWebCursorFrame` 把光标 `DrawIconEx` 合成进去（同文件 740-786）；但光标状态消息按主帧判断，`SharedCapturedCursorState().IsEmbedded()` 为 false → 上报 `separate`（`gui/runtime/cursor_state_provider.cpp:63-64`、`platform/windows/input/windows_cursor_state.h:25-30`），Web 端据此再自绘一个（`web/src/SessionView.tsx:709-713`）。方案：Web 会话上报 `embedded`（或不再合成 Web 帧光标），使两端语义一致；上游同款代码，属上游遗留问题。
 
@@ -213,7 +213,7 @@ Web 端真机联调（被控端 172.18.68.86 → 浏览器）发现以下问题�
 
 **Q4 画面偏暗**。根因候选：host 把桌面转 NV12 时使用 BT.601 limited（`platform/windows/screen_capturer/dxgi_nv12_frames.cpp:207-212`，`YCbCr_Matrix = 0`、`Nominal_Range 16_235`），而浏览器对 720p 以上 H.264 默认按 BT.709 解码，深色界面会发闷偏色；若被控端开启 HDR，还会走 `hdr_capture.cpp:110` 的 HDR 路径，缺少色调映射时整体偏暗。方案：核对并统一色彩矩阵/范围标记；确认 HDR 场景是否需 tone-mapping。未验证，需在修完 Q3 后复测。
 
-**Q5 声音：回响、杂噪、音质远差于本机直听**。根因三条：(a) 回响——被控端用 WASAPI 进程回环采集，模式为 `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE` 且只排除 Odesk 自身进程树（`platform/windows/speaker_capturer/process_audio_loopback.cpp:34-42`），浏览器不在排除列表，Web 端在同一台机器播放时形成「采集→编码→播放→再采集」闭环；(b) 音质——采集格式固定 48 kHz / **1 声道** / S16（同文件 64-65 行），立体声被强制下混，且采集的是所有进程的混音；(c) 杂噪——10 ms Opus 帧 + 丢包补偿与低码率。方案：采集排除浏览器进程或改用 `INCLUDE_TARGET_PROCESS_TREE` 定向采集；声道改为 2 并同步 Opus stereo；提高音频码率并加静音门限。验证方法：用另一台设备打开 Web，若回响消失即确认同机回采。
+**Q5 声音：回响、杂噪、音质远差于本机直听**。根因三条：(a) 回响——被控端用 WASAPI 进程回环采集，模式为 `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE` 且只排除 Odesk 自身进程树（`platform/windows/speaker_capturer/process_audio_loopback.cpp:34-42`），浏览器不在排除列表，Web 端在同一台机器播放时形成「采集→编码→播放→再采集」闭环；(b) 音质——采集格式固定 48 kHz / **1 声道** / S16（同文件 64-65 行），立体声被强制下混，且采集的是所有进程的混音；(c) 杂噪——10 ms Opus 帧 + 丢包补偿与低码率。方案：采集排除浏览器进程或改用 `INCLUDE_TARGET_PROCESS_TREE` 定向采集；声道改为 2 并同步 Opus stereo；提高音频码率并加静音门限。验证方法：用另一台设备打开 Web，若回响消失即确认同机回采。**2026-12-14 复测补充（推翻根因 a）**：用户是在另一台机器用浏览器测试的，控制端未开麦克风，且把被控端本机扬声器静音后回响依旧存在——三条同时成立即排除了「同机浏览器回采」和「扬声器→麦克风」两类声学回路，回声来自数字链路（同一路音频被重复上送或重复播放）。下一步需要被控端日志证据：`%LOCALAPPDATA%\Odesk\logs\odesk.log` 的 `Capture delivery` 统计与 `minirtc.log` 的音频包计数，确认是「一个 controller 被遍历两次」还是「采集回调重叠」，在拿到证据前不改采集代码。另：单声道与 Opus stereo 需要改 minirtc 硬编码的 `AudioEncoder(48000, 1, 480, ...)`（`ice_transport_controller.cpp:3644`、`datachannel_transport.cpp:724`）并同步 SDP，属媒体协议变更，与 H6 冲突；已核对 minirtc 上游（`origin/mcp` 最新提交为视频侧 Quick Sync / HEVC 修复，音频最新提交 `3558a4c` 本仓库已包含），**不存在靠升级 minirtc 修好音频的路径**。
 
 **Q6 剪贴板同步远端经常失败，需要多次尝试**。现象：Web 面板发送文本到远端常失败，反复点若干次才成功。根因：Windows 写入剪贴板时 `OpenClipboard` 失败返回 `Busy`（`platform/windows/clipboard.cpp:86`），controller 的重试只有**一个** `pending_write_` 槽位（`gui/features/clipboard/clipboard_controller.cpp:465-475`）——上一笔正在等待重试时，新的一笔直接以失败回执返回，而 Web 端等待远端回执只有 5 秒（`web/src/remoteSession.ts:630-637`），于是表现为“同步失败、多点几次才行”。另外 `Superseded`（剪贴板在此期间被其它程序改动）未进入重试分支。方案：`pending_write_` 改为小队列或“新写入覆盖旧写入并回调旧写入失败”；`Superseded` 同样短重试；Web 端对 `Busy` 类失败做 2–3 次自动退避重试。排查时还确认：先在本机复制（改变 ChangeCount）再发送成功率更高，与该重试条件吻合。
 
@@ -223,7 +223,9 @@ Web 端真机联调（被控端 172.18.68.86 → 浏览器）发现以下问题�
 
 **Web 与服务端的联动确认**：Web 端连接参数只来自登录回包 `ice`（`web/src/odeskSignaling.ts` 的 `resolveIceServers`），`turn_credentials` 消息仅记录失败日志（`web/src/remoteSession.ts`）。服务端 `v1.1.53` 起 Web 控制端只拿到 STUN、不再签 TURN 凭据，因此 Web 端无需改动代码即可适配——中继候选改由被控桌面端提供。
 
-**在途未提交改动**（截至最后更新）：无。服务端已对齐 v1.1.53（`ab24daa`、`8415967`）；Web 已同步 `681bf82`（`21d37cf`）；Q1~Q6 待排期修复；Q3 的服务器侧 `max-bps` 已调整（375000 → 2400000）；Q7 已恢复直连。
+**在途未提交改动**（截至最后更新）：无。Q1 已完成（`7247f1c`）并真机验证；Q2 / Q4 / Q5 / Q6 待改；Q3 的服务器侧 `max-bps` 已调整（375000 → 2400000）；Q7 已恢复直连。**构建约定（2026-12-14 起）**：被控端就是开发机，`xmake` 覆盖 `odesk.exe` 会中断真机远程会话，因此 C++ 改动只提交源码、不在本机编译，由用户在一次会话里统一构建验证。
+
+**Q1 修复记录**（`7247f1c`）：根因是通道白名单而非能力协商——Web 的可打印字符与中文走 `text_input`，被控端只放行来自 `keyboard_label_` 的 `text_input`，而 Web 控制端的可靠通道标签是 `data-stream`（`kWebControlStream`），同一段代码里的 `video_settings` 早已按该标签放行。改动三处：`peer_data_callbacks.cpp` 为 `text_input` 增加 `kWebControlStream` 放行；`remoteSession.ts` 的 `sendText` 改为返回布尔值并新增 `textInputSupported`；`SessionView.tsx` 三处文本发送统一走本地 `sendText`，仅在确实不支持时提示一次。同时核实并否决了原假设：Windows 的 `DeviceControllerFactory::Create(Keyboard)` 无条件创建 `PlatformKeyboardCapturer`，`Initialize()` 也总是创建，`SupportsTextInput()` 在 Windows/macOS 恒为 true，`InjectRemoteText` 走 `SendInput` 不依赖键盘钩子。验证：web `npm run build` 通过，桌面端编译与链接通过，真机复测 Web 端字母与中文均可上屏。
 
 
 
