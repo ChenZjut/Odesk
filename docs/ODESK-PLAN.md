@@ -223,6 +223,20 @@ Web 端真机联调（被控端 172.18.68.86 → 浏览器）发现以下问题�
 
 **Web 与服务端的联动确认**：Web 端连接参数只来自登录回包 `ice`（`web/src/odeskSignaling.ts` 的 `resolveIceServers`），`turn_credentials` 消息仅记录失败日志（`web/src/remoteSession.ts`）。服务端 `v1.1.53` 起 Web 控制端只拿到 STUN、不再签 TURN 凭据，因此 Web 端无需改动代码即可适配——中继候选改由被控桌面端提供。
 
+**Q1~Q7 与上游对照（2026-12-14，查 `.work/crossdesk` 与 `.work/crossdesk-web-client`）**
+
+| 问题 | 上游对应改动 | 是否已在基线 | 对照结论 |
+|---|---|---|---|
+| Q1 Web 键盘 | 无。上游 Web 端（`control.js`）完全不发 `text_input`，只发扫描码；桌面端 `peer_data_callbacks.cpp` 也只认 `keyboard_label_` 的 `text_input` | — | 上游靠「不做文本注入」规避，代价是 Web 端无法输入中文。我们的文本注入是新能力，上游没有对应路径，因此被控端白名单必须与自有通道同步（即 `7247f1c` 的改法） |
+| Q2 双光标 | `79c94383`、`c053327f`、`eaf3a897`（Windows 显示流/独立窗口/隐私屏）；`89d3155`（Web 虚拟鼠标） | 全部已在基线 | 上游统一约定就是 `separate_cursor = !PrivacySessionPolicy::IsWebController(remote_id)`，但**只在独立显示窗口路径实现**，主流路径的 cursor_state 没有 Web 分支；且上游 Web 端根本不自绘光标。我们的 React 重写自绘光标才暴露双影，`d0e037c` 与上游约定一致 |
+| Q3 画质/720P | 无 | — | 带宽限制，非代码问题 |
+| Q4 偏暗 | 无专门提交 | — | 上游同样 BT.601 limited，差异在解码端假设，需真机 A/B |
+| Q5 回声 | `a03fd3ff`（SystemAudio profile）、`882b6783`（per-stream Opus profile）、`ca998850`（跨回调保样本）、`2f6619cc`（起播预缓冲） | 全部已在基线 | 上游**没有**针对回响的提交。另核对：上游 Web 端无 `getUserMedia`，我方 Web 也无；被控端两条音轨（`audio_label_` 系统声 + `kMicrophoneStream`）在 Web 端只会播放最后到达的一条，不存在双轨同播。所以回声仍是「被控端重复上送或采集重叠」，必须拿到 `Capture delivery` 与 minirtc 音频统计才能定位 |
+| Q6 剪贴板 | `5471b12d`（写入争用后重试）、`cc076b4a`（读忙/自写重试）、`f731d147`（文件回环去重） | 全部已在基线 | 被控端的 Busy 重试与 supersede 早就在基线里，与我们复核结果一致；上游 Web 端 `clipboard.js` 与我们改前完全同构（单槽 `pending` + 5 秒超时 + 无重试），`9cb9cb9` 的退避重试是上游没有的改进 |
+| Q7 IP 直连 | `c6c5dc26`、`019d9710` | 部分 | 已恢复直连，暂不追 |
+
+**结构性结论**：上游 Web 端是原生 JavaScript（`web_client.js`/`control.js`/`clipboard.js`），我方是 React 重写，Q1、Q2、Q6 三个问题的差异**全部出在重写层**，被控端代码与上游一致。后续 Web 侧改动应优先对齐上游 JS 的行为语义，而不是新增并行能力。
+
 **在途未提交改动**（截至最后更新）：无。Q1 已完成（`7247f1c`）并真机验证；Q2 已完成（`d0e037c`）、Q6 已完成（`9cb9cb9`），两者待真机复测；Q4 与 Q5 待处理（Q5 需被控端日志证据，Q4 需在 Q3 复测后核对色彩矩阵）。Q3 的服务器侧 `max-bps` 已调整（375000 → 2400000）；Q7 已恢复直连。**构建约定（2026-12-14 起）**：被控端就是开发机，`xmake` 覆盖 `odesk.exe` 会中断真机远程会话，因此 C++ 改动只提交源码、不在本机编译，由用户在一次会话里统一构建验证。
 
 **Q1 修复记录**（`7247f1c`）：根因是通道白名单而非能力协商——Web 的可打印字符与中文走 `text_input`，被控端只放行来自 `keyboard_label_` 的 `text_input`，而 Web 控制端的可靠通道标签是 `data-stream`（`kWebControlStream`），同一段代码里的 `video_settings` 早已按该标签放行。改动三处：`peer_data_callbacks.cpp` 为 `text_input` 增加 `kWebControlStream` 放行；`remoteSession.ts` 的 `sendText` 改为返回布尔值并新增 `textInputSupported`；`SessionView.tsx` 三处文本发送统一走本地 `sendText`，仅在确实不支持时提示一次。同时核实并否决了原假设：Windows 的 `DeviceControllerFactory::Create(Keyboard)` 无条件创建 `PlatformKeyboardCapturer`，`Initialize()` 也总是创建，`SupportsTextInput()` 在 Windows/macOS 恒为 true，`InjectRemoteText` 走 `SendInput` 不依赖键盘钩子。验证：web `npm run build` 通过，桌面端编译与链接通过，真机复测 Web 端字母与中文均可上屏。
