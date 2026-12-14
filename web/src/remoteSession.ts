@@ -360,6 +360,11 @@ export class RemoteSession {
     private readonly handlers: SessionHandlers,
   ) {}
 
+  /** 本次会话使用的信令地址，用于按「服务器 + 设备」维度保存本地偏好。 */
+  get signalingUrl(): string {
+    return this.url;
+  }
+
   async connect(): Promise<void> {
     const signaling = new OdeskSignaling(this.url, {
       onState: (state) => {

@@ -257,6 +257,17 @@ export function FollowPointerIcon({ className }: IconProps) {
   );
 }
 
+export function InvertWheelIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <rect x="2.5" y="5" width="8" height="14" rx="4" />
+      <path d="M6.5 7.5v3" />
+      <path d="M17 4v16M14.5 6.5 17 4l2.5 2.5M14.5 17.5 17 20l2.5-2.5" />
+    </svg>
+  );
+}
+
 export function Spinner({ className }: IconProps) {  return (
     <svg viewBox="0 0 24 24" fill="none" className={className}>
       <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />

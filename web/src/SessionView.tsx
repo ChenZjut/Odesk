@@ -17,6 +17,7 @@ import {
   EyeIcon,
   FollowPointerIcon,
   FolderIcon,
+  InvertWheelIcon,
   KeyboardIcon,
   MaximizeIcon,
   MenuIcon,
@@ -69,6 +70,17 @@ const PREFERENCE_OPTIONS = [
 
 const MOUSE_MODE_KEY = "odesk.mouse.mode";
 const VM_FOLLOW_KEY = "odesk.virtualMouse.follow";
+const INVERT_WHEEL_KEY = "odesk.mouse.invertWheel";
+// 与上游 Web 一致：滚轮翻转按「信令服务器 + 设备 ID」分别记忆，
+// 同一浏览器连不同设备可以各用各的方向。
+function invertWheelKey(signalingUrl: string, target: string): string {
+  try {
+    const url = new URL(signalingUrl);
+    return `${INVERT_WHEEL_KEY}:${JSON.stringify([url.origin, url.pathname, target])}`;
+  } catch {
+    return `${INVERT_WHEEL_KEY}:${JSON.stringify([signalingUrl, target])}`;
+  }
+}
 
 type MenuPage =
   | "main"
@@ -450,6 +462,14 @@ export default function SessionView({
   const [followPointer, setFollowPointer] = useState(
     () => localStorage.getItem(VM_FOLLOW_KEY) === "1",
   );
+  // 翻转滚轮方向：只影响垂直滚轮，按「服务器 + 设备」记忆（上游 681bf82）。
+  const wheelKey = invertWheelKey(session.signalingUrl, target);
+  const [invertWheel, setInvertWheel] = useState(
+    () => localStorage.getItem(wheelKey) === "1",
+  );
+  useEffect(() => {
+    setInvertWheel(localStorage.getItem(wheelKey) === "1");
+  }, [wheelKey]);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   // 输入模式：铺一层真实可点击的输入框，手机浏览器才会稳定弹出系统键盘。
   const [inputMode, setInputMode] = useState(false);
@@ -1004,6 +1024,12 @@ export default function SessionView({
     localStorage.setItem(VM_FOLLOW_KEY, next ? "1" : "0");
     // 跟随开关需要虚拟鼠标可见才有意义。
     if (next) setVirtualMouse(true);
+  };
+
+  const toggleInvertWheel = () => {
+    const next = !invertWheel;
+    setInvertWheel(next);
+    localStorage.setItem(wheelKey, next ? "1" : "0");
   };
 
   const toggleViewOnly = () => {
@@ -1631,7 +1657,9 @@ export default function SessionView({
         : normalize(event.clientX, event.clientY);
       // 与上游一致：每个事件发送一格；垂直正值向上。
       const horizontal = event.deltaY === 0 && event.deltaX !== 0;
-      const step = Math.sign(horizontal ? event.deltaX : -event.deltaY);
+      let step = Math.sign(horizontal ? event.deltaX : -event.deltaY);
+      // 翻转只作用于垂直滚轮，与上游 681bf82 一致。
+      if (invertWheel && !horizontal) step = -step;
       if (!step) return;
       const now = performance.now();
       if (now - lastWheelAtRef.current < 50) return;
@@ -1645,7 +1673,7 @@ export default function SessionView({
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [connected, normalize, session, locked, viewOnly, mouseMode, inputMode]);
+  }, [connected, normalize, session, locked, viewOnly, mouseMode, inputMode, invertWheel]);
 
   const toggleAudio = () => {
     const audio = audioRef.current;
@@ -1894,6 +1922,13 @@ export default function SessionView({
                     }}
                   >
                     <RelativeMouseIcon className="h-[22px] w-[22px]" />
+                  </MenuTile>
+                  <MenuTile
+                    label="翻转滚轮方向"
+                    active={invertWheel}
+                    onClick={toggleInvertWheel}
+                  >
+                    <InvertWheelIcon className="h-[22px] w-[22px]" />
                   </MenuTile>
                   <MenuTile
                     label="虚拟鼠标"
