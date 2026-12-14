@@ -27,7 +27,7 @@
 | 仓库 | 路径 | 当前基线 commit | 说明 |
 |---|---|---|---|
 | 桌面端上游 | `.work/crossdesk` | `78ce34a8`（v1.7.10-20261211） | Odesk 导入自 `v1.7.8-1-20261201`，之后落后 440 个提交。注意 `origin/main` 停在 2026-02-12，是死线，开发线在发布标签上 |
-| 服务端上游 | `.work/crossdesk-server` | `f3bf658`（v1.1.52-20261211） | Odesk 已对齐该版本（`ab24daa`），原先停在 `5d15c38` |
+| 服务端上游 | `.work/crossdesk-server` | `8855bb5`（v1.1.53-20261214） | Odesk 已对齐该版本（`8415967`），原先停在 `5d15c38` |
 | Web 上游 | `.work/crossdesk-web-client` | `90dc2d4` | 仅领先 4 个提交，功能基本追平 |
 | MiniRTC | `desktop/deps/submodules/minirtc` | `7455218` | 上游已升 `19446f0`（`253aba35` AV1 回退、`713d2a1d` VideoToolbox），本仓库暂锁不动 |
 
@@ -162,7 +162,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 ## 5. 进度快照（每次开工先读这里）
 
-> 最后更新：2026-12-12（服务端对齐上游 v1.1.52 + 真机测试问题清单 Q1~Q7）
+> 最后更新：2026-12-14（服务端对齐到上游 v1.1.53 + 真机测试问题清单 Q1~Q7）
 
 | 里程碑 | 内容 | 状态 | 提交 |
 |---|---|---|---|
@@ -176,7 +176,7 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 | G0 | 基线重建第一组：采集与虚拟显示层换上游 `v1.7.10` | 代码完成，构建通过；真机四项待验证 | `4053639` |
 | G1 | 基线重建第二组：界面与主题（27 个 `.slint` 三方合并） | 已完成，Windows 构建通过；真机待验证 | `9f2a136`、`f7ab581` |
 | G2 | 基线重建第三组：`apps/desktop/src` 全量换上游 `v1.7.10` + MiniRTC 升 `19446f0` + 重放 R1~R5（原 G3/G4 的 platform 与构建文件一并落地） | 代码完成，Windows 构建通过；真机待统一验证 | `76ff1b6` |
-| S1 | 服务端对齐上游 `crossdesk-server v1.1.52`（全量换树 + 品牌化 + 部署定制重放） | 代码完成，Windows 构建通过；服务器仍跑 12-08 旧二进制，待部署 | `ab24daa` |
+| S1 | 服务端对齐上游 `crossdesk-server v1.1.53`（全量换树 + 品牌化 + 部署定制重放 + Web 端 TURN 凭据收口） | 代码完成，Windows 构建与两项测试通过；服务器仍跑 12-08 旧二进制，待部署 | `ab24daa`、`8415967` |
 
 **G0 真机待验证四项**：分辨率 1920x1080 与 1680x1050 来回切能切回、Web 端单光标、日志全程 DXGI 无 `advancing from`、帧率与采集耗时无回退。
 
@@ -198,6 +198,8 @@ HDR 色调映射、iOS / 鸿蒙 / Android 相关提交、游戏手柄与触屏�
 
 **S1 服务端对齐 v1.1.52**（`ab24daa`）：本地 `server` 原本是「更早上游 + 品牌化」，无自有业务文件（唯一自有产物是 `odesk-logo.png`），因此按整树替换对齐。执行内容：(1) `src/`、`tests/`、`docs/`、`updater/`、`windows/`、`thirdparty/`、`.github/`、`compose.update.yaml`、`.env.example` 全量取上游 `f3bf658`，89 个文件；(2) 品牌改名 `crossdesk`→`odesk`（保留 LAN 协议串、`crossdesk.lan.v2` 等线上串不动），管理会话 cookie `cd_admin_session`→`odesk_admin_session` 共 6 处，管理端 Web 静态资源（`index.html`/`admin.js`/`admin-theme.css`）文案与 logo 引用同步改名，删除与 `odesk-logo.png` 重复的 `crossdesk-logo.png`，`updater/crossdesk-update.py` 改名 `odesk-update.py`；(3) 修复换树引入的 CSRF 头不一致——`admin.js` 发 `X-CrossDesk-CSRF` 而服务端校验 `X-Odesk-CSRF`，会让管理端所有 POST 返回 403，已统一为 `X-Odesk-CSRF`；(4) 重放 Odesk 部署定制：`main.cpp` 支持 `ODESK_LOG_DIR`/`ODESK_CERTS_DIR`/`ODESK_DB_PATH` 覆盖并使用三参 `SignalServer(port, certs_dir, db_path)` 构造，Linux 默认路径改 `/var/log/odesk`、`/var/lib/odesk/certs`、`/var/lib/odesk/db/odesk-server.db`；(5) 部署配置以上游为基合并本地项（`ODESK_UPDATE_DIR`、updater 双挂载、`ODESK_ADMIN_PORT`/`ODESK_ADMIN_BIND`、`ODESK_ADMIN_SESSION_HOURS`、`ODESK_RISK_*`），证书域名保留 `signal.odesk.online`；(6) `xmake.lua` 保留本地 `asio 1.32.0`/`websocketpp 0.8.2` 依赖并补 `src/signal_admin_listener.cpp`。验证：`xmake -y` 通过（124s，`odesk_server.exe` 链接成功），`server/src` 内 `crossdesk` 仅剩 About 页指向上游仓库的 GitHub URL（无 Odesk 对应仓库，保留可用链接）。**服务器未部署**：`/opt/odesk/server` 仍是 12-08 构建，新二进制（含按连接记录登录拒绝原因、runtime settings、通知、admin update 等）待在服务器上重编或用 CI 产物替换。
 
+**S1 追加对齐 v1.1.53**（`8415967`）：上游 2026-12-14 发布 `v1.1.53`（`8855bb5`），相对 `v1.1.52` 仅 2 个提交，已逐文件取上游新版覆盖（这 5 个源文件在本地与 `v1.1.52` 完全一致，故替换即等价 patch）。内容：(1) `0257a1d` **Web 控制端不再领取 TURN 凭据**——新增 `IsWebControllerId(web-*)`，`IceServerConfigIssuer::Issue` 对 Web 只保留 `stun:` 条目（混合组保留其中 STUN 项），`SignalNegotiation::AddTurnCredentials` 与 `turn_credentials` 消息对 Web 直接拒绝（`reason: Web controllers use the host's relay`），`presence_manager` 改用统一判定；(2) `8855bb5` 管理端总览设备/会话面板等高（`admin.css`）。`docs/DEPLOYMENT(_EN).md` 同步补充说明，品牌保持 odesk。验证：`xmake -y` 通过（67.4s），`signal_negotiation_test`、`presence_manager_test` 均 exit=0。**行为前提**：Web 会话的中继候选只由被控桌面端（设备 ID 领 TURN）提供，Web 端仅直连或被控端中继；与 Q7（P2P/中继）同块逻辑，部署后需真机复测中继场景，并确认浏览器能 UDP 访问被控端的中继地址与端口。
+
 ### 真机测试问题清单（2026-12-12，已定位根因，**均未改动代码**）
 
 Web 端真机联调（被控端 172.18.68.86 → 浏览器）发现以下问题，按主题独立排期，每项一次构建 + 一次提交。
@@ -214,9 +216,9 @@ Web 端真机联调（被控端 172.18.68.86 → 浏览器）发现以下问题�
 
 **Q6 剪贴板同步远端经常失败，需要多次尝试**。现象：Web 面板发送文本到远端常失败，反复点若干次才成功。根因：Windows 写入剪贴板时 `OpenClipboard` 失败返回 `Busy`（`platform/windows/clipboard.cpp:86`），controller 的重试只有**一个** `pending_write_` 槽位（`gui/features/clipboard/clipboard_controller.cpp:465-475`）——上一笔正在等待重试时，新的一笔直接以失败回执返回，而 Web 端等待远端回执只有 5 秒（`web/src/remoteSession.ts:630-637`），于是表现为“同步失败、多点几次才行”。另外 `Superseded`（剪贴板在此期间被其它程序改动）未进入重试分支。方案：`pending_write_` 改为小队列或“新写入覆盖旧写入并回调旧写入失败”；`Superseded` 同样短重试；Web 端对 `Busy` 类失败做 2–3 次自动退避重试。排查时还确认：先在本机复制（改变 ChangeCount）再发送成功率更高，与该重试条件吻合。
 
-**Q7 P2P 退化为中继**。现象：早期测试为 P2P 直连，后期只有中继。服务器 ICE 配置正常（`/etc/odesk/server.env` 同时含 `EXTERNAL_IP`/`COTURN_PUBLIC_HOST`/`COTURN_AUTH_SECRET`，服务端会同时下发 `stun:` 与 `turn:`，见 `server/src/signal_server.cpp:59-85`；coturn `external-ip=121.40.139.130/172.26.44.16` 配对正确）。残留候选原因：双方 NAT 打洞失败；或 minirtc 由 `7455218` 升至 `19446f0` 后 ICE/libnice 行为变化（`relay_upgrade`、TURN UDP 路由修订）。现状：解除 coturn 限速并重启后连接已恢复直连，暂不追查；若复现，用旧构建对比并检查被控端（SYSTEM 账户）日志中的候选对选择。
+**Q7 P2P 退化为中继**。现象：早期测试为 P2P 直连，后期只有中继。服务器 ICE 配置正常（`/etc/odesk/server.env` 同时含 `EXTERNAL_IP`/`COTURN_PUBLIC_HOST`/`COTURN_AUTH_SECRET`，服务端会同时下发 `stun:` 与 `turn:`，见 `server/src/signal_server.cpp:59-85`；coturn `external-ip=121.40.139.130/172.26.44.16` 配对正确）。残留候选原因：双方 NAT 打洞失败；或 minirtc 由 `7455218` 升至 `19446f0` 后 ICE/libnice 行为变化（`relay_upgrade`、TURN UDP 路由修订）。现状：解除 coturn 限速并重启后连接已恢复直连，暂不追查；若复现，用旧构建对比并检查被控端（SYSTEM 账户）日志中的候选对选择。**与 S1 追加项的关联**：服务端升到 `v1.1.53` 后 Web 控制端不再领 TURN 凭据，中继只能由被控端提供；该版本部署后若 Web 在中继场景连不上，优先查被控端是否已拿到 TURN 凭据并上报 relay 候选。
 
-**在途未提交改动**（截至最后更新）：无。服务端对齐已提交 `ab24daa`；Q1~Q6 待排期修复；Q3 的服务器侧 `max-bps` 已调整（375000 → 2400000）；Q7 已恢复直连。
+**在途未提交改动**（截至最后更新）：无。服务端已对齐 v1.1.53（`ab24daa`、`8415967`）；Q1~Q6 待排期修复；Q3 的服务器侧 `max-bps` 已调整（375000 → 2400000）；Q7 已恢复直连。
 
 
 
