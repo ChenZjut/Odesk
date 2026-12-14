@@ -68,6 +68,7 @@
 #include "rendering/video_geometry.h"
 #include "rendering/video_frame_diagnostics.h"
 #include "runtime/privacy_control_state.h"
+#include "runtime/privacy_session_policy.h"
 #include "runtime/display_window_frame.h"
 #if _WIN32
 #include <windows.h>
@@ -4371,6 +4372,16 @@ void GuiApplication::ShareLocalCursorState() {
       outgoing.image_id = 0;
       outgoing.render_mode = sampled.render_mode;
       outgoing.hidden_reason = sampled.hidden_reason;
+    }
+    // Web 收到的画面副本由 PrepareWebCursorFrame 把光标合成进像素
+    // （session_device_manager.cpp），主帧状态却来自不带光标的采集帧，因此
+    // 这里必须按 Web 会话改成 embedded，否则 Web 会当成 separate 再画一个，
+    // 出现两个不同步的光标。桌面控制端仍保持 separate。
+    if (PrivacySessionPolicy::IsWebController(recipient.remote_id)) {
+      outgoing.render_mode = CursorRenderMode::embedded;
+      outgoing.visible = false;
+      outgoing.shape = RemoteCursorShape::none;
+      outgoing.hidden_reason = CursorHiddenReason::unspecified;
     }
     outgoing.position_update = recipient.include_position;
     if (!recipient.include_position) {
