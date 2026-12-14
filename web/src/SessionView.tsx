@@ -412,6 +412,15 @@ export default function SessionView({
   const imeRef = useRef<HTMLTextAreaElement>(null);
   const composingRef = useRef(false);
   const lastCommittedRef = useRef("");
+  // 被控端不支持文本注入时只提示一次，避免每次按键都弹提示。
+  const textUnsupportedRef = useRef(false);
+  const sendText = (text: string) => {
+    if (!text) return;
+    if (session.sendText(text)) return;
+    if (session.textInputSupported || textUnsupportedRef.current) return;
+    textUnsupportedRef.current = true;
+    onNotice("被控端未开启文本输入，字母与中文无法上屏；可先用剪贴板发送");
+  };
   const lastMove = useRef({ x: -1, y: -1, at: 0 });
   // Pointer Lock 下的虚拟光标位置（归一化 0..1）。锁定后没有真实 clientX/Y，
   // 用 movementX/Y 累加，再按原有绝对坐标协议发给被控端。
@@ -667,7 +676,7 @@ export default function SessionView({
       if (isPrintable(event)) {
         // 输入框聚焦时由 input/组合事件统一发送，避免重复。
         if (imeOwnsInput()) return;
-        session.sendText(event.key);
+        sendText(event.key);
         event.preventDefault();
         // 只有可编辑元素能启动输入法；把焦点交给隐藏输入框，下一次按键就能组词。
         imeRef.current?.focus({ preventScroll: true });
@@ -1761,7 +1770,7 @@ export default function SessionView({
               return;
             }
             lastCommittedRef.current = "";
-            session.sendText(value);
+            sendText(value);
           }}
           onCompositionStart={() => {
             composingRef.current = true;
@@ -1771,7 +1780,7 @@ export default function SessionView({
             const text = event.data;
             lastCommittedRef.current = text;
             event.currentTarget.value = "";
-            if (text) session.sendText(text);
+            if (text) sendText(text);
           }}
           onPaste={(event) => event.preventDefault()}
         />

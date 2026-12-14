@@ -478,8 +478,11 @@ void PeerEventHandler::OnReceiveDataBuffer(
   if (RemoteInputDispatcher::Accepts(remote_action)) {
     if (!runtime->IsAuthorizedController(remote_id)) return;
     if (remote_action.type == ControlType::touch_frame && source_id != runtime->mouse_label_) return;
+    // Web 控制端的可靠通道标签是 data-stream（kWebControlStream），可打印字符与
+    // 中文只能经由它送进来；与 video_settings 一样按 Web 通道放行。
     if (remote_action.type == ControlType::text_input &&
-        source_id != runtime->keyboard_label_) return;
+        source_id != runtime->keyboard_label_ && source_id != kWebControlStream)
+      return;
     if (runtime->remote_input_.Push(remote_id, remote_action) ==
         RemoteInputDispatcher::Result::overflow)
       LOG_WARN(

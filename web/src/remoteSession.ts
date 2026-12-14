@@ -472,9 +472,15 @@ export class RemoteSession {
 
   // 可打印字符走 Unicode 文本注入，绕开被控端输入法：
   // 直接用扫描码注入时，被控端若开着中文输入法，字母会被拼音组合窗口吞掉。
-  sendText(text: string): void {
-    if (!text || !this.hostSupportsTextInput) return;
-    this.sendInput({ type: ControlType.textInput, text });
+  // 被控端未声明支持时返回 false，由调用方给出可见提示，避免静默丢字符。
+  sendText(text: string): boolean {
+    if (!text) return false;
+    if (!this.hostSupportsTextInput) return false;
+    return this.sendInput({ type: ControlType.textInput, text });
+  }
+
+  get textInputSupported(): boolean {
+    return this.hostSupportsTextInput;
   }
 
   sendMouse(
