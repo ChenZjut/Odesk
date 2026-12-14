@@ -16,6 +16,7 @@ business/*.exe
 # Local caches / tooling
 .xmake/
 .xscreenshots/
+.screenshots/
 .runtime/
 .tools/
 .trae/
@@ -23,6 +24,12 @@ business/*.exe
 *.user
 *.log
 __pycache__/
+
+# Upstream reference clones and scratch work (never part of the release tree)
+.work/
+
+# Proprietary component, kept outside this repository
+business/
 
 # OS
 Thumbs.db

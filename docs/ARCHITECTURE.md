@@ -12,7 +12,8 @@
 - `server/` 为 LGPL-3.0；`web/` 为 LGPL-3.0（已按上游 CrossDesk Web 客户端
   补 `web/LICENSE`）；`desktop/deps/submodules/minirtc/` 为 LGPL-3.0-only。
 - `business/` 为 Odesk 自有闭源业务服务，独立进程、独立数据库；许可声明见
-  `business/LICENSE`。
+  `business/LICENSE`。**该目录已移出本仓库**，仓库归档为开源快照后不再包含其
+  代码与产物，下表与门禁描述保留为当时的设计记录。
 
 ### 采用方案：开核 + 闭服务
 

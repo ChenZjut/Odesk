@@ -4,8 +4,16 @@ replacement for the license of any component.
 - desktop/                                  GPL-3.0-only, see desktop/LICENSE
 - server/                                   LGPL-3.0, see server/LICENSE
 - web/                                      LGPL-3.0, see web/LICENSE
+- wol-center/                               LGPL-3.0, see web/LICENSE
+- firmware/                                 LGPL-3.0, see web/LICENSE
 - desktop/deps/submodules/minirtc/          LGPL-3.0-only, see its LICENSE
-- business/                                 proprietary, see business/LICENSE
 - third-party components                    see THIRD_PARTY_NOTICES.md
+
+desktop/ is a derivative work of CrossDesk, originally developed by
+JUNKUN DI and licensed under GPL-3.0-only. The full GPL-3.0 text and the
+derivation notice are in desktop/LICENSE.
+
+The proprietary business service (pairing routing and device binding) is not
+part of this repository and is not distributed with it.
 
 SPDX-License-Identifier: NOASSERTION
