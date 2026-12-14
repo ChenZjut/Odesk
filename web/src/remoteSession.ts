@@ -628,6 +628,35 @@ export class RemoteSession {
 
   private async sendClipboardText(text: string): Promise<void> {
     if (!text) return;
+    // 被控端写入系统剪贴板可能因 OpenClipboard 忙、剪贴板被其它程序占用，
+    // 或上一笔写入尚未落地而失败；这类失败短时间内容易恢复，退避重试三次
+    // 再上报，避免用户“点好几次才成功”。
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (attempt > 0) {
+        await new Promise((resolve) =>
+          window.setTimeout(resolve, attempt === 1 ? 120 : 320),
+        );
+      }
+      try {
+        await this.sendClipboardOnce(text);
+        return;
+      } catch (error) {
+        lastError = error;
+        const message = error instanceof Error ? error.message : "";
+        const retryable =
+          message === "等待远端写入剪贴板超时" ||
+          message === "远端未能写入剪贴板" ||
+          message === "正在同步剪贴板，请稍后重试" ||
+          message === "网络繁忙，请稍后重试";
+        if (!retryable) throw error;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error("剪贴板发送失败");
+  }
+
+  private async sendClipboardOnce(text: string): Promise<void> {
+    if (!text) return;
     if (!this.clipboardReady || this.clipboard?.readyState !== "open") {
       throw new Error("剪贴板通道未就绪");
     }
