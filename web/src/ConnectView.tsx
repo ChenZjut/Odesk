@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import pkg from "../package.json";
-import supportAlipay from "./assets/support-alipay.jpg";
-import supportWechat from "./assets/support-wechat.jpg";
+import supportAlipay from "./assets/support-alipay.png";
+import supportWechat from "./assets/support-wechat.png";
 import {
   readCredentials,
   rememberPreferred,
