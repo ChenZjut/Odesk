@@ -148,6 +148,14 @@ jobs:
       options: --user root
 
     steps:
+      # ubuntu:20.04 镜像不含 git，checkout 会退回 REST 下载并拒绝 submodules。
+      - name: Install git for checkout
+        shell: bash
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+          rm -rf /var/lib/apt/lists/*
+
       - name: Checkout code
         uses: actions/checkout@v5
         with:
