@@ -673,7 +673,7 @@ button.connect-action {
   color: #6b8578;
 }
 
-.dark .connect-resource-actions a.connect-action {
+.dark .connect-resource-actions .connect-action + .connect-action {
   border-color: #1e4034;
   background: #0c1a14;
 }
@@ -884,6 +884,47 @@ a.download-variant-action:hover {
   outline-offset: 2px;
 }
 
+/* 赞助弹窗：两张收款码并排，窄屏仍保持一行以便对照扫码。 */
+.support-dialog {
+  width: min(560px, 100%);
+}
+
+.support-codes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 22px;
+}
+
+.support-code {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--cv-line);
+  border-radius: 2px;
+  background: var(--cv-field-bg);
+}
+
+.support-code img {
+  width: 100%;
+  max-width: 210px;
+  height: auto;
+}
+
+.support-code figcaption {
+  color: var(--cv-muted);
+  font-size: 12px;
+}
+
+.support-note {
+  margin: 16px 0 0;
+  color: var(--cv-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
 .dark .download-dialog {
   background: #0c1a14;
   box-shadow: 0 30px 70px rgb(0 0 0 / 45%);
@@ -910,6 +951,10 @@ a.download-variant-action:hover {
   border-color: #16241d;
   background: #16241d;
   color: #6b8578;
+}
+
+.dark .support-code {
+  background: #0f1c17;
 }
 
 @media (max-width: 760px) {

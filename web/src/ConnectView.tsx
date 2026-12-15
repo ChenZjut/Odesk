@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import pkg from "../package.json";
+import supportAlipay from "./assets/support-alipay.jpg";
+import supportWechat from "./assets/support-wechat.jpg";
 import {
   readCredentials,
   rememberPreferred,
@@ -85,6 +87,12 @@ const DOWNLOAD_PLATFORMS: DownloadPlatform[] = [
   { key: "macos", name: "macOS", note: "构建中", variants: [] },
 ];
 
+// 赞助收款码：微信与支付宝各一张，点“请作者喝杯咖啡”后弹出。
+const SUPPORT_CODES = [
+  { name: "微信支付", hint: "微信扫一扫", src: supportWechat },
+  { name: "支付宝", hint: "支付宝扫一扫", src: supportAlipay },
+];
+
 export default function ConnectView({
   error,
   busy,
@@ -127,15 +135,18 @@ export default function ConnectView({
   // 下载弹窗：平台在左列，安装方式在右侧，与官网下载面板一致。
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloadPlatform, setDownloadPlatform] = useState("windows");
+  const [supportOpen, setSupportOpen] = useState(false);
 
   useEffect(() => {
-    if (!downloadOpen) return;
+    if (!downloadOpen && !supportOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDownloadOpen(false);
+      if (event.key !== "Escape") return;
+      setDownloadOpen(false);
+      setSupportOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [downloadOpen]);
+  }, [downloadOpen, supportOpen]);
 
   // 水印以左侧文案为基准，再向左微调一点，让 “O” 的圈正好把下载按钮包在中间，
   // 避免按钮压在 O 的笔画上显得别扭；右侧放不下时允许尾巴被面板遮住。
@@ -287,6 +298,13 @@ export default function ConnectView({
               <a className="connect-action" href="#device-id">
                 打开 Web 客户端
               </a>
+              <button
+                type="button"
+                className="connect-action"
+                onClick={() => setSupportOpen(true)}
+              >
+                请作者喝杯咖啡
+              </button>
             </div>
             <div className="connect-resource-links">
               <span className="connect-link-placeholder" aria-hidden="true">
@@ -610,6 +628,56 @@ export default function ConnectView({
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {supportOpen && (
+        <div
+          className="download-overlay"
+          role="presentation"
+          onClick={() => setSupportOpen(false)}
+        >
+          <div
+            className="download-dialog support-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="support-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="download-head">
+              <div>
+                <h2 className="download-title" id="support-title">
+                  请作者喝杯咖啡
+                </h2>
+                <p className="download-subtitle">
+                  Odesk 完全免费且开源，如果它帮到了你，欢迎扫码请作者喝杯咖啡
+                </p>
+              </div>
+              <button
+                type="button"
+                className="download-close"
+                aria-label="关闭"
+                onClick={() => setSupportOpen(false)}
+              >
+                ×
+              </button>
+            </header>
+
+            <div className="support-codes">
+              {SUPPORT_CODES.map((code) => (
+                <figure className="support-code" key={code.name}>
+                  <img src={code.src} alt={`${code.name}收款码`} />
+                  <figcaption>
+                    {code.name} · {code.hint}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+
+            <p className="support-note">
+              赞助完全自愿，不影响任何功能；款项仅用于域名、服务器与开发开销。
+            </p>
           </div>
         </div>
       )}
