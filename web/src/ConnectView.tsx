@@ -40,11 +40,50 @@ const ID_PATTERN = /^\d{9}$/;
 const PASSWORD_PATTERN = /^[A-Za-z0-9]{6}$/;
 const CODE_PATTERN = /^[A-Z2-7]{8}$/;
 
-// 对齐上游连接页 resource-actions 的下载入口：上游使用固定官网链接，
-// Odesk 没有官网，改为构建时注入 VITE_DESKTOP_DOWNLOAD_URL；
-// 未配置时保留上游同位置的禁用占位，避免给出无效链接。
-const DESKTOP_DOWNLOAD_URL =
-  import.meta.env.VITE_DESKTOP_DOWNLOAD_URL?.trim() ?? "";
+// 下载地址在构建时注入：安装版是 NSIS 安装包，免安装版是解压即用的 zip。
+// 未配置的平台或安装方式在弹窗里置灰，不给出无效链接。
+const WINDOWS_INSTALLER_URL =
+  import.meta.env.VITE_DOWNLOAD_WINDOWS_INSTALLER?.trim() ?? "";
+const WINDOWS_PORTABLE_URL =
+  import.meta.env.VITE_DOWNLOAD_WINDOWS_PORTABLE?.trim() ?? "";
+
+interface DownloadVariant {
+  label: string;
+  hint: string;
+  file: string;
+  url: string;
+}
+
+interface DownloadPlatform {
+  key: string;
+  name: string;
+  note: string;
+  variants: DownloadVariant[];
+}
+
+const DOWNLOAD_PLATFORMS: DownloadPlatform[] = [
+  {
+    key: "windows",
+    name: "Windows",
+    note: "Windows 10 / 11 · x64",
+    variants: [
+      {
+        label: "安装版",
+        hint: "向导安装，注册系统服务，支持开机自启与锁屏解锁",
+        file: ".exe · 约 20 MB",
+        url: WINDOWS_INSTALLER_URL,
+      },
+      {
+        label: "免安装版",
+        hint: "解压即用，不写入注册表，适合便携存放",
+        file: ".zip · 约 31 MB",
+        url: WINDOWS_PORTABLE_URL,
+      },
+    ],
+  },
+  { key: "linux", name: "Linux", note: "构建中", variants: [] },
+  { key: "macos", name: "macOS", note: "构建中", variants: [] },
+];
 
 export default function ConnectView({
   error,
@@ -85,6 +124,18 @@ export default function ConnectView({
   const [recent, setRecent] = useState<RecentDevice[]>([]);
   const [remember, setRemember] = useState(() => rememberPreferred());
   const [localError, setLocalError] = useState("");
+  // 下载弹窗：平台在左列，安装方式在右侧，与官网下载面板一致。
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const [downloadPlatform, setDownloadPlatform] = useState("windows");
+
+  useEffect(() => {
+    if (!downloadOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDownloadOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [downloadOpen]);
 
   // 水印以左侧文案为基准，再向左微调一点，让 “O” 的圈正好把下载按钮包在中间，
   // 避免按钮压在 O 的笔画上显得别扭；右侧放不下时允许尾巴被面板遮住。
@@ -216,15 +267,14 @@ export default function ConnectView({
           </p>
           <nav className="connect-resources" aria-label="Odesk 资源">
             <div className="connect-resource-actions">
-              {DESKTOP_DOWNLOAD_URL ? (
-                <a
+              {DOWNLOAD_PLATFORMS[0].variants.some((variant) => variant.url) ? (
+                <button
+                  type="button"
                   className="connect-action"
-                  href={DESKTOP_DOWNLOAD_URL}
-                  target="_blank"
-                  rel="noreferrer"
+                  onClick={() => setDownloadOpen(true)}
                 >
                   下载 Odesk
-                </a>
+                </button>
               ) : (
                 <span
                   className="connect-action connect-action-disabled"
@@ -451,8 +501,118 @@ export default function ConnectView({
           )}
 
           <p className="connect-version">version {pkg.version}</p>
+          <p className="connect-legal">
+            <a href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">
+              浙ICP备2026111709号
+            </a>
+          </p>
         </section>
       </main>
+
+      {downloadOpen && (
+        <div
+          className="download-overlay"
+          role="presentation"
+          onClick={() => setDownloadOpen(false)}
+        >
+          <div
+            className="download-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="download-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="download-head">
+              <div>
+                <h2 className="download-title" id="download-title">
+                  下载 Odesk
+                </h2>
+                <p className="download-subtitle">
+                  选择平台与安装方式，安装包用于被控端
+                </p>
+              </div>
+              <button
+                type="button"
+                className="download-close"
+                aria-label="关闭"
+                onClick={() => setDownloadOpen(false)}
+              >
+                ×
+              </button>
+            </header>
+
+            <div className="download-body">
+              <div className="download-platforms" role="tablist" aria-label="平台">
+                {DOWNLOAD_PLATFORMS.map((item) => {
+                  const active = item.key === downloadPlatform;
+                  const ready = item.variants.some((variant) => variant.url);
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      disabled={!ready}
+                      onClick={() => setDownloadPlatform(item.key)}
+                      className={
+                        active
+                          ? "download-platform download-platform-active"
+                          : "download-platform"
+                      }
+                    >
+                      <span className="download-platform-name">{item.name}</span>
+                      <span className="download-platform-note">{item.note}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="download-variants">
+                {DOWNLOAD_PLATFORMS.filter(
+                  (item) => item.key === downloadPlatform,
+                ).map((item) =>
+                  item.variants.length === 0 ? (
+                    <p className="download-empty" key={item.key}>
+                      {item.name} 客户端还在构建中，暂时只有 Windows 版本。
+                    </p>
+                  ) : (
+                    item.variants.map((variant) => (
+                      <div className="download-variant" key={variant.label}>
+                        <div className="download-variant-info">
+                          <span className="download-variant-name">
+                            {variant.label}
+                          </span>
+                          <span className="download-variant-hint">
+                            {variant.hint}
+                          </span>
+                          <span className="download-variant-file">{variant.file}</span>
+                        </div>
+                        {variant.url ? (
+                          <a
+                            className="download-variant-action"
+                            href={variant.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            下载
+                          </a>
+                        ) : (
+                          <span
+                            className="download-variant-action download-variant-action-disabled"
+                            aria-disabled="true"
+                          >
+                            暂未提供
+                          </span>
+                        )}
+                      </div>
+                    ))
+                  ),
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
