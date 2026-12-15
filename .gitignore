@@ -31,6 +31,9 @@ __pycache__/
 # Proprietary component, kept outside this repository
 business/
 
+# Internal plan (deployment hosts, keys and rollout details stay local)
+docs/ODESK-PLAN.md
+
 # OS
 Thumbs.db
 .DS_Store
