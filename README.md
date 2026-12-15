@@ -1,29 +1,39 @@
-# Odesk
-
-轻量远程桌面：一台 Windows 电脑常驻被控，另一台电脑或浏览器随时接进来。仓库包含桌面客户端、自建信令服务、浏览器控制端，以及配套的局域网唤醒中继与按键板固件脚本。
-
-> **仓库状态：归档快照。** 本项目不再维护版本，也不接受 Issue / PR。当前内容为某一时点的完整代码备份，以开源形式发布，供留档与二次开发。
+<div align="center">
+  <img src="desktop/docs/images/odesk-banner.svg" width="420" alt="Odesk：左侧应用图标，右侧双色文字标识" />
+  <p>轻量远程桌面。一台电脑常驻被控，另一台电脑或浏览器随时接进来。</p>
+  <p>
+    <a href="#quick-start">快速开始</a> ·
+    <a href="#build">构建</a> ·
+    <a href="#lan-direct">IP 直连</a> ·
+    <a href="#self-hosting">自托管</a> ·
+    <a href="#docs">文档</a> ·
+    <a href="docs/ARCHITECTURE.md">架构</a>
+  </p>
+</div>
 
 <div align="center">
 
-[![License](https://img.shields.io/badge/license-GPL--3.0--only%20%7C%20LGPL--3.0-2ea44f)](#license)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web%20%7C%20Server-lightgrey)](#platforms)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Web-blue?style=flat)](#platforms)
+[![Build](https://img.shields.io/github/actions/workflow/status/ChenZjut/Odesk/desktop-build.yml?branch=main&style=flat&label=build)](https://github.com/ChenZjut/Odesk/actions/workflows/desktop-build.yml)
+[![License](https://img.shields.io/badge/license-GPL--3.0--only%20%7C%20LGPL--3.0-2ea44f?style=flat)](#license)
 
 </div>
-
-**目录**：[概览](#overview) · [功能](#features) · [预览](#preview) · [平台](#platforms) · [快速开始](#quick-start) · [IP 直连](#lan-direct) · [受信设备](#trusted-devices) · [构建](#build) · [仓库结构](#layout) · [会话控制](#session) · [无人值守与自托管](#unattended) · [常见问题](#faq) · [与上游的差异](#upstream) · [许可](#license) · [文档](#docs)
 
 <a id="overview"></a>
 
 ## 概览
 
-Odesk 把远程桌面拆成三个可独立部署的角色：被控端、控制端、信令与中继服务。
+Odesk 是一个轻量的远程桌面项目，把远程桌面拆成三个可独立部署的角色：被控端、控制端、信令与中继服务。
 
 - **被控端**：桌面客户端常驻，负责采集屏幕、编码、注入键鼠、转发音频与文件。
 - **控制端**：同一个桌面客户端的另一半，或免安装的浏览器控制端。
-- **信令服务**：只做设备身份、在线状态、会话协商与 TURN 凭据下发，媒体流不经过服务端；能被穿透时两端直连，否则走中继。
+- **信令服务**：只做设备身份、在线状态、会话协商与 TURN 凭据下发，媒体流不经过服务端；能穿透时两端直连，打不通时走中继。
 
 媒体引擎为 [MiniRTC](https://github.com/kunkundi/minirtc)，基于 libnice、libsrtp、OpenH264/AOM/dav1d 与 libyuv，实现 ICE、DTLS、SRTP 与拥塞控制。
+
+内容导航：[功能](#features) · [平台支持](#platforms) · [构建](#build) · [快速开始](#quick-start) · [IP 直连](#lan-direct) · [受信设备](#trusted-devices) · [界面预览](#preview) · [会话控制](#session) · [无人值守](#unattended) · [自托管](#self-hosting) · [已知限制](#limits) · [与上游的差异](#upstream) · [许可](#license) · [文档](#docs)
+
+> **项目状态：开发中。** 功能与配置项仍在变动，Windows 桌面端是主要开发与验证平台。欢迎提 Issue 与 PR；改动前请先读 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 里的许可边界与构建门禁。
 
 <a id="features"></a>
 
@@ -45,35 +55,24 @@ Odesk 把远程桌面拆成三个可独立部署的角色：被控端、控制�
 
 **会话控制**
 
-- 键鼠注入、快捷键、相对鼠标（游戏手柄式的锁定指针）。
+- 键鼠注入、快捷键、相对鼠标（锁定指针，面向游戏）。
 - 剪贴板文本同步、双向文件传输、目录浏览。
-- 隐私屏、远程音频、按连接记录会话与登录状态。
+- 隐私屏、远端音频，按连接记录会话与登录状态。
 
 **Web 控制端**
 
 - 免安装，支持触摸手势、虚拟鼠标、虚拟键盘、文件面板、按设备记忆的滚轮方向。
 - 与桌面端共用同一套信令与媒体协议，不额外维护第二套被控端实现。
 
-**服务端与部署**
+**服务端**
 
 - 设备身份、在线状态、会话事件、TURN 凭据、管理后台。
 - 容器化部署，信令与 TURN 可分离；媒体是否直连由两端 ICE 结果决定。
+- 按连接记录登录拒绝原因，日志可关联客户端诊断 ID。
 
 **局域网唤醒**
 
-- `wol-center/` 提供双网卡中继：一块网卡接内网发送唤醒包，另一块访问云端中继服务。
-
-<a id="preview"></a>
-
-## 界面预览
-
-界面仍在调整，截图待补充。
-
-<!-- 截图占位，设计定稿后替换为实际截图：
-![桌面端主界面](desktop/docs/images/desktop-main-zh.png)
-![会话与视频设置](desktop/docs/images/desktop-stream-video-settings-zh.png)
-![Web 控制端](desktop/docs/images/web-client.png)
--->
+- `wol-center/` 提供双网卡中继：一块网卡在内网发送唤醒包，另一块访问云端中继服务。
 
 <a id="platforms"></a>
 
@@ -81,12 +80,56 @@ Odesk 把远程桌面拆成三个可独立部署的角色：被控端、控制�
 
 | 平台 | 状态 |
 | --- | --- |
-| Windows 桌面端 | **控制端 + 被控端**。主要开发与验证平台 |
+| Windows 桌面端 | **控制端 + 被控端**。主要开发与验证平台，Windows 10+ x64 |
 | Web 控制端 | **仅控制**。支持 WebRTC 的现代浏览器，免安装 |
 | Linux / macOS 桌面端 | **控制端 + 被控端**。源码随上游保留，本仓库未做编译与运行验证 |
 | `desktop/apps/ios`、`android`、`harmony` | 上游继承代码，当前不维护，不提供安装包 |
 | `desktop/apps/cli`、`mcp` | 上游继承代码，当前不维护 |
 | 业务服务（配对路由、设备绑定） | 闭源代码，不在本仓库 |
+
+<a id="build"></a>
+
+## 构建
+
+依赖：Git、[Xmake](https://xmake.io) 3.1.1 或更新版本、对应平台的 C++ 工具链；Windows 另需 Visual Studio 2022 桌面 C++ 工作负载与 Windows SDK；Web 端需要 Node.js 20+。MiniRTC 已随仓库提供，无需初始化子模块。
+
+```sh
+git clone https://github.com/ChenZjut/Odesk.git
+cd Odesk
+```
+
+**桌面端**
+
+```sh
+cd desktop
+xmake f -y
+xmake -y
+```
+
+产物在 `desktop/build/<平台>/<架构>/release/`，Windows 下为 `odesk.exe`。安装包、签名与 CI 配置见 [desktop/docs/BUILD.md](desktop/docs/BUILD.md)（[English](desktop/docs/BUILD_EN.md)）。
+
+**服务端**
+
+```sh
+cd server
+xmake -y
+```
+
+或直接容器化部署，环境变量见 `server/.env.example`：
+
+```sh
+docker compose -f server/compose.yaml up -d --build
+```
+
+**Web 控制端**
+
+```sh
+cd web
+npm install
+npm run build
+```
+
+产物为 `web/dist` 静态文件。建议由 nginx 与页面同源反向代理信令，避免多端口自签名证书在手机浏览器上不被信任。
 
 <a id="quick-start"></a>
 
@@ -122,68 +165,43 @@ Odesk 把远程桌面拆成三个可独立部署的角色：被控端、控制�
 
 配对信息只含公钥、设备名与 ID，不含私钥与密码，应通过可信渠道交换。信任是单向的，双向控制需要在两端分别添加。
 
-<a id="build"></a>
+<a id="preview"></a>
 
-## 构建
+## 界面预览
 
-依赖：Git、[Xmake](https://xmake.io) 3.1.1 或更新版本、对应平台的 C++ 工具链；Windows 另需 Visual Studio 2022 桌面 C++ 工作负载与 Windows SDK；Web 端需要 Node.js 20+。MiniRTC 已随仓库提供，无需初始化子模块。
+**桌面端主界面（ID 模式）**
 
-**桌面端**
+<p align="center">
+  <img src="desktop/docs/images/desktop-main-zh.png" width="800" alt="Odesk 桌面端 ID 模式主界面" />
+</p>
 
-```sh
-cd desktop
-xmake f -y
-xmake -y
-```
+**IP 直连模式**
 
-产物在 `desktop/build/<平台>/<架构>/release/`，Windows 下为 `odesk.exe`。
+<p align="center">
+  <img src="desktop/docs/images/desktop-lan-zh.png" width="800" alt="Odesk 桌面端 IP 直连模式" />
+</p>
 
-**服务端**
+**双向文件传输**
 
-```sh
-cd server
-xmake -y
-```
+<p align="center">
+  <img src="desktop/docs/images/desktop-files-zh.png" width="960" alt="Odesk 双栏文件传输面板" />
+</p>
 
-或直接容器化部署，环境变量见 `server/.env.example`：
+**会话与视频设置**
 
-```sh
-docker compose -f server/compose.yaml up -d --build
-```
+<p align="center">
+  <img src="desktop/docs/images/desktop-stream-video-settings-zh.png" width="960" alt="Odesk 会话工具栏与视频设置" />
+</p>
 
 **Web 控制端**
 
-```sh
-cd web
-npm install
-npm run build
-```
-
-产物为 `web/dist` 静态文件。建议由 nginx 与页面同源反向代理信令，避免多端口自签名证书在手机浏览器上不被信任。
-
-<a id="layout"></a>
-
-## 仓库结构
-
-```
-Odesk/
-├── desktop/                桌面客户端（控制端 + 被控端）
-│   ├── apps/desktop/       主程序：GUI、会话、采集、编码、输入、配置
-│   ├── apps/{ios,android,harmony,cli,mcp}   上游继承，未维护
-│   ├── libs/               wire 协议层与 controller 控制会话
-│   └── deps/submodules/minirtc/             媒体引擎（随仓库提供）
-├── server/                 信令、设备身份、在线状态、TURN 凭据、管理后台
-├── web/                    浏览器控制端（React + TypeScript）
-├── wol-center/             局域网唤醒中继与配套网页
-├── firmware/               Luckfox S2 按键板固件脚本
-└── docs/                   计划与架构约束
-```
-
-一次连接的大致路径：两端向信令服务登录并加入同一会话 → 交换 offer/answer 与 ICE 候选 → 建立 DTLS/SRTP → 视频、音频、控制、文件、剪贴板各走独立数据通道。信令只负责协商，媒体与数据直连或在 TURN 中继上传输。
+<p align="center">
+  <img src="desktop/docs/images/web-client.png" width="960" alt="Odesk Web 控制端" />
+</p>
 
 <a id="session"></a>
 
-## 会话控制
+## 会话控制与设置
 
 - 标题栏标签切换被控端显示器；视频设置可调整画质、帧率与远程分辨率，分辨率切换不需要断开重连。
 - 工具栏提供隐私屏、远端音频与网络状态；剪贴板面板同步文本，文件面板做双向传输与目录浏览。
@@ -192,7 +210,7 @@ Odesk/
 
 <a id="unattended"></a>
 
-## 无人值守与自托管
+## 无人值守
 
 **Windows 无人值守。** 安装版可开启开机自启，服务以 SYSTEM 身份运行，因此锁屏与登录界面同样可以连接，登录后会话继续。服务默认手动启动，由客户端拉起；产物目录移动或重装后若服务未启动，用管理员权限执行：
 
@@ -200,24 +218,31 @@ Odesk/
 odesk.exe --service-repair
 ```
 
-**自托管部署。**
+便携版与 Debug 构建不提供该开关，能力与限制见 [desktop/docs/USER_GUIDE.md](desktop/docs/USER_GUIDE.md)（[English](desktop/docs/USER_GUIDE_EN.md)）。
+
+<a id="self-hosting"></a>
+
+## 自托管
 
 1. 将 `server/.env.example` 复制为 `.env`，至少填写 `EXTERNAL_IP`、`COTURN_PUBLIC_HOST` 与 `COTURN_AUTH_SECRET`。
 2. 启动服务：`docker compose -f server/compose.yaml up -d --build`。
 3. 客户端在「设置 → 通用 → 自托管」填入同一服务地址；控制端与被控端必须指向同一套服务。
 4. Web 控制端建议由 nginx 与页面同源反向代理信令；使用自签证书时，需要同时导入当前用户与 `LocalMachine\Root`，否则以 SYSTEM 运行的后台服务无法完成 TLS 握手。
 
-<a id="faq"></a>
+部署细节见 [server/docs/DEPLOYMENT.md](server/docs/DEPLOYMENT.md)（[English](server/docs/DEPLOYMENT_EN.md)），客户端侧见 [desktop/docs/SELF_HOSTING.md](desktop/docs/SELF_HOSTING.md)。
 
-## 常见问题
+<a id="limits"></a>
 
-| 现象 | 排查方向 |
+## 已知限制
+
+| 限制 | 说明 |
 | --- | --- |
-| 客户端提示「服务器拒绝了本机设备 ID」 | 设备密钥或签名域与服务端不一致，清掉本机 `trusted-devices` 目录后重新配对 |
-| 服务不启动，信令完全无连接 | 检查服务的 `ImagePath` 是否仍指向旧产物目录，用 `--service-repair` 修复 |
-| Web 端 1080p 只能到 1320×742 | 浏览器 HEVC 常见上限为 level 3.1，保持 H.264 编码档即可 |
-| 中继模式下画面糊、帧率起不来 | 公网带宽与 coturn `max-bps` 限制；1080p 需要 8–10 Mbps 以上可用带宽 |
-| 手机浏览器连不上信令 | 信令需与页面同源反代，多端口自签证书不会被手机浏览器信任 |
+| 验证平台单一 | 只有 Windows 桌面端做过完整真机验证；Linux / macOS 源码随上游更新，本地未编译运行 |
+| 10-bit / BT.709 色彩 | CPU 回读路径固定走 BT.601，`ODESK_COLOR_709` 开关实测与默认档无差别，暂不生效 |
+| 浏览器 HEVC 分辨率上限 | 浏览器 HEVC 常见上限为 level 3.1，1080p 会被压到 1320×742，因此默认编码档保持 H.264 |
+| 中继带宽 | 中继模式下画质受 coturn `max-bps` 与公网带宽限制，1080p 需要 8–10 Mbps 以上可用带宽 |
+| 移动端与 CLI / MCP | 继承自上游，当前不维护，不提供安装包 |
+| 自动更新 | 版本检查与更新入口已关闭，升级需手动替换产物 |
 
 <a id="upstream"></a>
 
@@ -247,26 +272,25 @@ odesk.exe --service-repair
 | `server/`、`web/`、`wol-center/`、`firmware/` | LGPL-3.0 | 分发时附许可证文本与源码获取方式 |
 | `desktop/deps/submodules/minirtc/` | LGPL-3.0-only | 对库本身的修改需公开；发布构建应动态链接并随包提供可替换的动态库 |
 
-- 根 `LICENSE` 是组件许可索引，`THIRD_PARTY_NOTICES.md` 记录第三方组件与未决项。
+- 根 `LICENSE` 是组件许可索引，[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 记录第三方组件与未决项。
 - NVIDIA SDK 示例与二进制受 SDK EULA 约束，尚未确认，不得进入发布包。
 - 代码许可不包含 Odesk 名称、Logo、图标与域名。二次分发可保留代码，但必须移除 Odesk 品牌标识。
 
 <a id="docs"></a>
 
-## 文档
+## 文档与反馈
 
 | 文档 | 内容 |
 | --- | --- |
-| `docs/ODESK-PLAN.md` | 主计划、进度快照与里程碑 |
-| `docs/ARCHITECTURE.md` | 许可边界、构建与发布合规门禁 |
-| `desktop/docs/` | 桌面端构建、连接、会话、无人值守与自托管说明 |
-| `server/docs/` | 服务端部署与管理后台说明 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 许可边界、构建与发布合规门禁 |
+| [desktop/docs/README.md](desktop/docs/README.md) | 桌面端文档索引：构建、连接、会话、无人值守 |
+| [desktop/docs/USER_GUIDE.md](desktop/docs/USER_GUIDE.md) | 用户指南：安装、连接、会话控制、设置 |
+| [desktop/docs/FAQ.md](desktop/docs/FAQ.md) | 常见问题：连接失败、画面空白、权限、文件接收 |
+| [server/docs/DEPLOYMENT.md](server/docs/DEPLOYMENT.md) | 服务端部署与运维 |
+| [server/docs/ADMIN.md](server/docs/ADMIN.md) | 管理后台 |
+
+桌面端「主菜单 → 反馈与建议 → 导出诊断日志」可取到完整日志。提 Issue 时请附上故障时间、两端操作系统与客户端版本、连接方式与复现步骤，并先检查日志与截图中是否包含隐私信息。欢迎在 [Issues](https://github.com/ChenZjut/Odesk/issues) 反馈问题或提交 PR。
 
 ## 致谢
 
 感谢 CrossDesk 及其作者 JUNKUN DI 提供的客户端与服务端基座，感谢 MiniRTC 提供的媒体引擎，以及 WebRTC、libyuv、OpenH264、Opus 等第三方组件。
-
-<!-- 界面截图待设计定稿后补充：
-![桌面端主界面](desktop/docs/images/desktop-main-zh.png)
-![会话界面](desktop/docs/images/desktop-stream-video-settings-zh.png)
--->
