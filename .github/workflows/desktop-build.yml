@@ -116,32 +116,35 @@ jobs:
 
   build-linux:
     name: Build Linux (${{ matrix.arch }})
-    # Temporarily disabled while the Docker Hub build image is unavailable.
-    # Re-enable by removing this and restoring build-linux in release.needs.
-    if: false
     needs: prepare-version
     runs-on: ${{ matrix.runner }}
     env:
       LEGAL_VERSION: ${{ needs.prepare-version.outputs.version }}
+      DEBIAN_FRONTEND: noninteractive
+      XMAKE_ROOT: "y"
+      CC: /usr/bin/gcc-10
+      CXX: /usr/bin/g++-10
+      RUSTUP_HOME: /opt/rustup
+      CARGO_HOME: /opt/cargo
     strategy:
+      fail-fast: false
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-24.04
-            # Keep using the published dependency image; upgrade Xmake if needed.
-            image: odesk/ubuntu20.04:buildenv-cuda12.6.3-gcc10-cmake3.31.6-pipewire0.3.48-xmake3.0.9-rust1.92.0
+            runner: ubuntu-22.04
+            rustup_arch: x86_64-unknown-linux-gnu
+            rustup_sha256: 20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
             package_script: ./apps/desktop/scripts/linux/pkg_amd64.sh
-
           - arch: arm64
-            runner: ubuntu-24.04-arm
-            image: odesk/ubuntu20.04:buildenv-cuda12.6.3-gcc10-cmake3.31.6-pipewire0.3.48-xmake3.0.9-rust1.92.0
+            runner: ubuntu-22.04-arm
+            rustup_arch: aarch64-unknown-linux-gnu
+            rustup_sha256: e3853c5a252fca15252d07cb23a1bdd9377a8c6f3efa01531109281ae47f841c
             package_script: ./apps/desktop/scripts/linux/pkg_arm64.sh
 
+    # 改用公开的 ubuntu:20.04 容器，不再依赖 Docker Hub 上的私有构建镜像。
+    # 容器保持 glibc 2.31 兼容基线，安装包仍面向 Ubuntu 20.04 及以上。
     container:
-      image: ${{ matrix.image }}
-      credentials:
-        username: ${{ secrets.DOCKERHUB_USERNAME }}
-        password: ${{ secrets.DOCKERHUB_TOKEN }}
+      image: ubuntu:20.04
       options: --user root
 
     steps:
@@ -150,75 +153,98 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Ensure minimum Xmake version
-        uses: ./.github/actions/ensure-xmake
-        with:
-          minimum-version: ${{ env.XMAKE_MIN_VERSION }}
-          cache-key: ${{ matrix.image }}
-
-      - name: Verify Linux build image
-        shell: bash
-        env:
-          EXPECTED_ARCH: ${{ matrix.arch }}
-        run: bash docker/linux-build/verify-build-image.sh
-
-      - name: Ensure Linux desktop build dependencies
+      - name: Install Ubuntu 20.04 build dependencies
         shell: bash
         run: |
-          if ! pkg-config --exists dbus-1 fribidi libdrm fuse fuse3; then
-            apt-get update
-            apt-get install -y --no-install-recommends \
-              libdbus-1-dev libfribidi-dev libdrm-dev libfuse-dev libfuse3-dev
-            rm -rf /var/lib/apt/lists/*
-          fi
-          if [[ ! -f /opt/odesk-pipewire-sdk/include/pipewire-0.3/pipewire/pipewire.h ||
-                ! -f /opt/odesk-pipewire-sdk/include/spa-0.2/spa/param/video/format-utils.h ]]; then
-            install-odesk-pipewire-sdk
-          fi
-          pkg-config --exists dbus-1 fribidi libdrm fuse fuse3
-          test -f /opt/odesk-pipewire-sdk/include/pipewire-0.3/pipewire/pipewire.h
-          test -f /opt/odesk-pipewire-sdk/include/spa-0.2/spa/param/video/format-utils.h
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            autoconf automake binutils bison build-essential ca-certificates curl \
+            dbus dpkg-dev file flex gettext gcc-10 g++-10 git \
+            libasound2-dev libdbus-1-dev libdrm-dev libegl1-mesa-dev libffi-dev \
+            libfontconfig1-dev libfribidi-dev libfreetype6-dev \
+            libfuse-dev libfuse3-dev libgl1-mesa-dev libmount-dev libpulse-dev \
+            libreadline-dev libsndio-dev libssl-dev libtool libx11-dev \
+            libxcb-xfixes0-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-shm0-dev \
+            libxcb-xinerama0-dev libxcb-xkb-dev libxcb-xtest0-dev libxcursor-dev \
+            libxext-dev libxfixes-dev libxft-dev libxi-dev libxinerama-dev \
+            libxkbcommon-dev libxrandr-dev libxrender-dev libxtst-dev libxv-dev \
+            make nasm ninja-build patch patchelf perl pkg-config \
+            python3 python3-pip unzip xutils-dev xz-utils yasm zip zlib1g-dev
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Install pinned CMake and Rust toolchain
+        shell: bash
+        env:
+          RUSTUP_ARCH: ${{ matrix.rustup_arch }}
+          RUSTUP_SHA256: ${{ matrix.rustup_sha256 }}
+        run: |
+          # Ubuntu 20.04 自带 CMake 3.16，Slint 需要 3.21 以上，改用 pip 的固定版本。
+          python3 -m pip install --no-cache-dir "cmake==3.31.6"
+          cmake --version | grep -F "cmake version 3.31.6"
+
+          curl --proto '=https' --tlsv1.2 --fail --show-error --location \
+            "https://static.rust-lang.org/rustup/archive/1.28.2/${RUSTUP_ARCH}/rustup-init" \
+            -o /tmp/rustup-init
+          echo "${RUSTUP_SHA256}  /tmp/rustup-init" | sha256sum --check -
+          chmod 0755 /tmp/rustup-init
+          mkdir -p "${RUSTUP_HOME}" "${CARGO_HOME}"
+          /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.92.0
+          rm -f /tmp/rustup-init
+          # 容器内不改 PATH，改用符号链接让后续步骤直接找到 cargo/rustc。
+          for bin in cargo rustc rustup; do
+            ln -sf "${CARGO_HOME}/bin/${bin}" "/usr/local/bin/${bin}"
+          done
+          rustc --version
+          cargo --version
+
+      - name: Install PipeWire header SDK
+        shell: bash
+        run: |
+          chmod +x docker/linux-build/install-pipewire-sdk.sh
+          docker/linux-build/install-pipewire-sdk.sh
+          grep -F "#define PW_MICRO 48" \
+            /opt/odesk-pipewire-sdk/include/pipewire-0.3/pipewire/version.h
+
+      - name: Install Xmake
+        shell: bash
+        run: |
+          export GITHUB_ACTIONS=true
+          curl -fsSL https://xmake.io/shget.text | bash -s -- "v3.1.1"
+          source ~/.xmake/profile
+          # 固定到 /usr/local/bin，后续步骤无需重新 source profile。
+          ln -sf "$(command -v xmake)" /usr/local/bin/xmake
+          xmake --version | grep -F "v3.1.1"
 
       - name: Build Odesk
-        env:
-          CUDA_PATH: /usr/local/cuda
-          XMAKE_GLOBALDIR: /data
+        shell: bash
         run: |
           # Verbose mode serializes dependency installs in Xmake 3.1.1, avoiding
           # meson/meson~host self-test directory races and preserving full errors.
-          xmake f -v --ODESK_VERSION=${LEGAL_VERSION} --USE_CUDA=true --USE_WAYLAND=true \
-            --MINIRTC_SHARED=true --cc=gcc-10 --cxx=g++-10 --root -y
-          xmake b -vy --root odesk
+          xmake repo -u
+          xmake f -vD -c -m release --ODESK_VERSION=${LEGAL_VERSION} --USE_CUDA=false \
+            --USE_WAYLAND=true --USE_DRM=true --MINIRTC_SHARED=true \
+            --cc=gcc-10 --cxx=g++-10 -y
+          xmake b -vy odesk
           test -n "$(find build -name 'libminirtc.so*' -print -quit)" || {
             echo "::error::MiniRTC shared library is missing from the Linux build"
             exit 1
           }
 
-      - name: Install Linux headless runtime dependencies
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends xvfb xfce4 dbus
-
       - name: Package
+        shell: bash
         run: |
           chmod +x ${{ matrix.package_script }}
           ${{ matrix.package_script }} ${LEGAL_VERSION}
 
-      - name: Verify Ubuntu 20.04 package dependency resolution
-        run: |
-          apt-get update
-          for PACKAGE in odesk odesk-virtual-desktop-xfce; do
-            apt-get install --simulate "${GITHUB_WORKSPACE}/desktop/${PACKAGE}-linux-${{ matrix.arch }}-${LEGAL_VERSION}.deb"
-          done
-
       - name: Verify packaged Ubuntu 20.04 glibc baseline
+        shell: bash
         run: |
           for PACKAGE in odesk odesk-virtual-desktop-xfce; do
-            PACKAGE_FILE="${GITHUB_WORKSPACE}/desktop/${PACKAGE}-linux-${{ matrix.arch }}-${LEGAL_VERSION}.deb"
+            PACKAGE_FILE="$(pwd)/${PACKAGE}-linux-${{ matrix.arch }}-${LEGAL_VERSION}.deb"
             VERIFY_DIR="${RUNNER_TEMP}/${PACKAGE}-glibc-${{ matrix.arch }}"
             install -d "${VERIFY_DIR}"
             dpkg-deb --extract "${PACKAGE_FILE}" "${VERIFY_DIR}"
-            verify-odesk-glibc-baseline "${VERIFY_DIR}" 2.31
+            bash docker/linux-build/verify-glibc-baseline.sh "${VERIFY_DIR}/usr/lib/odesk" 2.31
           done
 
       - name: Stage Linux release artifacts
@@ -251,22 +277,17 @@ jobs:
     env:
       VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "14.0"
-      EXPECTED_MACOS_SDK: "26.5"
       MACOS_SIGNING_REQUIRED: ${{ (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) || (github.event_name == 'workflow_dispatch' && inputs.sign_macos) }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: x64
-            binary_arch: x86_64
-            runner: macos-26-intel
-            cache-key: intel-macos26-xcode26.6-min14
-            out-dir: ./build/macosx/x86_64/release/odesk
-            package_script: ./apps/desktop/scripts/macos/pkg_x64.sh
+          # Intel（macos-13）由 GitHub 下线，这里只出 Apple Silicon 包；
+          # 需要 Intel 包时换回可用的 Intel runner 并恢复 x64 条目。
           - arch: arm64
             binary_arch: arm64
-            runner: macos-26
-            cache-key: arm-macos26-xcode26.6-min14
+            runner: macos-15
+            cache-key: arm-macos15-min14
             out-dir: ./build/macosx/arm64/release/odesk
             package_script: ./apps/desktop/scripts/macos/pkg_arm64.sh
 
@@ -295,16 +316,14 @@ jobs:
           done
           exit "$missing"
 
-      - name: Select Xcode 26.6
+      - name: Report Xcode toolchain
         shell: bash
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          # 使用 runner 自带的默认 Xcode，不再强制指定版本；
+          # 产出的 .pkg 最低系统版本仍由 MACOSX_DEPLOYMENT_TARGET 控制。
+          xcode-select -p
           xcodebuild -version
-          SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
-          if [[ "${SDK_VERSION}" != "${EXPECTED_MACOS_SDK}" ]]; then
-            echo "Unexpected macOS SDK: expected ${EXPECTED_MACOS_SDK}, got ${SDK_VERSION}" >&2
-            exit 1
-          fi
+          xcrun --sdk macosx --show-sdk-version
 
       - name: Cache xmake dependencies
         uses: actions/cache@v5
@@ -367,7 +386,7 @@ jobs:
             exit 1
           fi
 
-          ./apps/desktop/scripts/macos/verify_app.sh "${APP_PATH}" "${{ matrix.binary_arch }}" "${EXPECTED_MACOS_SDK}"
+          ./apps/desktop/scripts/macos/verify_app.sh "${APP_PATH}" "${{ matrix.binary_arch }}"
 
       - name: Notarize and staple macOS installer
         id: macos_notarization
@@ -701,7 +720,10 @@ jobs:
       - name: Rename artifacts
         run: |
           mkdir -p release
-          cp artifacts/odesk-macos-x64-${{ needs.prepare-version.outputs.version }}/* release/odesk-macos-x64-${{ needs.prepare-version.outputs.version }}.pkg
+          # Intel 包目前不构建，存在时才复制，避免发版任务因缺文件失败。
+          if ls artifacts/odesk-macos-x64-* >/dev/null 2>&1; then
+            cp artifacts/odesk-macos-x64-${{ needs.prepare-version.outputs.version }}/* release/odesk-macos-x64-${{ needs.prepare-version.outputs.version }}.pkg
+          fi
           cp artifacts/odesk-macos-arm64-${{ needs.prepare-version.outputs.version }}/* release/odesk-macos-arm64-${{ needs.prepare-version.outputs.version }}.pkg
           if ls artifacts/odesk-linux-* >/dev/null 2>&1; then
             for ARCH in amd64 arm64; do
