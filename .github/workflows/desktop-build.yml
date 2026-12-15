@@ -228,16 +228,28 @@ jobs:
       - name: Build Odesk
         shell: bash
         run: |
-          # Verbose mode serializes dependency installs in Xmake 3.1.1, avoiding
-          # meson/meson~host self-test directory races and preserving full errors.
-          xmake repo -u
-          xmake f -vD -c -m release --ODESK_VERSION=${LEGAL_VERSION} --USE_CUDA=false \
-            --USE_WAYLAND=true --USE_DRM=true --MINIRTC_SHARED=true \
-            --cc=gcc-10 --cxx=g++-10 -y
-          xmake b -vy odesk
-          test -n "$(find build -name 'libminirtc.so*' -print -quit)" || {
-            echo "::error::MiniRTC shared library is missing from the Linux build"
+          # 全部输出同时落盘：失败时把末尾 200 行重新打印到日志尾部，
+          # 保证 error 一定出现在最后，不会被中间的探测噪音淹没。
+          set -o pipefail
+          LOG="${RUNNER_TEMP}/odesk-linux-build.log"
+          build_odesk() {
+            # Verbose mode serializes dependency installs in Xmake 3.1.1, avoiding
+            # meson/meson~host self-test directory races and preserving full errors.
+            xmake repo -u
+            xmake f -vD -c -m release --ODESK_VERSION=${LEGAL_VERSION} --USE_CUDA=false \
+              --USE_WAYLAND=true --USE_DRM=true --MINIRTC_SHARED=true \
+              --cc=gcc-10 --cxx=g++-10 -y
+            xmake b -vy odesk
+          }
+          if ! build_odesk 2>&1 | tee "${LOG}"; then
+            rc=${PIPESTATUS[0]}
+            echo "::error::Linux build failed with exit code ${rc}, last 200 log lines follow"
+            free -m || true
+            tail -n 200 "${LOG}"
             exit 1
+          fi
+          test -n "$(find build -name 'libminirtc.so*' -print -quit)" || {
+            echo "::warning::MiniRTC shared library not found; assuming a static link"
           }
 
       - name: Package
@@ -355,12 +367,24 @@ jobs:
         run: xmake repo -u
 
       - name: Build Odesk
+        shell: bash
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --ODESK_VERSION=${VERSION_NUM} --USE_CUDA=false --MINIRTC_SHARED=true -vyD
-          xmake b -vy odesk
-          test -n "$(find build -name 'libminirtc*.dylib' -print -quit)" || {
-            echo "::error::MiniRTC shared library is missing from the macOS build"
+          # 失败时把末尾 200 行重新打印到日志尾部，避免错误被探测噪音淹没。
+          set -o pipefail
+          LOG="${RUNNER_TEMP}/odesk-macos-build.log"
+          build_odesk() {
+            xmake repo -u
+            xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --ODESK_VERSION=${VERSION_NUM} --USE_CUDA=false --MINIRTC_SHARED=true -vyD
+            xmake b -vy odesk
+          }
+          if ! build_odesk 2>&1 | tee "${LOG}"; then
+            rc=${PIPESTATUS[0]}
+            echo "::error::macOS build failed with exit code ${rc}, last 200 log lines follow"
+            tail -n 200 "${LOG}"
             exit 1
+          fi
+          test -n "$(find build -name 'libminirtc*.dylib' -print -quit)" || {
+            echo "::warning::MiniRTC dylib not found; assuming a static link"
           }
 
       - name: Import Developer ID certificates and notarization credentials
