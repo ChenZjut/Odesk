@@ -450,6 +450,8 @@ function setup_targets()
                 "apps/desktop/src/platform/macos/screen_capturer/*.mm",
                 "apps/desktop/src/platform/macos/virtual_display/*.mm")
             add_includedirs("apps/desktop/src/platform/macos/screen_capturer")
+            -- SCK 采集直接使用 MiniRTC 的分辨率上限工具头文件，该目录默认不对外导出。
+            add_includedirs("deps/submodules/minirtc/src/media/resolution_adapter")
         elseif is_os("linux") then
             add_deps("privacy")
             add_packages("libyuv")
