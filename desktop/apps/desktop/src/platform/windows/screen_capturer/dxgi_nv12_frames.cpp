@@ -4,6 +4,8 @@
 #include <libyuv.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <string>
 #include <utility>
 
 #include "rd_log.h"
@@ -13,6 +15,16 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 constexpr unsigned kReadbackFailureLimit = 3;
+
+// 实验开关：ODESK_COLOR_709=1 时按 BT.709 输出 NV12，用于对照「画面偏暗」是否
+// 来自解码端按 BT.709 解释、而服务端按 BT.601 编码。默认保持 BT.601 不变。
+bool OutputH709() {
+  static const bool enabled = [] {
+    const char* value = std::getenv("ODESK_COLOR_709");
+    return value && *value && std::string(value) != "0";
+  }();
+  return enabled;
+}
 }  // namespace
 
 bool WmfCaptureDemand::TryNative() {
@@ -206,7 +218,10 @@ bool DxgiNv12Frames::Init(const D3D11_TEXTURE2D_DESC& desc, UINT width,
   D3D11_VIDEO_PROCESSOR_COLOR_SPACE rgb{}, yuv{};
   rgb.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255;
   yuv.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
-  yuv.YCbCr_Matrix = 0;  // BT.601, matching libyuv::ARGBToNV12.
+  // 0 = BT.601，1 = BT.709。默认 601 与 libyuv::ARGBToNV12（Web 光标合成用）一致；
+  // 打开 ODESK_COLOR_709 时整体改 709，此时仅光标小块仍是 601（光标本身低彩度，
+  // 便于先判断整体亮度/色偏方向）。
+  yuv.YCbCr_Matrix = OutputH709() ? 1 : 0;
   video_context_->VideoProcessorSetStreamColorSpace(
       processor_.Get(), 0, desc.Format == DXGI_FORMAT_NV12 ? &yuv : &rgb);
   video_context_->VideoProcessorSetOutputColorSpace(processor_.Get(), &yuv);
