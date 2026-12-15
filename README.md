@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="desktop/docs/images/odesk-banner.svg" width="420" alt="Odesk：左侧应用图标，右侧双色文字标识" />
+  <img src="desktop/docs/images/odesk-banner.svg" width="420" alt="Odesk 标识：翡翠绿圆角图标与双色文字标识" />
   <p>轻量远程桌面。一台电脑常驻被控，另一台电脑或浏览器随时接进来。</p>
   <p>
     <a href="#quick-start">快速开始</a> ·
@@ -31,9 +31,26 @@ Odesk 是一个轻量的远程桌面项目，把远程桌面拆成三个可独�
 
 媒体引擎为 [MiniRTC](https://github.com/kunkundi/minirtc)，基于 libnice、libsrtp、OpenH264/AOM/dav1d 与 libyuv，实现 ICE、DTLS、SRTP 与拥塞控制。
 
-内容导航：[功能](#features) · [平台支持](#platforms) · [构建](#build) · [快速开始](#quick-start) · [IP 直连](#lan-direct) · [受信设备](#trusted-devices) · [界面预览](#preview) · [会话控制](#session) · [无人值守](#unattended) · [自托管](#self-hosting) · [已知限制](#limits) · [与上游的差异](#upstream) · [许可](#license) · [文档](#docs)
+内容导航：[产品特色](#highlights) · [功能](#features) · [平台支持](#platforms) · [构建](#build) · [快速开始](#quick-start) · [IP 直连](#lan-direct) · [受信设备](#trusted-devices) · [界面预览](#preview) · [会话控制](#session) · [无人值守](#unattended) · [自托管](#self-hosting) · [已知限制](#limits) · [与上游的差异](#upstream) · [许可](#license) · [文档](#docs)
 
 > **项目状态：开发中。** 功能与配置项仍在变动，Windows 桌面端是主要开发与验证平台。欢迎提 Issue 与 PR；改动前请先读 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 里的许可边界与构建门禁。
+
+<a id="highlights"></a>
+
+## 产品特色
+
+Odesk 不比功能数量，比的是装得轻、常驻开销低、随时能接进来。
+
+| 特色 | 说明 |
+| --- | --- |
+| **浏览器零安装** | 控制端只要有支持 WebRTC 的现代浏览器就能接入，手机、平板、临时借用的电脑都不用先装客户端 |
+| **一套协议两端复用** | Web 端与桌面端共用同一套信令与媒体协议，被控端不必为浏览器再养第二套实现 |
+| **直连优先，中继兜底** | 两端 ICE 打得通就直连，打不通才走 TURN；媒体与数据都不经过信令服务 |
+| **局域网也能接** | IP 直连默认端口 `52888`，同一网段或 VPN 内不依赖任何中心服务 |
+| **只放信任的设备进来** | 可选受信设备白名单，密码之外再校验控制端设备密钥，只知道 ID 与密码进不来 |
+| **光标不重影** | 远端光标走独立的 `cursor_state` 通道，由控制端自绘，不在视频帧里合成 |
+| **办公优先的画质策略** | 默认 H.264 保证浏览器兼容，再按对端能力升 H.265 / AV1；帧率与画质按需调整，不常驻高功耗 |
+| **服务端可自托管** | 信令、TURN 与管理后台都在仓库里，容器化部署，数据不必出自己机器 |
 
 <a id="features"></a>
 
