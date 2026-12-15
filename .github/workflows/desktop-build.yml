@@ -228,26 +228,31 @@ jobs:
       - name: Build Odesk
         shell: bash
         run: |
-          # 全部输出同时落盘：失败时把末尾 200 行重新打印到日志尾部，
-          # 保证 error 一定出现在最后，不会被中间的探测噪音淹没。
-          set -o pipefail
+          # Verbose 模式会为每个源文件打印完整编译命令行，几万行足以超过
+          # GitHub 单步日志 4MB 上限，错误会被截断掉。这里把全部输出写文件，
+          # 只在失败时回显末尾 200 行，保证错误一定出现在这一步的最后一屏。
           LOG="${RUNNER_TEMP}/odesk-linux-build.log"
           build_odesk() {
-            # Verbose mode serializes dependency installs in Xmake 3.1.1, avoiding
-            # meson/meson~host self-test directory races and preserving full errors.
             xmake repo -u
             xmake f -vD -c -m release --ODESK_VERSION=${LEGAL_VERSION} --USE_CUDA=false \
               --USE_WAYLAND=true --USE_DRM=true --MINIRTC_SHARED=true \
               --cc=gcc-10 --cxx=g++-10 -y
             xmake b -vy odesk
           }
-          if ! build_odesk 2>&1 | tee "${LOG}"; then
-            rc=${PIPESTATUS[0]}
-            echo "::error::Linux build failed with exit code ${rc}, last 200 log lines follow"
-            free -m || true
-            tail -n 200 "${LOG}"
-            exit 1
+          if build_odesk >>"${LOG}" 2>&1; then
+            rc=0
+          else
+            rc=$?
           fi
+          if [[ ${rc} -ne 0 ]]; then
+            echo "::error::Linux build failed with exit code ${rc}"
+            free -m || true
+            echo "===== last 200 log lines ====="
+            tail -n 200 "${LOG}"
+            exit "${rc}"
+          fi
+          echo "Linux build finished, last 20 log lines:"
+          tail -n 20 "${LOG}"
           test -n "$(find build -name 'libminirtc.so*' -print -quit)" || {
             echo "::warning::MiniRTC shared library not found; assuming a static link"
           }
@@ -369,20 +374,28 @@ jobs:
       - name: Build Odesk
         shell: bash
         run: |
-          # 失败时把末尾 200 行重新打印到日志尾部，避免错误被探测噪音淹没。
-          set -o pipefail
+          # 输出只写文件：verbose 日志会超过 GitHub 单步 4MB 上限并被截断，
+          # 错误因此永远看不到。失败时只回显末尾 200 行。
           LOG="${RUNNER_TEMP}/odesk-macos-build.log"
           build_odesk() {
             xmake repo -u
             xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --ODESK_VERSION=${VERSION_NUM} --USE_CUDA=false --MINIRTC_SHARED=true -vyD
             xmake b -vy odesk
           }
-          if ! build_odesk 2>&1 | tee "${LOG}"; then
-            rc=${PIPESTATUS[0]}
-            echo "::error::macOS build failed with exit code ${rc}, last 200 log lines follow"
-            tail -n 200 "${LOG}"
-            exit 1
+          if build_odesk >>"${LOG}" 2>&1; then
+            rc=0
+          else
+            rc=$?
           fi
+          if [[ ${rc} -ne 0 ]]; then
+            echo "::error::macOS build failed with exit code ${rc}"
+            free -m || true
+            echo "===== last 200 log lines ====="
+            tail -n 200 "${LOG}"
+            exit "${rc}"
+          fi
+          echo "macOS build finished, last 20 log lines:"
+          tail -n 20 "${LOG}"
           test -n "$(find build -name 'libminirtc*.dylib' -print -quit)" || {
             echo "::warning::MiniRTC dylib not found; assuming a static link"
           }
