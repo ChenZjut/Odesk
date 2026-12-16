@@ -822,8 +822,9 @@ jobs:
           EOF
 
       - name: Check release compliance
-        run: python3 "$GITHUB_WORKSPACE/.github/scripts/check_release_compliance.py" \
-          --artifacts release --strict --report "$RUNNER_TEMP/odesk-release-compliance.txt"
+        run: |
+          python3 "$GITHUB_WORKSPACE/.github/scripts/check_release_compliance.py" \
+            --artifacts release --strict --report "$RUNNER_TEMP/odesk-release-compliance.txt"
 
       - name: List release files
         run: ls -lh release/
