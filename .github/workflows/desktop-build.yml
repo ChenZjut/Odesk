@@ -498,8 +498,8 @@ jobs:
   # iOS (also available as a standalone workflow)
   build-ios:
     name: Build iOS
-    # 分支构建与手动触发只出桌面三平台的包，移动端仅在 v* 正式 tag 参与发版。
-    if: startsWith(github.ref, 'refs/tags/v')
+    # 正式 tag 才构建移动端；带 - 的预发布 tag 只出桌面三平台。
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     uses: ./.github/workflows/desktop-build-ios.yml
     with:
       patch: ${{ inputs.patch || '0' }}
@@ -509,7 +509,7 @@ jobs:
   # Android (also available as a standalone workflow)
   build-android:
     name: Build Android
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     uses: ./.github/workflows/desktop-build-android.yml
     with:
       patch: ${{ inputs.patch || '0' }}
@@ -733,8 +733,8 @@ jobs:
 
   release:
     name: Publish Release
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.prepare-version.result == 'success' && needs.build-macos.result == 'success' && needs.build-ios.result == 'success' && needs.build-android.result == 'success' && needs.build-windows-x64.result == 'success' && (needs.sign-android.result == 'success' || needs.sign-android.result == 'skipped') }}
-    needs: [prepare-version, build-macos, build-ios, build-android, sign-android, build-windows-x64]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.prepare-version.result == 'success' && needs.build-linux.result == 'success' && needs.build-macos.result == 'success' && needs.build-windows-x64.result == 'success' }}
+    needs: [prepare-version, build-linux, build-macos, build-windows-x64]
     runs-on: ubuntu-latest
     concurrency:
       group: publish-release-metadata
@@ -786,6 +786,7 @@ jobs:
             cp artifacts/odesk-macos-x64-${{ needs.prepare-version.outputs.version }}/* release/odesk-macos-x64-${{ needs.prepare-version.outputs.version }}.pkg
           fi
           cp artifacts/odesk-macos-arm64-${{ needs.prepare-version.outputs.version }}/* release/odesk-macos-arm64-${{ needs.prepare-version.outputs.version }}.pkg
+          cp artifacts/odesk-macos-arm64-portable-${{ needs.prepare-version.outputs.version }}/* release/odesk-macos-arm64-portable-${{ needs.prepare-version.outputs.version }}.zip
           if ls artifacts/odesk-linux-* >/dev/null 2>&1; then
             for ARCH in amd64 arm64; do
               for PACKAGE in odesk odesk-virtual-desktop-xfce; do
@@ -794,11 +795,15 @@ jobs:
               done
             done
           fi
-          cp artifacts/odesk-ios-arm64-unsigned-${{ needs.build-ios.outputs.version }}/* release/odesk-ios-arm64-unsigned-${{ needs.build-ios.outputs.version }}.zip
-          if [ -d "artifacts/odesk-android-arm64-${{ needs.build-android.outputs.version }}" ]; then
-            cp artifacts/odesk-android-arm64-${{ needs.build-android.outputs.version }}/*.apk release/odesk-android-arm64-${{ needs.build-android.outputs.version }}.apk
-          else
-            cp artifacts/odesk-android-arm64-unsigned-${{ needs.build-android.outputs.version }}/*.apk release/odesk-android-arm64-unsigned-${{ needs.build-android.outputs.version }}.apk
+          if ls artifacts/odesk-ios-* >/dev/null 2>&1; then
+            for IOS_DIR in artifacts/odesk-ios-*; do
+              [ -d "${IOS_DIR}" ] && cp "${IOS_DIR}"/*.zip release/
+            done
+          fi
+          if ls artifacts/odesk-android-* >/dev/null 2>&1; then
+            for APK_DIR in artifacts/odesk-android-*; do
+              [ -d "${APK_DIR}" ] && cp "${APK_DIR}"/*.apk release/
+            done
           fi
           cp artifacts/odesk-win-x64-${{ needs.prepare-version.outputs.version }}/* release/odesk-win-x64-${{ needs.prepare-version.outputs.version }}.exe
           cp artifacts/odesk-win-x64-portable-${{ needs.prepare-version.outputs.version }}/* release/odesk-win-x64-portable-${{ needs.prepare-version.outputs.version }}.zip

@@ -21,7 +21,6 @@ REQUIRED_FILES = (
     "desktop/LICENSE",
     "server/LICENSE",
     "web/LICENSE",
-    "business/LICENSE",
     "desktop/deps/submodules/minirtc/LICENSE",
 )
 SHARED_LIBRARIES = {"minirtc.dll", "libminirtc.so", "libminirtc.dylib"}
@@ -57,12 +56,6 @@ def check_required_files() -> tuple[list[str], list[str]]:
         text = web_license.read_text(encoding="utf-8", errors="replace").upper()
         if "LESSER GENERAL PUBLIC LICENSE" not in text:
             errors.append("web/LICENSE is not the LGPL-3.0 text")
-
-    business_license = ROOT / "business" / "LICENSE"
-    if business_license.is_file():
-        text = business_license.read_text(encoding="utf-8", errors="replace").lower()
-        if "all rights reserved" not in text or "proprietary" not in text:
-            warnings.append("business/LICENSE does not look like a proprietary notice")
 
     return errors, warnings
 
