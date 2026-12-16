@@ -475,10 +475,18 @@ jobs:
           path: desktop/odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
           if-no-files-found: error
 
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: odesk-macos-${{ matrix.arch }}-portable-${{ env.VERSION_NUM }}
+          path: desktop/odesk-macos-${{ matrix.arch }}-portable-${{ env.VERSION_NUM }}.zip
+          if-no-files-found: error
+
       - name: Move files to release dir
         run: |
           mkdir -p release
           cp odesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg release/
+          cp odesk-macos-${{ matrix.arch }}-portable-${{ env.VERSION_NUM }}.zip release/
 
       - name: Remove macOS signing credentials
         if: always() && env.MACOS_SIGNING_REQUIRED == 'true'

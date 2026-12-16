@@ -67,10 +67,11 @@ INSTALLER_TITLE="${APP_NAME_UPPER} ${APP_VERSION}"
 
 PKG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.pkg"
 DMG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.dmg"
+PORTABLE_ZIP_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-portable-${APP_VERSION}.zip"
 VOL_NAME="Install ${APP_NAME_UPPER}"
 
 echo "delete old files"
-rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_scripts Odesk_dmg_temp
+rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" "${PORTABLE_ZIP_NAME}" build_pkg_temp build_pkg_scripts Odesk_dmg_temp
 
 mkdir -p build_pkg_temp
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
@@ -252,6 +253,12 @@ APPLESCRIPT
     rm -rf "${TEMP_ICON_DIR}"
 fi
 echo "Set icon finished"
+
+# Portable build: the signed Odesk.app packed as a zip that keeps executable
+# bits and symlinks, so users can unzip and move it into Applications.
+echo "building portable zip..."
+ditto -c -k --keepParent "${APP_BUNDLE}" "${PORTABLE_ZIP_NAME}"
+echo "Portable zip created: ${PORTABLE_ZIP_NAME}"
 
 rm -rf build_pkg_temp build_pkg_scripts build_pkg_resources "${APP_BUNDLE}"
 
