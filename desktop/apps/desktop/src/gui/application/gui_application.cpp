@@ -5267,11 +5267,11 @@ void GuiApplication::SyncConnectionDialog() {
     text = localization::join_checking[localization_language_index_];
   } else if (pending && auth.received) {
     text = localization::join_received[localization_language_index_];
-  } else if (auth.error == MiniRtcJoinFailureKind::Throttled) {
+  } else if (auth.error == MiniRtcJoinFailureKindThrottled) {
     text = localization::connection_auth_throttled[localization_language_index_];
-  } else if (auth.error == MiniRtcJoinFailureKind::Busy) {
+  } else if (auth.error == MiniRtcJoinFailureKindBusy) {
     text = localization::connection_service_busy[localization_language_index_];
-  } else if (auth.error == MiniRtcJoinFailureKind::NotAuthenticated) {
+  } else if (auth.error == MiniRtcJoinFailureKindNotAuthenticated) {
     text = localization::connection_not_authenticated[localization_language_index_];
   } else {
     text = props->lan_session_ && !props->lan_session_->error.empty()

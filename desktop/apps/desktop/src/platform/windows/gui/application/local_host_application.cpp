@@ -406,7 +406,7 @@ void GuiApplication::TickLocalHost() {
           const auto turn = message.at("turn").get<int>();
           const int codec = message.value("codec", message.value("av1", false) ? 1 : 0);
           if (peer_ && MiniRtcIsValidTurnMode(turn) && codec >= 0 &&
-              codec <= static_cast<int>(MiniRtcVideoCodec::H264Only)) {
+              codec <= static_cast<int>(MiniRtcVideoCodecH264Only)) {
             MiniRtcConnectionParams params{};
             params.video_codec = static_cast<MiniRtcVideoCodec>(codec);
             params.hardware_acceleration = message.value("hardware_acceleration", true);
@@ -414,7 +414,7 @@ void GuiApplication::TickLocalHost() {
             params.desktop_encoding_mode = config_center_->GetDesktopEncodingMode();
             if (message.contains("disable_desktop_realtime_rate_control")) {
               params.desktop_encoding_mode = message.at("disable_desktop_realtime_rate_control").get<bool>()
-                  ? MiniRtcDesktopEncodingMode::EncoderDefault : MiniRtcDesktopEncodingMode::LowLoad;
+                  ? MiniRtcDesktopEncodingModeEncoderDefault : MiniRtcDesktopEncodingModeLowLoad;
             }
             MiniRtcUpdateConnectionParams(peer_, &params);
           }

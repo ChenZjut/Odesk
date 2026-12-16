@@ -19,7 +19,7 @@ void GuiRuntime::RegisterStreams(MiniRtcPeerPtr* peer, size_t displays) {
     MiniRtcAddVideoStream(peer, id.c_str());
   }
   MiniRtcAddAudioStreamWithContentType(peer, audio_label_.c_str(),
-                                       MiniRtcAudioContentType::SystemAudio);
+                                       MiniRtcAudioContentTypeSystemAudio);
   MiniRtcAddDataStream(peer, data_label_.c_str(), false);
   for (const auto& label :
        {mouse_label_, std::string(kCursorImageStream), keyboard_label_, control_data_label_, file_label_,
@@ -94,17 +94,17 @@ void GuiRuntime::InitializeLan() {
 #endif
     const auto codec = config_center_->GetPreferredVideoCodec();
     params.enable_srtp = true;
-    params.turn_mode = MiniRtcTurnMode::MiniRtcTurnDisabled;
+    params.turn_mode = MiniRtcTurnDisabled;
     params.direct_start_bitrate_bps = config_center_->GetDirectStartBitrateBps();
     params.relay_start_bitrate_bps = config_center_->GetRelayStartBitrateBps();
     params.disable_receiver_padding_probing =
         config_center_->IsReceiverPaddingProbingDisabled();
     params.desktop_encoding_mode = config_center_->GetDesktopEncodingMode();
-    params.video_content_type = MiniRtcVideoContentType::ScreenContent;
+    params.video_content_type = MiniRtcVideoContentTypeScreenContent;
     params.video_quality = MiniRtcVideoQuality::MiniRtcVideoQualityHigh;
     params.video_frame_rate = 60;
     params.video_degradation_preference =
-        MiniRtcVideoDegradationPreference::MaintainResolution;
+        MiniRtcVideoDegradationPreferenceMaintainResolution;
     params.on_receive_audio_buffer = PeerEventHandler::OnReceiveAudioBuffer;
     params.on_receive_data_buffer = PeerEventHandler::OnReceiveDataBuffer;
     params.on_connection_status = PeerEventHandler::OnConnectionStatus;

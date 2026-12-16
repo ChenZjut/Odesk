@@ -960,7 +960,7 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
         !stale->connection_established_) {
       const auto status = stale->connection_status_.load();
       const bool rejected = stale->join_attempt_ &&
-          MiniRtcPollTrackedJoin(stale->peer_, stale->join_attempt_) == MiniRtcJoinProgress::Rejected;
+          MiniRtcPollTrackedJoin(stale->peer_, stale->join_attempt_) == MiniRtcJoinProgressRejected;
       if (rejected || status == MiniRtcConnectionStatus::MiniRtcConnectionDisconnected ||
           status == MiniRtcConnectionProxyRelayUnavailable ||
           status == MiniRtcConnectionStatus::MiniRtcConnectionFailed ||
@@ -1020,7 +1020,7 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
         MiniRtcSetDiagnosticDirectory(props->peer_, DiagnosticDirectory().c_str());
         MiniRtcAddAudioStreamWithContentType(
             props->peer_, props->audio_label_.c_str(),
-            MiniRtcAudioContentType::SystemAudio);
+            MiniRtcAudioContentTypeSystemAudio);
         MiniRtcAddAudioStream(props->peer_, kMicrophoneStream);
         MiniRtcAddDataStream(props->peer_, props->data_label_.c_str(), false);
         MiniRtcAddDataStream(props->peer_, props->mouse_label_.c_str(), true);

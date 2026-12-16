@@ -99,7 +99,7 @@ struct RTCState {
   std::string signal_host;
   int signal_port = 0;
   MiniRtcVideoDegradationPreference video_adaptation_policy =
-      MiniRtcVideoDegradationPreference::MaintainResolution;
+      MiniRtcVideoDegradationPreferenceMaintainResolution;
   bool identity_ready = false;
   std::deque<PresenceRequest> presence_requests;
   bool identity_recovery_attempted = false;
@@ -521,9 +521,9 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   params.hardware_acceleration = true;
   params.native_video_output = true;
   params.av1_encoding = false;
-  params.turn_mode = MiniRtcTurnMode::MiniRtcTurnAutoUdpTcp;
+  params.turn_mode = MiniRtcTurnAutoUdpTcp;
   params.enable_srtp = true;
-  params.video_content_type = MiniRtcVideoContentType::ScreenContent;
+  params.video_content_type = MiniRtcVideoContentTypeScreenContent;
   params.video_quality = MiniRtcVideoQuality::MiniRtcVideoQualityHigh;
   params.video_frame_rate = 60;
   params.video_degradation_preference = state.video_adaptation_policy;
@@ -751,16 +751,16 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     switch (policy) {
       case OdeskVideoAdaptationPolicyFrameRatePriority:
         self->_state->video_adaptation_policy =
-            MiniRtcVideoDegradationPreference::MaintainFrameRate;
+            MiniRtcVideoDegradationPreferenceMaintainFrameRate;
         break;
       case OdeskVideoAdaptationPolicyBalanced:
         self->_state->video_adaptation_policy =
-            MiniRtcVideoDegradationPreference::Balanced;
+            MiniRtcVideoDegradationPreferenceBalanced;
         break;
       case OdeskVideoAdaptationPolicyQualityPriority:
       default:
         self->_state->video_adaptation_policy =
-            MiniRtcVideoDegradationPreference::MaintainResolution;
+            MiniRtcVideoDegradationPreferenceMaintainResolution;
         break;
     }
   });
