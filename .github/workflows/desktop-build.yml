@@ -178,7 +178,7 @@ jobs:
             libxcb-xinerama0-dev libxcb-xkb-dev libxcb-xtest0-dev libxcursor-dev \
             libxext-dev libxfixes-dev libxft-dev libxi-dev libxinerama-dev \
             libxkbcommon-dev libxrandr-dev libxrender-dev libxtst-dev libxv-dev \
-            make nasm ninja-build patch patchelf perl pkg-config \
+            libwayland-dev make nasm ninja-build patch patchelf perl pkg-config \
             python3 python3-pip unzip xutils-dev xz-utils yasm zip zlib1g-dev
           rm -rf /var/lib/apt/lists/*
 

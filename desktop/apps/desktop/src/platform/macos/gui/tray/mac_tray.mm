@@ -25,7 +25,7 @@ namespace odesk {
 
 namespace {
 constexpr unsigned char kDockIcon[] = {
-#include "crossdesk.icns.h"
+#include "odesk.icns.h"
 };
 
 constexpr unsigned char kStatusItemSvg[] = {

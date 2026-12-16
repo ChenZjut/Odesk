@@ -18,7 +18,7 @@ NSImage* LoadPrivacyLogo() {
   }
   // Support unbundled development builds, including launches from outside
   // the repository. No source-tree path is embedded in the executable.
-  NSString* resource = @"apps/desktop/resources/macos/crossdesk.icns";
+  NSString* resource = @"apps/desktop/resources/macos/odesk.icns";
   NSString* directory = NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent;
   NSMutableArray<NSString*>* paths = [NSMutableArray arrayWithObject:
       [NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:resource]];

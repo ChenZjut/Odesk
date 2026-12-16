@@ -272,30 +272,30 @@ bool IsPointInsideRoundedRectangle(int point_x, int point_y, int x, int y,
 
 std::vector<std::filesystem::path> BuildIconCandidatePaths() {
   std::vector<std::filesystem::path> paths = {
-      "apps/desktop/resources/linux/crossdesk_32x32.png",
-      "apps/desktop/resources/linux/crossdesk_24x24.png",
-      "apps/desktop/resources/linux/crossdesk_48x48.png",
-      "apps/desktop/resources/linux/crossdesk_64x64.png",
-      "apps/desktop/resources/linux/crossdesk_96x96.png",
-      "apps/desktop/resources/linux/crossdesk_128x128.png",
-      "apps/desktop/resources/linux/crossdesk_256x256.png",
-      "apps/desktop/resources/linux/crossdesk_512x512.png",
-      "/usr/share/icons/hicolor/32x32/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/24x24/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/48x48/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/64x64/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/96x96/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/128x128/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/512x512/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/256x256/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/32x32/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/24x24/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/48x48/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/64x64/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/96x96/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/128x128/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/512x512/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/256x256/apps/crossdesk.png"};
+      "apps/desktop/resources/linux/odesk_32x32.png",
+      "apps/desktop/resources/linux/odesk_24x24.png",
+      "apps/desktop/resources/linux/odesk_48x48.png",
+      "apps/desktop/resources/linux/odesk_64x64.png",
+      "apps/desktop/resources/linux/odesk_96x96.png",
+      "apps/desktop/resources/linux/odesk_128x128.png",
+      "apps/desktop/resources/linux/odesk_256x256.png",
+      "apps/desktop/resources/linux/odesk_512x512.png",
+      "/usr/share/icons/hicolor/32x32/apps/odesk.png",
+      "/usr/share/icons/hicolor/24x24/apps/odesk.png",
+      "/usr/share/icons/hicolor/48x48/apps/odesk.png",
+      "/usr/share/icons/hicolor/64x64/apps/odesk.png",
+      "/usr/share/icons/hicolor/96x96/apps/odesk.png",
+      "/usr/share/icons/hicolor/128x128/apps/odesk.png",
+      "/usr/share/icons/hicolor/512x512/apps/odesk.png",
+      "/usr/share/icons/hicolor/256x256/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/32x32/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/24x24/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/48x48/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/64x64/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/96x96/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/128x128/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/512x512/apps/odesk.png",
+      "/usr/local/share/icons/hicolor/256x256/apps/odesk.png"};
 
   const char* base_path = SDL_GetBasePath();
   if (base_path && base_path[0] != '\0') {
@@ -303,11 +303,11 @@ std::vector<std::filesystem::path> BuildIconCandidatePaths() {
     for (const char* size :
          {"32", "24", "48", "64", "96", "128", "256", "512", "16"}) {
       paths.push_back(base_dir /
-                      ("apps/desktop/resources/linux/crossdesk_" +
+                      ("apps/desktop/resources/linux/odesk_" +
                        std::string(size) + "x" + size + ".png"));
       paths.push_back(base_dir /
                       ("../share/icons/hicolor/" + std::string(size) + "x" +
-                       size + "/apps/crossdesk.png"));
+                       size + "/apps/odesk.png"));
     }
   }
 
