@@ -123,7 +123,7 @@ int PeerEventHandler::OnSignalExchange(MiniRtcSignalExchangeStage stage, const c
   if (!handler || !message) return -1;
   auto callback = handler->EnterCallback();
   if (!callback || handler->owner_.config_center_->IsIpDirectOnly()) return -1;
-  if (stage == MiniRtcSignalExchangeStage::IncomingMessage &&
+  if (stage == MiniRtcSignalExchangeStageIncomingMessage &&
       !handler->device_login_.Pending()) return 0;
   try {
     return handler->device_login_.Exchange(stage,
