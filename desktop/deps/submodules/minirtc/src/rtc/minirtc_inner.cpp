@@ -451,9 +451,8 @@ int MiniRtcSendReliableDataFrame(MiniRtcPeerPtr* peer_ptr, const char* data,
     return -1;
   }
 
-  peer_ptr->peer_connection->SendReliableDataFrame(data, size, stream_id);
-
-  return 0;
+  return peer_ptr->peer_connection->SendReliableDataFrame(
+      data, size, stream_id);
 }
 
 int MiniRtcSendVideoFrameToPeer(MiniRtcPeerPtr* peer_ptr,

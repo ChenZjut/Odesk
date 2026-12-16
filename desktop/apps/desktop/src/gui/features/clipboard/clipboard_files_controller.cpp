@@ -55,22 +55,26 @@ void ClipboardController::SetFileSupport(const std::string& remote, PeerEventHan
       session->transfer = std::make_unique<ClipboardFileTransfer>(
           [this, remote, weak](const std::string& packet) {
             const auto session = weak.lock();
-            if (!sync_generation_.load() && !ClipboardFileTransfer::IsRevocation(packet)) return false;
-            if (!FileSessionActive(remote, session)) return false;
+            if (!sync_generation_.load() && !ClipboardFileTransfer::IsRevocation(packet)) return -1;
+            if (!FileSessionActive(remote, session)) return -1;
             const auto events = session->events.lock();
-            if (!events) return false;
+            if (!events) return -1;
             auto callback = events->EnterCallback();
-            if (!callback || !events->DataAllowed()) return false;
-            if (!session->controlling)
-              return owner_.SendControllerData(remote, packet.data(), packet.size(),
-                                                kClipboardFilesStream) == 0;
-            const auto viewer = session->viewer.lock();
-            std::shared_lock lock(owner_.remote_sessions_mutex_);
-            return viewer && !viewer->closing_ && viewer->peer_ &&
-                ((!viewer->view_only_ && viewer->clipboard_sync_enabled_) ||
-                 ClipboardFileTransfer::IsRevocation(packet)) &&
-                MiniRtcSendReliableDataFrame(viewer->peer_, packet.data(), packet.size(),
-                                            kClipboardFilesStream) == 0;
+            if (!callback || !events->DataAllowed()) return -1;
+            int result;
+            if (!session->controlling) {
+              result = owner_.SendControllerData(remote, packet.data(), packet.size(),
+                                                 kClipboardFilesStream);
+            } else {
+              const auto viewer = session->viewer.lock();
+              std::shared_lock lock(owner_.remote_sessions_mutex_);
+              if (!viewer || viewer->closing_ || !viewer->peer_ ||
+                  !((!viewer->view_only_ && viewer->clipboard_sync_enabled_) ||
+                    ClipboardFileTransfer::IsRevocation(packet))) return -1;
+              result = MiniRtcSendReliableDataFrame(viewer->peer_, packet.data(), packet.size(),
+                                                    kClipboardFilesStream);
+            }
+            return result == MiniRtcSendWouldBlock ? file_transfer::kRetryLater : result;
           }, [this, remote, weak]() -> std::optional<uint64_t> {
             const auto session = weak.lock();
             if (!FileSessionActive(remote, session)) return {};

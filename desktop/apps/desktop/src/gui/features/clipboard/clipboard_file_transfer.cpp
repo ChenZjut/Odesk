@@ -4,6 +4,7 @@
 #include <random>
 
 #include "filesystem_utf8.h"
+#include "rd_log.h"
 
 namespace odesk {
 namespace {
@@ -13,7 +14,7 @@ using Clock = std::chrono::steady_clock;
 constexpr uint8_t kOffer = 8, kReady = 2, kChunk = 3, kAck = 4, kCancel = 5, kReject = 6;
 constexpr uint8_t kApplied = 7, kFailed = 9;
 constexpr size_t kHeader = 5, kMaxFiles = 128, kMaxOffer = 60000;
-constexpr auto kTimeout = std::chrono::seconds(60);
+constexpr auto kTimeout = file_transfer::kDesktopTimeout;
 
 std::string Utf8(const std::filesystem::path& path) {
   const auto value = path.u8string();
@@ -113,9 +114,9 @@ void ClipboardFileTransfer::CancelReceive(uint32_t token) {
   wake_.notify_all();
 }
 
-bool ClipboardFileTransfer::SendPacket(uint8_t type, uint32_t token, const char* data, size_t size) {
+int ClipboardFileTransfer::SendPacket(uint8_t type, uint32_t token, const char* data, size_t size) {
   if (worker_generation_.load() != generation_.load() && type != kCancel && type != kReject)
-    return false;
+    return -1;
   std::string packet(kHeader, '\0');
   packet[0] = static_cast<char>(type);
   for (int i = 0; i < 4; ++i) packet[i + 1] = static_cast<char>(token >> (i * 8));
@@ -125,6 +126,7 @@ bool ClipboardFileTransfer::SendPacket(uint8_t type, uint32_t token, const char*
 
 void ClipboardFileTransfer::ResetOutgoing(file_transfer::Status status) {
   outgoing_.reset();
+  pending_offer_.clear();
   for (const auto& item : items_)
     if (progress_ && item.status != file_transfer::Status::Completed)
       progress_(item.id, item.name, item.size, 0, status);
@@ -132,6 +134,7 @@ void ClipboardFileTransfer::ResetOutgoing(file_transfer::Status status) {
 }
 
 void ClipboardFileTransfer::ResetIncoming() {
+  pending_ready_ = false;
   incoming_.reset(); files_.reset(); expected_.clear(); received_.clear(); order_.clear();
   received_bytes_.clear();
   receive_token_ = 0;
@@ -175,8 +178,15 @@ void ClipboardFileTransfer::StartCopy(const std::vector<std::string>& paths) {
   for (const auto& item : items_)
     if (progress_) progress_(item.id, item.name, item.size, 0, file_transfer::Status::Idle);
   send_activity_ = Clock::now();
-  if (!SendPacket(kOffer, send_token_, offer.data(), offer.size()))
-    ResetOutgoing(file_transfer::Status::Failed);
+  offer_type_ = kOffer;
+  pending_offer_ = offer;
+}
+
+void ClipboardFileTransfer::SendOffer() {
+  const int result = SendPacket(offer_type_, send_token_, pending_offer_.data(), pending_offer_.size());
+  if (result == file_transfer::kRetryLater) return;
+  if (result == 0) pending_offer_.clear();
+  else ResetOutgoing(file_transfer::Status::Failed);
 }
 
 void ClipboardFileTransfer::StartNext() {
@@ -188,7 +198,7 @@ void ClipboardFileTransfer::StartNext() {
   const auto& item = items_[next_++];
   outgoing_ = std::make_unique<file_transfer::Session>(
       [this](const char*, const char* data, size_t size) {
-        return SendPacket(kChunk, send_token_, data, size) ? 0 : -1;
+        return SendPacket(kChunk, send_token_, data, size);
       }, file_transfer::Session::Progress{}, file_transfer::Options{false, false, 0, true});
   if (!outgoing_->Start(PathFromUtf8(item.path), item.name, Clock::now(), item.id) ||
       outgoing_->Snapshot().total != item.size) {
@@ -229,13 +239,16 @@ void ClipboardFileTransfer::StartReceive(uint32_t token) {
   }
   incoming_ = std::make_unique<file_transfer::Session>(
       [this](const char*, const char* bytes, size_t length) {
-        return SendPacket(kAck, receive_token_, bytes, length) ? 0 : -1;
+        return SendPacket(kAck, receive_token_, bytes, length);
       }, [this](const auto& name, double fraction, bool sending, const std::string& path) {
         if (!sending && fraction == 1 && !path.empty()) received_[completed_id_] = path;
       }, file_transfer::Options{false, true, 1, true},
       [this](const file_transfer::ReceiveState& state) {
         completed_id_ = state.id;
         if (!receiving_) return;
+        if (state.status == file_transfer::ReceiveStatus::Failed)
+          LOG_WARN("Clipboard receive failed: id={} reason={} received={} total={}",
+                   state.id, state.failure, state.received, state.total);
         received_bytes_[state.id] = state.received;
         receiving_->received = 0;
         for (const auto& [_, bytes] : received_bytes_) receiving_->received += bytes;
@@ -248,9 +261,7 @@ void ClipboardFileTransfer::StartReceive(uint32_t token) {
       });
   incoming_->SetDirectory(files_->directory);
   receive_activity_ = Clock::now();
-  if (!SendPacket(kReady, token)) {
-    FinishReceive(file_transfer::ReceiveStatus::Failed); ResetIncoming();
-  }
+  pending_ready_ = true;
 }
 
 void ClipboardFileTransfer::Handle(const std::string& packet) {
@@ -299,9 +310,9 @@ void ClipboardFileTransfer::Handle(const std::string& packet) {
     offered_token_ = token;
     offered_ = std::make_shared<ClipboardFilePromise>(std::move(entries));
     offer_(offered_, *revision, token);
-  } else if (type == kReady && !size && token == send_token_ && !ready_) {
+  } else if (type == kReady && !size && token == send_token_ && !ready_ && pending_offer_.empty()) {
     ready_ = true; send_activity_ = Clock::now(); StartNext();
-  } else if (type == kChunk && incoming_ && token == receive_token_) {
+  } else if (type == kChunk && incoming_ && !pending_ready_ && token == receive_token_) {
     FileChunkView chunk;
     if (!DecodeFileChunk(data, size, &chunk)) return;
     const auto found = expected_.find(chunk.header.file_id);
@@ -320,17 +331,6 @@ void ClipboardFileTransfer::Handle(const std::string& packet) {
     if (!incoming_->Receive(data, size)) {
       FinishReceive(file_transfer::ReceiveStatus::Failed);
       SendPacket(kReject, token); ResetIncoming(); return;
-    }
-    if (received_.size() == expected_.size()) {
-      if (!Current(token) || !offered_->valid()) {
-        FinishReceive(file_transfer::ReceiveStatus::Cancelled);
-        SendPacket(kReject, token); ResetIncoming(); return;
-      }
-      for (auto id : order_) files_->paths.push_back(received_.at(id));
-      offered_->Resolve(files_);
-      SendPacket(kApplied, receive_token_);
-      FinishReceive(file_transfer::ReceiveStatus::Completed);
-      ResetIncoming();
     }
   } else if (type == kAck && outgoing_ && token == send_token_) {
     outgoing_->Ack(data, size); send_activity_ = Clock::now();
@@ -351,6 +351,21 @@ void ClipboardFileTransfer::Handle(const std::string& packet) {
     applied_ = true;
     if (!outgoing_ && ready_ && next_ == items_.size()) FinishApplied();
   }
+}
+
+void ClipboardFileTransfer::CompleteReceive() {
+  if (!receiving_ || received_.size() != expected_.size() || incoming_->HasPendingAck()) return;
+  if (!Current(receive_token_) || !offered_->valid()) {
+    FinishReceive(file_transfer::ReceiveStatus::Cancelled);
+    SendPacket(kReject, receive_token_); ResetIncoming(); return;
+  }
+  const int result = SendPacket(kApplied, receive_token_);
+  if (result == file_transfer::kRetryLater) return;
+  if (result != 0) LOG_WARN("Clipboard completion not accepted: result={}", result);
+  for (auto id : order_) files_->paths.push_back(received_.at(id));
+  offered_->Resolve(files_);
+  FinishReceive(file_transfer::ReceiveStatus::Completed);
+  ResetIncoming();
 }
 
 void ClipboardFileTransfer::Run() {
@@ -392,19 +407,34 @@ void ClipboardFileTransfer::Run() {
         }
       }
       for (const auto& packet : packets) Handle(packet);
+      if (!pending_offer_.empty()) SendOffer();
       if (paste) StartReceive(paste);
-      if (incoming_) incoming_->Pump();
+      if (pending_ready_) {
+        const int result = SendPacket(kReady, receive_token_);
+        pending_ready_ = result == file_transfer::kRetryLater;
+        if (!pending_ready_ && result != 0) {
+          FinishReceive(file_transfer::ReceiveStatus::Failed);
+          ResetIncoming();
+        }
+      }
+      if (incoming_ && !pending_ready_) {
+        incoming_->Pump();
+        if (!receiving_) ResetIncoming();
+        else CompleteReceive();
+      }
       if (outgoing_) {
         outgoing_->Pump();
         const auto state = outgoing_->Snapshot();
         ReportOutgoing();
         if (state.status == file_transfer::Status::Completed) StartNext();
         else if (state.status != file_transfer::Status::Sending) {
+          LOG_WARN("Clipboard send failed: id={} reason={} acknowledged={} total={}",
+                   state.id, state.failure, state.acknowledged, state.total);
           SendPacket(kFailed, send_token_); ResetOutgoing(file_transfer::Status::Failed);
         }
       }
       const auto now = Clock::now();
-      if (send_token_ && ready_ && now - send_activity_ > kTimeout) {
+      if (send_token_ && (ready_ || !pending_offer_.empty()) && now - send_activity_ > kTimeout) {
         SendPacket(kFailed, send_token_); ResetOutgoing(file_transfer::Status::Failed);
       }
       if (receiving_ && now - receive_activity_ > kTimeout) {

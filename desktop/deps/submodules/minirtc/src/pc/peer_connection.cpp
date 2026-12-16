@@ -1124,13 +1124,20 @@ int PeerConnection::SendDataFrame(const char* data, size_t size,
 int PeerConnection::SendReliableDataFrame(const char* data, size_t size,
                                           const char* stream_id) {
   std::shared_lock lock(peer_connection_map_mutex_);
-  for (auto& peer_connection : peer_connection_map_) {
-    if (peer_connection.second) {
-      peer_connection.second->SendReliableDataFrame(data, size, stream_id);
+  if (peer_connection_map_.empty()) return -1;
+  size_t blocked = 0;
+  int result = 0;
+  for (const auto& [id, connection] : peer_connection_map_) {
+    if (!connection) {
+      if (!result) result = -1;
+      continue;
     }
+    const int sent = connection->SendReliableDataFrame(data, size, stream_id);
+    if (sent == MiniRtcSendWouldBlock) ++blocked;
+    else if (!result) result = sent;
   }
-
-  return 0;
+  if (blocked == peer_connection_map_.size()) return MiniRtcSendWouldBlock;
+  return blocked && !result ? -1 : result;
 }
 
 int PeerConnection::SendVideoFrameToPeer(const MiniRtcVideoFrame* video_frame,

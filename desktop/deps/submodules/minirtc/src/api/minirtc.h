@@ -1117,6 +1117,10 @@ MINIRTC_API int MiniRtcSetAudioSendPaused(
 // Application data transmission
 // -----------------------------------------------------------------------------
 
+/// Returned by reliable data send APIs when the stream's send queue is full.
+/// The buffer was not accepted; retry the same data later.
+enum { MiniRtcSendWouldBlock = -3 };
+
 /**
  * @brief Submit application bytes to all peers on an unreliable data stream.
  * @param data Non-null buffer, valid until return; embedded zero bytes are valid.
@@ -1141,15 +1145,20 @@ MINIRTC_API int MiniRtcSendDataFrameToPeer(MiniRtcPeerPtr* peer_ptr, const char*
     const char* stream_id, const char* remote_peer_id, size_t remote_peer_id_size);
 
 /// Submit bytes to all peers on a stream registered with reliable=true.
-/// Buffer lifetime, validation, and return values follow MiniRtcSendDataFrame.
-/// Reliability is a transport property; zero is not a delivery acknowledgment.
+/// Buffer lifetime and validation follow MiniRtcSendDataFrame.
+/// Returns -1 for invalid input, MiniRtcSendWouldBlock when every peer's send
+/// queue is full (retry the same data later), or 0 when accepted by at least
+/// one peer. Reliability is a transport property; zero is not a delivery
+/// acknowledgment.
 MINIRTC_API int MiniRtcSendReliableDataFrame(
     MiniRtcPeerPtr* peer_ptr, const char* data, size_t size, const char* stream_id);
 
 /// Submit application bytes to one peer on a stream registered as reliable.
 /// Buffer/ID lifetime and caller validation duties follow MiniRtcSendDataFrameToPeer.
-/// Returns -1 for an invalid peer or absent remote ID, otherwise the transport
-/// send result. Zero means accepted for sending, not acknowledged delivery.
+/// Returns -1 for an invalid peer or absent remote ID, MiniRtcSendWouldBlock
+/// when the send queue is full (retry the same data later), otherwise the
+/// transport send result. Zero means accepted for sending, not acknowledged
+/// delivery.
 MINIRTC_API int MiniRtcSendReliableDataFrameToPeer(MiniRtcPeerPtr* peer_ptr, const char* data,
     size_t size, const char* stream_id, const char* remote_peer_id, size_t remote_peer_id_size);
 

@@ -22,7 +22,7 @@ namespace odesk {
 class ClipboardFileTransfer {
  public:
   using Files = ClipboardFilePromise::Files;
-  using Send = std::function<bool(const std::string&)>;
+  using Send = std::function<int(const std::string&)>;
   using Begin = std::function<std::optional<uint64_t>()>;
   using Offer = std::function<void(std::shared_ptr<ClipboardFilePromise>, uint64_t, uint32_t)>;
   using Progress = std::function<void(uint32_t, const std::string&, uint64_t, uint64_t,
@@ -60,13 +60,15 @@ class ClipboardFileTransfer {
   void Run();
   void RevokeLocked();
   void StartCopy(const std::vector<std::string>& paths);
+  void SendOffer();
   void Handle(const std::string& packet);
-  bool SendPacket(uint8_t type, uint32_t token, const char* data = nullptr, size_t size = 0);
+  int SendPacket(uint8_t type, uint32_t token, const char* data = nullptr, size_t size = 0);
   void ResetIncoming();
   void ResetOutgoing(file_transfer::Status status = file_transfer::Status::Cancelled);
   void ReportOutgoing();
   void StartNext();
   void StartReceive(uint32_t token);
+  void CompleteReceive();
   void FinishApplied();
   void FinishReceive(file_transfer::ReceiveStatus status);
   Send send_;
@@ -93,6 +95,9 @@ class ClipboardFileTransfer {
   size_t next_ = 0;
   uint32_t send_token_ = 0, receive_token_ = 0, offered_send_token_ = 0;
   uint32_t latest_receive_token_ = 0, offered_token_ = 0;
+  std::string pending_offer_;
+  uint8_t offer_type_ = 0;
+  bool pending_ready_ = false;
   bool ready_ = false;
   bool applied_ = false;
   std::map<uint32_t, uint64_t> expected_;
