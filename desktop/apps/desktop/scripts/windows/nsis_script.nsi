@@ -313,9 +313,9 @@ Function RegisterInstalledService
     IfFileExists "$INSTDIR\odesk_session_helper.exe" 0 missing_service_binary
 
     DetailPrint "Registering Odesk service"
-    ExecWait '"$INSTDIR\Odesk.exe" --service-install' $0
+    ExecWait '"$INSTDIR\odesk_service.exe" --install' $0
     ${If} $0 != 0
-        MessageBox MB_ICONSTOP|MB_OK "Failed to register the Odesk service. The installation will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "Failed to register the Odesk service (exit code $0). The installation will be aborted."
         Abort
     ${EndIf}
 
@@ -325,9 +325,9 @@ Function RegisterInstalledService
     ReadRegDWORD $1 HKLM "Software\Odesk\Unattended" "Enabled"
     SetRegView 32
     ${If} $1 = 1
-        ExecWait '"$INSTDIR\Odesk.exe" --service-start' $0
+        ExecWait '"$INSTDIR\odesk_service.exe" --start' $0
         ${If} $0 != 0
-            MessageBox MB_ICONEXCLAMATION|MB_OK "Could not restart the unattended host. Run Odesk.exe --service-start from an administrator terminal."
+            MessageBox MB_ICONEXCLAMATION|MB_OK "Could not restart the unattended host. Run odesk_service.exe --start from an administrator terminal."
         ${EndIf}
     ${EndIf}
     DetailPrint "Odesk service registered"
@@ -344,16 +344,13 @@ Function un.UnregisterInstalledService
     SetRegView 64
     DeleteRegKey HKLM "Software\Odesk\Unattended"
     SetRegView 32
-    IfFileExists "$INSTDIR\Odesk.exe" 0 unregister_with_sc
+    IfFileExists "$INSTDIR\odesk_service.exe" 0 unregister_with_sc
 
-    DetailPrint "Stopping Odesk service"
-    ExecWait '"$INSTDIR\Odesk.exe" --service-stop' $0
+    DetailPrint "Removing Odesk service"
+    ; --uninstall stops the service before deleting it.
+    ExecWait '"$INSTDIR\odesk_service.exe" --uninstall' $0
     ${If} $0 = 0
-        DetailPrint "Removing Odesk service"
-        ExecWait '"$INSTDIR\Odesk.exe" --service-uninstall' $0
-        ${If} $0 = 0
-            Return
-        ${EndIf}
+        Return
     ${EndIf}
 
 unregister_with_sc:

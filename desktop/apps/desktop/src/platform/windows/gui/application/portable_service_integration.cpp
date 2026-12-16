@@ -122,8 +122,11 @@ void GuiApplication::CheckPortableWindowsService() {
   show_portable_service_install_window_ = true;
   if (portable_service_needs_repair_) {
     portable_service_do_not_remind_ = false;
-    ShowMainWindow();
   }
+  LOG_INFO("Portable Windows service unavailable (repair_required={}); "
+           "showing service setup",
+           portable_service_needs_repair_ ? "true" : "false");
+  ShowMainWindow();
 }
 
 void GuiApplication::StartPortableWindowsServiceInstall() {

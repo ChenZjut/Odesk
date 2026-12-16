@@ -5320,6 +5320,15 @@ void GuiApplication::SyncPlatformDialogs() {
 #endif
 #if _WIN32 && ODESK_PORTABLE
   CheckPortableWindowsService();
+  if (show_portable_service_install_window_ && !portable_service_installed_ &&
+      !portable_service_auto_install_attempted_) {
+    // Portable installs have no installer to register the privileged helper.
+    // Prompt for elevation once at startup instead of making the user discover
+    // the Settings entry or run a command line; cancellation leaves the dialog
+    // open so it can be retried later.
+    portable_service_auto_install_attempted_ = true;
+    StartPortableWindowsServiceInstall();
+  }
   const PortableServiceInstallState state =
       portable_service_install_state_.load(std::memory_order_acquire);
   if (state == PortableServiceInstallState::succeeded) {
