@@ -173,7 +173,7 @@ jobs:
             libasound2-dev libdbus-1-dev libdrm-dev libegl1-mesa-dev libffi-dev \
             libfontconfig1-dev libfribidi-dev libfreetype6-dev \
             libfuse-dev libfuse3-dev libgl1-mesa-dev libmount-dev libpulse-dev \
-            libreadline-dev libsndio-dev libssl-dev libtool libx11-dev \
+            libreadline-dev libsndio-dev libssl-dev libsystemd-dev libtool libx11-dev \
             libxcb-xfixes0-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-shm0-dev \
             libxcb-xinerama0-dev libxcb-xkb-dev libxcb-xtest0-dev libxcursor-dev \
             libxext-dev libxfixes-dev libxft-dev libxi-dev libxinerama-dev \
@@ -390,6 +390,8 @@ jobs:
           if [[ ${rc} -ne 0 ]]; then
             echo "::error::macOS build failed with exit code ${rc}"
             free -m || true
+            echo "===== linker/compiler errors ====="
+            grep -n -E "ld: |Undefined symbols|duplicate symbol|library not found|clang.*error|fatal error" "${LOG}" | tail -n 80 || true
             echo "===== last 200 log lines ====="
             tail -n 200 "${LOG}"
             exit "${rc}"
