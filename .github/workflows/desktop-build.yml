@@ -260,7 +260,7 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          chmod +x ${{ matrix.package_script }}
+          chmod +x ./apps/desktop/scripts/linux/*.sh ${{ matrix.package_script }}
           ${{ matrix.package_script }} ${LEGAL_VERSION}
 
       - name: Verify packaged Ubuntu 20.04 glibc baseline
@@ -418,7 +418,7 @@ jobs:
       - name: Package Odesk app
         id: macos_package
         run: |
-          chmod +x ${{ matrix.package_script }}
+          chmod +x ./apps/desktop/scripts/macos/*.sh ${{ matrix.package_script }}
           ${{ matrix.package_script }} ${VERSION_NUM}
 
       - name: Verify packaged app
