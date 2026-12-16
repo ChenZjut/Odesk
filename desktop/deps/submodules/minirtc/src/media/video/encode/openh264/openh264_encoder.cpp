@@ -1,6 +1,7 @@
 #include "openh264_encoder.h"
 #include "video_frame_rate.h"
 
+#include <algorithm>
 #include <chrono>
 
 #include "libyuv.h"
@@ -84,7 +85,7 @@ int OpenH264Encoder::InitEncoderParams(int width, int height) {
 
   ret = openh264_encoder_->GetDefaultParams(&encoder_params_);
   encoder_params_.iUsageType =
-      video_content_type_ == MiniRtcVideoContentType::ScreenContent
+      video_content_type_ == MiniRtcVideoContentTypeScreenContent
           ? SCREEN_CONTENT_REAL_TIME
           : CAMERA_VIDEO_REAL_TIME;
 
@@ -97,10 +98,10 @@ int OpenH264Encoder::InitEncoderParams(int width, int height) {
   encoder_params_.iRCMode = RC_BITRATE_MODE;
   // OpenH264 also disables AQ during validation for SCREEN_CONTENT_REAL_TIME.
   if (desktop_realtime_rate_control_) encoder_params_.bEnableAdaptiveQuant = false;
-  encoder_params_.fMaxFrameRate = max_fps_;
+  encoder_params_.fMaxFrameRate = expected_fps_;
   encoder_params_.iComplexityMode =
       video_degradation_preference_ ==
-              MiniRtcVideoDegradationPreference::MaintainFrameRate
+              MiniRtcVideoDegradationPreferenceMaintainFrameRate
           ? LOW_COMPLEXITY
           : MEDIUM_COMPLEXITY;
   // Frame-rate priority lowers resolution before the encoder is allowed to
@@ -108,7 +109,7 @@ int OpenH264Encoder::InitEncoderParams(int width, int height) {
   // before spending more bandwidth on every captured frame.
   encoder_params_.bEnableFrameSkip =
       video_degradation_preference_ !=
-      MiniRtcVideoDegradationPreference::MaintainFrameRate;
+      MiniRtcVideoDegradationPreferenceMaintainFrameRate;
   encoder_params_.uiIntraPeriod = key_frame_interval_;
   encoder_params_.eSpsPpsIdStrategy = SPS_LISTING;
   encoder_params_.uiMaxNalSize = max_payload_size_;
@@ -181,7 +182,7 @@ int OpenH264Encoder::Init(const MediaCodecConfig& config) {
   target_bitrate_ =
       ClampEncoderTargetBitrate(config.init_bitrate, max_bitrate_);
   max_payload_size_ = config.max_payload_size;
-  max_fps_ = config.max_frame_rate;
+  expected_fps_ = max_fps_ = config.max_frame_rate;
   desktop_realtime_rate_control_ = config.UseDesktopRealtimeRateControl();
   video_content_type_ = config.video_content_type;
   video_degradation_preference_ = config.video_degradation_preference;
@@ -418,13 +419,26 @@ int OpenH264Encoder::SetTargetBitrate(int bitrate) {
 }
 
 int OpenH264Encoder::SetTargetFrameRate(int frame_rate) {
+  const int result = SetExpectedFrameRate(frame_rate);
+  if (result == cmResultSuccess) max_fps_ = frame_rate;
+  return result;
+}
+
+int OpenH264Encoder::SetInputFrameRate(int frame_rate) {
+  if (!SupportsInputFrameRateUpdates()) return -1;
+  // Otherwise bitrate control divides the reduced budget by the capture
+  // ceiling and skips frames a second time after admission has slowed.
+  return SetExpectedFrameRate(std::min(frame_rate, max_fps_));
+}
+
+int OpenH264Encoder::SetExpectedFrameRate(int frame_rate) {
   if (!openh264_encoder_ || frame_rate < 1 || frame_rate > kMaxVideoFrameRate) return -1;
-  if (frame_rate == max_fps_) return 0;
+  if (frame_rate == expected_fps_) return 0;
   float fps = static_cast<float>(frame_rate);
   const int result =
       openh264_encoder_->SetOption(ENCODER_OPTION_FRAME_RATE, &fps);
   if (result != cmResultSuccess) return result;
-  max_fps_ = frame_rate;
+  expected_fps_ = frame_rate;
   encoder_params_.fMaxFrameRate = fps;
   encoder_params_.sSpatialLayers[0].fFrameRate = fps;
   return 0;

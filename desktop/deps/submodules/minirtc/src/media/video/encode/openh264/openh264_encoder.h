@@ -40,6 +40,12 @@ class OpenH264Encoder : public MediaCodec {
 
   int SetTargetFrameRate(int frame_rate) override;
 
+  bool SupportsInputFrameRateUpdates() const override {
+    return desktop_realtime_rate_control_;
+  }
+  bool PrefersAdmissionFrameRate() const override { return true; }
+  int SetInputFrameRate(int frame_rate) override;
+
   int GetResolution(int* width, int* height) const override {
     if (seq_ == 0) {
       return -1;
@@ -54,6 +60,7 @@ class OpenH264Encoder : public MediaCodec {
 
  private:
   int InitEncoderParams(int width, int height);
+  int SetExpectedFrameRate(int frame_rate);
   int ResetEncodeResolution(unsigned int width, unsigned int height);
 
   int Release();
@@ -67,10 +74,11 @@ class OpenH264Encoder : public MediaCodec {
   int max_bitrate_ = kDefaultMaxEncoderBitrateBps;
   int max_payload_size_ = 1150;
   int max_fps_ = 30;
+  int expected_fps_ = 30;
   bool desktop_realtime_rate_control_ = false;
-  MiniRtcVideoContentType video_content_type_ = MiniRtcVideoContentType::ScreenContent;
+  MiniRtcVideoContentType video_content_type_ = MiniRtcVideoContentTypeScreenContent;
   MiniRtcVideoDegradationPreference video_degradation_preference_ =
-      MiniRtcVideoDegradationPreference::MaintainFrameRate;
+      MiniRtcVideoDegradationPreferenceMaintainFrameRate;
   std::vector<std::vector<uint8_t>> encoded_packets_;
   unsigned char* encoded_image_ = nullptr;
   FILE* file_h264_ = nullptr;

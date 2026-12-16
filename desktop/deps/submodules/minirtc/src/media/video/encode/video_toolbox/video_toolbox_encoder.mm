@@ -40,6 +40,7 @@ class VideoToolboxEncoder::Impl {
   int ForceIdr();
   int SetTargetBitrate(int bitrate);
   int SetTargetFrameRate(int frame_rate);
+  int SetInputFrameRate(int frame_rate);
   bool SupportsDynamicEncodingSpeedPriority() const {
     return speed_priority_supported_.load();
   }
@@ -64,9 +65,12 @@ class VideoToolboxEncoder::Impl {
   pair<int, int> SelectResolution(int width, int height);
   EncoderResolutionSelector resolution_selector_;
   int ApplyBitrateProperties(VTCompressionSessionRef session, int bitrate, bool low_latency);
+  int SetExpectedFrameRateLocked(int frame_rate);
   int ApplyEncodingSpeedPriority(VTCompressionSessionRef session,
                                  bool prioritize_speed);
   void ResetCodecState();
+  int RefreshQp() const;
+  int NextFrameQp(bool keyframe);
 
   static void CompressionOutputCallback(void* outputCallbackRefCon, void* sourceFrameRefCon,
                                         OSStatus status, VTEncodeInfoFlags infoFlags,
@@ -87,12 +91,21 @@ class VideoToolboxEncoder::Impl {
   int width_ = 2880;
   int height_ = 1800;
   int max_fps_ = 60;
+  int expected_fps_ = 60;
+  bool expected_fps_applied_ = false;
   int average_bitrate_ = MINIRTC_AVERAGE_BITRATE;
   int max_bitrate_ = kDefaultMaxEncoderBitrateBps;
   int keyframe_interval_ = 30;
   int seq_ = 0;
   bool prioritize_encoding_speed_ = false;
   bool low_latency_active_ = false;
+  bool limit_desktop_refresh_ = false;
+  std::atomic<size_t> last_keyframe_bytes_{0};
+  std::atomic<size_t> last_delta_bytes_{0};
+  CFStringRef frame_qp_option_ = nullptr;
+  int frame_qp_ = 0;
+  int small_frames_ = 0;
+  int64_t last_frame_qp_ms_ = 0;
 #if TARGET_OS_OSX && __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
   bool desktop_realtime_rate_control_ = false;
 #endif
@@ -182,14 +195,18 @@ VideoToolboxEncoder::Impl::~Impl() {
 
 int VideoToolboxEncoder::Impl::Init(const MediaCodecConfig& config) {
   lock_guard<mutex> guard(lock_);
+  limit_desktop_refresh_ = hevc_ && config.UseDesktopRealtimeRateControl() &&
+      config.video_degradation_preference ==
+          MiniRtcVideoDegradationPreferenceMaintainResolution;
 #if TARGET_OS_OSX && __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
   desktop_realtime_rate_control_ = config.UseDesktopRealtimeRateControl();
 #endif
   max_fps_ = config.max_frame_rate;
+  expected_fps_ = max_fps_;
   max_bitrate_ = config.max_bitrate;
   prioritize_encoding_speed_ =
       config.video_degradation_preference ==
-      MiniRtcVideoDegradationPreference::MaintainFrameRate;
+      MiniRtcVideoDegradationPreferenceMaintainFrameRate;
   average_bitrate_ =
       ClampEncoderTargetBitrate(config.average_bitrate, max_bitrate_);
   keyframe_interval_ = config.key_frame_interval;
@@ -273,6 +290,44 @@ int VideoToolboxEncoder::Impl::CreateCompressionSession(
   return result;
 }
 
+static CFStringRef FrameQPOption([[maybe_unused]] VTCompressionSessionRef session) {
+#if TARGET_OS_OSX && __MAC_OS_X_VERSION_MAX_ALLOWED >= 120000
+  if (@available(macOS 12.0, *)) {
+    CFTypeRef supported = nullptr;
+    const OSStatus status = VTSessionCopyProperty(
+        session, kVTCompressionPropertyKey_SupportsBaseFrameQP, nullptr, &supported);
+    const bool available = status == noErr && supported == kCFBooleanTrue;
+    if (supported) CFRelease(supported);
+    if (available) return kVTEncodeFrameOptionKey_BaseFrameQP;
+  }
+#endif
+  return nullptr;
+}
+
+static OSStatus SetMinimumFrameQP([[maybe_unused]] VTCompressionSessionRef session,
+                                  [[maybe_unused]] int qp) {
+#if TARGET_OS_OSX && __MAC_OS_X_VERSION_MAX_ALLOWED >= 130000
+  if (@available(macOS 13.0, *)) {
+    CFNumberRef value = CFNumberCreate(nullptr, kCFNumberIntType, &qp);
+    if (!value) return kVTAllocationFailedErr;
+    const OSStatus status = VTSessionSetProperty(
+        session, kVTCompressionPropertyKey_MinAllowedFrameQP, value);
+    CFRelease(value);
+    return status;
+  }
+#endif
+  return kVTPropertyNotSupportedErr;
+}
+
+static OSStatus ApplyExpectedFrameRate(VTCompressionSessionRef session, int frame_rate) {
+  CFNumberRef fps = CFNumberCreate(nullptr, kCFNumberIntType, &frame_rate);
+  if (!fps) return kVTAllocationFailedErr;
+  const OSStatus status = VTSessionSetProperty(
+      session, kVTCompressionPropertyKey_ExpectedFrameRate, fps);
+  CFRelease(fps);
+  return status;
+}
+
 int VideoToolboxEncoder::Impl::TryCompressionSession(
     int width, int height, CFDictionaryRef encoder_spec, bool low_latency,
     [[maybe_unused]] bool try_spatial_aq, VTCompressionSessionRef* session_out) {
@@ -313,9 +368,9 @@ int VideoToolboxEncoder::Impl::TryCompressionSession(
                        frameIntervalRef);
   CFRelease(frameIntervalRef);
 
-  CFNumberRef fpsRef = CFNumberCreate(nullptr, kCFNumberIntType, &max_fps_);
-  VTSessionSetProperty(new_session, kVTCompressionPropertyKey_ExpectedFrameRate, fpsRef);
-  CFRelease(fpsRef);
+  // Keep the desired cadence across resizes, but only cache a successful
+  // property write on the session that actually finishes preparation.
+  const bool fps_applied = ApplyExpectedFrameRate(new_session, expected_fps_) == noErr;
 
   if (ApplyBitrateProperties(new_session, average_bitrate_, low_latency) != 0) {
     VTCompressionSessionInvalidate(new_session);
@@ -356,6 +411,7 @@ int VideoToolboxEncoder::Impl::TryCompressionSession(
   }
 
   low_latency_active_ = low_latency;
+  expected_fps_applied_ = fps_applied;
   speed_priority_supported_.store(speed_priority_supported);
   *session_out = new_session;
   LOG_INFO("{} session {}x{}: low_latency={}", GetEncoderName(), width, height, low_latency);
@@ -440,7 +496,13 @@ int VideoToolboxEncoder::Impl::ApplyBitrateProperties(VTCompressionSessionRef se
       VTSessionSetProperty(session, kVTCompressionPropertyKey_AverageBitRate, bit_rate_ref);
   CFRelease(bit_rate_ref);
 
-  int data_rate_limit[2] = {std::max(1, bitrate / 8), 1};
+  // A single desktop refresh can exhaust the one-second limit. Leave
+  // some room for deltas at low rates, without raising AverageBitRate
+  // or the transport budget. Keep the limit monotonic across rate changes.
+  int peak_bitrate = bitrate;
+  if (low_latency && limit_desktop_refresh_ && bitrate < 2'000'000)
+    peak_bitrate = std::min(bitrate * 2, 2'000'000);
+  int data_rate_limit[2] = {std::max(1, peak_bitrate / 8), 1};
   CFNumberRef data_rate_limit_numbers[2] = {
       CFNumberCreate(nullptr, kCFNumberIntType, &data_rate_limit[0]),
       CFNumberCreate(nullptr, kCFNumberIntType, &data_rate_limit[1])};
@@ -486,12 +548,60 @@ void VideoToolboxEncoder::Impl::ResetCodecState() {
   // A newly created compression session must emit a key frame before any
   // delta frame at the new resolution.
   seq_ = 0;
+  last_keyframe_bytes_.store(0);
+  last_delta_bytes_.store(0);
+  frame_qp_option_ = nullptr;
+  small_frames_ = frame_qp_ = 0;
+  last_frame_qp_ms_ = 0;
   force_idr_ = true;
   if (!hevc_) {
     lock_guard<mutex> parser_guard(h264_parser_lock_);
     h264_bitstream_parser_.Reset();
     h264_parser_generation_ = session_generation_.load();
   }
+}
+
+int VideoToolboxEncoder::Impl::RefreshQp() const {
+  const auto pixels = int64_t(width_) * height_;
+  return std::clamp(52 - int(32LL * average_bitrate_ / pixels), 34, 43);
+}
+
+int VideoToolboxEncoder::Impl::NextFrameQp(bool keyframe) {
+  const auto bytes = static_cast<int64_t>(last_delta_bytes_.exchange(0));
+  const auto now = clock_->CurrentTimeMs();
+  const bool sparse = now - last_frame_qp_ms_ >= 500;
+  last_frame_qp_ms_ = now;
+  // Budget for continuous motion even when admission has fallen to 5 fps.
+  // Spending the entire allowance on each sparse delta would keep it there.
+  // On an idle desktop allow about 80 ms of traffic to sharpen each update.
+  const int fps = sparse ? 12 : std::max(expected_fps_, std::min(30, max_fps_));
+  const int64_t budget = std::max(1, average_bitrate_ / (8 * std::max(1, fps)));
+  if (keyframe) {
+    frame_qp_ = RefreshQp();
+    small_frames_ = 0;
+  } else if (10 * bytes > 11 * budget) {
+    // A six-step increase roughly doubles the quantization step. React
+    // quickly to a scene change and recover detail more gradually.
+    const int step = bytes > 4 * budget ? 6
+                   : bytes > 2 * budget ? 4
+                   : 2 * bytes > 3 * budget ? 2 : 1;
+    frame_qp_ = std::min(51, frame_qp_ + step);
+    small_frames_ = 0;
+  } else if (bytes > 0) {
+    if (10 * bytes >= 7 * budget) {
+      small_frames_ = 0;
+    } else if (sparse || ++small_frames_ >= 2) {
+      // Leave headroom for the next scroll. Release this quality bound as
+      // the link recovers, without spending another IDR to switch modes.
+      const auto pixels = int64_t(width_) * height_;
+      const int floor =
+          std::clamp(28 - int(12LL * average_bitrate_ / pixels), 14, 24);
+      const int step = sparse ? (average_bitrate_ >= pixels ? 3 : 2) : 1;
+      frame_qp_ = std::max(floor, frame_qp_ - step);
+      small_frames_ = 0;
+    }
+  }
+  return frame_qp_;
 }
 
 #if TARGET_OS_OSX
@@ -637,13 +747,32 @@ int VideoToolboxEncoder::Impl::Encode(const RawFrame& raw_frame,
     CFRelease(pixel_buffer);
     return -1;
   }
-  if (recovering || raw_width != width_ || raw_height != height_) {
+  // A low-rate HEVC refresh can use several seconds of hardware rate
+  // control credit. BaseFrameQP disables that control and must be supplied
+  // on every frame in a session. Only switch at an already required IDR.
+  const bool resized = raw_width != width_ || raw_height != height_;
+  const int keyframe_interval = std::max(1, keyframe_interval_);
+  const bool refresh = !recovering && !resized && seq_ > 0 &&
+      (force_idr_.load() || seq_ % keyframe_interval == 0);
+  const bool narrow = limit_desktop_refresh_ && low_latency_active_ &&
+      average_bitrate_ > 0 && 8LL * average_bitrate_ < 5LL * width_ * height_;
+  const bool costly = refresh && narrow &&
+      last_keyframe_bytes_.load() > static_cast<size_t>(average_bitrate_ / 8);
+  const bool start_frame_qp =
+      costly && !frame_qp_option_ && FrameQPOption(session_);
+  const bool end_frame_qp = refresh && !narrow && frame_qp_option_;
+  if (recovering || resized || start_frame_qp || end_frame_qp) {
     if (ResetEncodeResolution(raw_width, raw_height) != 0) {
       CFRelease(pixel_buffer);
       LOG_ERROR("Failed to reset VideoToolbox encoder resolution to {}x{}",
                 raw_width, raw_height);
       return -1;
     }
+    if (start_frame_qp && low_latency_active_)
+      frame_qp_option_ = FrameQPOption(session_);
+    if (start_frame_qp || end_frame_qp)
+      LOG_DEBUG("VideoToolbox desktop refresh: frame_qp={} bitrate_bps={}",
+                frame_qp_option_ != nullptr, average_bitrate_);
     if (recovering) {
       next_recovery_attempt_ms_ = clock_->CurrentTimeMs() + 1000;
       LOG_INFO("VideoToolbox encoder session recovered at {}x{}", raw_width,
@@ -664,7 +793,6 @@ int VideoToolboxEncoder::Impl::Encode(const RawFrame& raw_frame,
 #endif
 
   CMTime pts = CMTimeMake(raw_frame.CapturedTimestamp(), 1000000);
-  const int keyframe_interval = std::max(1, keyframe_interval_);
   const bool periodic_keyframe = seq_++ % keyframe_interval == 0;
   const bool force_idr_requested = force_idr_.exchange(false);
   const bool force_keyframe = periodic_keyframe || force_idr_requested;
@@ -673,18 +801,30 @@ int VideoToolboxEncoder::Impl::Encode(const RawFrame& raw_frame,
       force_idr_.store(true);
     }
   };
-  CFDictionaryRef frame_options = nullptr;
-  if (force_keyframe) {
-    const void* keys[] = {kVTEncodeFrameOptionKey_ForceKeyFrame};
-    const void* values[] = {kCFBooleanTrue};
-    frame_options = CFDictionaryCreate(nullptr, keys, values, 1, &kCFTypeDictionaryKeyCallBacks,
-                                       &kCFTypeDictionaryValueCallBacks);
+  CFMutableDictionaryRef frame_options = nullptr;
+  if (force_keyframe || frame_qp_option_) {
+    frame_options = CFDictionaryCreateMutable(nullptr, 2, &kCFTypeDictionaryKeyCallBacks,
+                                             &kCFTypeDictionaryValueCallBacks);
+    if (frame_options && frame_qp_option_) {
+      const int qp = NextFrameQp(force_keyframe);
+      CFNumberRef value = CFNumberCreate(nullptr, kCFNumberIntType, &qp);
+      if (value) {
+        CFDictionarySetValue(frame_options, frame_qp_option_, value);
+        CFRelease(value);
+      } else {
+        CFRelease(frame_options);
+        frame_options = nullptr;
+      }
+    }
     if (!frame_options) {
       CFRelease(pixel_buffer);
       restore_force_idr_request();
-      LOG_ERROR("Failed to create VideoToolbox keyframe options");
+      LOG_ERROR("Failed to create VideoToolbox frame options");
       return -1;
     }
+    if (force_keyframe)
+      CFDictionarySetValue(frame_options, kVTEncodeFrameOptionKey_ForceKeyFrame,
+                           kCFBooleanTrue);
   }
 
   void* frame_callback =
@@ -698,9 +838,19 @@ int VideoToolboxEncoder::Impl::Encode(const RawFrame& raw_frame,
     return -1;
   }
 
+  // Hardware without per-frame control can still bound just this IDR.
+  const bool limited = costly && force_keyframe && !frame_qp_option_ &&
+      low_latency_active_ && SetMinimumFrameQP(session_, RefreshQp()) == noErr;
   OSStatus status = VTCompressionSessionEncodeFrame(
       session_, pixel_buffer, pts, kCMTimeInvalid, frame_options,
       frame_callback, nullptr);
+  if (limited) {
+    // Restore the full QP range for subsequent deltas. The initial
+    // readback (-1) can leave a previously set floor active.
+    const OSStatus restored = SetMinimumFrameQP(session_, 0);
+    if (restored != noErr)
+      RecordSessionFailure(restored, session_generation_.load());
+  }
   CFRelease(pixel_buffer);
   if (frame_options) {
     CFRelease(frame_options);
@@ -824,6 +974,7 @@ int VideoToolboxEncoder::Impl::SetTargetBitrate(int bitrate) {
              bitrate, max_bitrate_);
   }
   if (!session_) return -1;
+  if (frame_qp_option_) return 0;
   if (ApplyBitrateProperties(session_, average_bitrate_, low_latency_active_) != 0) {
     return -1;
   }
@@ -832,14 +983,22 @@ int VideoToolboxEncoder::Impl::SetTargetBitrate(int bitrate) {
 
 int VideoToolboxEncoder::Impl::SetTargetFrameRate(int frame_rate) {
   lock_guard<mutex> guard(lock_);
-  if (!session_ || frame_rate < 1 || frame_rate > kMaxVideoFrameRate) return -1;
-  if (frame_rate == max_fps_) return 0;
-  CFNumberRef fps = CFNumberCreate(nullptr, kCFNumberIntType, &frame_rate);
-  const OSStatus status = VTSessionSetProperty(
-      session_, kVTCompressionPropertyKey_ExpectedFrameRate, fps);
-  CFRelease(fps);
-  if (status != noErr) return -1;
+  if (SetExpectedFrameRateLocked(frame_rate) != 0) return -1;
   max_fps_ = frame_rate;
+  return 0;
+}
+
+int VideoToolboxEncoder::Impl::SetInputFrameRate(int frame_rate) {
+  lock_guard<mutex> guard(lock_);
+  return SetExpectedFrameRateLocked(std::min(frame_rate, max_fps_));
+}
+
+int VideoToolboxEncoder::Impl::SetExpectedFrameRateLocked(int frame_rate) {
+  if (!session_ || frame_rate < 1 || frame_rate > kMaxVideoFrameRate) return -1;
+  if (expected_fps_applied_ && frame_rate == expected_fps_) return 0;
+  if (ApplyExpectedFrameRate(session_, frame_rate) != noErr) return -1;
+  expected_fps_ = frame_rate;
+  expected_fps_applied_ = true;
   return 0;
 }
 
@@ -1011,6 +1170,10 @@ void VideoToolboxEncoder::Impl::HandleEncodedSampleBuffer(
 
   if (context.callback &&
       context.generation == session_generation_.load()) {
+    if (hevc_) {
+      if (isKeyframe) last_keyframe_bytes_.store(frame.Size());
+      last_delta_bytes_.store(isKeyframe ? 0 : frame.Size());
+    }
     context.callback(frame);
   }
 }
@@ -1063,6 +1226,12 @@ int VideoToolboxEncoder::SetTargetBitrate(int bitrate) { return impl_->SetTarget
 int VideoToolboxEncoder::SetTargetFrameRate(int frame_rate) {
   return impl_->SetTargetFrameRate(frame_rate);
 }
+
+#if TARGET_OS_OSX
+int VideoToolboxEncoder::SetInputFrameRate(int frame_rate) {
+  return impl_->SetInputFrameRate(frame_rate);
+}
+#endif
 
 bool VideoToolboxEncoder::SupportsDynamicEncodingSpeedPriority() const {
   return impl_->SupportsDynamicEncodingSpeedPriority();

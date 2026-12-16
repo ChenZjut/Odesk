@@ -15,6 +15,7 @@
 #include <shared_mutex>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "api/clock/clock.h"
@@ -24,6 +25,7 @@
 #include "audio_channel_send.h"
 #include "audio_decoder.h"
 #include "audio_encoder.h"
+#include "audio_jitter_buffer.h"
 #include "bitrate_prober.h"
 #include "clock/system_clock.h"
 #include "congestion_control.h"
@@ -91,9 +93,10 @@ class IceTransportController
   // SRTP is negotiated from the local setting and the remote SDP before
   // Create() starts the media pipelines. Keep the controller in sync when the
   // remote peer does not advertise a DTLS fingerprint.
-  void SetFecEnabled(bool video, bool audio) {
+  void SetFecEnabled(bool video, bool audio, bool audio_red = false) {
     video_fec_enabled_ = video;
     media_config_.audio_fec_enabled = audio;
+    audio_red_negotiated_ = audio_red;
   }
   void SetSrtpEnabled(bool enable_srtp) { enable_srtp_ = enable_srtp; }
   void SetAudioDataSrtpEnabled(bool enabled) {
@@ -241,6 +244,7 @@ class IceTransportController
     std::shared_ptr<DecodeBacklog> backlog;
     const int previously_pending;
   };
+  int MaxPendingDecodes() const;
   void OnReceiveCompleteFrame(std::unique_ptr<ReceivedFrame> received_frame,
                               const std::string& channel_name,
                               std::shared_ptr<DecodeReservation> reservation);
@@ -252,11 +256,15 @@ class IceTransportController
     std::optional<uint32_t> rtx_ssrc;
     StreamType type;
     StreamDirection direction;
-    MiniRtcAudioContentType audio_content_type = MiniRtcAudioContentType::Speech;
+    MiniRtcAudioContentType audio_content_type = MiniRtcAudioContentTypeSpeech;
+    std::unique_ptr<AudioJitterBuffer> audio_jitter_buffer;
+    std::atomic<int64_t> audio_red_until_ms{0};
+    std::atomic<int> audio_red_distance{1};
 
     std::optional<int> target_width;
     std::optional<int> target_height;
     VideoResolutionLimits encoder_limits;  // published by the encode queue
+    std::pair<int, int> encoder_floor{};  // learned after a rejected downscale
     int source_width = 0;   // capture fitted to viewport and encoder limits
     int source_height = 0;  // aspect-ratio anchor for further adaptation
     std::optional<int64_t> last_active_time;
@@ -264,6 +272,7 @@ class IceTransportController
     std::optional<int> desired_target_bitrate;
     std::optional<int> applied_target_bitrate;
     bool bitrate_update_queued = false;
+    int64_t bitrate_retry_after_ms = 0;
     VideoEncoderRateControl video_rate_control;
     VideoSendDiagnostics video_send_diagnostics;
     EncoderInputCadence encoder_input_cadence;
@@ -284,6 +293,11 @@ class IceTransportController
     bool awaiting_budget_keyframe = false;
     int keyframe_budget_retry_count = 0;
     int64_t discarded_keyframe_capture_us = 0;
+    int64_t last_frame_capture_us = 0;
+    int64_t last_frame_allocation_bps = 0;
+    int64_t last_keyframe_allocation_bps = 0;
+    std::optional<int64_t> last_keyframe_enqueue_us;
+    size_t last_delta_bytes = 0;
     bool keyframe_limited_upgrade = false;
     int64_t keyframe_failed_pixels = 0;
     size_t keyframe_failed_bytes = 0;
@@ -434,6 +448,21 @@ class IceTransportController
     std::atomic<int> decode_inputs_without_output{0};
     int64_t last_decode_stall_request_ms = 0;
 
+    void ApplyEncoderFloor(int& width, int& height) const {
+      if (width < encoder_floor.first || height < encoder_floor.second) {
+        width = encoder_floor.first;
+        height = encoder_floor.second;
+      }
+    }
+
+    std::pair<int, int> FittedTarget(int max_pixels) const {
+      auto size = FitVideoResolution(source_width, source_height,
+                                     target_width.value_or(source_width),
+                                     target_height.value_or(source_height), {}, max_pixels);
+      ApplyEncoderFloor(size.first, size.second);
+      return size;
+    }
+
     void FinishStartupKeyframe() {
       startup_keyframe_pending = false;
       keyframe_size_budget_bytes = regular_keyframe_size_budget_bytes;
@@ -564,6 +593,7 @@ class IceTransportController
   std::shared_ptr<MediaCodec> CreateVideoCodec(
       const std::shared_ptr<StreamContext>& context,
       int encode_width = 0, int encode_height = 0);
+  void DrainAudio(const std::shared_ptr<StreamContext>& context);
   bool CheckStreamContext(const std::string& channel_name,
                           const std::shared_ptr<StreamContext>& context,
                           StreamType expected);
@@ -615,6 +645,7 @@ class IceTransportController
   bool audio_data_srtp_enabled_ = false;
   bool video_rtx_enabled_ = false;
   bool video_fec_enabled_ = false;
+  bool audio_red_negotiated_ = false;
   std::atomic<FecMode> fec_mode_{FecMode::kAdaptive};
   uint64_t fec_config_version_ = 0;
   bool fec_update_queued_ = false;  // Guarded by stream_senders_mutex_.
@@ -656,6 +687,7 @@ class IceTransportController
   TaskQueue data_queue_{"data channels", TaskQueue::Precision::kHigh};
   std::shared_ptr<TaskQueue> task_queue_cc_;
   std::shared_ptr<TaskQueue> task_queue_pacer_;
+  std::unique_ptr<TaskQueue> task_queue_audio_;
   std::shared_ptr<TaskQueueLockFree> task_queue_encode_;
   std::shared_ptr<TaskQueueLockFree> task_queue_decode_;
   std::shared_ptr<TaskQueueLockFree> task_queue_trans_fb_;
@@ -691,6 +723,8 @@ class IceTransportController
   int applied_probe_limit_bps_ = -1;  // Congestion queue.
   int video_bitrate_limit_bps_ = 0;  // Accessed only on the congestion queue.
   int64_t target_bitrate_ = 0;
+  int64_t audio_reserve_bps_ = 0;  // CC queue, audio bypasses the pacer.
+  int64_t applied_audio_reserve_bps_ = 0;
   int64_t available_transport_bitrate_ = 0;
 };
 }  // namespace minirtc

@@ -64,6 +64,8 @@ int main() {
       ReadFile(repo_root / "deps/submodules/minirtc/src/api/minirtc.h");
   const std::string peer_connection =
       ReadFile(repo_root / "deps/submodules/minirtc/src/pc/peer_connection.cpp");
+  const std::string session_signaling =
+      ReadFile(repo_root / "deps/submodules/minirtc/src/signaling/session_signaling.cpp");
   const std::string main_window =
       ReadFile(repo_root / "apps/desktop/src/gui/ui/main_window.slint");
   const std::string gui_application =
@@ -82,8 +84,10 @@ int main() {
   bool ok = true;
   ok &= ExpectContains("minirtc.h", minirtc_api, "MiniRtcConnectionRemoteUnavailable");
   ok &= ExpectNotContains("minirtc.h", minirtc_api, "DeviceOffline");
+  ok &= ExpectContains("session_signaling.cpp", session_signaling,
+                       "callbacks_.rejected(target, ParseJoinFailure(message).status, message)");
   ok &= ExpectContains("peer_connection.cpp", peer_connection,
-                       "on_connection_status_(ParseJoinFailure(j).status,");
+                       "on_connection_status_(status, target.data(), target.size(), user_data_)");
   ok &= ExpectContains("peer_connection.cpp", peer_connection,
                        "IsCurrentPeerConnection");
   ok &= ExpectContains(

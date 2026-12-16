@@ -10565,10 +10565,9 @@ void GuiApplication::SyncGallery() {
           demand.max_bitrate_bps = 0;
           if (props->wall_managed_ && demand.fps > 0) {
             bandwidth = {
-                gallery::PreviewBandwidthDemand::Estimate(
-                    demand.width, demand.height,
-                    demand.fps == 60 ? demand.frame_rate : demand.fps,
-                    static_cast<MiniRtcVideoQuality>(demand.quality)),
+                demand.width, demand.height,
+                demand.fps == 60 ? std::max(1, demand.frame_rate) : demand.fps,
+                static_cast<MiniRtcVideoQuality>(demand.quality),
                 stream_visible || (visible && ui_->gallery_focus == gallery_id)};
           }
         }
@@ -10582,7 +10581,7 @@ void GuiApplication::SyncGallery() {
   for (const auto& props : legacy_refreshes)
     RequestDisplayKeyFrame(*props, props->selected_display_.load());
   for (size_t i = 0; i < pending_previews.size(); ++i) {
-    if (bandwidth_demands[i].desired_bps == 0) continue;
+    if (bandwidth_demands[i].fps == 0) continue;
     auto& demand = pending_previews[i].demand;
     // Quantize down to avoid resending subscriptions for sub-kbit rounding.
     const int bitrate = allocations[i] / 1000 * 1000;

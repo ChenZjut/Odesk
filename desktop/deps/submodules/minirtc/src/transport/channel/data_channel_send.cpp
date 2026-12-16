@@ -5,7 +5,7 @@
 #include <limits>
 
 #include "log.h"
-#include "../../api/minirtc.h"
+#include "minirtc_types.h"
 
 namespace {
 // RtpPacketizerGeneric emits at most MAX_NALU_LEN payload bytes per RTP

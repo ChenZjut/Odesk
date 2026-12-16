@@ -799,13 +799,20 @@ int ConfigCenter::PublicProxySignalPort() { return ODESK_PUBLIC_PROXY_WSS_PORT; 
 MiniRtcPeerPtr* ConfigCenter::CreateIdPeer(const MiniRtcParams* params, const char* log, MiniRtcVideoCodec codec) const {
   const auto p = GetProxySettings();
   if (!ValidProxySettings(p)) return nullptr;
-  if (!p.Full()) return MiniRtcCreatePeerWithSignalingProxy(params, log, codec, p.url.c_str());
-  std::string password;
-  if (!GetProxyPassword(p, password)) return nullptr;
-  MiniRtcNetworkProxy route{sizeof(route), MiniRtcNetworkProxyVersion, p.url.c_str(), p.username.c_str(), password.c_str()};
-  auto routed = *params;
-  if (!IsSelfHosted()) routed.signal_server_port = PublicProxySignalPort();
-  return MiniRtcCreatePeerWithNetworkProxy(&routed, log, codec, &route);
+  MiniRtcPeerPtr* peer = nullptr;
+  if (!p.Full()) {
+    peer = MiniRtcCreatePeerWithSignalingProxy(params, log, codec, p.url.c_str());
+  } else {
+    std::string password;
+    if (!GetProxyPassword(p, password)) return nullptr;
+    MiniRtcNetworkProxy route{sizeof(route), MiniRtcNetworkProxyVersion, p.url.c_str(), p.username.c_str(), password.c_str()};
+    auto routed = *params;
+    if (!IsSelfHosted()) routed.signal_server_port = PublicProxySignalPort();
+    peer = MiniRtcCreatePeerWithNetworkProxy(&routed, log, codec, &route);
+  }
+  if (peer && config_path_.has_parent_path())
+    MiniRtcSetIcePathCacheDirectory(peer, PathToUtf8(config_path_.parent_path()).c_str());
+  return peer;
 }
 
 int ConfigCenter::SetServerHost(const std::string& host) {
