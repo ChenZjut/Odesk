@@ -119,6 +119,7 @@ jobs:
       # Windows, which makes host tools such as jom resolve for msys.
       - name: Read native dependency configuration
         id: dependency-config
+        shell: bash
         run: xmake lua "$GITHUB_WORKSPACE/.github/scripts/cli-dependency-cache.lua" "${{ matrix.plat }}" "${{ matrix.arch }}" "${{ runner.temp }}/odesk-cli-config.lua"
       - name: Set native dependency cache key
         id: dependency-key
