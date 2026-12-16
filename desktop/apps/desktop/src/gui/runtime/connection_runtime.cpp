@@ -168,27 +168,26 @@ void GuiRuntime::PollPendingIdJoins() {
 }
 
 void GuiRuntime::PollIdJoin(const std::shared_ptr<RemoteSession>& props) {
-  using Phase = MiniRtcJoinProgress;
   const auto phase = MiniRtcPollTrackedJoin(props->peer_, props->join_attempt_);
   switch (phase) {
-    case Phase::WaitingForLogin:
-    case Phase::Submitted:
-    case Phase::Received:
+    case MiniRtcJoinProgressWaitingForLogin:
+    case MiniRtcJoinProgressSubmitted:
+    case MiniRtcJoinProgressReceived:
       return;
-    case Phase::LoginTimeout: props->join_error_ = "连接信令服务器超时，请检查网络后重试。"; break;
-    case Phase::ResponseTimeout: props->join_error_ = "等待连接应答超时，请重试。"; break;
-    case Phase::ReceivedTimeout: props->join_error_ = "对端已收到请求，但未能开始连接，请重试。"; break;
-    case Phase::CertificateError: props->join_error_ = "服务器 TLS 证书校验失败"; break;
-    case Phase::SignalInterrupted: props->join_error_ = "信令连接失败"; break;
-    case Phase::SendFailed: props->join_error_ = "连接请求发送失败，请重试。"; break;
-    case Phase::RemoteLeft: props->join_error_ = "设备离线"; break;
-    case Phase::InvalidOffer:
-    case Phase::Unknown: props->join_error_ = "对等连接失败"; break;
-    case Phase::Negotiating:
+    case MiniRtcJoinProgressLoginTimeout: props->join_error_ = "连接信令服务器超时，请检查网络后重试。"; break;
+    case MiniRtcJoinProgressResponseTimeout: props->join_error_ = "等待连接应答超时，请重试。"; break;
+    case MiniRtcJoinProgressReceivedTimeout: props->join_error_ = "对端已收到请求，但未能开始连接，请重试。"; break;
+    case MiniRtcJoinProgressCertificateError: props->join_error_ = "服务器 TLS 证书校验失败"; break;
+    case MiniRtcJoinProgressSignalInterrupted: props->join_error_ = "信令连接失败"; break;
+    case MiniRtcJoinProgressSendFailed: props->join_error_ = "连接请求发送失败，请重试。"; break;
+    case MiniRtcJoinProgressRemoteLeft: props->join_error_ = "设备离线"; break;
+    case MiniRtcJoinProgressInvalidOffer:
+    case MiniRtcJoinProgressUnknown: props->join_error_ = "对等连接失败"; break;
+    case MiniRtcJoinProgressNegotiating:
       props->join_handed_off_ = true;
       break;
-    case Phase::Rejected:  // The structured rejection carries the cooldown and password prompt.
-    case Phase::Cancelled:
+    case MiniRtcJoinProgressRejected:  // The structured rejection carries the cooldown and password prompt.
+    case MiniRtcJoinProgressCancelled:
       break;
   }
   props->polling_join_ = false;
