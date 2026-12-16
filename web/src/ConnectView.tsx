@@ -48,6 +48,14 @@ const WINDOWS_INSTALLER_URL =
   import.meta.env.VITE_DOWNLOAD_WINDOWS_INSTALLER?.trim() ?? "";
 const WINDOWS_PORTABLE_URL =
   import.meta.env.VITE_DOWNLOAD_WINDOWS_PORTABLE?.trim() ?? "";
+const LINUX_INSTALLER_URL =
+  import.meta.env.VITE_DOWNLOAD_LINUX_INSTALLER?.trim() ?? "";
+const LINUX_VIRTUAL_DESKTOP_URL =
+  import.meta.env.VITE_DOWNLOAD_LINUX_VIRTUAL_DESKTOP?.trim() ?? "";
+const MACOS_INSTALLER_URL =
+  import.meta.env.VITE_DOWNLOAD_MACOS_INSTALLER?.trim() ?? "";
+const MACOS_PORTABLE_URL =
+  import.meta.env.VITE_DOWNLOAD_MACOS_PORTABLE?.trim() ?? "";
 
 interface DownloadVariant {
   label: string;
@@ -83,8 +91,44 @@ const DOWNLOAD_PLATFORMS: DownloadPlatform[] = [
       },
     ],
   },
-  { key: "linux", name: "Linux", note: "构建中", variants: [] },
-  { key: "macos", name: "macOS", note: "构建中", variants: [] },
+  {
+    key: "linux",
+    name: "Linux",
+    note: "Debian / Ubuntu · x64",
+    variants: [
+      {
+        label: "安装版",
+        hint: "注册系统服务并集成桌面环境，适用于 X11 / Wayland 主机",
+        file: ".deb · 约 23 MB",
+        url: LINUX_INSTALLER_URL,
+      },
+      {
+        label: "虚拟桌面版",
+        hint: "附带 Xfce 虚拟桌面，适合无显示器的被控主机",
+        file: ".deb · 约 23 MB",
+        url: LINUX_VIRTUAL_DESKTOP_URL,
+      },
+    ],
+  },
+  {
+    key: "macos",
+    name: "macOS",
+    note: "macOS 14+ · Apple Silicon",
+    variants: [
+      {
+        label: "安装版",
+        hint: "pkg 安装包；未签名，首次打开需在「隐私与安全性」中放行",
+        file: ".pkg · 约 25 MB",
+        url: MACOS_INSTALLER_URL,
+      },
+      {
+        label: "免安装版",
+        hint: "解压后将 Odesk.app 拖入「应用程序」",
+        file: ".zip · 约 26 MB",
+        url: MACOS_PORTABLE_URL,
+      },
+    ],
+  },
 ];
 
 // 赞助收款码：微信与支付宝各一张，点“请作者喝杯咖啡”后弹出。
@@ -591,7 +635,7 @@ export default function ConnectView({
                 ).map((item) =>
                   item.variants.length === 0 ? (
                     <p className="download-empty" key={item.key}>
-                      {item.name} 客户端还在构建中，暂时只有 Windows 版本。
+                      {item.name} 客户端还在构建中，暂时请选择其他平台。
                     </p>
                   ) : (
                     item.variants.map((variant) => (
