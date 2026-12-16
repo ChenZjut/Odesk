@@ -4,6 +4,9 @@
 
 #include "linux_evdev_keycode.h"
 
+extern "C" void crossdesk_set_wayland_keyboard_observer(
+    odesk::WaylandKeyObserver callback, void* data);
+
 namespace odesk {
 namespace {
 
@@ -27,6 +30,11 @@ uint32_t ModifierFamily(int key, bool altgr) {
 }
 
 }  // namespace
+
+extern "C" void odesk_set_wayland_keyboard_observer(WaylandKeyObserver callback,
+                                                    void* data) {
+  crossdesk_set_wayland_keyboard_observer(callback, data);
+}
 
 bool WaylandKeyboardState::ShiftActive() const {
   for (const auto& [seat, snapshot] : modifiers_)
