@@ -237,7 +237,7 @@ jobs:
             xmake f -vD -c -m release --ODESK_VERSION=${LEGAL_VERSION} --USE_CUDA=false \
               --USE_WAYLAND=true --USE_DRM=true --MINIRTC_SHARED=true \
               --cc=gcc-10 --cxx=g++-10 -y
-            xmake b -vy odesk
+            xmake b odesk
           }
           if build_odesk >>"${LOG}" 2>&1; then
             rc=0
@@ -380,7 +380,7 @@ jobs:
           build_odesk() {
             xmake repo -u
             xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --ODESK_VERSION=${VERSION_NUM} --USE_CUDA=false --MINIRTC_SHARED=true -vyD
-            xmake b -vy odesk
+            xmake b odesk
           }
           if build_odesk >>"${LOG}" 2>&1; then
             rc=0

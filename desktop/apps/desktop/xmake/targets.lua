@@ -527,6 +527,7 @@ function setup_targets()
         elseif is_os("linux") then
             add_files("apps/desktop/src/platform/linux/input/mouse/*.cpp",
                 "apps/desktop/src/platform/linux/input/keyboard/*.cpp",
+                "apps/desktop/src/platform/linux/input/wayland_keyboard_state.cpp",
                 "apps/desktop/src/platform/linux/input/device_controller_factory.cpp")
             add_syslinks("Xi", {public = true})
             add_includedirs("apps/desktop/src/platform/linux/input/mouse",

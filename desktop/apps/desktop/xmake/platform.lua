@@ -55,6 +55,7 @@ function setup_platform_settings()
             {force = true})
         add_requires("pkgconfig::atspi-2", {alias = "atspi", system = true, optional = true})
         add_links("pulse-simple", "pulse")
+        add_links("xkbcommon")
         add_requires("libyuv")
         add_syslinks("pthread", "dl")
         add_links("asound", "X11", "Xext", "Xrender", "Xft", "Xtst", "Xi",
@@ -87,6 +88,7 @@ function setup_platform_settings()
 
         if is_config("USE_WAYLAND", true) then
             add_defines("ODESK_HAS_WAYLAND_CAPTURER=1")
+            add_links("wayland-client")
             add_existing_include_dirs({
                 "/usr/include/pipewire-0.3",
                 "/usr/local/include/pipewire-0.3",
