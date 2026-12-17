@@ -1,0 +1,5 @@
+// Both update helpers inherit their caller's privileges.
+1 24 "odesk_updater.manifest"
+#define ODESK_FILE_DESCRIPTION "Odesk Installer File Helper"
+#define ODESK_ORIGINAL_FILENAME "odesk_install_files.exe"
+#include "version_info.rcinc"

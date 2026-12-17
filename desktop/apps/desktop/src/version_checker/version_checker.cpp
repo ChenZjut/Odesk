@@ -111,8 +111,8 @@ void ConfigureLinuxCaCerts(httplib::Client* cli) {
 }  // namespace
 
 namespace {
-// Odesk 自有：版本清单服务地址。域名就绪后填入 "https://version.odesk.online"。
-constexpr const char* kVersionServiceUrl = "";
+// Odesk 自有：版本清单服务地址。
+constexpr const char* kVersionServiceUrl = "https://version.odesk.online";
 }  // namespace
 
 bool UpdateServiceAvailable() { return kVersionServiceUrl[0] != '\0'; }

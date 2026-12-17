@@ -2895,6 +2895,28 @@ int RunServiceInstallCommand(const std::wstring& binary_path) {
   return static_cast<int>(result.error);
 }
 
+int RunServicePurgeCommand(bool include_app_data) {
+  // Never open a log sink in the directories being removed.
+  platform::SingleInstanceGuard command, gui;
+  const auto service = platform::SiblingExecutablePath(L"odesk_service.exe");
+  std::string error;
+  if (command.TryAcquire(platform::InstanceRole::kServiceCli, error) !=
+          platform::InstanceResult::kAcquired ||
+      gui.TryAcquire(platform::InstanceRole::kClient, error) !=
+          platform::InstanceResult::kAcquired ||
+      SharedHostIdentity::GuiPresent() ||
+      QueryOdeskServiceRegistration(service.wstring()) !=
+          ServiceRegistrationState::not_installed) {
+    std::cerr << "Close Odesk and remove its service before deleting the machine profile.\n";
+    return 1;
+  }
+  const auto result = include_app_data
+      ? RemoveUninstallData()
+      : unattended_detail::RemovePrivateDirectory(UnattendedDataPath());
+  if (result) std::cerr << "Could not delete Odesk data (Win32 " << result << ").\n";
+  return static_cast<int>(result);
+}
+
 bool InstallOdeskService(const std::wstring& binary_path) {
   return InstallOdeskService(binary_path, IsUnattendedEnabled() ? SERVICE_AUTO_START
                                                                   : SERVICE_DEMAND_START);

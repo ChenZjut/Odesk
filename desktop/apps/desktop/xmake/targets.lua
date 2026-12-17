@@ -666,7 +666,7 @@ function setup_targets()
     target("updater_core")
         add_deps("https_proxy")
         set_kind("static")
-        add_packages("cpp-httplib", "openssl3", "nlohmann_json")
+        add_packages("openssl3", "nlohmann_json")
         add_deps("odesk_wire")
         add_includedirs("apps/desktop/src", {public = true})
         local update_key = get_config("ODESK_UPDATE_PUBLIC_KEY") or
@@ -675,6 +675,7 @@ function setup_targets()
             assert(update_key == "" or (#update_key == 64 and update_key:match("^[0-9a-f]+$")),
                 "ODESK_UPDATE_PUBLIC_KEY must be a 32-byte lowercase hex Ed25519 public key")
         end)
+        add_files("apps/desktop/src/updater/package_download.cpp")
         add_files("apps/desktop/src/updater/update_core.cpp",
             {defines = {version_define, "ODESK_UPDATE_PUBLIC_KEY=\"" .. update_key .. "\""}})
         if is_os("windows") then
@@ -693,6 +694,17 @@ function setup_targets()
         end
 
     if not is_config("ODESK_PORTABLE", true) then
+        if is_os("windows") then
+            -- Embedded in NSIS only. It must run while all installed binaries
+            -- (including the installed updater) are being replaced.
+            target("odesk_install_files")
+                set_kind("binary")
+                add_files("apps/desktop/src/platform/windows/installer/install_files.cpp")
+                add_files("apps/desktop/resources/windows/odesk_install_files.rc",
+                    {defines = windows_resource_defines})
+                add_syslinks("Ole32")
+        end
+
         target("odesk_updater")
             set_kind("binary")
             add_deps("updater_core", "single_instance")
@@ -902,7 +914,11 @@ function setup_targets()
             set_kind("binary")
             add_packages("nlohmann_json")
             add_includedirs("libs/wire/include")
-            add_deps("rd_log", "path_manager", "windows_unattended_config", "single_instance")
+            add_deps("rd_log", "path_manager", "windows_unattended_config",
+                "single_instance", "autostart")
+            if is_config("ODESK_PORTABLE", true) then
+                add_defines("ODESK_PORTABLE=1")
+            end
             add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv")
             add_files("apps/desktop/src/platform/windows/service/main.cpp",
                 "apps/desktop/src/platform/windows/service/service_host.cpp",
@@ -951,7 +967,7 @@ function setup_targets()
             add_links("Advapi32", "Wtsapi32", "Ole32", "Oleacc", "Userenv")
             add_deps("wgc_plugin", "odesk_service", "odesk_session_helper")
             if not is_config("ODESK_PORTABLE", true) then
-                add_deps("odesk_unlock", {inherit = false})
+                add_deps("odesk_unlock", "odesk_install_files", {inherit = false})
             end
             add_files(odesk_windows_resource, {defines = windows_resource_defines})
             before_build(function(target)

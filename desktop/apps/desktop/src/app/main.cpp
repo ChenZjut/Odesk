@@ -193,24 +193,6 @@ int HandleServiceCliCommand(const std::string& command) {
     return success ? 0 : 1;
   }
 
-  if (command == "--purge-unattended-profile" || command == "--purge-local-data") {
-    odesk::platform::SingleInstanceGuard gui;
-    std::string error;
-    if (gui.TryAcquire(odesk::platform::InstanceRole::kClient, error) !=
-            odesk::platform::InstanceResult::kAcquired ||
-        odesk::SharedHostIdentity::GuiPresent() ||
-        odesk::QueryOdeskServiceRegistration(GetSiblingServiceExecutablePath().wstring()) !=
-            odesk::ServiceRegistrationState::not_installed) {
-      std::cerr << "Close Odesk and remove its service before deleting the machine profile.\n";
-      return 1;
-    }
-    const auto result = command == "--purge-local-data"
-        ? odesk::RemoveUninstallData()
-        : odesk::unattended_detail::RemovePrivateDirectory(odesk::UnattendedDataPath());
-    if (result) std::cerr << "Could not delete Odesk data (Win32 " << result << ").\n";
-    return static_cast<int>(result);
-  }
-
   if (command == "--service-uninstall") {
     bool success = odesk::UninstallOdeskService();
     std::cout << (success ? "uninstall ok" : "uninstall failed") << std::endl;
@@ -500,6 +482,10 @@ int main(int argc, char* argv[]) {
     if (std::strcmp(argv[1], "--service-install") == 0) {
       return odesk::RunServiceInstallCommand(GetSiblingServiceExecutablePath().wstring());
     }
+    const bool purge_local_data = std::strcmp(argv[1], "--purge-local-data") == 0;
+    if (purge_local_data || std::strcmp(argv[1], "--purge-unattended-profile") == 0) {
+      return odesk::RunServicePurgeCommand(purge_local_data);
+    }
     odesk::platform::SingleInstanceGuard cli_instance;
     // Unattended changes acquire this lease in the shared GUI/CLI entry point.
     const bool unattended_change = std::strcmp(argv[1], "--unattended-enable") == 0 ||
@@ -507,11 +493,8 @@ int main(int argc, char* argv[]) {
     if (!unattended_change &&
         AcquireInstance(cli_instance, odesk::platform::InstanceRole::kServiceCli) !=
             odesk::platform::InstanceResult::kAcquired) return 1;
-    // The uninstaller removes the log directory, so never open a sink in it.
-    if (std::strcmp(argv[1], "--purge-local-data") != 0) {
-      odesk::PathManager paths("Odesk");
-      odesk::InitLogger(paths.GetLogPath(), "odesk-service-cli");
-    }
+    odesk::PathManager paths("Odesk");
+    odesk::InitLogger(paths.GetLogPath(), "odesk-service-cli");
     return HandleServiceCliCommand(argv[1]);
   }
 #endif

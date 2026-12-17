@@ -5,6 +5,8 @@
 #include <string>
 
 #include "path_manager.h"
+#include "platform/single_instance.h"
+#include "platform/windows/autostart_task.h"
 #include "platform/windows/executable_path.h"
 #include "rd_log.h"
 #include "service_host.h"
@@ -19,6 +21,8 @@ void PrintUsage() {
       << "  --console    Run the service loop in console mode\n"
       << "  --install    Install the service for the current executable\n"
       << "  --uninstall  Remove the installed service\n"
+      << "  --autostart-uninstall  Remove login entries for the sibling Odesk.exe\n"
+      << "  --purge-local-data     Delete Odesk data after service removal\n"
       << "  --start      Start the installed service\n"
       << "  --stop       Stop the installed service\n"
       << "  --sas        Ask the service to send Secure Attention Sequence\n"
@@ -108,27 +112,43 @@ int main(int argc, char* argv[]) {
   if (command == "--install") {
     return odesk::RunServiceInstallCommand(odesk::platform::CurrentExecutablePath());
   }
+  // The uninstaller must work without loading Odesk.exe or its UI runtime.
+  // Purge before constructing the host, which initializes the service log.
+  if (command == "--purge-local-data" && argc == 2) {
+    return odesk::RunServicePurgeCommand(/*include_app_data=*/true);
+  }
+  if (command == "--purge-unattended-profile" && argc == 2) {
+    return odesk::RunServicePurgeCommand(/*include_app_data=*/false);
+  }
+  if (command == "--stop" || command == "--start" || command == "--uninstall" ||
+      (command == "--autostart-uninstall" && argc == 2)) {
+    odesk::platform::SingleInstanceGuard command_guard;
+    std::string error;
+    if (command_guard.TryAcquire(odesk::platform::InstanceRole::kServiceCli, error) !=
+        odesk::platform::InstanceResult::kAcquired) {
+      std::cerr << (error.empty() ? "Another service command is running" : error) << '\n';
+      return 1;
+    }
+    odesk::PathManager paths("Odesk");
+    if (command == "--autostart-uninstall") {
+      odesk::InitLogger(paths.GetLogPath(), "odesk-autostart-cli");
+      const auto gui = odesk::platform::SiblingExecutablePath(L"Odesk.exe");
+      return odesk::platform::RemoveInstalledAutostart("Odesk", gui.wstring()) ? 0 : 1;
+    }
+    odesk::InitLogger(paths.GetLogPath(), "odesk-service-cli");
+    bool success = false;
+    if (command == "--stop") success = odesk::StopOdeskService();
+    if (command == "--start") success = odesk::StartOdeskService();
+    if (command == "--uninstall") success = odesk::UninstallOdeskService();
+    std::cout << command.substr(2) << (success ? " ok" : " failed") << '\n';
+    return success ? 0 : 1;
+  }
   odesk::OdeskServiceHost host;
   if (command == "--service") {
     return host.RunAsService();
   }
   if (command == "--console") {
     return host.RunInConsole();
-  }
-  if (command == "--uninstall") {
-    bool success = odesk::UninstallOdeskService();
-    std::cout << (success ? "uninstall ok" : "uninstall failed") << std::endl;
-    return success ? 0 : 1;
-  }
-  if (command == "--start") {
-    bool success = odesk::StartOdeskService();
-    std::cout << (success ? "start ok" : "start failed") << std::endl;
-    return success ? 0 : 1;
-  }
-  if (command == "--stop") {
-    bool success = odesk::StopOdeskService();
-    std::cout << (success ? "stop ok" : "stop failed") << std::endl;
-    return success ? 0 : 1;
   }
   if (command == "--sas") {
     std::cout << odesk::QueryOdeskService("sas") << std::endl;

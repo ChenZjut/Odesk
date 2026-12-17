@@ -13,6 +13,9 @@
 #include "localization.h"
 #include "rd_log.h"
 #include "platform/windows/screen_capturer/dxgi_cursor_state.h"
+#if ODESK_HAS_UPDATER
+#include "updater/update_platform.h"
+#endif
 
 namespace odesk {
 namespace {
@@ -88,6 +91,18 @@ bool GuiRuntime::ForwardUserSessionData(const std::string& id,
   return user_stream || user_control;
 }
 
+bool GuiRuntime::UpdateMaintenanceActive() const {
+#if ODESK_HAS_UPDATER
+  try {
+    return updater::MaintenanceActive(updater::ExecutablePath());
+  } catch (const std::exception&) {
+    return true;
+  }
+#else
+  return false;
+#endif
+}
+
 void GuiRuntime::PublishLocalHostStatus() {
   if (!local_host_ || !local_gui_ready_) return;
   Json controllers = Json::object();
@@ -118,6 +133,10 @@ void GuiRuntime::PublishLocalHostStatus() {
       {"cursor_owned", devices_.OwnsNativeCursor()},
       {"password_pending", password_pending}, {"identity_rejected", CanRegisterDevice()},
       {"login_rejection", peer_events_ ? peer_events_->Login().LastFailure() : std::string{}}};
+  // Read the lock before checking the routes. Once locked, new sessions cannot
+  // enter the service while the GUI exits for installation.
+  status["update_maintenance"] = UpdateMaintenanceActive();
+  status["update_idle"] = !HasActiveSession() && !password_pending;
   // Settings/trust mutations invalidate this profile; reattachment sends a
   // full snapshot. Frequent heartbeats carry only changed large fields.
   // Do not advertise IP-only until MiniRTC has finished destroying its peers.

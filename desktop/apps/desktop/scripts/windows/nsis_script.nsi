@@ -49,6 +49,8 @@ RequestExecutionLevel admin
 !include "FileFunc.nsh"
 !include "x64.nsh"
 Var UpdateMode
+Var ServiceWasRunning
+Var InstallFailureCode
 
 ; NSIS matches the UI language before .onInit. The primary language alone
 ; cannot distinguish Hong Kong and Macao from other Chinese variants.
@@ -95,7 +97,22 @@ InstallDir "$PROGRAMFILES\Odesk"
 InstallDirRegKey HKCU "Software\${PRODUCT_NAME}" "InstallDir"
 ShowInstDetails show
 
+; Keep a single installer or uninstaller in the file replacement and service
+; registration steps. Windows releases this handle when the process exits.
+!macro LockInstallation
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\OdeskInstaller") p .r0 ?e'
+    Pop $1
+    ${If} $0 = 0
+    ${OrIf} $1 = 183
+        MessageBox MB_ICONSTOP|MB_OK "$(InstallFilesFailed)" /SD IDOK
+        StrCpy $InstallFailureCode 43
+        SetErrorLevel 43
+        Abort
+    ${EndIf}
+!macroend
+
 Section "MainSection"
+    !insertmacro LockInstallation
     ; The updater has already coordinated shutdown. Never kill unrelated
     ; instances by name during an unattended upgrade.
     ${If} $UpdateMode = 1
@@ -124,28 +141,69 @@ cancelInstall:
     Abort
 
 installApp:
-    Call StopInstalledService
-
-    SetOutPath "$INSTDIR"
-    ; The signed release determines file versions, not filesystem timestamps.
+    ; Finish extraction in NSIS private storage before modifying the installation.
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
     SetOverwrite on
-
-    ; Main application executable path
+    AllowSkipFiles off
+    File "..\..\..\..\build\windows\x64\release\odesk_install_files.exe"
+    SetOutPath "$PLUGINSDIR\payload"
     File /oname=Odesk.exe "..\..\..\..\build\windows\x64\release\odesk.exe"
+    ; Require the Slint runtime so an incomplete build cannot be packaged.
+    File "..\..\..\..\build\windows\x64\release\slint_cpp.dll"
     File "..\..\..\..\build\windows\x64\release\odesk_updater.exe"
     ; Bundle service-side binaries required by the Windows service flow
     File "..\..\..\..\build\windows\x64\release\odesk_service.exe"
     File "..\..\..\..\build\windows\x64\release\odesk_session_helper.exe"
     File "..\..\..\..\build\windows\x64\release\odesk_privacy_cursor_helper.exe"
     File "..\..\..\..\build\windows\x64\release\odesk_privacy_window.dll"
-    ; Require the Slint runtime so an incomplete build cannot be packaged.
-    File "..\..\..\..\build\windows\x64\release\slint_cpp.dll"
     ; Bundle the remaining runtime DLLs from the release output directory
     File /x odesk_unlock.dll /x odesk_privacy_window.dll /x slint_cpp.dll "..\..\..\..\build\windows\x64\release\*.dll"
     ; Amyuni usbmmidd_v2 virtual display driver for headless hosts. xmake
     ; copies apps\desktop\resources\windows\usbmmidd_v2 into the release
     ; output directory after building odesk; its License.txt ships with it.
     File /r "..\..\..\..\build\windows\x64\release\usbmmidd_v2"
+    ClearErrors
+    WriteUninstaller "$PLUGINSDIR\payload\uninstall.exe"
+    IfErrors install_files_failed
+    AllowSkipFiles on
+
+    ${If} $UpdateMode = 0
+        Call RememberRunningService
+    ${EndIf}
+    Call StopInstalledService
+
+    SetOutPath "$PLUGINSDIR"
+    ClearErrors
+    CreateDirectory "$INSTDIR"
+    IfErrors install_files_failed
+    nsExec::ExecToLog '"$PLUGINSDIR\odesk_install_files.exe" "$INSTDIR\."'
+    Pop $0
+    StrCmp $0 "0" files_installed
+    StrCmp $0 "43" install_files_failed
+    ; A launch failure is safe. An unexpected exit during replacement is not.
+    StrCmp $0 "error" install_files_failed restore_failed
+install_files_failed:
+    StrCpy $InstallFailureCode 43
+    ; The in-app updater handles its own service restart. Manual installs
+    ; restore only a service they found running, and only after a safe failure.
+    ${If} $UpdateMode = 0
+    ${AndIf} $ServiceWasRunning = 1
+        ExecWait '"$SYSDIR\sc.exe" start ${PRODUCT_SERVICE_NAME}' $0
+    ${EndIf}
+    MessageBox MB_ICONSTOP|MB_OK "$(InstallFilesFailed)$\r$\n$INSTDIR" /SD IDOK
+    SetErrorLevel 43
+    Abort
+restore_failed:
+    StrCpy $InstallFailureCode 44
+    MessageBox MB_ICONSTOP|MB_OK "$(RestoreFilesFailed)$\r$\n$INSTDIR" /SD IDOK
+    SetErrorLevel 44
+    Abort
+
+files_installed:
+    SetOutPath "$INSTDIR"
+    ; The signed release determines file versions, not filesystem timestamps.
+    SetOverwrite on
 
     ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
     ; system directory even when the user chooses a custom application folder.
@@ -182,8 +240,6 @@ installApp:
     ${EndIf}
 
     ; Write uninstall information
-    WriteUninstaller "$INSTDIR\uninstall.exe"
-
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "DisplayName" "${PRODUCT_NAME}"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "UninstallString" "$INSTDIR\uninstall.exe"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
@@ -205,6 +261,7 @@ Section -AdditionalIcons
 SectionEnd
 
 Section "Uninstall"
+    !insertmacro LockInstallation
     ; Check if Odesk is running
     StrCpy $1 "Odesk.exe"
     
@@ -228,11 +285,11 @@ cancelUninstall:
     Abort
 
 uninstallApp:
-    ClearErrors
-    ExecWait '"$INSTDIR\Odesk.exe" --autostart-uninstall' $0
-    ${If} ${Errors}
-    ${OrIf} $0 != 0
-        MessageBox MB_ICONEXCLAMATION|MB_OK "$(RemoveAutostartFailed)"
+    ; A damaged installation may not be able to load the GUI's Slint DLL.
+    nsExec::ExecToLog '"$INSTDIR\odesk_service.exe" --autostart-uninstall'
+    Pop $0
+    ${If} $0 S!= "0"
+        MessageBox MB_ICONEXCLAMATION|MB_OK "$(RemoveAutostartFailed)" /SD IDOK
     ${EndIf}
     Call un.UnregisterInstalledService
 
@@ -257,10 +314,9 @@ uninstallApp:
     SetShellVarContext all
     IfFileExists "$APPDATA\OdeskUnattended" 0 keepMachineProfile
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(DeleteMachineProfile)" /SD IDNO IDNO keepMachineProfile
-    ClearErrors
-    ExecWait '"$INSTDIR\Odesk.exe" --purge-unattended-profile' $0
-    ${If} ${Errors}
-    ${OrIf} $0 != 0
+    nsExec::ExecToLog '"$INSTDIR\odesk_service.exe" --purge-unattended-profile'
+    Pop $0
+    ${If} $0 S!= "0"
         MessageBox MB_ICONSTOP|MB_OK "$(PurgeFailed)"
         Abort
     ${EndIf}
@@ -307,16 +363,48 @@ Function LaunchApp
 FunctionEnd
 
 Function .onInstFailed
-    SetErrorLevel 1
+    ${If} $InstallFailureCode != ""
+        SetErrorLevel $InstallFailureCode
+    ${Else}
+        SetErrorLevel 1
+    ${EndIf}
+FunctionEnd
+
+Function RememberRunningService
+    StrCpy $ServiceWasRunning 0
+    System::Call 'advapi32::OpenSCManagerW(p 0, p 0, i 1) p .r0'
+    ${If} $0 = 0
+        Return
+    ${EndIf}
+    System::Call 'advapi32::OpenServiceW(p r0, w "${PRODUCT_SERVICE_NAME}", i 4) p .r1'
+    System::Call 'advapi32::CloseServiceHandle(p r0)'
+    ${If} $1 = 0
+        Return
+    ${EndIf}
+    ; SERVICE_STATUS is seven DWORDs, with dwCurrentState in the second.
+    System::Alloc 28
+    Pop $2
+    ${If} $2 != 0
+        System::Call 'advapi32::QueryServiceStatus(p r1, p r2) i .r3'
+        ${If} $3 != 0
+            System::Call '*$2(i, i .r4)'
+            ${If} $4 = 4 ; SERVICE_RUNNING
+            ${OrIf} $4 = 2 ; SERVICE_START_PENDING
+                StrCpy $ServiceWasRunning 1
+            ${EndIf}
+        ${EndIf}
+        System::Free $2
+    ${EndIf}
+    System::Call 'advapi32::CloseServiceHandle(p r1)'
 FunctionEnd
 
 Function StopInstalledService
-    IfFileExists "$INSTDIR\Odesk.exe" 0 stop_with_sc
     IfFileExists "$INSTDIR\odesk_service.exe" 0 stop_with_sc
 
     DetailPrint "$(StopService)"
-    ExecWait '"$INSTDIR\Odesk.exe" --service-stop' $0
-    ${If} $0 = 0
+    nsExec::ExecToLog '"$INSTDIR\odesk_service.exe" --stop'
+    Pop $0
+    ${If} $0 S== "0"
         Return
     ${EndIf}
 

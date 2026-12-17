@@ -91,6 +91,10 @@ private:
   bool service_host_in_other_session_ = false;
 #endif
   void PollUpdateCheck();
+  bool SessionWorkPending();
+#if ODESK_HAS_UPDATER
+  bool IdleForUpdate();
+#endif
   std::string DiagnosticReport(bool failure) const;
   void ExportDiagnosticLogs();
   void PollDiagnosticExport();

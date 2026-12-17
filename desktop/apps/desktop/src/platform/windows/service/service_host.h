@@ -214,6 +214,8 @@ ServiceRegistrationState QueryOdeskServiceRegistration(
 // Shared by the installer and Odesk.exe --service-install. Returns a
 // Win32 exit code, including failures before the SCM is reached.
 int RunServiceInstallCommand(const std::wstring& binary_path);
+// Both CLI entry points must hold the service and GUI leases during cleanup.
+int RunServicePurgeCommand(bool include_app_data);
 bool InstallOdeskService(const std::wstring& binary_path);
 bool InstallOdeskService(const std::wstring& binary_path, DWORD start_type);
 // Switch between boot and on-demand start; a missing service counts as
