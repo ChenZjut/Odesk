@@ -138,6 +138,7 @@ inline int ApplyMainWindowStrings(
   strings.set_copied(
       Text(localization::local_id_copied_to_clipboard[language]));
   strings.set_connect(Text(localization::connect[language]));
+  strings.set_view_only(Text(localization::Literal("仅观看", language)));
   strings.set_settings(Text(localization::settings[language]));
   strings.set_about(Text(localization::about[language]));
   strings.set_ok(Text(localization::ok[language]));
@@ -297,6 +298,26 @@ inline int ApplyStreamWindowStrings(
   strings.set_privacy_enable(Text(localization::privacy_enable[language]));
   strings.set_privacy_disable(Text(localization::privacy_disable[language]));
   strings.set_settings(Text(localization::settings[language]));
+  strings.set_swap_macos_ctrl_cmd(Text(localization::stream_swap_ctrl_cmd[language]));
+  strings.set_open_display_window(Text(localization::Literal("在独立窗口中打开", language)));
+  strings.set_cannot_open_display_window(Text(localization::Literal("无法将此屏幕分离为独立窗口。", language)));
+  strings.set_display_window_quality_hint(Text(localization::Literal("同时显示多路画面可能会影响画质体验。", language)));
+  strings.set_view_only(Text(localization::Literal("仅观看", language)));
+  strings.set_view_only_notice(Text(localization::Literal("当前处于仅观看模式", language)));
+  strings.set_enable_view_only(Text(localization::Literal("开启仅观看", language)));
+  strings.set_resume_control(Text(localization::Literal("恢复控制", language)));
+  strings.set_clipboard_enable(Text(localization::clipboard_enable[language]));
+  strings.set_clipboard_disable(Text(localization::clipboard_disable[language]));
+  strings.set_clipboard_global_off(Text(localization::Literal("请先在设置中开启剪贴板同步", language)));
+  strings.set_fullscreen_window(Text(localization::Literal("全屏显示此窗口", language)));
+  strings.set_automatic_lock_description(Text(localization::stream_automatic_lock[language]));
+  strings.set_lock_and_disconnect(Text(localization::stream_lock_and_disconnect[language]));
+  strings.set_other_controllers(Text(localization::stream_other_controllers[language]));
+  strings.set_requesting_lock(Text(localization::stream_requesting_lock[language]));
+  strings.set_lock_unconfirmed(Text(localization::stream_lock_unconfirmed[language]));
+  strings.set_stats_controller(Text(localization::Literal("控制端", language)));
+  strings.set_stats_host(Text(localization::Literal("被控端", language)));
+  strings.set_stats_capture(Text(localization::Literal("采集方式", language)));
   strings.set_game_mode(Text(localization::Literal("游戏模式", language)));
   strings.set_exit_game_mode(Text(localization::Literal("退出游戏模式", language)));
   strings.set_game_mode_exit_hint(Text(localization::Literal("按 Esc 退出游戏模式", language)));
