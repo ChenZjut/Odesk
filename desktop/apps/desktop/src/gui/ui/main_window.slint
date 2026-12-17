@@ -2346,9 +2346,9 @@ export component MainWindow inherits Window {
                                 view-action := RecentActionButton {
                                     x: 0px; y: 0px;
                                     soft: true;
-                                    normal-background: UiTheme.pick(#eff3f8, ControlStyle.surface);
-                                    hover-background: UiTheme.pick(#e2e9f2, ControlStyle.hover);
-                                    pressed-background: UiTheme.pick(#d2ddea, ControlStyle.pressed);
+                                    normal-background: ControlStyle.surface;
+                                    hover-background: ControlStyle.hover;
+                                    pressed-background: ControlStyle.pressed;
                                     icon-image: @image-url("icons/monitor-play.svg");
                                     tooltip: UiStrings.view-only;
                                     clicked => {
