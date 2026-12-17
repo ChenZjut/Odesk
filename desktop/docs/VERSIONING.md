@@ -12,12 +12,13 @@
 
 ## 源码版本管理
 
-在仓库根目录使用 `python3 scripts/version.py` 查看、修改和检查版本，需要 Python 3.9 或更新版本，无需安装第三方依赖。版本分为三组：桌面客户端版本；CLI、MCP 和 DSH 插件共用工具版本；Pi 扩展独立编号。脚本只修改源码配置，不会创建 Git 标签、提交代码、构建或发布安装包。
+在仓库根目录使用 `python3 scripts/version.py` 查看、修改和检查版本，需要 Python 3.9 或更新版本，无需安装第三方依赖。版本分为四组：桌面客户端版本；Web 控制端版本；CLI、MCP 和 DSH 插件共用工具版本；Pi 扩展独立编号。脚本只修改源码配置，不会创建 Git 标签、提交代码、构建或发布安装包。
 
 ## 查看和检查
 
 ```sh
 python3 scripts/version.py show
+python3 scripts/version.py show web
 python3 scripts/version.py show mcp
 python3 scripts/version.py show --json
 python3 scripts/version.py show desktop --field version
@@ -33,6 +34,7 @@ python3 scripts/version.py check
 | 组件参数 | 版本来源及同步范围 |
 | --- | --- |
 | `desktop` | 版本写入 `apps/desktop/xmake/options.lua` 的 `ODESK_VERSION` 默认值，供 Windows、macOS、Linux 共用 |
+| `web` | Web 控制端版本；写入 `web/package.json`、`web/package-lock.json` 根版本与 `packages[""].version`，前端页面从 `package.json` 读取显示 |
 | `cli` | 同步 CLI、MCP、DSH 和 MCP 的 CLI 依赖；CLI 写入 `apps/cli/package.json` 与 `apps/cli/xmake.lua`，五个平台原生 npm 包及入口包在打包时继承此版本 |
 | `mcp` | 与 `cli` 修改范围相同；MCP 写入 `apps/mcp/package.json`、锁文件中的根版本与根包版本、DSH 集成目录的包版本，以及 `src/native.ts` 的 `NATIVE_VERSION` |
 | `pi` | `apps/cli/plugins/pi/package.json` 的扩展版本 |
@@ -45,6 +47,7 @@ npm 组件若有 `package-lock.json`，脚本会同步其中的根版本和 `pac
 
 ```sh
 python3 scripts/version.py set desktop 0.1.0
+python3 scripts/version.py set web 0.1.0
 python3 scripts/version.py set cli 0.3.0
 python3 scripts/version.py set mcp 0.3.0
 python3 scripts/version.py set pi 0.1.1
@@ -66,10 +69,11 @@ python3 scripts/version.py set mcp 0.3.0 --dry-run
 python3 scripts/version.py bump cli patch
 python3 scripts/version.py bump mcp minor
 python3 scripts/version.py bump desktop patch
+python3 scripts/version.py bump web patch
 python3 scripts/version.py bump desktop major --dry-run
 ```
 
-`major`、`minor`、`patch` 递增对应数字，并清零较低位；例如 `1.2.3` 递增 `minor` 得到 `1.3.0`。`bump desktop` 只修改桌面端版本；`bump cli` 和 `bump mcp` 都会同步 CLI、MCP、DSH 和 MCP 的原生依赖。分组内原本不一致时，先使用 `set` 明确统一到哪个版本。
+`major`、`minor`、`patch` 递增对应数字，并清零较低位；例如 `1.2.3` 递增 `minor` 得到 `1.3.0`。`bump desktop` 和 `bump web` 分别修改桌面端与 Web 控制端版本；`bump cli` 和 `bump mcp` 都会同步 CLI、MCP、DSH 和 MCP 的原生依赖。分组内原本不一致时，先使用 `set` 明确统一到哪个版本。
 
 当前是预发布版本时使用 `set` 明确指定下一个版本，例如 `set mcp 0.2.0-rc.2` 或 `set mcp 0.2.0`。
 

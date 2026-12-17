@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?")
-COMPONENTS = ("desktop", "cli", "mcp", "pi")
+COMPONENTS = ("desktop", "web", "cli", "mcp", "pi")
 TOOLS = ("cli", "mcp")
 COMPONENT_CHOICES = COMPONENTS
 
@@ -108,6 +108,8 @@ def fields(snapshot, component):
         return result
     if component == "desktop":
         return {"version": [Field("apps/desktop/xmake/options.lua", r'option\("ODESK_VERSION"\)\s*set_default\("(?P<value>[^"\n]+)"\)')]}
+    if component == "web":
+        return {"version": package_fields(snapshot, "../web")}
     raise ValueError(f"Unknown component: {component}")
 
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import pkg from "../package.json";
 import FilePanel from "./FilePanel";
 import VirtualKeyboard from "./VirtualKeyboard";
 import VirtualMouse from "./VirtualMouse";
@@ -2240,7 +2241,7 @@ export default function SessionView({
                   />
                 </div>
                 <div className="text-center text-[10px] leading-[15px] text-slate-600">
-                  version 0.1.0
+                  version {pkg.version}
                 </div>
               </div>
             )}
