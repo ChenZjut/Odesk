@@ -72,6 +72,7 @@
 #include "runtime/display_window_frame.h"
 #if _WIN32
 #include <windows.h>
+#include <GL/gl.h>
 
 #include "platform/path_backend.h"
 #include "platform/windows/gui/folder_dialog.h"
