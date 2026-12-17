@@ -26,11 +26,11 @@ rule("odesk.about_resources")
         local mini_revision = git(mini_root, {"rev-parse", "HEAD"})
         local mini_source = "https://github.com/kunkundi/minirtc" ..
             (mini_revision ~= "" and "/tree/" .. mini_revision or "")
-        local catalog = json.decode(read("apps/ios/OdeskMobile/Resources/ThirdPartyLicenses.json"))
+        local catalog = json.decode(read("apps/desktop/resources/ThirdPartyLicenses.json"))
         local known = {}
         for _, component in ipairs(catalog.components) do known[component.id] = component end
 
-        -- These desktop dependencies are not part of the shared mobile catalog.
+        -- These desktop dependencies are not part of the shared license catalog.
         local desktop = {
             slint = {"Slint", "https://github.com/slint-ui/slint/tree/v"},
             libsdl3 = {"SDL", "https://github.com/libsdl-org/SDL/tree/release-"},

@@ -10,12 +10,10 @@
 
 默认只构建桌面客户端。终端主控可通过 `--ODESK_BUILD_DESKTOP=n --ODESK_BUILD_CLI=y` 单独构建；同时开启两个选项可构建两个客户端。CLI 的依赖准备、运行和安装见 [终端客户端](../apps/cli/README.md)。
 
-- Git、[Xmake](https://xmake.io/guide/quick-start.html)（桌面端和移动端均要求 3.1.1 或更新版本）及下文对应平台的编译工具链。
+- Git、[Xmake](https://xmake.io/guide/quick-start.html)（3.1.1 或更新版本）及下文对应平台的编译工具链。
 - 构建脚本通过 Xmake 管理 **CMake 3.x（≥ 3.21、< 4.0）**、**Rust 1.92.0** 等依赖；首次构建需要下载工具与源码。具体约束见 [Slint 包配置](../deps/thirdparty/slint/xmake.lua)。
 - 依赖解析已锁定：仓库提交了 `xmake-requires.lock`，请勿删除或手工改动；升级依赖时同步更新该文件。内网构建使用 `scripts/xmake-mirror.lua`：先执行 `xmake g --proxy_pac=<绝对路径>` 注册一次，再设置 `ODESK_MIRROR_HOST=<内部 Git 主机>`；镜像需按原路径代理 GitHub 仓库与源码归档，未设置变量时直连原地址。
 - `--MINIRTC_SHARED=true` 会把 MiniRTC 构建为动态库（默认静态）。共享库模式下，Windows 需随主程序分发 `minirtc.dll`，Linux/macOS 需分发 `libminirtc.so`/`libminirtc.dylib`。
-
-鸿蒙 PC 的 Slint 移植直接编译桌面公共界面和业务代码，见 [鸿蒙 PC 安装与权限](../apps/harmony/desktop-port/README.md)（API 26）。独立 ArkUI 手机 / 平板工程见 [HarmonyOS 构建与安装](../apps/harmony/README.md)。请使用各自说明中的脚本，不要通过桌面根工程切换鸿蒙配置。
 
 ## Windows
 
@@ -329,20 +327,6 @@ xmake r -d odesk
 
 更多使用方法可参考 [Xmake 官方文档](https://xmake.io/guide/quick-start.html)。
 
-## iOS / iPadOS
-
-原生客户端使用独立 Xcode 工程，可在 iOS 16+ 的 arm64 真机或 Apple Silicon Mac 上的 iOS 模拟器运行。构建与音视频、文件传输验证步骤见 [iOS 开发说明](../apps/ios/README.md)。
-
-[iOS CI](../.github/workflows/build-ios.yml) 可手动运行，修改 iOS 相关文件的 PR 和主构建工作流也会触发。它构建真机版，校验 arm64 架构、版本、源码信息和隐私声明，将未签名应用与调试符号打成 ZIP。使用该产物安装到真机前需自行签名。
-
 ## 更新界面截图
 
 README 的桌面图片直接由当前 Slint UI 渲染，生成命令见 [更新文档配图](images/REGENERATE.md)。
-
-## Android
-
-原生控制端位于独立的 `apps/android` Gradle 工程，要求 Android 8.0+ arm64 设备，使用 SDK 36、NDK r28c 和 Xmake 3.1.1 或更新版本。构建、APK 安装与模拟器测试见 [Android 开发说明](../apps/android/README.md)。
-
-[Android CI](../.github/workflows/build-android.yml) 可手动运行，修改 Android 相关文件的 PR 和主构建工作流也会触发。它上传使用临时调试密钥签名的 Debug APK 和未签名的 Release APK，检查包名、版本、arm64 架构、16 KB 对齐、隐私政策、源码信息和 Debug 签名。Lint、单元测试及设备测试按需在本地运行。
-
-全平台和独立 Android 标签发布都会调用[签名工作流](../.github/workflows/sign-android.yml)，对外提供可直接安装的 Release APK。自行使用 CI 的未签名产物时，按 [Release 签名说明](../apps/android/README.md#release-签名) 签名后再安装。

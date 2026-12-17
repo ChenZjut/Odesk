@@ -12,7 +12,7 @@ end
 
 local source_dir = os.getenv("ODESK_SOURCE_DIR") or os.scriptdir()
 local desktop_platform = is_plat("windows", "macosx", "linux") or
-    (not is_plat("iphoneos", "android", "harmony") and is_host("windows", "macosx", "linux"))
+    is_host("windows", "macosx", "linux")
 
 add_rules("mode.release", "mode.debug")
 set_languages("c++17")
@@ -73,25 +73,6 @@ target("odesk_wire")
         "include/(*.h)"))
     add_includedirs(path.join(wire_dir, "include"), {public = true})
 target_end()
-
--- iOS packages this controller helper alongside the wire and MiniRTC archives.
--- Keep crypto headers out of the Objective-C++ bridge's public include paths.
-if is_plat("iphoneos") then
-    includes(path.join(source_dir, "deps/submodules/minirtc/thirdparty/openssl"))
-    add_requires("openssl3 3.3.2", {system = false, configs = {shared = false}})
-    -- MiniRTC patches the TLS socket layout. Both static archives must use its recipe.
-    includes(path.join(source_dir, "deps/submodules/minirtc/thirdparty/websocketpp"))
-    includes(path.join(source_dir, "libs/controller/mobile_direct.lua"))
-    add_requires("asio 1.32.0", "websocketpp 0.8.2", {system = false})
-    target("odesk_mobile_trust")
-        add_mobile_direct_connection(source_dir)
-        set_kind("static")
-        add_packages("nlohmann_json", "openssl3")
-        add_includedirs(path.join(source_dir, "libs/controller/include"))
-        add_files(path.join(source_dir, "libs/controller/src/mobile_device_trust.cpp"))
-        add_files(path.join(source_dir, "libs/controller/src/mobile_game_layout.cpp"))
-    target_end()
-end
 
 target("odesk_file_browser")
     set_kind("static")

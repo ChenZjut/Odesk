@@ -10,12 +10,10 @@ After cloning, run build and packaging commands from the repository root. The [X
 
 The default configuration builds the desktop client. Use `--ODESK_BUILD_DESKTOP=n --ODESK_BUILD_CLI=y` for the terminal controller alone, or enable both options to build both clients. See the [CLI guide](../apps/cli/README.md) (Chinese) for dependency preparation, usage and installation.
 
-- Git, [Xmake](https://xmake.io/guide/quick-start.html) (3.1.1 or newer for both desktop and mobile), and the platform toolchain listed below.
+- Git, [Xmake](https://xmake.io/guide/quick-start.html) (3.1.1 or newer), and the platform toolchain listed below.
 - The build scripts use Xmake to manage **CMake 3.x (≥ 3.21, < 4.0)**, **Rust 1.92.0**, and other dependencies. The first build downloads tools and source archives. See the [Slint package configuration](../deps/thirdparty/slint/xmake.lua) for the constraints.
 - Dependency resolution is locked by the committed `xmake-requires.lock`; do not delete or hand-edit it, and update it together with dependency upgrades. For isolated networks, register `scripts/xmake-mirror.lua` once with `xmake g --proxy_pac=<absolute-path>` and set `ODESK_MIRROR_HOST=<internal-git-host>`; the mirror must proxy GitHub repositories and source archives with unchanged paths. URLs are left untouched when the variable is unset.
 - `--MINIRTC_SHARED=true` builds MiniRTC as a shared library (static by default). In shared mode, ship `minirtc.dll` with the application on Windows and `libminirtc.so`/`libminirtc.dylib` on Linux/macOS.
-
-The HarmonyOS Slint desktop port compiles the shared desktop UI and application logic; see its [PC installation and permission guide (Chinese)](../apps/harmony/desktop-port/README.md) (API 26). The separate ArkUI phone / tablet project is documented in the [HarmonyOS guide (Chinese)](../apps/harmony/README.md). Use the respective scripts instead of reconfiguring the desktop root project.
 
 ## Windows
 
@@ -342,20 +340,6 @@ xmake r -d odesk
 
 For more information, please refer to the [official Xmake documentation](https://xmake.io/guide/quick-start.html).
 
-## iOS / iPadOS
-
-The native client has a separate Xcode project. Run it on an arm64 iPhone or iPad with iOS 16+ or in the iOS simulator on an Apple Silicon Mac. See the [iOS development guide](../apps/ios/README.md) for build and media/file-transfer checks.
-
-[iOS CI](../.github/workflows/build-ios.yml) runs on relevant pull requests, from the main workflow, or manually. It builds for physical devices, verifies the arm64 architecture, version, source metadata and privacy declarations, and packages the unsigned app and debug symbols in a ZIP. Sign this build before installing it on a device.
-
 ## Refreshing screenshots
 
 Desktop README images are rendered directly from the current Slint UI. See [Regenerating screenshots](images/REGENERATE.md) for the commands.
-
-## Android
-
-The native controller is a separate Gradle project in `apps/android`, targeting Android 8.0+ arm64 with SDK 36, NDK r28c, and Xmake 3.1.1 or newer. See the [Android development guide](../apps/android/README.md) for APK builds, installation, and emulator tests.
-
-[Android CI](../.github/workflows/build-android.yml) runs on relevant pull requests, from the main workflow, or manually. It uploads a Debug APK signed with a temporary debug key and an unsigned Release APK. It checks the package name, version, arm64 architecture, 16 KB alignment, privacy policy, source metadata and Debug signature. Run lint, unit tests and device tests locally as needed.
-
-Both combined and standalone Android tag releases use the [signing workflow](../.github/workflows/sign-android.yml) to publish an installable Release APK. To install the unsigned CI artifact yourself, follow the [Release signing instructions](../apps/android/README.md#release-签名) first.

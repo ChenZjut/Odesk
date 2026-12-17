@@ -10,7 +10,6 @@ on:
       - "desktop/**"
       - ".github/workflows/desktop-build.yml"
       - ".github/workflows/desktop-build-*.yml"
-      - ".github/workflows/desktop-sign-android.yml"
       - ".github/actions/**"
       - ".github/scripts/**"
       - "!desktop/docs/**"
@@ -63,8 +62,8 @@ jobs:
     # Resolve the date once for every desktop build and the release job.
     steps:
       - uses: actions/checkout@v5
-      - name: Check shared client version
-        run: python3 scripts/version.py check client
+      - name: Check desktop version
+        run: python3 scripts/version.py check desktop
       - name: Resolve desktop version
         id: version
         shell: bash
@@ -495,27 +494,6 @@ jobs:
           security delete-keychain "${RUNNER_TEMP}/odesk-macos-signing/signing.keychain-db" 2>/dev/null || true
           rm -rf "${RUNNER_TEMP:?}/odesk-macos-signing"
 
-  # iOS (also available as a standalone workflow)
-  build-ios:
-    name: Build iOS
-    # 正式 tag 才构建移动端；带 - 的预发布 tag 只出桌面三平台。
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-    uses: ./.github/workflows/desktop-build-ios.yml
-    with:
-      patch: ${{ inputs.patch || '0' }}
-    permissions:
-      contents: read
-
-  # Android (also available as a standalone workflow)
-  build-android:
-    name: Build Android
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-    uses: ./.github/workflows/desktop-build-android.yml
-    with:
-      patch: ${{ inputs.patch || '0' }}
-    permissions:
-      contents: read
-
   # Windows
   build-windows-x64:
     name: Build on Windows x64
@@ -718,19 +696,6 @@ jobs:
           name: odesk-win-x64-portable-${{ env.VERSION_NUM }}
           path: ${{ github.workspace }}/odesk-win-x64-portable-${{ env.VERSION_NUM }}.zip
 
-  sign-android:
-    name: Sign Android release
-    needs: build-android
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-    uses: ./.github/workflows/desktop-sign-android.yml
-    with:
-      version: ${{ needs.build-android.outputs.version }}
-    secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-
   release:
     name: Publish Release
     if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.prepare-version.result == 'success' && needs.build-linux.result == 'success' && needs.build-macos.result == 'success' && needs.build-windows-x64.result == 'success' }}
@@ -759,11 +724,6 @@ jobs:
 
           Source for these binaries: [${GITHUB_REF_NAME}](https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}).
           Clone that version with recursive submodules. The repository includes the build scripts and dependency patches.
-          [iOS source, modification and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/desktop/apps/ios/README.md).
-          The iOS archive also contains the exact source revision and third-party source catalog with archive checksums.
-          [Android source and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/desktop/apps/android/README.md).
-          Stable releases sign the Android arm64 Release APK with the Odesk publishing key; prerelease builds publish the unsigned APK for pipeline validation.
-          It includes the exact application and MiniRTC revisions, license documents and native build recipes.
 
           ## Linux packages
 
@@ -793,16 +753,6 @@ jobs:
                 FILE="${PACKAGE}-linux-${ARCH}-${{ needs.prepare-version.outputs.version }}.deb"
                 cp "artifacts/odesk-linux-${ARCH}-${{ needs.prepare-version.outputs.version }}/${FILE}" "release/${FILE}"
               done
-            done
-          fi
-          if ls artifacts/odesk-ios-* >/dev/null 2>&1; then
-            for IOS_DIR in artifacts/odesk-ios-*; do
-              [ -d "${IOS_DIR}" ] && cp "${IOS_DIR}"/*.zip release/
-            done
-          fi
-          if ls artifacts/odesk-android-* >/dev/null 2>&1; then
-            for APK_DIR in artifacts/odesk-android-*; do
-              [ -d "${APK_DIR}" ] && cp "${APK_DIR}"/*.apk release/
             done
           fi
           cp artifacts/odesk-win-x64-${{ needs.prepare-version.outputs.version }}/* release/odesk-win-x64-${{ needs.prepare-version.outputs.version }}.exe

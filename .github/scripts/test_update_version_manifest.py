@@ -1,4 +1,4 @@
-"""Regression coverage for independent and combined release metadata."""
+"""Regression coverage for release metadata."""
 
 import copy
 import json
@@ -35,94 +35,55 @@ class ManifestTest(unittest.TestCase):
     def merge(self, tag, downloads, current=None):
         return manifest.merge_release(current or self.current, tag, tag, "Release notes", downloads)
 
-    def test_mobile_preserves_desktop_metadata_and_downloads(self):
-        downloads = self.files("odesk-android-arm64-unsigned-v1.6.0-20261002.apk")
+    def test_release_updates_desktop_metadata_and_downloads(self):
+        downloads = self.files("odesk-win-x64-v1.6.1-20261002.exe")
         original = copy.deepcopy(self.current)
-        result = self.merge("android-v1.6.0-20261002", downloads)
-        for key, value in original.items():
-            if key != "downloads":
-                self.assertEqual(result[key], value)
-        self.assertEqual(result["downloads"]["windows-x64"], original["downloads"]["windows-x64"])
-        self.assertEqual(result["downloads"]["android-arm64"]["url"],
-                         "https://download.odesk.online/odesk-android-arm64-unsigned-v1.6.0-20261002.apk")
-        self.assertEqual(result["downloads"]["android-arm64"]["version"], "1.6.0-20261002")
-        self.assertEqual(result["downloads"]["android-arm64"]["releaseDate"], "2026-10-02")
+        result = self.merge("v1.6.1-20261002", downloads)
+        self.assertEqual(result["version"], "1.6.1-20261002")
+        self.assertEqual(result["releaseName"], "v1.6.1-20261002")
+        self.assertEqual(result["downloads"]["windows-x64"]["url"],
+                         "https://download.odesk.online/odesk-win-x64-v1.6.1-20261002.exe")
+        self.assertEqual(result["downloads"]["windows-x64"]["version"], "1.6.1-20261002")
+        self.assertEqual(result["downloads"]["windows-x64"]["releaseDate"], "2026-10-02")
         self.assertNotIn("platforms", result)
         self.assertEqual(self.current, original)
 
-    def test_sequential_platform_releases_retain_each_other(self):
-        for order in (("ios", "android"), ("android", "ios")):
-            result = copy.deepcopy(self.current)
-            for platform in order:
-                version, extension = ("0.0.2", "zip") if platform == "ios" else ("1.6.0", "apk")
-                downloads = self.files(f"odesk-{platform}-arm64-unsigned-v{version}-20261002.{extension}")
-                result = self.merge(f"{platform}-v{version}-20261002", downloads, result)
-            self.assertNotIn("platforms", result)
-            self.assertEqual(result["version"], self.current["version"])
-            self.assertTrue({"windows-x64", "ios-arm64", "android-arm64"} <= result["downloads"].keys())
-            self.assertEqual(result["downloads"]["ios-arm64"]["version"], "0.0.2-20261002")
-            self.assertEqual(result["downloads"]["android-arm64"]["version"], "1.6.0-20261002")
-
-    def test_combined_release_records_independent_mobile_versions(self):
+    def test_multiple_desktop_platforms_are_recorded_together(self):
         downloads = self.files("odesk-win-x64-v1.6.1-20261002.exe",
                                "odesk-win-x64-portable-v1.6.1-20261002.zip",
-                               "odesk-ios-arm64-unsigned-v0.0.2-20261002.zip",
-                               "odesk-android-arm64-unsigned-v1.6.0-20261002.apk")
+                               "odesk-linux-amd64-v1.6.1-20261002.deb")
         result = self.merge("v1.6.1-20261002", downloads)
         self.assertEqual(result["version"], "1.6.1-20261002")
-        self.assertEqual(result["downloads"]["ios-arm64"]["version"], "0.0.2-20261002")
-        self.assertEqual(result["downloads"]["android-arm64"]["version"], "1.6.0-20261002")
+        self.assertTrue({"windows-x64", "windows-x64-portable", "linux-amd64"} <= result["downloads"].keys())
+        self.assertEqual(result["downloads"]["linux-amd64"]["version"], "1.6.1-20261002")
         self.assertNotIn("platforms", result)
 
-    def test_obsolete_platforms_are_removed_on_any_release(self):
-        for tag, artifact in (
-            ("android-v1.6.0-20261002", "odesk-android-arm64-unsigned-v1.6.0-20261002.apk"),
-            ("v1.6.1-20261002", "odesk-win-x64-v1.6.1-20261002.exe"),
-        ):
-            downloads = self.files(artifact)
-            expected = self.merge(tag, downloads)
-            for obsolete in ({"ios": {"version": "0.0.1"}}, []):
-                current = {**copy.deepcopy(self.current), "platforms": obsolete}
-                original = copy.deepcopy(current)
-                self.assertEqual(self.merge(tag, downloads, current), expected)
-                self.assertEqual(current, original)
+    def test_obsolete_platforms_are_removed_on_release(self):
+        downloads = self.files("odesk-win-x64-v1.6.1-20261002.exe")
+        expected = self.merge("v1.6.1-20261002", downloads)
+        for obsolete in ({"ios": {"version": "0.0.1"}}, []):
+            current = {**copy.deepcopy(self.current), "platforms": obsolete}
+            original = copy.deepcopy(current)
+            self.assertEqual(self.merge("v1.6.1-20261002", downloads, current), expected)
+            self.assertEqual(current, original)
 
-    def test_mobile_tag_must_match_artifact_and_platform(self):
-        downloads = self.files("odesk-android-arm64-unsigned-v1.6.0-20261002.apk")
-        for tag in ("android-v1.7.0-20261002", "ios-v1.6.0-20261002"):
+    def test_mobile_tags_are_rejected(self):
+        downloads = self.files("odesk-win-x64-v1.6.0-20261002.exe")
+        for tag in ("android-v1.6.0-20261002", "ios-v1.6.0-20261002"):
             with self.assertRaises(ValueError):
                 self.merge(tag, downloads)
 
-    def test_signed_android_release_updates_existing_unsigned_download(self):
-        unsigned = self.files("odesk-android-arm64-unsigned-v1.6.0-20261002.apk")
-        current = self.merge("android-v1.6.0-20261002", unsigned)
-        signed = self.files("odesk-android-arm64-v1.6.0-20261002.apk")
-        result = self.merge("android-v1.6.0-20261002", signed, current)
-        self.assertEqual(result["downloads"]["android-arm64"]["url"],
-                         "https://download.odesk.online/odesk-android-arm64-v1.6.0-20261002.apk")
-        self.assertEqual(result["version"], self.current["version"])
-        self.assertEqual(result["downloads"]["windows-x64"], self.current["downloads"]["windows-x64"])
-        self.assertNotIn("platforms", result)
-
-    def test_signed_android_is_preferred_when_release_retains_unsigned_apk(self):
-        downloads = self.files("odesk-android-arm64-unsigned-v1.6.0-20261002.apk",
-                               "odesk-android-arm64-v1.6.0-20261002.apk")
-        self.assertEqual(downloads["android-arm64"]["filename"],
-                         "odesk-android-arm64-v1.6.0-20261002.apk")
-        with self.assertRaises(ValueError):
-            self.files("odesk-android-arm64-unsigned-v1.6.0-20261001.apk",
-                       "odesk-android-arm64-v1.6.0-20261002.apk")
-
     def test_invalid_current_manifest_is_rejected(self):
-        downloads = self.files("odesk-android-arm64-unsigned-v1.6.0-20261002.apk")
+        downloads = self.files("odesk-win-x64-v1.6.0-20261002.exe")
         for current in ([], {}, {"downloads": []}):
             with self.assertRaises(ValueError):
-                manifest.merge_release(current, "android-v1.6.0-20261002", "Android", "", downloads)
+                manifest.merge_release(current, "v1.6.0-20261002", "Release", "", downloads)
 
     def test_missing_duplicate_and_invalid_artifacts_are_rejected(self):
-        for names in ((), ("odesk-android-arm64-unsigned-v1.6.0-20260230.apk",),
-                      ("odesk-android-arm64-unsigned-v1.6.0-20261001.apk",
-                       "odesk-android-arm64-unsigned-v1.6.0-20261002.apk")):
+        for names in ((), ("odesk-win-x64-v1.6.0-20260230.exe",),
+                      ("odesk-win-x64-v1.6.0-20261001.exe",
+                       "odesk-win-x64-v1.6.0-20261002.exe"),
+                      ("odesk-android-arm64-unsigned-v1.6.0-20261002.apk",)):
             with self.assertRaises(ValueError):
                 self.files(*names)
 

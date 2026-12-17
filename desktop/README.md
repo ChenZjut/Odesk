@@ -16,7 +16,7 @@
 | `deps/submodules/minirtc/` | 媒体引擎，已随仓库提供，无需初始化子模块 |
 | `localization/` | 多语言文案 |
 | `scripts/`、`xmake/` | 构建与打包脚本 |
-| `apps/ios`、`apps/android`、`apps/harmony`、`apps/cli`、`apps/mcp` | 上游继承的移动端、终端与 MCP 代码，当前不维护 |
+| `apps/cli`、`apps/mcp` | 上游继承的终端与 MCP 代码，当前不维护 |
 
 ## 构建
 

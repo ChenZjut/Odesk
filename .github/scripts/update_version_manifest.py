@@ -22,8 +22,6 @@ ARTIFACTS = {
     "linux-arm64": ("linux-arm64", "deb"),
     "linux-amd64-virtual-desktop-xfce": ("virtual-desktop-xfce-linux-amd64", "deb"),
     "linux-arm64-virtual-desktop-xfce": ("virtual-desktop-xfce-linux-arm64", "deb"),
-    "ios-arm64": ("ios-arm64-unsigned", "zip"),
-    "android-arm64": ("android-arm64(?:-unsigned)?", "apk"),
 }
 
 def sign_update(payload, private_key, expected_public_key):
@@ -108,13 +106,7 @@ def artifact_downloads(directory):
                 continue
             metadata = version_info(match[1])
             if key in downloads:
-                previous = downloads[key]
-                if (key != "android-arm64" or previous["version"] != metadata["version"]
-                        or ("-unsigned-" in previous["filename"]) == ("-unsigned-" in path.name)):
-                    raise ValueError(f"Multiple release artifacts for {key}")
-                # Older releases may retain their unsigned APK after adding a signed one.
-                if "-unsigned-" in path.name:
-                    continue
+                raise ValueError(f"Multiple release artifacts for {key}")
             downloads[key] = {"url": DOWNLOAD_BASE + path.name, "filename": path.name,
                               "version": metadata["version"], "releaseDate": metadata["releaseDate"]}
             with path.open("rb") as artifact:
@@ -123,7 +115,7 @@ def artifact_downloads(directory):
                     hasher.update(chunk)
                 digest = hasher.hexdigest()
             downloads[key].update(size=path.stat().st_size, sha256=digest)
-            if private_key and key.startswith(("windows-", "macos-", "linux-")) and "portable" not in key:
+            if private_key and "portable" not in key:
                 payload = json.dumps({
                     "schema": 1, "platform": key, "version": metadata["version"],
                     "url": DOWNLOAD_BASE + path.name, "filename": path.name,
@@ -139,33 +131,22 @@ def artifact_downloads(directory):
 def merge_release(current, tag, name, notes, downloads, published_date=None):
     if not isinstance(current, dict) or not isinstance(current.get("downloads"), dict):
         raise ValueError("Current version.json must contain a downloads object")
-    mobile = re.fullmatch(r"(ios|android)-(v.+)", tag)
-    if mobile:
-        platform, version = mobile.groups()
-        expected_key = f"{platform}-arm64"
-        if set(downloads) != {expected_key}:
-            raise ValueError(f"{tag} must contain only the {expected_key} release artifact")
-        metadata = version_info(version, published_date)
-        if downloads[expected_key]["version"] != metadata["version"]:
-            raise ValueError("Mobile source tag does not match the artifact version")
-    else:
-        if not tag.startswith("v"):
-            raise ValueError(f"Expected a version tag, got {tag!r}")
-        metadata = version_info(tag, published_date)
-        # Clients require the full artifact version to match the advertised
-        # desktop version, including its date and patch spelling.
-        for platform, download in downloads.items():
-            if (platform.startswith(("windows-", "macos-", "linux-"))
-                    and download["version"] != metadata["version"]):
-                raise ValueError(
-                    f"Desktop release {tag} expects version {metadata['version']}, "
-                    f"but {platform} artifact {download['filename']} "
-                    f"has version {download['version']}")
-        current_order = release_order(current)
-        if current_order is not None and release_order(metadata) < current_order:
-            current_version = current.get("latest_version") or current.get("version")
-            print(f"Skipping {tag}: older than current desktop release {current_version}")
-            return dict(current)
+    if not tag.startswith("v"):
+        raise ValueError(f"Expected a version tag, got {tag!r}")
+    metadata = version_info(tag, published_date)
+    # Clients require the full artifact version to match the advertised
+    # desktop version, including its date and patch spelling.
+    for platform, download in downloads.items():
+        if download["version"] != metadata["version"]:
+            raise ValueError(
+                f"Desktop release {tag} expects version {metadata['version']}, "
+                f"but {platform} artifact {download['filename']} "
+                f"has version {download['version']}")
+    current_order = release_order(current)
+    if current_order is not None and release_order(metadata) < current_order:
+        current_version = current.get("latest_version") or current.get("version")
+        print(f"Skipping {tag}: older than current desktop release {current_version}")
+        return dict(current)
 
     accepted_downloads = {}
     for platform, download in downloads.items():
@@ -174,14 +155,11 @@ def merge_release(current, tag, name, notes, downloads, published_date=None):
             print(f"Skipping {tag} download for {platform}: a newer version is already published")
             continue
         accepted_downloads[platform] = download
-    if mobile and not accepted_downloads:
-        return dict(current)
 
     result = dict(current)
     result.pop("platforms", None)
     result["downloads"] = {**current["downloads"], **accepted_downloads}
-    if not mobile:
-        result.update({**metadata, "releaseName": name, "releaseNotes": notes, "tagName": tag})
+    result.update({**metadata, "releaseName": name, "releaseNotes": notes, "tagName": tag})
     return result
 
 

@@ -40,8 +40,8 @@ jobs:
           python3 - <<'PY'
           import os
           import re
-          if not re.fullmatch(r'(?:ios-|android-)?v[0-9]+(?:\.[0-9]+){1,3}(?:-[0-9]+)*', os.environ['RELEASE_TAG']):
-              raise ValueError('Use a desktop, iOS or Android version tag')
+          if not re.fullmatch(r'v[0-9]+(?:\.[0-9]+){1,3}(?:-[0-9]+)*', os.environ['RELEASE_TAG']):
+              raise ValueError('Use a desktop version tag')
           PY
           gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" \
             --json tagName,name,body,publishedAt,isDraft,isPrerelease > release.json
