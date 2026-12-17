@@ -352,6 +352,7 @@ class GuiRuntime : protected gui_detail::GuiState {
 #endif
   bool SupportsClipboardWriteAck() const;
   void RefreshHostCapabilities();
+  bool UsesHostMirror(const std::string& id) const;
 #ifdef _WIN32
   bool WaitingForPrivacyDisplay();
   bool DeferDisplayPublication();

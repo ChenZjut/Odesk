@@ -376,6 +376,13 @@ std::string GuiRuntime::DiagnosticDirectory() const {
   return {utf8.begin(), utf8.end()};
 }
 
+bool GuiRuntime::UsesHostMirror(const std::string& id) const {
+#ifdef _WIN32
+  if (managed_host_frontend_ && id.rfind("lan/", 0) != 0) return true;
+#endif
+  return false;
+}
+
 int GuiRuntime::CreateConnectionPeer() {
   // The managed frontend peer is a local IPC proxy and never calls MiniRtcInit.
   if (!managed_host_frontend_ && !IdConnectionsAllowed()) return 0;
