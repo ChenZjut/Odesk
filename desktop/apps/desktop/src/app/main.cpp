@@ -176,7 +176,7 @@ int HandleServiceCliCommand(const std::string& command) {
     return 0;
   }
 
-  if (command == "--service-install" || command == "--service-repair") {
+  if (command == "--service-repair") {
     std::filesystem::path service_path = GetSiblingServiceExecutablePath();
     if (service_path.empty()) {
       std::cerr << "Failed to locate odesk_service.exe" << std::endl;
@@ -188,9 +188,7 @@ int HandleServiceCliCommand(const std::string& command) {
       return 1;
     }
 
-    bool success = command == "--service-repair"
-                       ? odesk::RepairOdeskService(service_path.wstring())
-                       : odesk::InstallOdeskService(service_path.wstring());
+    const bool success = odesk::RepairOdeskService(service_path.wstring());
     std::cout << (success ? "install ok" : "install failed") << std::endl;
     return success ? 0 : 1;
   }
@@ -499,6 +497,9 @@ int main(int argc, char* argv[]) {
   }
   if (argc > 1 && IsServiceCliCommand(argv[1])) {
     EnsureConsoleForCli();
+    if (std::strcmp(argv[1], "--service-install") == 0) {
+      return odesk::RunServiceInstallCommand(GetSiblingServiceExecutablePath().wstring());
+    }
     odesk::platform::SingleInstanceGuard cli_instance;
     // Unattended changes acquire this lease in the shared GUI/CLI entry point.
     const bool unattended_change = std::strcmp(argv[1], "--unattended-enable") == 0 ||

@@ -105,19 +105,15 @@ int main(int argc, char* argv[]) {
               << expected << '\n';
     return 0;
   }
+  if (command == "--install") {
+    return odesk::RunServiceInstallCommand(odesk::platform::CurrentExecutablePath());
+  }
   odesk::OdeskServiceHost host;
   if (command == "--service") {
     return host.RunAsService();
   }
   if (command == "--console") {
     return host.RunInConsole();
-  }
-  if (command == "--install") {
-    const auto executable_path = odesk::platform::CurrentExecutablePath();
-    bool success = !executable_path.empty() &&
-                   odesk::InstallOdeskService(executable_path);
-    std::cout << (success ? "install ok" : "install failed") << std::endl;
-    return success ? 0 : 1;
   }
   if (command == "--uninstall") {
     bool success = odesk::UninstallOdeskService();
