@@ -26,6 +26,7 @@
 #endif
 
 #include "credential_store.h"
+#include "filesystem_utf8.h"
 #include "localization.h"
 #include "features/gallery/gallery_workspace.h"
 #include "signal_server_settings.h"
