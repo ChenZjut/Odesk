@@ -30,6 +30,8 @@ class SpeakerCapturer {
   }
   // Configured by the capture worker before Init, never during capture.
   void SetMuteLocalOutput(bool mute) { mute_local_output_ = mute; }
+  // 本地尚未移植上游的多设备采集开关设置，沿用 Odesk 原有行为默认开启。
+  void SetCaptureAllOutputs(bool enabled) { capture_all_outputs_ = enabled; }
 
  public:
   virtual int Init(speaker_data_cb cb) = 0;
@@ -44,6 +46,7 @@ class SpeakerCapturer {
 
  protected:
   bool mute_local_output_ = false;
+  bool capture_all_outputs_ = true;
 };
 }  // namespace odesk
 #endif
