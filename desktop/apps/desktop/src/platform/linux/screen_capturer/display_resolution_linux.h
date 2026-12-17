@@ -12,6 +12,7 @@
 
 #include <display_resolution.h>
 #include "display_info.h"
+#include "display_mode_record.h"
 
 namespace odesk {
 
@@ -20,7 +21,9 @@ namespace odesk {
 std::vector<DisplayResolutionInfo> QueryLinuxDisplayResolutions(
     const std::vector<DisplayInfo>& displays);
 bool ApplyLinuxDisplayResolution(const std::vector<DisplayInfo>& displays,
-                                 const DisplayResolutionChange& change);
+                                 const DisplayResolutionChange& change,
+                                 const BeforeDisplayModeChange& before = {});
+bool RecoverLinuxDisplayResolution(const std::string& key, const DisplayModeRecord& record);
 std::function<bool()> CaptureLinuxDisplayResolution(
     const std::vector<DisplayInfo>& displays,
     const DisplayResolutionChange& change);
