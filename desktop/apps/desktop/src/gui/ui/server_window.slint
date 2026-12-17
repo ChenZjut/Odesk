@@ -46,11 +46,13 @@ component SessionButton inherits FlatSurface {
     accessible-label: label.text;
     accessible-action-default => { if root.enabled { root.pointer-feedback = false; root.clicked(); } }
     other-label := Text {
+        font-family: BrandStyle.ui-font;
         visible: false; accessible-role: none;
         text: root.show-alternate ? root.text : root.alternate-text;
         font-size: label.font-size;
     }
     label := Text {
+        font-family: BrandStyle.ui-font;
         text: root.show-alternate ? root.alternate-text : root.text;
         color: root.danger ? white : OdeskTheme.text;
         font-size: 12px; horizontal-alignment: center; vertical-alignment: center;
@@ -127,6 +129,7 @@ export component ServerPanel inherits Rectangle {
             border-radius: root.border-radius;
             TouchArea { }
             Text {
+                font-family: BrandStyle.ui-font;
                 x: 10px; y: 10px; width: parent.width - 20px; height: 24px;
                 text: ServerStrings.heading + (root.controllers.length > 1 ? " · " + root.controllers.length : "");
                 color: OdeskTheme.text; font-size: 13px; font-weight: 500; vertical-alignment: center; overflow: elide;
@@ -150,6 +153,7 @@ export component ServerPanel inherits Rectangle {
                             if index == root.selected-controller: Rectangle { x: 3px; y: 3px; width: 7px; height: 7px; border-radius: 4px; background: BrandStyle.accent; }
                         }
                         name := Text {
+                            font-family: BrandStyle.ui-font;
                             x: root.controllers.length > 1 ? 23px : 0px; width: parent.width - self.x - 4px;
                             height: parent.height; text: controller.display-name; color: OdeskTheme.text;
                             font-size: 13px; vertical-alignment: center; overflow: elide;
@@ -181,6 +185,7 @@ export component ServerPanel inherits Rectangle {
 
                     }
                     status := Text {
+                        font-family: BrandStyle.ui-font;
                         visible: root.controllers.length == 1;
                         x: parent.width - self.preferred-width; height: parent.height;
                         text: ServerStrings.connected; color: OdeskTheme.success-text; font-size: 12px; vertical-alignment: center;
@@ -216,22 +221,23 @@ export component ServerPanel inherits Rectangle {
                 }
             }
             confirmation := Text {
+                font-family: BrandStyle.ui-font;
                 visible: root.confirming-disconnect;
                 x: 10px; y: footer.y + footer.height + 6px; width: parent.width - 20px; height: self.preferred-height;
                 text: ServerStrings.confirm-disconnect; color: OdeskTheme.danger; font-size: 12px; wrap: word-wrap;
             }
             if root.file-transfer-visible: VerticalLayout {
                 x: 10px; y: root.height - 62px; width: parent.width - 20px; height: 52px; spacing: 2px;
-                Text { text: root.current-file-name; color: OdeskTheme.text-secondary; font-size: 11px; overflow: elide; }
-                Text { text: root.file-size-text; color: OdeskTheme.text-secondary; font-size: 11px; overflow: elide; }
-                Text { text: round(root.file-progress * 100) + "%  " + root.file-progress-text; color: BrandStyle.accent; font-size: 11px; overflow: elide; }
+                Text { font-family: BrandStyle.ui-font; text: root.current-file-name; color: OdeskTheme.text-secondary; font-size: 11px; overflow: elide; }
+                Text { font-family: BrandStyle.ui-font; text: root.file-size-text; color: OdeskTheme.text-secondary; font-size: 11px; overflow: elide; }
+                Text { font-family: BrandStyle.ui-font; text: round(root.file-progress * 100) + "%  " + root.file-progress-text; color: BrandStyle.accent; font-size: 11px; overflow: elide; }
             }
         }
         // Draw outside the scrolling list so its last row can reveal its name.
         if root.hovered-name != "": Rectangle {
             x: 10px; y: root.tooltip-y; width: 205px; height: tip.preferred-height + 12px; z: 20;
             background: OdeskTheme.tooltip-bg; border-radius: UiRadius.control;
-            tip := Text { x: 6px; y: 6px; width: parent.width - 12px; text: root.hovered-name; color: white; font-size: 12px; wrap: word-wrap; }
+            tip := Text { font-family: BrandStyle.ui-font; x: 6px; y: 6px; width: parent.width - 12px; text: root.hovered-name; color: white; font-size: 12px; wrap: word-wrap; }
         }
     }
 }
@@ -240,7 +246,8 @@ export component ServerPanel inherits Rectangle {
 export component ServerWindow inherits Window {
     preferred-width: 225px;
     preferred-height: panel.content-height;
-    default-font-family: BrandStyle.ui-font;
+    // 软件渲染在编译期按字面量嵌入默认字体，必须与 BrandStyle.ui-font 保持一致。
+    default-font-family: "Microsoft YaHei UI";
     in property <[ControllerEntry]> controllers <=> panel.controllers;
     in property <bool> sending-file <=> panel.sending-file;
     in property <bool> file-transfer-visible <=> panel.file-transfer-visible;

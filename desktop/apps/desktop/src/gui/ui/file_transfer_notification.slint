@@ -13,7 +13,8 @@ export component FileTransferNotification inherits Window {
     always-on-top: true;
     background: transparent;
     default-font-size: ImGuiFontStyle.base;
-    default-font-family: BrandStyle.ui-font;
+    // 软件渲染在编译期按字面量嵌入默认字体，必须与 BrandStyle.ui-font 保持一致。
+    default-font-family: "Microsoft YaHei UI";
     in property <FileTransferEntry> entry;
     in property <string> heading;
     in property <string> remote-id;
@@ -38,6 +39,7 @@ export component FileTransferNotification inherits Window {
             clicked => { root.open-requested(); }
         }
         Text {
+            font-family: BrandStyle.ui-font;
             x: 16px; y: 8px;
             width: parent.width - 64px - (root.remote-id == "" ? 0px : 108px);
             height: 28px;
@@ -46,6 +48,7 @@ export component FileTransferNotification inherits Window {
             vertical-alignment: center; overflow: elide;
         }
         if root.remote-id != "": Text {
+            font-family: BrandStyle.ui-font;
             x: parent.width - 148px; y: 8px; width: 100px; height: 28px;
             text: root.remote-id;
             color: WorkbenchStyle.muted;
@@ -65,6 +68,7 @@ export component FileTransferNotification inherits Window {
             outline-color: UiSurface.separator;
         }
         Text {
+            font-family: BrandStyle.ui-font;
             x: 16px; y: 47px; width: parent.width - 32px; height: 18px;
             text: root.entry.name; color: WorkbenchStyle.text;
             font-size: ImGuiFontStyle.base; vertical-alignment: center; overflow: elide;
@@ -72,12 +76,14 @@ export component FileTransferNotification inherits Window {
         HorizontalLayout {
             x: 16px; y: 68px; width: parent.width - 32px; height: 16px; spacing: 8px;
             Text {
+                font-family: BrandStyle.ui-font;
                 text: root.entry.status;
                 color: root.failed ? OdeskTheme.danger : root.completed ? WorkbenchStyle.success
                     : root.transferring ? WorkbenchStyle.accent : WorkbenchStyle.muted;
                 font-size: ImGuiFontStyle.body; vertical-alignment: center; overflow: elide;
             }
             Text {
+                font-family: BrandStyle.ui-font;
                 text: root.transferring ? round(root.entry.progress * 100) + "%  " + root.entry.speed : root.completed ? "100%" : "";
                 color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.body;
                 horizontal-alignment: right; vertical-alignment: center;
@@ -97,6 +103,7 @@ export component FileTransferNotification inherits Window {
         HorizontalLayout {
             x: 16px; y: 100px; width: parent.width - 32px; height: 24px; spacing: 12px;
             Text {
+                font-family: BrandStyle.ui-font;
                 text: root.entry.size; color: WorkbenchStyle.muted;
                 font-size: ImGuiFontStyle.body; vertical-alignment: center; overflow: elide;
                 horizontal-stretch: 1;

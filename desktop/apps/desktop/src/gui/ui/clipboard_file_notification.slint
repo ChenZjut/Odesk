@@ -6,7 +6,8 @@ import { BrandStyle, OdeskTheme } from "brand_style.slint";
 // One quiet, receiving-side card for the whole clipboard selection.
 export component ClipboardFileNotification inherits Window {
     title: "Odesk";
-    default-font-family: BrandStyle.ui-font;
+    // 软件渲染在编译期按字面量嵌入默认字体，必须与 BrandStyle.ui-font 保持一致。
+    default-font-family: "Microsoft YaHei UI";
     icon: @image-url("../../../resources/linux/odesk_256x256.png");
     preferred-width: 344px;
     preferred-height: 112px;
@@ -42,11 +43,13 @@ export component ClipboardFileNotification inherits Window {
             }
         }
         Text {
+            font-family: BrandStyle.ui-font;
             x: 56px; y: 14px; width: parent.width - 100px; height: 19px;
             text: root.heading; color: WorkbenchStyle.text;
             font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center;
         }
         Text {
+            font-family: BrandStyle.ui-font;
             x: root.unavailable ? 16px : 56px;
             y: root.unavailable ? 48px : 35px;
             width: parent.width - (root.unavailable ? 32px : 74px);
@@ -79,6 +82,7 @@ export component ClipboardFileNotification inherits Window {
             }
         }
         Text {
+            font-family: BrandStyle.ui-font;
             x: 16px; y: 80px; width: parent.width - (root.unavailable ? 32px : 82px);
             height: root.unavailable ? 28px : 16px;
             text: root.summary; color: WorkbenchStyle.muted;
@@ -86,6 +90,7 @@ export component ClipboardFileNotification inherits Window {
             wrap: root.unavailable ? word-wrap : no-wrap;
         }
         Text {
+            font-family: BrandStyle.ui-font;
             x: parent.width - 64px; y: 80px; width: 48px; height: 16px;
             text: root.active || root.completed ? round(root.progress * 100) + "%" : "";
             color: root.tone; font-size: 11px; font-weight: 600;

@@ -24,6 +24,7 @@ export component ScrollingText inherits Rectangle {
         triggered => { root.phase = mod(root.phase + 0.48, root.distance / 1px + 60); }
     }
     label := Text {
+        font-family: BrandStyle.ui-font;
         x: root.distance > 0px ? -min(root.distance, max(0, root.phase - 30) * 1px)
             : root.align-right ? root.width - self.preferred-width : 0px;
         width: self.preferred-width; height: root.height;
@@ -42,9 +43,11 @@ export component HoverTooltip inherits Rectangle {
     background: OdeskTheme.tooltip-bg;
     border-radius: UiRadius.control;
     measure := Text {
+        font-family: BrandStyle.ui-font;
         visible: false; text: root.text; font-size: ImGuiFontStyle.body;
     }
     contents := Text {
+        font-family: BrandStyle.ui-font;
         x: 8px; y: 6px; width: parent.width - 16px;
         text: root.text; color: white; font-size: ImGuiFontStyle.body;
         wrap: root.wrap; overflow: root.wrap == TextWrap.no-wrap ? elide : clip;
@@ -178,6 +181,7 @@ export component IconButton inherits Rectangle {
     }
 
     if root.slashed: Text {
+        font-family: BrandStyle.ui-font;
         text: "／";
         color: touch.has-hover && root.danger ? white : root.icon-color;
         font-size: root.icon-size + 7px;
@@ -200,6 +204,7 @@ export component IconButton inherits Rectangle {
         border-radius: UiRadius.control;
         z: 20;
         tip := Text {
+            font-family: BrandStyle.ui-font;
             text: root.tooltip;
             color: white;
             font-size: ImGuiFontStyle.small;
@@ -248,6 +253,7 @@ export component ImageButton inherits Rectangle {
         border-radius: UiRadius.control;
         z: 20;
         tip := Text {
+            font-family: BrandStyle.ui-font;
             text: root.tooltip;
             color: white;
             font-size: ImGuiFontStyle.small;
@@ -311,6 +317,7 @@ export component CompactComboBox inherits FlatSurface {
     accessible-value: root.model[root.current-index];
 
     Text {
+        font-family: BrandStyle.ui-font;
         x: root.subtle ? 10px : 8px;
         width: parent.width - self.x - (root.show-arrow ? 28px : self.x);
         height: parent.height;
@@ -396,6 +403,7 @@ export component CompactComboBox inherits FlatSurface {
                         ? (option-touch.pressed ? ButtonStyle.pressed : ButtonStyle.hover)
                         : option-touch.pressed ? ButtonStyle.pressed : option-touch.has-hover ? ButtonStyle.hover : OdeskTheme.surface;
                     Text {
+                        font-family: BrandStyle.ui-font;
                         x: 6px; width: parent.width - 28px; height: parent.height; text: choice;
                         color: !parent.selectable ? OdeskTheme.text-disabled : index == root.current-index ? ControlStyle.selected-text : OdeskTheme.text;
                         accessible-role: none;
@@ -510,6 +518,7 @@ export component CompactButton inherits FlatSurface {
     border-radius: UiRadius.control;
     animate background, outline-color { duration: 100ms; }
     Text {
+        font-family: BrandStyle.ui-font;
         text: root.text;
         color: root.enabled ? (root.primary ? white : OdeskTheme.text) : OdeskTheme.text-disabled;
         font-size: root.text-size;
@@ -537,6 +546,7 @@ export component PrimaryButton inherits FlatSurface {
     animate background { duration: 100ms; }
 
     Text {
+        font-family: BrandStyle.ui-font;
         text: root.text;
         color: root.enabled ? white : OdeskTheme.accent-text;
         font-size: root.text-size;
@@ -569,6 +579,7 @@ export component SecondaryButton inherits FlatSurface {
     animate background, outline-color { duration: 100ms; }
 
     Text {
+        font-family: BrandStyle.ui-font;
         text: root.text;
         color: root.enabled ? OdeskTheme.text : OdeskTheme.text-disabled;
         font-size: root.text-size;
@@ -619,6 +630,7 @@ export component ToggleSwitch inherits Rectangle {
 }
 
 export component SectionTitle inherits Text {
+    font-family: BrandStyle.ui-font;
     color: OdeskTheme.text-secondary;
     font-size: ImGuiFontStyle.section-title;
     font-weight: 600;

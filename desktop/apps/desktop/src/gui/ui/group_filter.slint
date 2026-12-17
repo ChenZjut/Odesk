@@ -2,7 +2,7 @@ import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { ScrollView } from "std-widgets.slint";
 import { FontAwesomeIcons, ControlStyle, IconButton } from "common.slint";
-import { OdeskTheme } from "brand_style.slint";
+import { BrandStyle, OdeskTheme } from "brand_style.slint";
 
 // Shared by history and DeskHub; system choices precede the named groups.
 export component GroupFilter inherits FlatSurface {
@@ -139,6 +139,7 @@ export component GroupFilter inherits FlatSurface {
         return reject;
     }
     Text {
+        font-family: BrandStyle.ui-font;
         x: root.embedded ? 8px : 10px;
         width: parent.width - (root.show-indicator
             ? (root.embedded ? 26px : 36px) : (root.embedded ? 16px : 20px));
@@ -211,6 +212,7 @@ export component GroupFilter inherits FlatSurface {
                             accessible-item-selected: index == root.current-index;
                             accessible-action-default => { option-touch.clicked(); }
                             Text {
+                                font-family: BrandStyle.ui-font;
                                 x: 8px;
                                 width: max(0px, parent.width - (index == root.current-index ? 30px : 12px) - parent.actions-width);
                                 height: parent.height;

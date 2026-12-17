@@ -4,7 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
-import { OdeskTheme } from "brand_style.slint";
+import { BrandStyle, OdeskTheme } from "brand_style.slint";
 
 export struct TrustedDeviceEntry {
     remote-id: string,
@@ -42,7 +42,7 @@ component FingerprintBlock inherits Rectangle {
     content := VerticalLayout {
         width: parent.width; height: self.preferred-height;
         padding: 10px;
-        Text { text: root.fingerprint; color: OdeskTheme.text-secondary; font-size: 11px; wrap: word-wrap; }
+        Text { font-family: BrandStyle.ui-font; text: root.fingerprint; color: OdeskTheme.text-secondary; font-size: 11px; wrap: word-wrap; }
     }
 }
 
@@ -65,11 +65,13 @@ component DeviceRow inherits FlatSurface {
             VerticalLayout {
                 spacing: 2px; horizontal-stretch: 1; min-width: 0px;
                 Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.device.display-name;
                     font-size: root.confirming ? 13px : 12px; font-weight: root.confirming ? 600 : 500;
                     color: WorkbenchStyle.text; overflow: elide;
                 }
                 Text {
+                    font-family: BrandStyle.ui-font;
                     text: "ID: " + (root.device.device-id == "" ? "—" : root.device.device-id);
                     font-size: 11px; color: WorkbenchStyle.muted; overflow: elide;
                 }
@@ -94,6 +96,7 @@ component DeviceRow inherits FlatSurface {
         if root.confirming: HorizontalLayout {
             spacing: 12px;
             Text {
+                font-family: BrandStyle.ui-font;
                 text: TrustStrings.confirm; font-size: 11px;
                 color: WorkbenchStyle.muted; wrap: word-wrap;
                 horizontal-stretch: 1; min-width: 0px; vertical-alignment: center;
@@ -157,6 +160,7 @@ export component TrustedDevicesDialog inherits Rectangle {
                     add-content := VerticalLayout {
                         width: parent.width; height: self.preferred-height; padding: 14px; spacing: 10px;
                         Text {
+                            font-family: BrandStyle.ui-font;
                             text: TrustStrings.import-title; font-size: 14px; font-weight: 600;
                             color: WorkbenchStyle.text; min-width: 0px; wrap: word-wrap;
                         }
@@ -175,9 +179,11 @@ export component TrustedDevicesDialog inherits Rectangle {
                             }
                         }
                         if root.error != "": Text {
+                            font-family: BrandStyle.ui-font;
                             text: root.error; color: OdeskTheme.danger-text; font-size: 11px; wrap: word-wrap;
                         }
                         if root.notice != "": Text {
+                            font-family: BrandStyle.ui-font;
                             text: root.notice; color: OdeskTheme.success-text; font-size: 11px; wrap: word-wrap;
                         }
                     }
@@ -189,11 +195,13 @@ export component TrustedDevicesDialog inherits Rectangle {
                         private property <length> baseline: max(saved-title.font-metrics.ascent, saved-count.font-metrics.ascent);
                         height: max(saved-title.y + saved-title.preferred-height, saved-count.y + saved-count.preferred-height);
                         saved-title := Text {
+                            font-family: BrandStyle.ui-font;
                             x: 0px; width: self.preferred-width; height: self.preferred-height;
                             y: parent.baseline - self.font-metrics.ascent;
                             text: TrustStrings.saved; font-size: 13px; font-weight: 600; color: WorkbenchStyle.text;
                         }
                         saved-count := Text {
+                            font-family: BrandStyle.ui-font;
                             x: saved-title.preferred-width + 6px;
                             width: self.preferred-width; height: self.preferred-height;
                             y: parent.baseline - self.font-metrics.ascent;
@@ -204,6 +212,7 @@ export component TrustedDevicesDialog inherits Rectangle {
                         height: 48px; background: OdeskTheme.surface;
                         outline-color: UiSurface.edge; border-radius: UiRadius.control;
                         Text {
+                            font-family: BrandStyle.ui-font;
                             x: 14px; width: parent.width - 28px; height: parent.height;
                             text: TrustStrings.empty; font-size: 12px; color: WorkbenchStyle.muted;
                             horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
@@ -216,7 +225,7 @@ export component TrustedDevicesDialog inherits Rectangle {
                 }
                 if root.candidates.length > 0: VerticalLayout {
                     spacing: 8px;
-                    Text { text: TrustStrings.candidates; font-size: 13px; font-weight: 600; color: WorkbenchStyle.text; wrap: word-wrap; }
+                    Text { font-family: BrandStyle.ui-font; text: TrustStrings.candidates; font-size: 13px; font-weight: 600; color: WorkbenchStyle.text; wrap: word-wrap; }
                     for device in root.candidates: DeviceRow {
                         device: device; confirming: true; action-text: TrustStrings.trust;
                         action => { root.action("add", device.remote-id, device.public-key); }
@@ -230,6 +239,7 @@ export component TrustedDevicesDialog inherits Rectangle {
                         HorizontalLayout {
                             spacing: 12px;
                             Text {
+                                font-family: BrandStyle.ui-font;
                                 horizontal-stretch: 1; min-width: 0px;
                                 text: TrustStrings.sharing; font-size: 13px; font-weight: 600;
                                 color: WorkbenchStyle.text; wrap: word-wrap; vertical-alignment: center;
@@ -248,6 +258,7 @@ export component TrustedDevicesDialog inherits Rectangle {
                                 clicked => { root.local-fingerprint-open = !root.local-fingerprint-open; }
                             }
                             Text {
+                                font-family: BrandStyle.ui-font;
                                 text: root.copy-error != "" ? root.copy-error : root.copy-notice;
                                 color: root.copy-error != "" ? OdeskTheme.danger-text : OdeskTheme.success-text; font-size: 11px;
                                 horizontal-stretch: 1; min-width: 0px; wrap: word-wrap;

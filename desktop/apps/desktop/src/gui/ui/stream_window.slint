@@ -132,6 +132,7 @@ component StreamNotice inherits FlatSurface {
     outline-color: OdeskTheme.warning-edge;
     border-radius: UiRadius.surface;
     message := Text {
+        font-family: BrandStyle.ui-font;
         x: 12px; y: 10px; width: parent.width - 24px;
         text: root.text; color: OdeskTheme.warning;
         font-size: root.text-size; wrap: word-wrap;
@@ -230,6 +231,7 @@ component ControlBarButton inherits Rectangle {
         border-radius: self.width / 2;
         background: BrandStyle.accent;
         Text {
+            font-family: BrandStyle.ui-font;
             text: "O";
             color: white;
             font-size: parent.width * 0.52;
@@ -277,8 +279,9 @@ component StreamSettingRow inherits VerticalLayout {
     spacing: 4px;
     HorizontalLayout {
         height: 18px; spacing: 8px;
-        Text { text: root.label; color: OdeskTheme.text-secondary; font-size: 11px; overflow: elide; }
+        Text { font-family: BrandStyle.ui-font; text: root.label; color: OdeskTheme.text-secondary; font-size: 11px; overflow: elide; }
         if root.value-text != "": Text {
+            font-family: BrandStyle.ui-font;
             text: root.value-text; color: OdeskTheme.text-secondary;
             font-size: 11px; horizontal-alignment: right; horizontal-stretch: 0;
         }
@@ -386,7 +389,7 @@ component VideoSettingRow inherits StreamSettingRow {
                 : option-touch.pressed ? ButtonStyle.pressed-border
                 : option-touch.has-hover ? ButtonStyle.hover-border : ButtonStyle.border;
             animate background, outline-color { duration: 120ms; }
-            Text { text: option; color: !root.enabled ? OdeskTheme.text-muted
+            Text { font-family: BrandStyle.ui-font; text: option; color: !root.enabled ? OdeskTheme.text-muted
                     : root.selected == index ? white : OdeskTheme.text;
                 font-weight: root.selected == index ? 600 : 400;
                 font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
@@ -474,6 +477,7 @@ component DisplayTabs inherits Rectangle {
                 accessible-label: self.full-name;
                 accessible-action-default => { root.select(index); }
                 label := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 10px; width: parent.width - self.x - (root.labels.length > 1 ? 29px : 10px);
                     height: parent.height; text: short-label;
                     vertical-alignment: center; font-size: 13px; color: parent.tab-text;
@@ -671,6 +675,7 @@ component DisplayFullscreenExit inherits Rectangle {
             horizontal-alignment: center; vertical-alignment: center;
         }
         label := Text {
+            font-family: BrandStyle.ui-font;
             x: 30px; width: parent.width - self.x - 9px; height: parent.height;
             text: StreamStrings.exit-fullscreen; color: OdeskTheme.text; font-size: 12px;
             horizontal-alignment: center; vertical-alignment: center; overflow: elide;
@@ -688,6 +693,8 @@ component DisplayFullscreenExit inherits Rectangle {
 }
 
 export component DisplayWindow inherits Window {
+    // 软件渲染在编译期按字面量嵌入默认字体，必须与 BrandStyle.ui-font 保持一致。
+    default-font-family: "Microsoft YaHei UI";
     in property <image> frame;
     in property <string> status;
     in property <string> display-off-text;
@@ -814,6 +821,7 @@ export component DisplayWindow inherits Window {
                 shape: root.remote-cursor-shape;
             }
             if root.display-status != "": Text {
+                font-family: BrandStyle.ui-font;
                 text: root.display-status;
                 wrap: word-wrap;
                 color: white;
@@ -859,7 +867,8 @@ export component DisplayWindow inherits Window {
 export component StreamWindow inherits Window {
     in property <string> session-title: "Odesk";
     title: root.session-title;
-    default-font-family: BrandStyle.ui-font;
+    // 软件渲染在编译期按字面量嵌入默认字体，必须与 BrandStyle.ui-font 保持一致。
+    default-font-family: "Microsoft YaHei UI";
     icon: @image-url("../../../resources/linux/odesk_256x256.png");
     preferred-width: 1280px;
     preferred-height: 720px + root.titlebar-height;
@@ -1745,6 +1754,7 @@ export component StreamWindow inherits Window {
             }
 
             Text {
+                font-family: BrandStyle.ui-font;
                 // A connection state and the frame-waiting state may change in
                 // the same UI tick. Render them through one text item so two
                 // independent labels can never occupy the center together.
@@ -2195,38 +2205,46 @@ export component StreamWindow inherits Window {
                     0px, video.width - self.width);
 
                 left-label-width-probe := Text {
+                    font-family: BrandStyle.ui-font;
                     text: StreamStrings.display-fps-label + "\n" + StreamStrings.stats-video-latency
                         + "\n" + StreamStrings.stats-connection-mode;
                     font-size: ImGuiFontStyle.small;
                 }
                 right-label-width-probe := Text {
+                    font-family: BrandStyle.ui-font;
                     text: StreamStrings.stats-resolution + "\n" + StreamStrings.stats-connection-latency
                         + "\n" + StreamStrings.stats-encryption;
                     font-size: ImGuiFontStyle.small;
                 }
                 left-values := Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.stats-fps + "\n" + root.stats-video-latency;
                     font-size: ImGuiFontStyle.body; font-weight: 600;
                 }
                 right-values := Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.stats-resolution + "\n" + root.stats-connection-latency;
                     font-size: ImGuiFontStyle.body; font-weight: 600;
                 }
                 mode-text := Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.stats-connection-mode;
                     font-size: ImGuiFontStyle.small; font-weight: 600;
                 }
                 encryption-text := Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.stats-encryption-enabled
                         ? StreamStrings.stats-encryption-enabled : StreamStrings.stats-encryption-disabled;
                     font-size: ImGuiFontStyle.small; font-weight: 600;
                 }
                 device-labels := Text {
+                    font-family: BrandStyle.ui-font;
                     text: StreamStrings.stats-controller + "\n" + StreamStrings.stats-host + "\n"
                         + StreamStrings.stats-decoder + "\n" + StreamStrings.stats-encoder;
                     font-size: ImGuiFontStyle.small;
                 }
                 device-values := Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.stats-controller + "\n" + root.stats-host + "\n"
                         + root.stats-decoder + "\n" + root.stats-encoder;
                     font-size: ImGuiFontStyle.body; font-weight: 500;
@@ -2270,6 +2288,7 @@ export component StreamWindow inherits Window {
                         background: OdeskTheme.canvas-alt;
                         border-radius: UiRadius.control;
                         Text {
+                            font-family: BrandStyle.ui-font;
                             x: stats-table.label-column-width + 4px;
                             width: stats-table.value-column-width - 8px;
                             text: StreamStrings.stats-in;
@@ -2279,6 +2298,7 @@ export component StreamWindow inherits Window {
                             vertical-alignment: center;
                         }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             x: stats-table.label-column-width + stats-table.value-column-width + 4px;
                             width: stats-table.value-column-width - 8px;
                             text: StreamStrings.stats-out;
@@ -2288,6 +2308,7 @@ export component StreamWindow inherits Window {
                             vertical-alignment: center;
                         }
                         stats-loss-label := Text {
+                            font-family: BrandStyle.ui-font;
                             x: stats-table.label-column-width + stats-table.value-column-width * 2 + 4px;
                             width: stats-table.loss-column-width - 8px;
                             text: StreamStrings.stats-loss-rate;
@@ -2307,6 +2328,7 @@ export component StreamWindow inherits Window {
                         background: index == root.stats-rows.length - 1 ? OdeskTheme.accent-soft : transparent;
                         border-radius: UiRadius.control;
                         Text {
+                            font-family: BrandStyle.ui-font;
                             x: 4px;
                             width: stats-table.label-column-width - 8px;
                             text: row.label;
@@ -2316,6 +2338,7 @@ export component StreamWindow inherits Window {
                             vertical-alignment: center;
                         }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             x: stats-table.label-column-width + 4px;
                             width: stats-table.value-column-width - 8px;
                             text: row.inbound;
@@ -2327,6 +2350,7 @@ export component StreamWindow inherits Window {
                             overflow: elide;
                         }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             x: stats-table.label-column-width + stats-table.value-column-width + 4px;
                             width: stats-table.value-column-width - 8px;
                             text: row.outbound;
@@ -2338,6 +2362,7 @@ export component StreamWindow inherits Window {
                             overflow: elide;
                         }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             x: stats-table.label-column-width + stats-table.value-column-width * 2 + 4px;
                             width: stats-table.loss-column-width - 8px;
                             text: row.loss-rate;
@@ -2384,6 +2409,7 @@ export component StreamWindow inherits Window {
                                 for item in row: Rectangle {
                                     min-width: 0px; horizontal-stretch: 1;
                                     label := Text {
+                                        font-family: BrandStyle.ui-font;
                                         x: 0px;
                                         width: min(self.preferred-width, max(0px, parent.width - 6px - stats-bounds.device-value-width));
                                         height: parent.height; text: item.label;
@@ -2423,6 +2449,7 @@ export component StreamWindow inherits Window {
                             : stats-table.details-left-width;
                         height: 20px;
                         metric-label := Text {
+                            font-family: BrandStyle.ui-font;
                             x: 0px;
                             y: 0px;
                             width: mod(index, 2) == 1 ? right-label-width-probe.preferred-width
@@ -2434,6 +2461,7 @@ export component StreamWindow inherits Window {
                             vertical-alignment: center;
                         }
                         value-width-probe := Text {
+                            font-family: BrandStyle.ui-font;
                             visible: false; text: reading;
                             font-size: (index == 4 || index == 5) ? ImGuiFontStyle.small : ImGuiFontStyle.body;
                             font-weight: 600;
@@ -2450,6 +2478,7 @@ export component StreamWindow inherits Window {
                             background: index == 4 ? OdeskTheme.accent-soft : index == 5
                                 ? (root.stats-encryption-enabled ? OdeskTheme.success-soft : OdeskTheme.warning-soft) : transparent;
                             Text {
+                                font-family: BrandStyle.ui-font;
                                 x: parent.badge-padding; y: 0px; height: parent.height;
                                 width: max(0px, parent.width - parent.badge-padding * 2 - parent.icon-width);
                                 text: reading;
@@ -2548,6 +2577,7 @@ export component StreamWindow inherits Window {
                     }
                     TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
                     disconnect-title := Text {
+                        font-family: BrandStyle.ui-font;
                         x: 14px; y: 12px; width: parent.width - 28px;
                         height: max(20px, self.preferred-height);
                         text: StreamStrings.confirm-disconnect;
@@ -2555,6 +2585,7 @@ export component StreamWindow inherits Window {
                         vertical-alignment: center; wrap: word-wrap;
                     }
                     disconnect-message := Text {
+                        font-family: BrandStyle.ui-font;
                         x: disconnect-title.x; y: disconnect-title.y + disconnect-title.height + 4px;
                         width: disconnect-title.width; height: max(18px, self.preferred-height);
                         text: root.disconnect-lock-pending ? StreamStrings.requesting-lock
@@ -2619,6 +2650,7 @@ export component StreamWindow inherits Window {
                             }
                         }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             x: 8px; text: shortcut; color: row.available ? OdeskTheme.text : OdeskTheme.text-muted;
                             font-size: ImGuiFontStyle.base; vertical-alignment: center;
                         }
@@ -2651,7 +2683,7 @@ export component StreamWindow inherits Window {
                         padding-right: root.settings-content-height > root.video-menu-height ? 24px : 10px;
                         if root.remote-resolution-visible: VerticalLayout {
                             spacing: 4px;
-                            Text { text: StreamStrings.remote-resolution; color: OdeskTheme.text-secondary; font-size: 11px; height: 18px; }
+                            Text { font-family: BrandStyle.ui-font; text: StreamStrings.remote-resolution; color: OdeskTheme.text-secondary; font-size: 11px; height: 18px; }
                             SettingsSelect {
                                 height: 27px;
                                 width: parent.width;
@@ -2667,6 +2699,7 @@ export component StreamWindow inherits Window {
                             }
                         }
                         if root.remote-resolution-visible && root.remote-resolution-feedback != "": Text {
+                            font-family: BrandStyle.ui-font;
                             text: root.remote-resolution-feedback; wrap: word-wrap;
                             color: OdeskTheme.text-muted; font-size: 11px; height: 24px;
                         }
@@ -2688,6 +2721,7 @@ export component StreamWindow inherits Window {
                             choose(index) => { root.change-video-settings(root.video-quality-index, root.frame-rate-index, index); }
                         }
                         if !root.video-settings-enabled || root.video-settings-feedback != "": Text {
+                            font-family: BrandStyle.ui-font;
                             text: root.video-settings-enabled ? root.video-settings-feedback : StreamStrings.video-settings-unavailable; wrap: word-wrap;
                             color: OdeskTheme.text-muted; font-size: 11px;
                         }
@@ -2704,6 +2738,7 @@ export component StreamWindow inherits Window {
                         if root.swap-macos-ctrl-cmd-visible: HorizontalLayout {
                             height: 28px; spacing: 8px;
                             Text {
+                                font-family: BrandStyle.ui-font;
                                 text: StreamStrings.swap-macos-ctrl-cmd;
                                 color: OdeskTheme.text-secondary; font-size: 11px; overflow: elide;
                                 vertical-alignment: center;
@@ -2718,6 +2753,7 @@ export component StreamWindow inherits Window {
                             }
                         }
                         if root.sensitivity-error != "": Text {
+                            font-family: BrandStyle.ui-font;
                             text: root.sensitivity-error; color: OdeskTheme.text-secondary; font-size: 11px; wrap: word-wrap;
                         }
                     }
@@ -2789,12 +2825,14 @@ export component StreamWindow inherits Window {
                 form := VerticalLayout {
                     x: 20px; y: 20px; width: parent.width - 40px;
                     height: self.preferred-height; spacing: 12px;
-                    Text { text: root.session-unlock-title; font-size: 17px; font-weight: 600; color: OdeskTheme.text; wrap: word-wrap; }
-                    Text { text: root.session-title; font-size: 12px; color: OdeskTheme.text-secondary; overflow: elide; }
+                    Text { font-family: BrandStyle.ui-font; text: root.session-unlock-title; font-size: 17px; font-weight: 600; color: OdeskTheme.text; wrap: word-wrap; }
+                    Text { font-family: BrandStyle.ui-font; text: root.session-title; font-size: 12px; color: OdeskTheme.text-secondary; overflow: elide; }
                     if root.session-unlock-notice != "": Text {
+                        font-family: BrandStyle.ui-font;
                         text: root.session-unlock-notice; color: OdeskTheme.danger-text; wrap: word-wrap;
                     }
                     if root.session-unlock-confirm-account != "": Text {
+                        font-family: BrandStyle.ui-font;
                         text: root.session-unlock-confirm-label + "\n" + root.session-unlock-confirm-account;
                         wrap: word-wrap; color: OdeskTheme.text; font-size: 12px;
                     }
@@ -2842,12 +2880,14 @@ export component StreamWindow inherits Window {
                 z: 14;
                 TouchArea { scroll-event(event) => { accept } }
                 unlock-title := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 24px; y: 24px; width: parent.width - 48px;
                     height: max(28px, self.preferred-height);
                     text: StreamStrings.privacy-unlocked-title;
                     color: OdeskTheme.text; font-size: 20px; font-weight: 600; wrap: word-wrap;
                 }
                 unlock-message := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 24px; y: unlock-title.y + unlock-title.height + 8px;
                     width: parent.width - 48px; height: max(22px, self.preferred-height);
                     text: StreamStrings.privacy-unlocked-message;
@@ -2881,6 +2921,7 @@ export component StreamWindow inherits Window {
                     scroll-event(event) => { accept }
                 }
                 remote-update-title := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 24px; y: 24px; width: parent.width - 80px;
                     height: max(28px, self.preferred-height);
                     text: StreamStrings.remote-update-title;
@@ -2888,6 +2929,7 @@ export component StreamWindow inherits Window {
                     wrap: word-wrap;
                 }
                 remote-update-message := Text {
+                    font-family: BrandStyle.ui-font;
                     x: remote-update-title.x;
                     y: remote-update-title.y + remote-update-title.height + 8px;
                     width: parent.width - 48px;
@@ -2923,7 +2965,7 @@ export component StreamWindow inherits Window {
                     mouse-cursor: default;
                     scroll-event(event) => { accept }
                 }
-                Text { x: 12px; y: 8px; text: StreamStrings.file-transfer; color: OdeskTheme.text; font-weight: 600; }
+                Text { font-family: BrandStyle.ui-font; x: 12px; y: 8px; text: StreamStrings.file-transfer; color: OdeskTheme.text; font-weight: 600; }
                 IconButton {
                     x: parent.width - 32px; y: 1px; icon: FontAwesomeIcons.xmark; icon-size: 13px;
                     normal-background: ControlStyle.surface;
@@ -2939,7 +2981,7 @@ export component StreamWindow inherits Window {
                         spacing: 8px;
                         for entry in root.file-transfers: VerticalLayout {
                             spacing: 3px;
-                            HorizontalLayout { height: 18px; Text { text: entry.name; color: OdeskTheme.text; font-size: ImGuiFontStyle.body; overflow: elide; } Text { width: 80px; text: entry.status; color: OdeskTheme.text-secondary; font-size: ImGuiFontStyle.body; horizontal-alignment: right; } }
+                            HorizontalLayout { height: 18px; Text { font-family: BrandStyle.ui-font; text: entry.name; color: OdeskTheme.text; font-size: ImGuiFontStyle.body; overflow: elide; } Text { font-family: BrandStyle.ui-font; width: 80px; text: entry.status; color: OdeskTheme.text-secondary; font-size: ImGuiFontStyle.body; horizontal-alignment: right; } }
                             Rectangle {
                                 height: 7px;
                                 background: OdeskTheme.border;
@@ -2956,8 +2998,8 @@ export component StreamWindow inherits Window {
                             }
                             HorizontalLayout {
                                 height: 14px;
-                                Text { text: round(entry.progress * 100) + "%  " + entry.speed; color: OdeskTheme.text-secondary; font-size: ImGuiFontStyle.small; }
-                                Text { text: entry.size; color: OdeskTheme.text-secondary; font-size: ImGuiFontStyle.small; horizontal-alignment: right; }
+                                Text { font-family: BrandStyle.ui-font; text: round(entry.progress * 100) + "%  " + entry.speed; color: OdeskTheme.text-secondary; font-size: ImGuiFontStyle.small; }
+                                Text { font-family: BrandStyle.ui-font; text: entry.size; color: OdeskTheme.text-secondary; font-size: ImGuiFontStyle.small; horizontal-alignment: right; }
                             }
                         }
                     }

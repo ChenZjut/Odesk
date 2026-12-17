@@ -95,12 +95,14 @@ export component AboutNavigationRow inherits FlatSurface {
         y: (parent.height - self.height) / 2;
         width: parent.width - self.x - 36px - (root.detail != "" ? detail-label.width + 12px : 0px);
         height: self.preferred-height; spacing: 4px;
-        Text { text: root.title; color: WorkbenchStyle.text; font-size: 13px; wrap: word-wrap; }
+        Text { font-family: BrandStyle.ui-font; text: root.title; color: WorkbenchStyle.text; font-size: 13px; wrap: word-wrap; }
         if root.subtitle != "": Text {
+            font-family: BrandStyle.ui-font;
             text: root.subtitle; color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap;
         }
     }
     detail-label := Text {
+        font-family: BrandStyle.ui-font;
         x: parent.width - self.width - 36px; height: parent.height;
         width: min(100px, self.preferred-width);
         text: root.detail; color: WorkbenchStyle.muted; font-size: 11px;
@@ -149,6 +151,7 @@ export component AboutPanel inherits SettingsDialog {
             if root.page == AboutPage.components: VerticalLayout {
                 padding: 0px; spacing: 10px;
                 Text {
+                    font-family: BrandStyle.ui-font;
                     text: GalleryStrings.texts[136];
                     color: WorkbenchStyle.muted; font-size: 12px; wrap: word-wrap;
                 }
@@ -158,7 +161,7 @@ export component AboutPanel inherits SettingsDialog {
                     notice := VerticalLayout {
                         x: 16px; y: 16px; width: parent.width - 32px;
                         height: self.preferred-height; spacing: 12px;
-                        Text { text: GalleryStrings.texts[137]; color: WorkbenchStyle.text; font-size: 14px; font-weight: 600; }
+                        Text { font-family: BrandStyle.ui-font; text: GalleryStrings.texts[137]; color: WorkbenchStyle.text; font-size: 14px; font-weight: 600; }
                         Text {
                             text: GalleryStrings.texts[138];
                             color: WorkbenchStyle.muted; font-size: 13px; wrap: word-wrap;
@@ -186,18 +189,19 @@ export component AboutPanel inherits SettingsDialog {
             }
             if root.page == AboutPage.component: VerticalLayout {
                 padding: 0px; spacing: 12px;
-                Text { text: root.selected.version + " · " + root.selected.license; color: WorkbenchStyle.muted; font-size: 12px; wrap: word-wrap; }
+                Text { font-family: BrandStyle.ui-font; text: root.selected.version + " · " + root.selected.license; color: WorkbenchStyle.muted; font-size: 12px; wrap: word-wrap; }
                 AboutNavigationRow {
                     title: AboutStrings.view-source; external: true;
                     visible: root.selected.source-url != "";
                     clicked => { root.open-link(root.selected.source-url); }
                 }
-                Text { text: AboutStrings.notices; color: WorkbenchStyle.text; font-size: 13px; font-weight: 600; }
+                Text { font-family: BrandStyle.ui-font; text: AboutStrings.notices; color: WorkbenchStyle.text; font-size: 13px; font-weight: 600; }
                 for document[index] in root.selected.documents: AboutNavigationRow {
                     title: document.title;
                     clicked => { root.document-index = index; root.page = AboutPage.document; }
                 }
                 if root.selected.documents.length == 0: Text {
+                    font-family: BrandStyle.ui-font;
                     text: GalleryStrings.texts[140];
                     color: WorkbenchStyle.muted; font-size: 12px; wrap: word-wrap;
                 }
@@ -205,6 +209,7 @@ export component AboutPanel inherits SettingsDialog {
             if root.page == AboutPage.source: VerticalLayout {
                 padding: 0px; spacing: 12px;
                 Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.revision != "" ? GalleryStrings.texts[141] + root.revision
                         : GalleryStrings.texts[142];
                     color: WorkbenchStyle.text; font-size: 13px; wrap: word-wrap;
@@ -221,7 +226,7 @@ export component AboutPanel inherits SettingsDialog {
     if root.page == AboutPage.document: VerticalLayout {
         x: 24px; y: root.content-top; width: parent.width - 48px;
         height: footer.y - self.y - 16px; spacing: 12px;
-        Text { text: root.selected.documents[root.document-index].title; color: WorkbenchStyle.text; font-size: 13px; font-weight: 600; wrap: word-wrap; }
+        Text { font-family: BrandStyle.ui-font; text: root.selected.documents[root.document-index].title; color: WorkbenchStyle.text; font-size: 13px; font-weight: 600; wrap: word-wrap; }
         TextEdit {
             text: root.selected.documents[root.document-index].text;
             read-only: true; wrap: word-wrap; font-size: 14px;

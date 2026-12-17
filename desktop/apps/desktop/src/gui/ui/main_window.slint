@@ -89,14 +89,17 @@ component ModeSwitch inherits WorkbenchButton {
         animate x { duration: 180ms; easing: ease-in-out; }
     }
     left-label-metrics := Text {
+        font-family: BrandStyle.ui-font;
         visible: false; accessible-role: none;
         text: root.left-label; font-size: 12px; font-weight: 600;
     }
     right-label-metrics := Text {
+        font-family: BrandStyle.ui-font;
         visible: false; accessible-role: none;
         text: root.right-label; font-size: 12px; font-weight: 600;
     }
     for right in [false, true]: Text {
+        font-family: BrandStyle.ui-font;
         x: (right ? parent.width / 2 + 1px : 2px) + root.label-inset;
         y: 2px;
         width: (parent.width - 6px) / 2 - 2 * root.label-inset;
@@ -147,10 +150,12 @@ component CopyButton inherits WorkbenchButton {
         if !self.has-focus && root.feedback != CopyFeedback.idle { root.dismiss-feedback(); }
     }
     copy-label := Text {
+        font-family: BrandStyle.ui-font;
         visible: false; accessible-role: none;
         text: GalleryStrings.texts[239]; font-size: root.text-size; font-weight: 500;
     }
     copied-label := Text {
+        font-family: BrandStyle.ui-font;
         visible: false; accessible-role: none;
         text: GalleryStrings.texts[240]; font-size: root.text-size; font-weight: 500;
     }
@@ -316,6 +321,7 @@ component DialogPromptText inherits Rectangle {
     vertical-stretch: prompt-label.vertical-stretch;
 
     prompt-label := Text {
+        font-family: BrandStyle.ui-font;
         y: 10px;
         width: parent.width;
         text: root.prompt;
@@ -360,6 +366,7 @@ component ServicePromptDialog inherits DialogSurface {
             width: root.width - 64px; height: self.preferred-height;
             padding: 0px; spacing: 16px;
             Text {
+                font-family: BrandStyle.ui-font;
                 text: root.title; color: WorkbenchStyle.text;
                 font-size: 18px; font-weight: 600; wrap: word-wrap;
             }
@@ -377,6 +384,7 @@ component ServicePromptDialog inherits DialogSurface {
             if root.show-opt-out: HorizontalLayout {
                 spacing: 12px;
                 Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.opt-out-label; color: WorkbenchStyle.muted-text;
                     font-size: 12px; wrap: word-wrap;
                     vertical-alignment: center; horizontal-stretch: 1;
@@ -434,6 +442,7 @@ component PasswordInput inherits FlatSurface {
     init => { root.previous-text = root.text; }
 
     editor := TextInput {
+        font-family: BrandStyle.ui-font;
         x: 12px; y: 1px; width: parent.width - 24px; height: parent.height - 2px;
         text <=> root.text;
         input-type: InputType.text;
@@ -477,7 +486,8 @@ export component MainWindow inherits Window {
     changed system-dark => { OdeskTheme.system-dark = root.system-dark; }
     // 更新服务未就绪时隐藏「检查更新」入口，由后端写入。
     in property <bool> update-service-available: false;
-    default-font-family: BrandStyle.ui-font;
+    // 软件渲染在编译期按字面量嵌入默认字体，必须与 BrandStyle.ui-font 保持一致。
+    default-font-family: "Microsoft YaHei UI";
     out property <string> window-title: root.gallery-mode ? "Odesk " + GalleryStrings.texts[54] : "Odesk";
     icon: @image-url("../../../resources/linux/odesk_256x256.png");
     preferred-width: root.minimum-window-width;
@@ -1519,6 +1529,7 @@ export component MainWindow inherits Window {
                     color: controlled-button.text-color; vertical-alignment: center; accessible-role: none;
                 }
                 Text {
+                    font-family: BrandStyle.ui-font;
                     text: ServerStrings.controlled-prefix + root.controllers.length + ServerStrings.controlled-suffix;
                     font-size: 12px; font-weight: 600; color: controlled-button.text-color;
                     vertical-alignment: center; accessible-role: none;
@@ -1554,6 +1565,7 @@ export component MainWindow inherits Window {
             accessible-label: MessageStrings.messages + " · " + MessageStrings.unread + " " + root.announcement-unread;
             accessible-action-default => { root.menu-open = !root.menu-open; }
             unread-badge-label := Text {
+                font-family: BrandStyle.ui-font;
                 text: root.announcement-unread-label;
                 color: white;
                 font-size: 10px;
@@ -1578,15 +1590,17 @@ export component MainWindow inherits Window {
             local-card := WorkbenchCard {
                 x: 0px; y: 0px;
                 width: (parent.width - 16px) / 2; height: parent.height;
-                Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.local-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
-                Text { x: 16px; y: 38px; width: parent.width - 32px; height: 29px; wrap: word-wrap; text: root.lan-mode ? GalleryStrings.texts[69] : GalleryStrings.texts[70]; font-size: 11px; color: WorkbenchStyle.muted-text; overflow: elide; }
-                local-address-label := Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[71] : UiStrings.local-id; font-size: 12px; color: WorkbenchStyle.muted-text; vertical-alignment: top; }
+                Text { font-family: BrandStyle.ui-font; x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.local-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
+                Text { font-family: BrandStyle.ui-font; x: 16px; y: 38px; width: parent.width - 32px; height: 29px; wrap: word-wrap; text: root.lan-mode ? GalleryStrings.texts[69] : GalleryStrings.texts[70]; font-size: 11px; color: WorkbenchStyle.muted-text; overflow: elide; }
+                local-address-label := Text { font-family: BrandStyle.ui-font; x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[71] : UiStrings.local-id; font-size: 12px; color: WorkbenchStyle.muted-text; vertical-alignment: top; }
                 lan-switch-ip-metrics := Text {
+                    font-family: BrandStyle.ui-font;
                     visible: false; accessible-role: none;
                     text: GalleryStrings.texts[72];
                     font-size: 12px; font-weight: 500;
                 }
                 lan-edit-port-metrics := Text {
+                    font-family: BrandStyle.ui-font;
                     visible: false; accessible-role: none;
                     text: GalleryStrings.texts[73];
                     font-size: 12px; font-weight: 500;
@@ -1630,11 +1644,13 @@ export component MainWindow inherits Window {
                     private property <float> lan-font-scale: max(0.75, min(1,
                         (copy-separator.x - 32px) / (lan-ip-metrics.preferred-width + lan-port-metrics.preferred-width)));
                     lan-ip-metrics := Text {
+                        font-family: BrandStyle.ui-font;
                         visible: false; accessible-role: none;
                         text: root.lan-interface-labels[root.lan-interface-draft-index];
                         font-size: 18px; font-weight: 600;
                     }
                     lan-port-metrics := Text {
+                        font-family: BrandStyle.ui-font;
                         visible: false; accessible-role: none;
                         text: "65535"; font-size: 18px; font-weight: 600;
                     }
@@ -1648,10 +1664,12 @@ export component MainWindow inherits Window {
                         : UiSurface.edge;
                     animate outline-color { duration: 120ms; }
                     id-metrics := Text {
+                        font-family: BrandStyle.ui-font;
                         visible: false; accessible-role: none;
                         text: root.local-id; font-size: 24px; font-weight: 600; letter-spacing: 1px;
                     }
                     if !root.lan-mode: Text {
+                        font-family: BrandStyle.ui-font;
                         x: 12px; width: copy-separator.x - self.x - 4px; height: parent.height;
                         text: root.local-id;
                         font-size: id-metrics.font-size * min(1, self.width / max(1px, id-metrics.preferred-width));
@@ -1694,6 +1712,7 @@ export component MainWindow inherits Window {
                         }
                     }
                     if root.lan-mode: Text {
+                        font-family: BrandStyle.ui-font;
                         x: lan-ip-picker.x + lan-ip-picker.width - 4px; width: 6px; height: parent.height;
                         text: ":"; font-size: 18px * local-address-field.lan-font-scale;
                         font-weight: 600; color: WorkbenchStyle.text;
@@ -1726,6 +1745,7 @@ export component MainWindow inherits Window {
                                     return reject;
                                 }
                                 lan-port-editor := TextInput {
+                                    font-family: BrandStyle.ui-font;
                                     x: 2px; width: parent.width - 4px; height: parent.height;
                                     text <=> root.lan-local-port;
                                     font-size: 18px * local-address-field.lan-font-scale; font-weight: 600;
@@ -1778,14 +1798,15 @@ export component MainWindow inherits Window {
                         height: max(28px, edit-hint-text.preferred-height + 12px);
                         background: OdeskTheme.tooltip-bg; border-radius: UiRadius.control; z: 20;
                         edit-hint-text := Text {
+                            font-family: BrandStyle.ui-font;
                             x: 10px; y: 6px; width: parent.width - 20px; height: parent.height - 12px;
                             text: local-address-field.edit-hint; font-size: 12px; color: white;
                             wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
                         }
                     }
                 }
-                fixed-title := Text { visible: false; accessible-role: none; text: GalleryStrings.texts[260]; font-size: 12px; font-weight: 500; }
-                temporary-title := Text { visible: false; accessible-role: none; text: GalleryStrings.texts[261]; font-size: 12px; font-weight: 500; }
+                fixed-title := Text { font-family: BrandStyle.ui-font; visible: false; accessible-role: none; text: GalleryStrings.texts[260]; font-size: 12px; font-weight: 500; }
+                temporary-title := Text { font-family: BrandStyle.ui-font; visible: false; accessible-role: none; text: GalleryStrings.texts[261]; font-size: 12px; font-weight: 500; }
                 password-actions := HorizontalLayout {
                     x: local-address-field.x; width: local-address-field.width;
                     y: local-address-field.y + local-address-field.height + 2px; height: 24px;
@@ -1839,6 +1860,7 @@ export component MainWindow inherits Window {
                     background: ControlStyle.input-surface; border-radius: UiRadius.control;
                     outline-color: UiSurface.edge;
                     Text {
+                        font-family: BrandStyle.ui-font;
                         x: 12px; y: root.displaying-invite ? 2px : 0px;
                         width: password-divider.x - self.x - 4px; height: root.displaying-invite ? 21px : parent.height;
                         text: root.displaying-invite ? (root.invite-code != "" ? root.invite-code : "••••-••••") : root.active-password == "" ? "—" : root.active-password-visible ? root.active-password : "••••••";
@@ -1846,12 +1868,14 @@ export component MainWindow inherits Window {
                         color: WorkbenchStyle.text; vertical-alignment: center;
                     }
                     invite-detail := Text {
+                        font-family: BrandStyle.ui-font;
                         visible: root.displaying-invite;
                         x: 12px; y: 23px; width: password-divider.x - self.x - 4px; height: parent.height - self.y - 2px;
                         text: root.invite-status + " · " + root.invite-countdown;
                         font-size: 11px; color: WorkbenchStyle.muted-text; vertical-alignment: center; overflow: elide;
                     }
                     invite-copy-title := Text {
+                        font-family: BrandStyle.ui-font;
                         visible: false; accessible-role: none; font-size: 12px; font-weight: 500;
                         text: root.copy-feedback == CopyFeedback.success && root.copy-target == CopyTarget.password
                             ? GalleryStrings.texts[240] : GalleryStrings.texts[268];
@@ -1887,11 +1911,12 @@ export component MainWindow inherits Window {
             }
             WorkbenchCard {
                 x: local-card.width + 16px; y: 0px; width: local-card.width; height: parent.height;
-                Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
-                Text { x: 16px; y: 38px; width: parent.width - 32px; height: 29px; wrap: word-wrap; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted-text; overflow: elide; }
+                Text { font-family: BrandStyle.ui-font; x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
+                Text { font-family: BrandStyle.ui-font; x: 16px; y: 38px; width: parent.width - 32px; height: 29px; wrap: word-wrap; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted-text; overflow: elide; }
                 HorizontalLayout {
                     x: 16px; y: 65px; width: parent.width - 32px; height: 23px; spacing: 6px;
                     Text {
+                        font-family: BrandStyle.ui-font;
                         horizontal-stretch: 1; min-width: 0px; vertical-alignment: center;
                         text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id;
                         font-size: 12px; color: WorkbenchStyle.muted-text; overflow: elide;
@@ -1910,6 +1935,7 @@ export component MainWindow inherits Window {
                         clicked => { root.connect-view-only = !root.connect-view-only; }
 
                         view-label := Text {
+                            font-family: BrandStyle.ui-font;
                             x: 4px; width: view-switch.x - self.x - 6px; height: parent.height;
                             text: UiStrings.view-only; font-size: 12px; color: view-option.text-color;
                             vertical-alignment: center; overflow: elide; accessible-role: none;
@@ -1930,11 +1956,13 @@ export component MainWindow inherits Window {
                     outline-focused: remote-id-editor.has-focus || root.connection-input-error != "";
                     animate outline-color { duration: 120ms; }
                     if root.remote-id-input == "": Text {
+                        font-family: BrandStyle.ui-font;
                         x: 12px; width: parent.width - 24px; height: parent.height;
                         text: root.lan-mode ? "home.example.net:52888" : GalleryStrings.texts[86];
                         font-size: 13px; color: ControlStyle.input-placeholder; vertical-alignment: center; overflow: elide;
                     }
                     remote-id-editor := TextInput {
+                        font-family: BrandStyle.ui-font;
                         x: 12px; width: parent.width - 24px; height: parent.height;
                         text <=> root.remote-id-input; font-size: root.lan-mode ? 18px : 24px; font-weight: 600; letter-spacing: root.lan-mode ? 0px : 1px;
                         input-type: root.lan-mode ? InputType.text : InputType.number; color: WorkbenchStyle.text;
@@ -1956,6 +1984,7 @@ export component MainWindow inherits Window {
                     }
                 }
                 Text {
+                    font-family: BrandStyle.ui-font;
                     x: 16px; y: 133px; width: parent.width - 32px; height: 24px;
                     text: root.connection-input-error != "" ? root.connection-input-error
                         : root.lan-mode ? GalleryStrings.texts[87] : "";
@@ -1993,6 +2022,7 @@ export component MainWindow inherits Window {
             }
 
             recent-heading := Text {
+                font-family: BrandStyle.ui-font;
                 x: 20px; y: 0px; height: 32px;
                 width: min(self.preferred-width, recent-group-filter.x - history-switch.width - self.x - 24px);
                 text: UiStrings.recent-connections; font-size: 15px; font-weight: 600;
@@ -2046,6 +2076,7 @@ export component MainWindow inherits Window {
                         Text { text: FontAwesomeIcons.display; font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 20px; color: OdeskTheme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                     }
                     Text {
+                        font-family: BrandStyle.ui-font;
                         x: 84px; y: 36px; width: parent.width - 104px; height: 24px;
                         text: root.recent-incoming ? GalleryStrings.texts[246]
                             : root.recent-group-index != 0 ? GalleryStrings.texts[90]
@@ -2053,6 +2084,7 @@ export component MainWindow inherits Window {
                         color: WorkbenchStyle.text; font-size: 14px; font-weight: 600;
                     }
                     Text {
+                        font-family: BrandStyle.ui-font;
                         x: 84px; y: 68px; width: parent.width - 104px; height: 20px;
                         text: root.recent-incoming ? GalleryStrings.texts[244]
                             : root.recent-group-index != 0 ? GalleryStrings.texts[93]
@@ -2126,6 +2158,7 @@ export component MainWindow inherits Window {
                                     opacity: connection-card.available ? 1 : 0.16;
                                 }
                                 if !connection.has-thumbnail: Text {
+                                    font-family: BrandStyle.ui-font;
                                     x: 8px;
                                     y: connection.incoming ? 19px : 0px;
                                     width: parent.width - 16px;
@@ -2144,6 +2177,7 @@ export component MainWindow inherits Window {
                                     overflow: elide;
                                 }
                                 if connection.incoming && connection.last-connected != "": Text {
+                                    font-family: BrandStyle.ui-font;
                                     x: 8px; y: 47px; width: parent.width - 16px; height: 20px;
                                     text: connection.last-connected;
                                     color: white; font-size: 11px; horizontal-alignment: center;
@@ -2159,6 +2193,7 @@ export component MainWindow inherits Window {
                                         background: connection-card.available ? WorkbenchStyle.success : WorkbenchStyle.muted;
                                     }
                                     presence-label := Text {
+                                        font-family: BrandStyle.ui-font;
                                         x: 17px; width: self.preferred-width; height: parent.height;
                                         text: connection.lan ? "LAN" : connection-card.available ? UiStrings.online : UiStrings.offline;
                                         color: connection-card.available ? WorkbenchStyle.success : WorkbenchStyle.muted-text;
@@ -2262,6 +2297,7 @@ export component MainWindow inherits Window {
                                 accessible-role: text;
                                 accessible-label: connection.display-name;
                                 name-label := Text {
+                                    font-family: BrandStyle.ui-font;
                                     x: 0px;
                                     width: parent.width - (suffix.visible ? suffix.width : 0px);
                                     height: parent.height; text: connection.display-name;
@@ -2269,6 +2305,7 @@ export component MainWindow inherits Window {
                                     overflow: elide; vertical-alignment: center;
                                 }
                                 suffix := Text {
+                                    font-family: BrandStyle.ui-font;
                                     visible: name-focus.enabled && self.text != "" && self.width < parent.width;
                                     x: parent.width - self.width; width: self.preferred-width; height: parent.height;
                                     text: connection.name-suffix; color: name-label.color;
@@ -2282,6 +2319,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             Text {
+                                font-family: BrandStyle.ui-font;
                                 x: name-focus.x; y: actions.y;
                                 width: (connection.incoming ? parent.width - 8px : actions.x - 5px) - self.x;
                                 height: actions.height; text: connection-card.source;
@@ -2409,6 +2447,7 @@ export component MainWindow inherits Window {
             height: self.visible ? max(36px, notice-text.preferred-height + 12px) : 0px;
             background: OdeskTheme.warning-soft;
             notice-text := Text {
+                font-family: BrandStyle.ui-font;
                 x: 20px; y: 6px; width: parent.width - 80px;
                 height: self.preferred-height;
                 text: root.autostart-warning
@@ -2460,6 +2499,7 @@ export component MainWindow inherits Window {
                 padding-right: 20px;
                 spacing: 8px;
                 Text {
+                    font-family: BrandStyle.ui-font;
                     min-width: 0px;
                     horizontal-stretch: 1;
                     overflow: elide;
@@ -2482,6 +2522,7 @@ export component MainWindow inherits Window {
                     clicked => { root.about-open = true; }
                 }
                 if status-bar.show-version: Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.current-version;
                     horizontal-stretch: 0;
                     font-size: 11px; color: WorkbenchStyle.muted-text; vertical-alignment: center;
@@ -2498,6 +2539,7 @@ export component MainWindow inherits Window {
                         else { root.signal-reconnect-requested(false); }
                     }
                     reconnect-label-metrics := Text {
+                        font-family: BrandStyle.ui-font;
                         visible: false;
                         text: UiStrings.signal-reconnect;
                         font-size: 11px;
@@ -2548,6 +2590,7 @@ export component MainWindow inherits Window {
         z: 20;
 
         tooltip-name-label := Text {
+            font-family: BrandStyle.ui-font;
             x: 12px; y: 10px;
             width: tooltip-status.x - self.x - 8px; height: 18px;
             text: UiStrings.device-name;
@@ -2561,6 +2604,7 @@ export component MainWindow inherits Window {
             background: device-tip.online ? OdeskTheme.success-soft : WorkbenchStyle.field-surface;
             border-radius: self.height / 2;
             tooltip-status-text := Text {
+                font-family: BrandStyle.ui-font;
                 x: 7px; width: parent.width - 14px; height: parent.height;
                 text: device-tip.online ? UiStrings.online : device-tip.presence-known ? UiStrings.offline
                     : GalleryStrings.texts[100];
@@ -2569,6 +2613,7 @@ export component MainWindow inherits Window {
             }
         }
         tooltip-name := Text {
+            font-family: BrandStyle.ui-font;
             x: 12px; y: 32px; width: parent.width - 24px;
             height: self.preferred-height;
             text: device-tip.device-name;
@@ -2576,6 +2621,7 @@ export component MainWindow inherits Window {
             wrap: word-wrap;
         }
         tooltip-host := Text {
+            font-family: BrandStyle.ui-font;
             x: 12px; y: tooltip-name.y + tooltip-name.height + 3px;
             width: parent.width - 24px;
             height: device-tip.has-host-name ? self.preferred-height : 0px;
@@ -2599,6 +2645,7 @@ export component MainWindow inherits Window {
             label-width: device-tip.label-width; wrap: char-wrap;
         }
         tooltip-detail-label := Text {
+            font-family: BrandStyle.ui-font;
             x: 12px; y: tooltip-detail.y;
             width: device-tip.label-width; height: 16px;
             visible: !device-tip.incoming || device-tip.recent.last-connected != "";
@@ -2607,6 +2654,7 @@ export component MainWindow inherits Window {
             vertical-alignment: center;
         }
         tooltip-detail := Text {
+            font-family: BrandStyle.ui-font;
             x: 20px + device-tip.label-width; y: tooltip-id.y + tooltip-id.height + 4px;
             width: parent.width - self.x - 12px; height: max(0px, parent.height - self.y - 10px);
             text: device-tip.incoming ? device-tip.recent.last-connected : device-tip.group-names == "" ? GalleryStrings.texts[31] : device-tip.group-names;
@@ -2680,6 +2728,7 @@ export component MainWindow inherits Window {
                 accessible-label: UiStrings.settings;
                 accessible-action-default => { settings-touch.clicked(); }
                 menu-settings-label := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 8px;
                     height: parent.height;
                     text: UiStrings.settings;
@@ -2709,6 +2758,7 @@ export component MainWindow inherits Window {
                 accessible-label: MessageStrings.messages + (root.announcement-unread > 0 ? " · " + MessageStrings.unread + " " + root.announcement-unread : "");
                 accessible-action-default => { messages-touch.clicked(); }
                 menu-messages-label := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 8px;
                     height: parent.height;
                     text: MessageStrings.messages;
@@ -2726,6 +2776,7 @@ export component MainWindow inherits Window {
                     background: OdeskTheme.danger-soft;
                     accessible-role: none;
                     menu-message-count := Text {
+                        font-family: BrandStyle.ui-font;
                         text: root.announcement-unread-label;
                         font-size: 10px; font-weight: 600; color: OdeskTheme.danger-text;
                         horizontal-alignment: center; vertical-alignment: center;
@@ -2760,6 +2811,7 @@ export component MainWindow inherits Window {
                 accessible-label: UiStrings.about;
                 accessible-action-default => { about-touch.clicked(); }
                 menu-about-label := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 8px;
                     height: parent.height;
                     text: UiStrings.about;
@@ -2789,6 +2841,7 @@ export component MainWindow inherits Window {
                 accessible-label: FeedbackStrings.title;
                 accessible-action-default => { feedback-touch.clicked(); }
                 menu-feedback-label := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 8px; height: parent.height;
                     text: FeedbackStrings.title;
                     color: WorkbenchStyle.text; font-size: 12px;
@@ -2829,7 +2882,7 @@ export component MainWindow inherits Window {
         MessagePanel {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: min(592px, parent.width - 32px);
+            width: min(640px, parent.width - 32px);
             height: min(400px, parent.height - 24px);
             items: root.announcements;
             unread-count: root.announcement-unread; total: root.announcement-total;
@@ -2880,6 +2933,7 @@ export component MainWindow inherits Window {
                 padding: 24px;
                 spacing: 16px;
                 Text {
+                    font-family: BrandStyle.ui-font;
                     text: UiStrings.new-password; color: WorkbenchStyle.text;
                     font-size: 13px; font-weight: 500; wrap: word-wrap;
                     min-height: 22px; vertical-alignment: center;
@@ -2891,6 +2945,7 @@ export component MainWindow inherits Window {
                     error: root.reset-password-invalid;
                 }
                 if root.reset-password-invalid: Text {
+                    font-family: BrandStyle.ui-font;
                     text: UiStrings.invalid-password; color: OdeskTheme.danger-text; font-size: 12px; wrap: word-wrap;
                 }
                 HorizontalLayout {
@@ -2979,8 +3034,8 @@ export component MainWindow inherits Window {
             password-form := VerticalLayout {
                 padding: 20px; spacing: 12px;
                 DialogPromptText { prompt: root.edit-lock-password ? GalleryStrings.texts[252] : GalleryStrings.texts[251]; }
-                Text { text: root.password-device-name; overflow: elide; color: WorkbenchStyle.text; font-weight: 600; }
-                Text { text: root.edit-lock-password ? GalleryStrings.texts[254] : GalleryStrings.texts[253];
+                Text { font-family: BrandStyle.ui-font; text: root.password-device-name; overflow: elide; color: WorkbenchStyle.text; font-weight: 600; }
+                Text { font-family: BrandStyle.ui-font; text: root.edit-lock-password ? GalleryStrings.texts[254] : GalleryStrings.texts[253];
                     wrap: word-wrap; color: WorkbenchStyle.muted-text; font-size: 12px; }
                 password-editor := RoundedLineEdit {
                     input-type: InputType.password; text <=> root.edited-password;
@@ -2990,6 +3045,7 @@ export component MainWindow inherits Window {
                     accepted => { root.save-edited-password(); }
                 }
                 if root.edit-password-error != "": Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.edit-password-error; wrap: word-wrap; color: UiSurface.error; font-size: 12px;
                 }
                 HorizontalLayout { spacing: 8px; alignment: end;
@@ -3033,6 +3089,7 @@ export component MainWindow inherits Window {
                 rename-group-content := VerticalLayout {
                     padding: 20px; spacing: 14px;
                     Text {
+                        font-family: BrandStyle.ui-font;
                         text: GalleryStrings.texts[220] + (root.rename-group-target == "" ? "" : " · " + root.rename-group-target);
                         color: OdeskTheme.text; font-size: 14px; font-weight: 600;
                         overflow: elide; horizontal-alignment: center;
@@ -3046,6 +3103,7 @@ export component MainWindow inherits Window {
                         accepted => { root.submit-rename-group(); }
                     }
                     if root.rename-group-error != "": Text {
+                        font-family: BrandStyle.ui-font;
                         text: root.rename-group-error;
                         color: OdeskTheme.danger-text; font-size: 11px;
                         wrap: word-wrap; horizontal-alignment: center;
@@ -3093,11 +3151,13 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 20px; spacing: 18px;
                 if root.delete-group-name != "": Text {
+                    font-family: BrandStyle.ui-font;
                     text: GalleryStrings.texts[217] + " · " + root.delete-group-name;
                     font-weight: 600; overflow: elide; horizontal-alignment: center;
                 }
                 DialogPromptText { prompt: root.delete-group-name != "" ? GalleryStrings.texts[218] : root.delete-from-gallery ? (root.gallery-group-index > 0 ? GalleryStrings.texts[104] : GalleryStrings.texts[105]) : UiStrings.confirm-delete; }
                 if root.delete-group-failed: Text {
+                    font-family: BrandStyle.ui-font;
                     text: GalleryStrings.texts[219]; color: OdeskTheme.danger-text; horizontal-alignment: center;
                 }
                 HorizontalLayout {
@@ -3164,6 +3224,7 @@ export component MainWindow inherits Window {
                     padding: 24px;
                     spacing: 16px;
                     Text {
+                        font-family: BrandStyle.ui-font;
                         text: GalleryStrings.texts[106];
                         color: WorkbenchStyle.text;
                         font-size: 18px;
@@ -3173,6 +3234,7 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         spacing: 6px;
                         Text {
+                            font-family: BrandStyle.ui-font;
                             text: root.disconnect-device-name;
                             color: WorkbenchStyle.text;
                             font-size: 14px;
@@ -3180,12 +3242,14 @@ export component MainWindow inherits Window {
                             overflow: elide;
                         }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             text: root.disconnect-remote-id;
                             color: WorkbenchStyle.muted-text;
                             font-size: 12px;
                         }
                     }
                     Text {
+                        font-family: BrandStyle.ui-font;
                         text: GalleryStrings.texts[107];
                         color: WorkbenchStyle.muted-text;
                         font-size: 13px;
@@ -3242,7 +3306,7 @@ export component MainWindow inherits Window {
                 TouchArea { scroll-event(event) => { accept } }
                 layout := VerticalLayout {
                     padding: 16px; spacing: 10px;
-                    Text { text: UiStrings.confirm-register-device; wrap: word-wrap; color: WorkbenchStyle.text; }
+                    Text { font-family: BrandStyle.ui-font; text: UiStrings.confirm-register-device; wrap: word-wrap; color: WorkbenchStyle.text; }
                     register-new := WorkbenchButton {
                         width: dialog.width - 32px; primary: true; text: UiStrings.register-device;
                         clicked => { root.confirm-registration = false; root.signal-reconnect-requested(true); }
@@ -3275,6 +3339,7 @@ export component MainWindow inherits Window {
                 padding-top: 32px; padding-bottom: 32px;
                 spacing: 20px;
                 if warning-dialog.pairing && root.gallery-mode: Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.untrusted-target;
                     color: WorkbenchStyle.text; font-size: 15px; font-weight: 600;
                     horizontal-alignment: center; wrap: word-wrap;
@@ -3283,7 +3348,7 @@ export component MainWindow inherits Window {
                     text: warning-dialog.pairing ? TrustStrings.pairing-required : root.offline-warning;
                     color: WorkbenchStyle.text;
                     font-size: warning-dialog.pairing ? 14px : 13px;
-                    font-family: "CrossDesk Message Spacing";
+                    font-family: BrandStyle.ui-font;
                     horizontal-alignment: center; wrap: word-wrap;
                 }
                 HorizontalLayout {
@@ -3321,6 +3386,7 @@ export component MainWindow inherits Window {
                 + max(0px, connection-prompt-text.preferred-height - 46px)
                 + max(0px, invite-notice.height - 30px);
             connection-prompt-text := Text {
+                font-family: BrandStyle.ui-font;
                 x: 24px; y: 24px; width: parent.width - 48px; height: max(46px, self.preferred-height);
                 text: root.gallery-mode && root.lan-open
                     ? root.lan-prompt-endpoint + "\n" + root.prompt-status-text : root.prompt-status-text;
@@ -3342,6 +3408,7 @@ export component MainWindow inherits Window {
                 accepted => { root.submit-connection-password(); }
             }
             invite-notice := Text {
+                font-family: BrandStyle.ui-font;
                 visible: root.prompt-password-required && !root.prompt-validating && root.entering-invite;
                 x: 20px; y: connection-prompt-text.y + connection-prompt-text.height + 62px;
                 width: parent.width - 40px; height: self.visible ? self.preferred-height : 0px; text: GalleryStrings.texts[269]; wrap: word-wrap;
@@ -3353,6 +3420,7 @@ export component MainWindow inherits Window {
                 if root.lan-open: ImGuiCheckBox { x: 0px; y: 0px; checked <=> root.lan-remember-password; }
                 if !root.lan-open: ImGuiCheckBox { x: 0px; y: 0px; checked <=> root.connection-remember-password; }
                 remember-label := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 29px; height: parent.height;
                     text: UiStrings.remember-password;
                     color: WorkbenchStyle.muted-text; font-size: 12px; vertical-alignment: center;
@@ -3366,6 +3434,7 @@ export component MainWindow inherits Window {
                 }
             }
             fingerprint-label := Text {
+                font-family: BrandStyle.ui-font;
                 visible: false; accessible-role: none;
                 text: GalleryStrings.texts[224]; font-size: 13px; font-weight: 500;
             }
@@ -3432,6 +3501,7 @@ export component MainWindow inherits Window {
                     permission-content := VerticalLayout {
                         padding: 20px; spacing: 14px;
                         Text {
+                            font-family: BrandStyle.ui-font;
                             text: UiStrings.system-permissions;
                             font-size: 20px; font-weight: 600; color: WorkbenchStyle.text;
                             wrap: word-wrap;
@@ -3456,10 +3526,12 @@ export component MainWindow inherits Window {
                                     x: 16px; y: 12px; width: parent.width - permission-action.width - 48px;
                                     height: parent.height - 24px; spacing: 6px; alignment: center;
                                     Text {
+                                        font-family: BrandStyle.ui-font;
                                         text: permission.label; font-size: 13px; font-weight: 600;
                                         color: WorkbenchStyle.text; wrap: word-wrap;
                                     }
                                     Text {
+                                        font-family: BrandStyle.ui-font;
                                         text: permission.description; font-size: 11px;
                                         color: WorkbenchStyle.muted-text; wrap: word-wrap;
                                     }
@@ -3469,6 +3541,7 @@ export component MainWindow inherits Window {
                                     width: max(96px, permission-action-metrics.preferred-width + 24px);
                                     height: 36px;
                                     permission-action-metrics := Text {
+                                        font-family: BrandStyle.ui-font;
                                         visible: false; font-size: 13px; font-weight: 600;
                                         text: permission.granted ? permission.status : permission.action;
                                     }
@@ -3491,6 +3564,7 @@ export component MainWindow inherits Window {
                                             vertical-alignment: center; accessible-role: none;
                                         }
                                         Text {
+                                            font-family: BrandStyle.ui-font;
                                             text: permission.status;
                                             font-size: 12px; color: WorkbenchStyle.success; vertical-alignment: center;
                                         }
@@ -3502,11 +3576,13 @@ export component MainWindow inherits Window {
                             spacing: 12px;
                             SurfaceSeparator { height: 1px; outline-color: UiSurface.separator; }
                             if root.permission-migration-running || root.permission-migration-failed: Text {
+                                font-family: BrandStyle.ui-font;
                                 text: root.permission-migration-running
                                     ? UiStrings.permission-migration-running : UiStrings.permission-migration-failed;
                                 font-size: 11px; color: WorkbenchStyle.muted-text; wrap: word-wrap;
                             }
                             if !root.accessibility-granted || !root.screen-recording-granted: Text {
+                                font-family: BrandStyle.ui-font;
                                 text: GalleryStrings.texts[112];
                                 font-size: 11px; color: WorkbenchStyle.muted-text; wrap: word-wrap;
                             }
@@ -3524,6 +3600,7 @@ export component MainWindow inherits Window {
                                     primary: true; text: UiStrings.retry-permission-migration;
                                     clicked => { root.retry-permission-migration(); }
                                     retry-migration-label := Text {
+                                        font-family: BrandStyle.ui-font;
                                         visible: false; accessible-role: none;
                                         text: retry-migration.text; font-size: 13px; font-weight: 600;
                                     }
@@ -3554,6 +3631,7 @@ export component MainWindow inherits Window {
 
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
+                font-family: BrandStyle.ui-font;
                 x: settings-dialog.content-inset; y: 18px;
                 width: parent.width - 2 * settings-dialog.content-inset; height: 27px;
                 text: UiStrings.settings; font-size: 20px; font-weight: 600; color: OdeskTheme.text;
@@ -3577,6 +3655,7 @@ export component MainWindow inherits Window {
                     accessible-role: button; accessible-label: label;
                     accessible-action-default => { tab-touch.clicked(); }
                     Text {
+                        font-family: BrandStyle.ui-font;
                         text: label; font-size: 12px; font-weight: 500;
                         color: root.settings-tab == index ? white : WorkbenchStyle.muted-text;
                         animate color { duration: 180ms; }
@@ -3709,6 +3788,7 @@ export component MainWindow inherits Window {
                             if !root.can-change-ip-only: Rectangle {
                                 height: 72px;
                                 Text {
+                                    font-family: BrandStyle.ui-font;
                                     x: 12px; width: parent.width - 24px; height: 70px;
                                     color: WorkbenchStyle.muted-text; font-size: 11px; wrap: word-wrap;
                                     text: GalleryStrings.texts[249];
@@ -3740,6 +3820,7 @@ export component MainWindow inherits Window {
                                     enabled: !root.settings-session-active && !root.ip-only-draft;
                                     clicked => { root.self-host-settings-open = true; }
                                     self-host-edit-metrics := Text {
+                                        font-family: BrandStyle.ui-font;
                                         visible: false; accessible-role: none;
                                         text: parent.text; font-size: 12px;
                                     }
@@ -3761,6 +3842,7 @@ export component MainWindow inherits Window {
                                 private property <bool> stacked: proxy-label.preferred-width + self.field-width + 36px > self.width;
                                 height: !self.visible ? 0px : self.stacked ? 72px : 36px;
                                 proxy-label := Text {
+                                    font-family: BrandStyle.ui-font;
                                     x: 12px; y: parent.stacked ? 6px : 0px;
                                     width: parent.width - 24px - (parent.stacked ? 0px : parent.field-width + 12px);
                                     height: parent.stacked ? 22px : parent.height;
@@ -3768,10 +3850,12 @@ export component MainWindow inherits Window {
                                     color: parent.editable ? OdeskTheme.text-secondary : OdeskTheme.text-disabled; vertical-alignment: center;
                                 }
                                 proxy-hint-metrics := Text {
+                                    font-family: BrandStyle.ui-font;
                                     visible: false; accessible-role: none;
                                     text: "socks5://proxy:1080"; font-size: 12px;
                                 }
                                 if root.proxy-mode-index == 1: Text {
+                                    font-family: BrandStyle.ui-font;
                                     x: parent.width - self.width - 12px; y: parent.stacked ? 32px : 4px;
                                     width: parent.stacked ? parent.width - 24px : parent.field-width; height: 28px;
                                     text: root.system-proxy-display; font-size: 12px;
@@ -3800,7 +3884,7 @@ export component MainWindow inherits Window {
                             }
                             if root.proxy-mode-index == 2 && root.proxy-username != "": Rectangle {
                                 height: 72px;
-                                Text { x: 12px; width: parent.width - 24px; height: parent.height;
+                                Text { font-family: BrandStyle.ui-font; x: 12px; width: parent.width - 24px; height: parent.height;
                                     wrap: word-wrap; vertical-alignment: center; font-size: 12px;
                                     text: UiStrings.proxy-credential-hint; color: WorkbenchStyle.text; }
                             }
@@ -3814,7 +3898,7 @@ export component MainWindow inherits Window {
                             }
                             if root.proxy-check-result != "": Rectangle {
                                 height: 72px;
-                                Text { x: 12px; width: parent.width - 24px; height: parent.height;
+                                Text { font-family: BrandStyle.ui-font; x: 12px; width: parent.width - 24px; height: parent.height;
                                     wrap: word-wrap; vertical-alignment: center; font-size: 12px;
                                     text: root.proxy-check-result; color: WorkbenchStyle.text; }
                             }
@@ -3912,6 +3996,7 @@ export component MainWindow inherits Window {
                             SettingsToggleRow { label: UiStrings.daemon; checked <=> root.daemon-enabled; enabled: !root.settings-session-active; divider: false; }
                         }
                         if root.service-autostart-platform: Text {
+                            font-family: BrandStyle.ui-font;
                             text: root.service-autostart-hint; wrap: word-wrap;
                             font-size: 11px; color: WorkbenchStyle.muted-text;
                         }
@@ -3929,6 +4014,7 @@ export component MainWindow inherits Window {
                 error: root.gallery-settings-error;
             }
             settings-error := Text {
+                font-family: BrandStyle.ui-font;
                 visible: root.settings-save-error != "" || root.host-proxy-save-pending;
                 x: settings-dialog.content-inset; y: parent.height - 68px - self.height;
                 width: parent.width - 2 * settings-dialog.content-inset; height: self.preferred-height;
@@ -3965,6 +4051,7 @@ export component MainWindow inherits Window {
                 background: OdeskTheme.tooltip-bg;
                 border-radius: UiRadius.control; z: 20;
                 settings-toggle-hint-text := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 10px; y: 6px;
                     width: parent.width - 20px; height: parent.height - 12px;
                     text: root.settings-toggle-hint;
@@ -3985,6 +4072,7 @@ export component MainWindow inherits Window {
             background: OdeskTheme.surface; outline-color: UiSurface.edge;
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
+                font-family: BrandStyle.ui-font;
                 x: 24px; y: 18px; width: parent.width - 48px; height: 26px;
                 text: GalleryStrings.texts[124];
                 font-size: 18px; font-weight: 600; color: WorkbenchStyle.text;
@@ -3996,14 +4084,16 @@ export component MainWindow inherits Window {
                 content-height: guide-content.preferred-height;
                 guide-content := VerticalLayout {
                     width: parent.width; padding: 0px; spacing: 12px;
-                    Text { text: root.autostart-status-text; color: WorkbenchStyle.accent; font-size: 13px; wrap: word-wrap; }
+                    Text { font-family: BrandStyle.ui-font; text: root.autostart-status-text; color: WorkbenchStyle.accent; font-size: 13px; wrap: word-wrap; }
                     Text {
+                        font-family: BrandStyle.ui-font;
                         text: root.autostart-status == AutostartStatus.unsupported ? GalleryStrings.texts[125] :
                             root.autostart-status == AutostartStatus.failed ? GalleryStrings.texts[126] :
                             GalleryStrings.texts[127];
                         color: WorkbenchStyle.text; font-size: 13px; wrap: word-wrap;
                     }
                     if root.autostart-status != AutostartStatus.unsupported: Text {
+                        font-family: BrandStyle.ui-font;
                         text: GalleryStrings.texts[128];
                         color: WorkbenchStyle.text; font-size: 13px; wrap: word-wrap;
                     }
@@ -4048,18 +4138,19 @@ export component MainWindow inherits Window {
             border-radius: UiRadius.surface; outline-color: UiSurface.edge; background: OdeskTheme.surface;
             TouchArea { clicked => { focus-sink.focus(); } }
             self-host-title := Text {
+                font-family: BrandStyle.ui-font;
                 x: 18px; y: 18px; width: parent.width - 36px; height: 24px;
                 text: UiStrings.self-hosted-settings; font-size: 16px; font-weight: 600; color: OdeskTheme.text;
                 overflow: elide;
             }
-            Text { x: 18px; y: 56px; width: parent.width - 36px; height: 20px; text: UiStrings.server-host; color: OdeskTheme.text-secondary; font-size: 12px; overflow: elide; vertical-alignment: center; }
+            Text { font-family: BrandStyle.ui-font; x: 18px; y: 56px; width: parent.width - 36px; height: 20px; text: UiStrings.server-host; color: OdeskTheme.text-secondary; font-size: 12px; overflow: elide; vertical-alignment: center; }
             RoundedLineEdit {
                 x: 18px; y: 80px; width: parent.width - 36px; height: 30px;
                 surrounding-background: OdeskTheme.surface;
                 normal-outline-color: UiSurface.edge;
                 text <=> root.server-host;
             }
-            Text { x: 18px; y: 120px; width: parent.width - 36px; height: 20px; text: UiStrings.server-port; color: OdeskTheme.text-secondary; font-size: 12px; overflow: elide; vertical-alignment: center; }
+            Text { font-family: BrandStyle.ui-font; x: 18px; y: 120px; width: parent.width - 36px; height: 20px; text: UiStrings.server-port; color: OdeskTheme.text-secondary; font-size: 12px; overflow: elide; vertical-alignment: center; }
             RoundedLineEdit {
                 x: 18px; y: 144px; width: parent.width - 36px; height: 30px;
                 surrounding-background: OdeskTheme.surface;
@@ -4067,6 +4158,7 @@ export component MainWindow inherits Window {
                 text <=> root.server-port; input-type: InputType.number;
             }
             if root.self-host-settings-error != "": Text {
+                font-family: BrandStyle.ui-font;
                 x: 18px; y: 186px; width: parent.width - 36px; height: 48px;
                 text: root.self-host-settings-error; color: OdeskTheme.danger-text; font-size: 11px; wrap: word-wrap;
             }
@@ -4204,10 +4296,12 @@ export component MainWindow inherits Window {
                                 image-fit: contain;
                             }
                             Text {
+                                font-family: BrandStyle.ui-font;
                                 text: "Odesk"; font-size: 16px; font-weight: 600;
                                 color: WorkbenchStyle.text; vertical-alignment: center;
                             }
                             Text {
+                                font-family: BrandStyle.ui-font;
                                 text: UiStrings.version + " " + root.current-version;
                                 color: WorkbenchStyle.muted-text; font-size: 12px; wrap: word-wrap;
                                 horizontal-stretch: 1; vertical-alignment: center;
@@ -4232,6 +4326,7 @@ export component MainWindow inherits Window {
                                     accessible-label: UiStrings.release-notes + " " + root.latest-version;
                                     accessible-action-default => { version-touch.clicked(); }
                                     version-link := Text {
+                                        font-family: BrandStyle.ui-font;
                                         width: parent.width; height: parent.height;
                                         text: UiStrings.update-available + ": " + root.latest-version;
                                         color: version-touch.has-hover ? BrandStyle.accent-hover : WorkbenchStyle.accent;
@@ -4247,15 +4342,15 @@ export component MainWindow inherits Window {
                                     width: max(116px, release-notes-button-metrics.preferred-width + 24px);
                                     text: UiStrings.view-release-notes;
                                     clicked => { root.about-open = false; root.update-open = true; }
-                                    release-notes-button-metrics := Text { visible: false; text: UiStrings.view-release-notes; font-size: 12px; }
+                                    release-notes-button-metrics := Text { font-family: BrandStyle.ui-font; visible: false; text: UiStrings.view-release-notes; font-size: 12px; }
                                 }
                             }
                         }
                     }
                     VerticalLayout {
                         spacing: 5px;
-                        Text { text: UiStrings.copyright; color: WorkbenchStyle.muted-text; font-size: 11px; wrap: word-wrap; }
-                        Text { text: UiStrings.license; color: WorkbenchStyle.muted-text; font-size: 11px; wrap: word-wrap; }
+                        Text { font-family: BrandStyle.ui-font; text: UiStrings.copyright; color: WorkbenchStyle.muted-text; font-size: 11px; wrap: word-wrap; }
+                        Text { font-family: BrandStyle.ui-font; text: UiStrings.license; color: WorkbenchStyle.muted-text; font-size: 11px; wrap: word-wrap; }
                     }
                     AboutNavigationGroup {
                         AboutNavigationRow {
@@ -4268,7 +4363,7 @@ export component MainWindow inherits Window {
                             clicked => { root.copy-diagnostic-report(true); }
                         }
                     }
-                    if root.diagnostic-copy-status != "": Text { text: root.diagnostic-copy-status; color: WorkbenchStyle.text; }
+                    if root.diagnostic-copy-status != "": Text { font-family: BrandStyle.ui-font; text: root.diagnostic-copy-status; color: WorkbenchStyle.text; }
                     AboutNavigationGroup {
                         AboutNavigationRow {
                             grouped: true;
@@ -4297,6 +4392,7 @@ export component MainWindow inherits Window {
                 spacing: 16px;
                 SurfaceSeparator { height: 1px; outline-color: UiSurface.separator; }
                 if root.update-status-text != "": Text {
+                    font-family: BrandStyle.ui-font;
                     text: root.update-status-text;
                     color: (root.update-check-status == UpdateCheckStatus.failed || root.update-check-status == UpdateCheckStatus.certificate-error) ? OdeskTheme.danger-text
                         : root.update-check-status == UpdateCheckStatus.up-to-date ? WorkbenchStyle.success : WorkbenchStyle.muted-text;
@@ -4312,14 +4408,14 @@ export component MainWindow inherits Window {
                         text: root.update-action-text;
                         enabled: !root.update-install-busy;
                         clicked => { root.open-download(); root.about-open = false; root.update-open = true; }
-                        about-update-button-metrics := Text { visible: false; text: root.update-action-text; font-size: 12px; }
+                        about-update-button-metrics := Text { font-family: BrandStyle.ui-font; visible: false; text: root.update-action-text; font-size: 12px; }
                     }
                     if root.update-service-available: SettingsButton {
                         width: max(116px, check-button-metrics.preferred-width + 24px);
                         text: UiStrings.check-for-updates;
                         enabled: root.update-check-status != UpdateCheckStatus.checking;
                         clicked => { root.check-for-updates(); }
-                        check-button-metrics := Text { visible: false; text: UiStrings.check-for-updates; font-size: 12px; }
+                        check-button-metrics := Text { font-family: BrandStyle.ui-font; visible: false; text: UiStrings.check-for-updates; font-size: 12px; }
                     }
                     SettingsButton { width: 80px; primary: true; text: UiStrings.ok; clicked => { root.about-open = false; } }
                 }
@@ -4348,6 +4444,7 @@ export component MainWindow inherits Window {
                     vertical-stretch: 0;
                     spacing: 6px;
                     Text {
+                        font-family: BrandStyle.ui-font;
                         height: 24px;
                         text: UiStrings.update-available;
                         color: WorkbenchStyle.text;
@@ -4359,6 +4456,7 @@ export component MainWindow inherits Window {
                         height: 20px;
                         spacing: 12px;
                         Text {
+                            font-family: BrandStyle.ui-font;
                             text: root.latest-version;
                             color: WorkbenchStyle.muted-text;
                             font-size: 13px;
@@ -4371,6 +4469,7 @@ export component MainWindow inherits Window {
                     vertical-stretch: 1;
                     spacing: 8px;
                     Text {
+                        font-family: BrandStyle.ui-font;
                         height: 18px;
                         text: UiStrings.release-notes;
                         color: WorkbenchStyle.text;
@@ -4423,6 +4522,7 @@ export component MainWindow inherits Window {
                     spacing: 16px;
                     SurfaceSeparator { height: 1px; outline-color: UiSurface.separator; }
                     if root.update-install-status != "": Text {
+                        font-family: BrandStyle.ui-font;
                         text: root.update-install-status;
                         font-size: 12px;
                         color: WorkbenchStyle.muted-text;
@@ -4445,7 +4545,7 @@ export component MainWindow inherits Window {
                             enabled: !root.update-install-busy;
                             text: UiStrings.download;
                             clicked => { root.open-manual-download(); }
-                            manual-download-metrics := Text { visible: false; text: UiStrings.download; font-size: 12px; }
+                            manual-download-metrics := Text { font-family: BrandStyle.ui-font; visible: false; text: UiStrings.download; font-size: 12px; }
                         }
                         WorkbenchButton {
                             width: max(110px, update-action-metrics.preferred-width + 24px);
@@ -4454,7 +4554,7 @@ export component MainWindow inherits Window {
                             enabled: !root.update-install-busy;
                             text: root.update-action-text;
                             clicked => { root.open-download(); }
-                            update-action-metrics := Text { visible: false; text: root.update-action-text; font-size: 12px; }
+                            update-action-metrics := Text { font-family: BrandStyle.ui-font; visible: false; text: root.update-action-text; font-size: 12px; }
                         }
                     }
                 }
@@ -4508,6 +4608,7 @@ export component MainWindow inherits Window {
                     padding: 24px;
                     spacing: 20px;
                     Text {
+                        font-family: BrandStyle.ui-font;
                         text: UiStrings.install-update;
                         color: WorkbenchStyle.text;
                         font-size: 18px;
@@ -4515,6 +4616,7 @@ export component MainWindow inherits Window {
                         wrap: word-wrap;
                     }
                     Text {
+                        font-family: BrandStyle.ui-font;
                         text: UiStrings.install-update-confirm;
                         color: WorkbenchStyle.text;
                         font-size: 13px;
@@ -4534,6 +4636,7 @@ export component MainWindow inherits Window {
                             enabled: root.update-install-available && !root.update-install-busy;
                             clicked => { root.confirm-update(); }
                             confirm-label-metrics := Text {
+                                font-family: BrandStyle.ui-font;
                                 visible: false;
                                 text: UiStrings.install-update;
                                 font-size: 13px;
@@ -4563,6 +4666,7 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     spacing: 7px;
                     Text {
+                        font-family: BrandStyle.ui-font;
                         text: UiStrings.wayland-notice-title;
                         color: OdeskTheme.text;
                         font-size: 20px;
@@ -4570,6 +4674,7 @@ export component MainWindow inherits Window {
                         wrap: word-wrap;
                     }
                     Text {
+                        font-family: BrandStyle.ui-font;
                         text: UiStrings.wayland-notice-subtitle;
                         color: OdeskTheme.text-secondary;
                         font-size: ImGuiFontStyle.base;
@@ -4585,6 +4690,7 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         padding: 14px; spacing: 8px;
                         Text {
+                            font-family: BrandStyle.ui-font;
                             text: UiStrings.wayland-permission-title;
                             color: OdeskTheme.warning;
                             font-size: 13px;
@@ -4592,6 +4698,7 @@ export component MainWindow inherits Window {
                             wrap: word-wrap;
                         }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             text: UiStrings.wayland-notice-message;
                             color: OdeskTheme.warning;
                             font-size: ImGuiFontStyle.base;
@@ -4608,6 +4715,7 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         padding: 14px; spacing: 8px;
                         Text {
+                            font-family: BrandStyle.ui-font;
                             text: UiStrings.wayland-recommendation-title;
                             color: OdeskTheme.accent-text;
                             font-size: 13px;
@@ -4615,6 +4723,7 @@ export component MainWindow inherits Window {
                             wrap: word-wrap;
                         }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             text: UiStrings.wayland-recommendation-message;
                             color: OdeskTheme.text-secondary;
                             font-size: ImGuiFontStyle.base;
@@ -4752,6 +4861,7 @@ export component MainWindow inherits Window {
                     padding: 20px; spacing: 20px;
                     padding-top: 28px; padding-bottom: 28px;
                     if root.lan-access-warning-endpoint != "": Text {
+                        font-family: BrandStyle.ui-font;
                         text: root.lan-access-warning-endpoint;
                         font-size: 12px; font-weight: 600; color: WorkbenchStyle.text;
                         horizontal-alignment: center; wrap: word-wrap;
@@ -4767,6 +4877,7 @@ export component MainWindow inherits Window {
                             height: self.preferred-height;
                             spacing: 6px;
                             for line in (lan-warning-message.lines[0] != "" ? lan-warning-message.lines : [LanStrings.error-message(root.lan-access-warning)]): Text {
+                                font-family: BrandStyle.ui-font;
                                 text: line; font-size: ImGuiFontStyle.base; color: OdeskTheme.text;
                                 horizontal-alignment: center; wrap: word-wrap;
                                 accessible-role: none;

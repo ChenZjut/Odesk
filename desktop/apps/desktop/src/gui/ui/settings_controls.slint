@@ -46,6 +46,7 @@ export component SettingsButton inherits FlatSurface {
             accessible-role: none;
         }
         button-label := Text {
+            font-family: BrandStyle.ui-font;
             x: root.has-icon ? 24px : 0px;
             width: parent.width - self.x; height: parent.height;
             text: root.text; font-size: root.text-size; font-weight: root.primary ? 600 : 400;
@@ -76,6 +77,7 @@ export component SettingsDialog inherits DialogSurface {
         x: 24px; y: 18px; width: parent.width - 48px; height: 28px;
         spacing: 10px;
         Text {
+            font-family: BrandStyle.ui-font;
             text: root.title; font-size: 18px; font-weight: 600;
             color: WorkbenchStyle.text; vertical-alignment: center;
         }
@@ -84,6 +86,7 @@ export component SettingsDialog inherits DialogSurface {
             border-radius: 11px; background: BrandStyle.accent-soft;
             accessible-role: text; accessible-label: root.badge-label;
             count-label := Text {
+                font-family: BrandStyle.ui-font;
                 text: "" + root.badge-count; color: WorkbenchStyle.accent;
                 font-size: 11px; font-weight: 600;
                 horizontal-alignment: center; vertical-alignment: center;
@@ -92,6 +95,7 @@ export component SettingsDialog inherits DialogSurface {
         }
         Rectangle { horizontal-stretch: 1; }
         if root.header-status != "": Text {
+            font-family: BrandStyle.ui-font;
             text: root.header-status; color: WorkbenchStyle.muted;
             font-size: 11px; vertical-alignment: center;
         }
@@ -99,7 +103,7 @@ export component SettingsDialog inherits DialogSurface {
             width: action-label-metrics.preferred-width + 24px; height: 28px;
             text: root.action-text; enabled: root.action-enabled;
             clicked => { root.action(); }
-            action-label-metrics := Text { visible: false; text: root.action-text; font-size: 12px; }
+            action-label-metrics := Text { font-family: BrandStyle.ui-font; visible: false; text: root.action-text; font-size: 12px; }
         }
         if root.show-close-button: IconButton {
             width: 28px; height: 28px;
@@ -129,6 +133,7 @@ export component SettingsGroup inherits Rectangle {
     in property <int> rows: 1;
     height: 24px + root.rows * 36px;
     Text {
+        font-family: BrandStyle.ui-font;
         x: 2px; y: 0px; width: parent.width - 4px; height: 18px; text: root.title;
         font-size: 11px; font-weight: 600; color: OdeskTheme.text-secondary; vertical-alignment: center;
     }
@@ -146,6 +151,7 @@ export component SettingsRow inherits Rectangle {
     in property <length> label-reserve: 128px;
     height: 36px;
     Text {
+        font-family: BrandStyle.ui-font;
         x: 12px; width: parent.width - root.label-reserve; height: parent.height;
         text: root.label; color: root.enabled ? OdeskTheme.text : OdeskTheme.text-disabled;
         font-size: 12px; overflow: elide; vertical-alignment: center;

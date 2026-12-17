@@ -1,7 +1,7 @@
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { CompactButton, FontAwesomeIcons, ControlStyle } from "common.slint";
-import { OdeskTheme } from "brand_style.slint";
+import { BrandStyle, OdeskTheme } from "brand_style.slint";
 import { WorkbenchTooltip } from "workbench_controls.slint";
 
 export struct GalleryMenuItem { label: string, enabled: bool, disabled-reason: string }
@@ -78,6 +78,7 @@ export component GalleryMenuButton inherits Rectangle {
             clicked => { trigger-focus.focus(); root.open-menu(); }
         }
         button-label := Text {
+            font-family: BrandStyle.ui-font;
             visible: !root.compact-trigger;
             x: root.horizontal-padding; width: parent.width - root.horizontal-padding * 2 - 18px; height: parent.height;
             text: root.text; color: root.enabled ? OdeskTheme.text : OdeskTheme.text-disabled;
@@ -149,6 +150,7 @@ export component GalleryMenuButton inherits Rectangle {
                         horizontal-alignment: center; vertical-alignment: center;
                     }
                     Text {
+                        font-family: BrandStyle.ui-font;
                         x: parent.has-icon ? (root.compact-menu ? 28px : 34px) : 10px;
                         width: parent.width - self.x - 10px; height: parent.height;
                         text: item.label; color: parent.foreground;

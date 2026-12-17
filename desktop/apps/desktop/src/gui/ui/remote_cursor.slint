@@ -1,4 +1,4 @@
-import { OdeskTheme } from "brand_style.slint";
+import { BrandStyle, OdeskTheme } from "brand_style.slint";
 
 export global RemoteCursor {
     in-out property <length> adjusted-x: -1px;
@@ -58,6 +58,7 @@ export component AdjustedPointer inherits Rectangle {
         fill: OdeskTheme.text; stroke: white; stroke-width: 1px;
     }
     if root.shape > 1 && !RemoteCursor.outside-video: Text {
+        font-family: BrandStyle.ui-font;
         x: 9px; y: 9px; font-size: 13px; font-weight: 700;
         color: white; stroke: black; stroke-width: 1px;
         text: root.shape == 2 ? "?" : root.shape == 3 ? "☞"

@@ -36,6 +36,7 @@ export component WorkbenchTooltip inherits Rectangle {
         triggered => { root.ready = true; }
     }
     tip := Text {
+        font-family: BrandStyle.ui-font;
         x: 10px; y: 6px;
         width: parent.width - 20px;
         height: parent.height - 12px;
@@ -135,6 +136,7 @@ export component WorkbenchButton inherits FlatSurface {
             accessible-role: none;
         }
         label := Text {
+            font-family: BrandStyle.ui-font;
             x: root.label-padding + root.icon-width + root.icon-gap;
             width: max(0px, parent.width - self.x - root.label-padding); height: parent.height;
             text: root.text; font-size: root.text-size; font-weight: root.primary ? 600 : 500;
@@ -210,6 +212,7 @@ export component WorkbenchNotice inherits FlatSurface {
         accessible-role: none;
     }
     message := Text {
+        font-family: BrandStyle.ui-font;
         x: (parent.width - self.width + 28px) / 2;
         width: min(self.preferred-width, parent.width - 64px);
         height: parent.height;

@@ -20,8 +20,8 @@ component GalleryToolbarButton inherits GalleryButton {
     // Reserve both labels so toggling a mode never shifts adjacent controls.
     width: max(48px, ceil(max(label-width-probe.preferred-width,
         alternate-width-probe.preferred-width) / 1px) * 1px + root.horizontal-padding * 2);
-    label-width-probe := Text { visible: false; text: root.text; font-size: root.text-size; }
-    alternate-width-probe := Text { visible: false; text: root.alternate-text; font-size: root.text-size; }
+    label-width-probe := Text { font-family: BrandStyle.ui-font; visible: false; text: root.text; font-size: root.text-size; }
+    alternate-width-probe := Text { font-family: BrandStyle.ui-font; visible: false; text: root.alternate-text; font-size: root.text-size; }
 }
 
 export struct GalleryTile {
@@ -306,6 +306,7 @@ export component GalleryView inherits Rectangle {
                 selected(index) => { root.action("group", index); }
             }
             Text {
+                font-family: BrandStyle.ui-font;
                 text: GalleryStrings.device-count(root.count);
                 min-width: 0px; overflow: elide; font-size: 11px; color: OdeskTheme.text-muted; vertical-alignment: center;
             }
@@ -335,11 +336,13 @@ export component GalleryView inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1; min-width: 0px;
                 Text {
+                    font-family: BrandStyle.ui-font;
                     x: 0px; y: 0px; width: parent.width; height: root.hidden-selected > 0 ? 13px : parent.height;
                     text: GalleryStrings.texts[156] + root.selected-count + GalleryStrings.texts[52];
                     color: OdeskTheme.text-secondary; vertical-alignment: center; font-size: 11px; overflow: elide;
                 }
                 if root.hidden-selected > 0: Text {
+                    font-family: BrandStyle.ui-font;
                     y: 14px; width: parent.width; height: 10px;
                     text: GalleryStrings.texts[157] + root.hidden-selected;
                     color: OdeskTheme.text-muted; font-size: 10px; overflow: elide;
@@ -502,12 +505,14 @@ export component GalleryView inherits Rectangle {
                 background: tile.online ? OdeskTheme.platform-tile : DeviceCardStyle.offline-preview;
                 if tile.has-frame && tile.online: Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: tile.frame; image-fit: contain; opacity: tile.stale ? 0.45 : 1; }
                 if !root.simplified && (!tile.has-frame || !tile.connected || tile.stale): Text {
+                    font-family: BrandStyle.ui-font;
                     text: tile.status; color: tile.online ? #ffffff : DeviceCardStyle.offline-placeholder; font-size: 12px;
                     horizontal-alignment: center; vertical-alignment: center;
                     wrap: word-wrap;
                 }
             }
             Text {
+                font-family: BrandStyle.ui-font;
                 visible: !root.simplified; x: 9px; y: parent.height - 30px;
                 width: parent.width - self.x - (tile-touch.has-hover && !root.batch ? DeviceCardStyle.toolbar-width + 12px : root.batch ? 35px : 9px);
                 height: 24px; text: tile.name; color: tile.online ? OdeskTheme.text : DeviceCardStyle.offline-text; font-size: 12px; overflow: elide; vertical-alignment: center;
@@ -576,6 +581,7 @@ export component GalleryView inherits Rectangle {
             background: OdeskTheme.accent-tint; outline-color: UiSurface.focus;
         }
         if root.count == 0: Text {
+            font-family: BrandStyle.ui-font;
             text: root.simplified
                 ? GalleryStrings.texts[169]
                 : GalleryStrings.texts[170];
@@ -591,13 +597,14 @@ export component GalleryView inherits Rectangle {
             GalleryButton { width: 52px; text: GalleryStrings.texts[135]; clicked => { root.action("focus", ""); } }
             Rectangle {
                 horizontal-stretch: 1; min-width: 0px;
-                Text { x: 0px; width: parent.width; height: parent.height; text: root.focused.name; color: root.focused.online ? OdeskTheme.text : DeviceCardStyle.offline-text; font-size: 12px; font-weight: 600; overflow: elide; horizontal-alignment: left; vertical-alignment: center; }
+                Text { font-family: BrandStyle.ui-font; x: 0px; width: parent.width; height: parent.height; text: root.focused.name; color: root.focused.online ? OdeskTheme.text : DeviceCardStyle.offline-text; font-size: 12px; font-weight: 600; overflow: elide; horizontal-alignment: left; vertical-alignment: center; }
             }
             Rectangle {
                 width: min(focus-state.preferred-width + 16px, 110px); height: 22px;
                 border-radius: UiRadius.control;
                 background: root.controlling ? OdeskTheme.accent-soft : OdeskTheme.surface-hover;
                 focus-state := Text {
+                    font-family: BrandStyle.ui-font;
                     x: 8px; width: parent.width - 16px; height: parent.height;
                     text: root.group-controlling ? GalleryStrings.texts[171]
                         : root.controlling ? GalleryStrings.texts[172]
@@ -677,7 +684,7 @@ export component GalleryView inherits Rectangle {
                     && root.use-remote-cursor && !root.remote-cursor-suppressed: AdjustedPointer {
                     shape: root.remote-cursor-shape;
                 }
-                if !root.focused.has-frame || root.focused.stale || !root.focused.connected: Text { text: root.focused.status; color: root.focused.online ? white : DeviceCardStyle.offline-placeholder; horizontal-alignment: center; vertical-alignment: center; }
+                if !root.focused.has-frame || root.focused.stale || !root.focused.connected: Text { font-family: BrandStyle.ui-font; text: root.focused.status; color: root.focused.online ? white : DeviceCardStyle.offline-placeholder; horizontal-alignment: center; vertical-alignment: center; }
             }
         }
         rail := ScrollView {
@@ -717,11 +724,13 @@ export component GalleryView inherits Rectangle {
                             x: 5px; y: 5px; width: root.rail-preview-width; height: root.rail-preview-height; background: tile.online ? OdeskTheme.platform-tile : DeviceCardStyle.offline-preview;
                             if tile.has-frame && tile.online: Image { width: parent.width; height: parent.height; source: tile.frame; image-fit: contain; opacity: tile.stale || !tile.connected ? 0.4 : 1; }
                             if !root.simplified && (!tile.has-frame || tile.stale || !tile.connected): Text {
+                                font-family: BrandStyle.ui-font;
                                 text: tile.status; color: tile.online ? OdeskTheme.surface-pressed : DeviceCardStyle.offline-placeholder; font-size: 10px; overflow: elide;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                         }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             visible: !root.simplified;
                             x: 7px; y: root.rail-preview-height + 6px; width: parent.width - 14px; height: 16px;
                             text: tile.name; color: tile.online ? OdeskTheme.text : DeviceCardStyle.offline-text; font-size: 11px;
@@ -819,6 +828,7 @@ export component GalleryView inherits Rectangle {
         status-area := Rectangle {
             x: 0px; y: 0px; width: parent.width - 124px; height: parent.height;
             connection-count := Text {
+                font-family: BrandStyle.ui-font;
                 x: 0px; width: min(self.preferred-width, parent.width - network-button.width - 12px); height: parent.height;
                 text: root.group-controlling
                     ? GalleryStrings.texts[180]
@@ -839,7 +849,7 @@ export component GalleryView inherits Rectangle {
         pager := HorizontalLayout {
             x: parent.width - self.width; y: 0px; width: 112px; height: 24px; spacing: 6px;
             previous-page := GalleryButton { primary: root.drag-page-direction < 0; width: 24px; text: "‹"; text-size: 16px; enabled: root.page > 0; clicked => { root.action("page", "previous"); } }
-            Text { text: (root.page + 1) + " / " + root.pages; min-width: 0px; overflow: elide; horizontal-alignment: center; vertical-alignment: center; }
+            Text { font-family: BrandStyle.ui-font; text: (root.page + 1) + " / " + root.pages; min-width: 0px; overflow: elide; horizontal-alignment: center; vertical-alignment: center; }
             next-page := GalleryButton { primary: root.drag-page-direction > 0; width: 24px; text: "›"; text-size: 16px; enabled: root.page + 1 < root.pages; clicked => { root.action("page", "next"); } }
         }
     }
@@ -871,6 +881,7 @@ export component GalleryView inherits Rectangle {
         width: root.drag-edge-width; height: parent.height; z: 8;
         background: self.active ? OdeskTheme.accent-soft-hover : OdeskTheme.accent-soft;
         Text {
+            font-family: BrandStyle.ui-font;
             text: edge == 0 ? "‹" : "›"; font-size: 24px;
             color: parent.active ? OdeskTheme.accent-text : OdeskTheme.accent-soft-edge;
             horizontal-alignment: center; vertical-alignment: center;
@@ -889,8 +900,9 @@ export component GalleryView inherits Rectangle {
                 source: root.dragged-tile.frame; image-fit: contain;
             }
         }
-        Text { x: 80px; y: 8px; width: parent.width - 88px; height: 18px; text: root.dragged-tile.name; font-size: 12px; color: OdeskTheme.text; overflow: elide; }
+        Text { font-family: BrandStyle.ui-font; x: 80px; y: 8px; width: parent.width - 88px; height: 18px; text: root.dragged-tile.name; font-size: 12px; color: OdeskTheme.text; overflow: elide; }
         drag-hint := Text {
+            font-family: BrandStyle.ui-font;
             x: 80px; y: 29px; width: parent.width - 88px; height: max(16px, self.preferred-height);
             text: root.drag-page-direction != 0 ? GalleryStrings.texts[186]
                 : root.drag-target >= 0 ? GalleryStrings.texts[187]
@@ -902,7 +914,7 @@ export component GalleryView inherits Rectangle {
         x: (parent.width - self.width) / 2; y: footer.y - self.height - 14px;
         width: min(420px, parent.width - 32px); height: 36px; z: 10;
         background: OdeskTheme.danger-soft; outline-color: UiSurface.edge; border-radius: UiRadius.surface;
-        Text { x: 12px; y: 0px; width: parent.width - 24px; height: parent.height; font-size: 12px; color: OdeskTheme.danger-text; vertical-alignment: center;
+        Text { font-family: BrandStyle.ui-font; x: 12px; y: 0px; width: parent.width - 24px; height: parent.height; font-size: 12px; color: OdeskTheme.danger-text; vertical-alignment: center;
             text: GalleryStrings.texts[189]; overflow: elide;
         }
     }
@@ -913,6 +925,7 @@ export component GalleryView inherits Rectangle {
         width: min(320px, parent.width - 16px); height: device-tooltip-label.preferred-height + 16px;
         background: OdeskTheme.tooltip-bg; outline-color: UiSurface.edge; border-radius: UiRadius.control;
         device-tooltip-label := Text {
+            font-family: BrandStyle.ui-font;
             x: 8px; y: 8px; width: parent.width - 16px;
             text: root.device-tooltip-text; color: white; font-size: 11px; wrap: word-wrap;
         }
@@ -934,33 +947,33 @@ export component GalleryView inherits Rectangle {
                     root.adding = false;
                 }
             }
-            Text { x: 18px; y: 16px; height: 24px; text: GalleryStrings.texts[190]; font-size: 16px; }
-            id-label := Text { visible: !root.adding-ip; x: 18px; y: 56px; height: 30px; text: GalleryStrings.texts[191]; vertical-alignment: center; font-size: 12px; }
-            ip-label := Text { visible: root.adding-ip; x: 18px; y: 56px; height: 30px; text: GalleryStrings.texts[234]; vertical-alignment: center; font-size: 12px; }
+            Text { font-family: BrandStyle.ui-font; x: 18px; y: 16px; height: 24px; text: GalleryStrings.texts[190]; font-size: 16px; }
+            id-label := Text { font-family: BrandStyle.ui-font; visible: !root.adding-ip; x: 18px; y: 56px; height: 30px; text: GalleryStrings.texts[191]; vertical-alignment: center; font-size: 12px; }
+            ip-label := Text { font-family: BrandStyle.ui-font; visible: root.adding-ip; x: 18px; y: 56px; height: 30px; text: GalleryStrings.texts[234]; vertical-alignment: center; font-size: 12px; }
             device-id := RoundedLineEdit {
                 x: add-dialog.field-x; y: 56px; width: add-dialog.field-width; height: 30px;
                 placeholder-text: root.adding-ip ? "home.example.net:52888" : GalleryStrings.texts[192];
                 input-type: root.adding-ip ? InputType.text : InputType.number;
                 accepted => { password.focus(); }
             }
-            password-label := Text { x: 18px; y: 100px; height: 30px; text: GalleryStrings.texts[193]; vertical-alignment: center; font-size: 12px; }
+            password-label := Text { font-family: BrandStyle.ui-font; x: 18px; y: 100px; height: 30px; text: GalleryStrings.texts[193]; vertical-alignment: center; font-size: 12px; }
             password := RoundedLineEdit {
                 x: add-dialog.field-x; y: 100px; width: add-dialog.field-width; height: 30px;
                 placeholder-text: GalleryStrings.texts[194];
                 input-type: InputType.password;
                 accepted => { group.focus(); }
             }
-            group-label := Text { x: 18px; y: 144px; height: 30px; text: GalleryStrings.texts[101]; vertical-alignment: center; font-size: 12px; }
+            group-label := Text { font-family: BrandStyle.ui-font; x: 18px; y: 144px; height: 30px; text: GalleryStrings.texts[101]; vertical-alignment: center; font-size: 12px; }
             group := RoundedLineEdit {
                 x: add-dialog.field-x; y: 144px; width: add-dialog.field-width; height: 30px;
                 placeholder-text: GalleryStrings.texts[195];
                 accepted => { add-dialog.submit(); }
             }
             remember := ImGuiCheckBox { x: add-dialog.field-x; y: 188px; }
-            Text { x: remember.x + 27px; y: 188px; height: 21px; text: GalleryStrings.texts[196]; font-size: 12px; vertical-alignment: center;
+            Text { font-family: BrandStyle.ui-font; x: remember.x + 27px; y: 188px; height: 21px; text: GalleryStrings.texts[196]; font-size: 12px; vertical-alignment: center;
                 TouchArea { clicked => { remember.checked = !remember.checked; } }
             }
-            Text { x: 18px; y: parent.height - 90px; width: 364px; height: 28px; text: root.notice; color: OdeskTheme.danger-text; font-size: 11px; wrap: word-wrap; overflow: elide; }
+            Text { font-family: BrandStyle.ui-font; x: 18px; y: parent.height - 90px; width: 364px; height: 28px; text: root.notice; color: OdeskTheme.danger-text; font-size: 11px; wrap: word-wrap; overflow: elide; }
             GalleryButton { x: 136px; y: parent.height - 46px; width: 72px; height: 28px; text: GalleryStrings.texts[33]; clicked => { password.text = ""; root.adding = false; } }
             GalleryButton {
                 x: 218px; y: parent.height - 46px; width: 164px; height: 28px; primary: true;
@@ -976,12 +989,12 @@ export component GalleryView inherits Rectangle {
         FlatSurface {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 440px; height: 378px;
             background: OdeskTheme.surface; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
-            Text { x: 18px; y: 16px; height: 24px; text: GalleryStrings.texts[155]; font-size: 16px; }
-            Text { x: 18px; y: 44px; width: 404px; height: 18px; text: GalleryStrings.texts[198]; color: OdeskTheme.text-secondary; font-size: 11px; }
+            Text { font-family: BrandStyle.ui-font; x: 18px; y: 16px; height: 24px; text: GalleryStrings.texts[155]; font-size: 16px; }
+            Text { font-family: BrandStyle.ui-font; x: 18px; y: 44px; width: 404px; height: 18px; text: GalleryStrings.texts[198]; color: OdeskTheme.text-secondary; font-size: 11px; }
             ImGuiCheckBox { x: 18px; y: 74px; enabled: root.recent-available > 0; checked: root.recent-devices.length > 0 && root.recent-selected == root.recent-available; }
-            Text { x: 45px; y: 74px; height: 21px; text: GalleryStrings.texts[159]; color: root.recent-available > 0 ? OdeskTheme.text : OdeskTheme.text-muted; font-size: 12px; vertical-alignment: center; }
+            Text { font-family: BrandStyle.ui-font; x: 45px; y: 74px; height: 21px; text: GalleryStrings.texts[159]; color: root.recent-available > 0 ? OdeskTheme.text : OdeskTheme.text-muted; font-size: 12px; vertical-alignment: center; }
             TouchArea { x: 18px; y: 74px; width: 144px; height: 21px; enabled: root.recent-available > 0; clicked => { root.action("recent-all", ""); } }
-            Text { x: 224px; y: 74px; width: 198px; height: 21px; text: GalleryStrings.texts[199] + root.recent-selected + " / " + root.recent-available; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; color: OdeskTheme.text-secondary; }
+            Text { font-family: BrandStyle.ui-font; x: 224px; y: 74px; width: 198px; height: 21px; text: GalleryStrings.texts[199] + root.recent-selected + " / " + root.recent-available; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; color: OdeskTheme.text-secondary; }
             FlatSurface {
                 x: 18px; y: 102px; width: 404px; height: 160px;
                 outline-color: UiSurface.edge; border-radius: UiRadius.surface; clip: true;
@@ -995,10 +1008,11 @@ export component GalleryView inherits Rectangle {
                             : device.selected ? (row-touch.pressed ? ControlStyle.selected-pressed : row-touch.has-hover ? ControlStyle.selected-hover : ControlStyle.selected)
                             : row-touch.pressed ? ControlStyle.pressed : row-touch.has-hover ? ControlStyle.hover : OdeskTheme.surface;
                         ImGuiCheckBox { x: 8px; y: 11px; enabled: !device.added; checked: device.added || device.selected; }
-                        Text { x: 36px; y: 3px; width: parent.width - 126px; height: 20px; text: device.name; color: device.added ? OdeskTheme.text-muted : OdeskTheme.text; font-size: 12px; overflow: elide; vertical-alignment: center; }
-                        Text { x: 36px; y: 23px; width: parent.width - 126px; height: 16px; text: device.endpoint == "" ? device.id : device.endpoint; overflow: elide; font-size: 11px; color: device.added ? OdeskTheme.text-muted : OdeskTheme.text-muted; }
+                        Text { font-family: BrandStyle.ui-font; x: 36px; y: 3px; width: parent.width - 126px; height: 20px; text: device.name; color: device.added ? OdeskTheme.text-muted : OdeskTheme.text; font-size: 12px; overflow: elide; vertical-alignment: center; }
+                        Text { font-family: BrandStyle.ui-font; x: 36px; y: 23px; width: parent.width - 126px; height: 16px; text: device.endpoint == "" ? device.id : device.endpoint; overflow: elide; font-size: 11px; color: device.added ? OdeskTheme.text-muted : OdeskTheme.text-muted; }
                         Rectangle { x: parent.width - 74px; y: 19px; width: 6px; height: 6px; border-radius: 3px; background: !device.added && device.online ? OdeskTheme.success : OdeskTheme.text-muted; }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             x: parent.width - 61px; y: 12px; width: 57px; height: 20px;
                             text: device.added ? GalleryStrings.texts[200] : device.online ? GalleryStrings.texts[166] : device.endpoint != "" ? GalleryStrings.texts[100] : GalleryStrings.texts[167];
                             color: device.added ? OdeskTheme.text-muted : device.online ? OdeskTheme.success-text : OdeskTheme.text-muted; font-size: 11px; vertical-alignment: center;
@@ -1006,7 +1020,7 @@ export component GalleryView inherits Rectangle {
                         row-touch := TouchArea { enabled: !device.added; clicked => { root.action("recent-select", device.id); } }
                     }
                 }
-                if root.recent-devices.length == 0: Text { text: GalleryStrings.texts[89]; color: OdeskTheme.text-muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                if root.recent-devices.length == 0: Text { font-family: BrandStyle.ui-font; text: GalleryStrings.texts[89]; color: OdeskTheme.text-muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                 Rectangle {
                     x: -UiRadius.surface; y: -UiRadius.surface;
                     width: parent.width + 2 * UiRadius.surface;
@@ -1020,9 +1034,9 @@ export component GalleryView inherits Rectangle {
                     outline-color: UiSurface.edge;
                 }
             }
-            Text { x: 18px; y: 274px; width: 60px; height: 30px; text: GalleryStrings.texts[101]; font-size: 12px; vertical-alignment: center; }
+            Text { font-family: BrandStyle.ui-font; x: 18px; y: 274px; width: 60px; height: 30px; text: GalleryStrings.texts[101]; font-size: 12px; vertical-alignment: center; }
             import-group := RoundedLineEdit { x: 84px; y: 274px; width: 338px; height: 30px; text: root.import-group; placeholder-text: GalleryStrings.texts[195]; }
-            Text { x: 18px; y: 309px; width: 404px; height: 20px; text: root.notice; font-size: 11px; color: OdeskTheme.danger-text; overflow: elide; }
+            Text { font-family: BrandStyle.ui-font; x: 18px; y: 309px; width: 404px; height: 20px; text: root.notice; font-size: 11px; color: OdeskTheme.danger-text; overflow: elide; }
             GalleryButton { x: 192px; y: 336px; width: 72px; text: GalleryStrings.texts[33]; clicked => { root.importing = false; } }
             GalleryButton { x: 274px; y: 336px; width: 148px; primary: true; text: GalleryStrings.texts[201]; enabled: root.recent-selected > 0; clicked => { if root.import-recent(import-group.text) { root.importing = false; } } }
         }
@@ -1034,6 +1048,7 @@ export component GalleryView inherits Rectangle {
             width: 360px; height: confirmation-list.height + 118px;
             background: OdeskTheme.surface; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
             Text {
+                font-family: BrandStyle.ui-font;
                 x: 20px; y: 18px; width: parent.width - 132px; height: 24px;
                 text: root.action-code == "disconnect" ? GalleryStrings.texts[96] : root.action-name;
                 color: OdeskTheme.text; font-size: 16px; font-weight: 600; vertical-alignment: center;
@@ -1041,7 +1056,7 @@ export component GalleryView inherits Rectangle {
             Rectangle {
                 x: parent.width - 108px; y: 20px; width: 88px; height: 22px;
                 background: OdeskTheme.canvas-alt; border-radius: UiRadius.surface;
-                Text { text: GalleryStrings.device-count(root.selected-count); color: OdeskTheme.text-secondary; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                Text { font-family: BrandStyle.ui-font; text: GalleryStrings.device-count(root.selected-count); color: OdeskTheme.text-secondary; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
             }
             confirmation-list := FlatSurface {
                 x: 20px; y: 58px; width: parent.width - 40px;
@@ -1053,14 +1068,14 @@ export component GalleryView inherits Rectangle {
                     content-height: max(self.height, root.selected-devices.length * 52px);
                     for device[index] in root.selected-devices: Rectangle {
                         y: index * 52px; width: confirmation-scroll.content-width; height: 52px;
-                        Text { x: 12px; y: 8px; width: parent.width - 32px - connection-badge.width; height: 18px; text: device.name; color: OdeskTheme.text; font-size: 12px; font-weight: 600; overflow: elide; vertical-alignment: center; }
-                        Text { x: 12px; y: 29px; width: parent.width - 32px - connection-badge.width; height: 16px; text: device.endpoint == "" ? "ID  " + device.id : device.endpoint; overflow: elide; color: OdeskTheme.text-muted; font-size: 11px; vertical-alignment: center; }
+                        Text { font-family: BrandStyle.ui-font; x: 12px; y: 8px; width: parent.width - 32px - connection-badge.width; height: 18px; text: device.name; color: OdeskTheme.text; font-size: 12px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+                        Text { font-family: BrandStyle.ui-font; x: 12px; y: 29px; width: parent.width - 32px - connection-badge.width; height: 16px; text: device.endpoint == "" ? "ID  " + device.id : device.endpoint; overflow: elide; color: OdeskTheme.text-muted; font-size: 11px; vertical-alignment: center; }
                         connection-badge := Rectangle {
                             x: parent.width - self.width - 12px; y: 16px;
                             width: GalleryStrings.language == 0 ? 68px : 104px; height: 20px; border-radius: 10px;
                             background: device.connected ? OdeskTheme.success-soft : OdeskTheme.surface-hover;
                             Rectangle { x: 9px; y: 7px; width: 6px; height: 6px; border-radius: 3px; background: device.connected ? OdeskTheme.success : OdeskTheme.text-disabled; }
-                            Text { x: 21px; width: parent.width - 27px; height: parent.height; text: device.connected ? GalleryStrings.texts[202] : GalleryStrings.texts[203]; color: device.connected ? OdeskTheme.success-text : OdeskTheme.text-muted; font-size: 10px; vertical-alignment: center; }
+                            Text { font-family: BrandStyle.ui-font; x: 21px; width: parent.width - 27px; height: parent.height; text: device.connected ? GalleryStrings.texts[202] : GalleryStrings.texts[203]; color: device.connected ? OdeskTheme.success-text : OdeskTheme.text-muted; font-size: 10px; vertical-alignment: center; }
                         }
                         if index + 1 < root.selected-devices.length: SurfaceSeparator { x: 12px; y: parent.height - 1px; width: parent.width - 24px; height: 1px; outline-color: UiSurface.separator; }
                     }

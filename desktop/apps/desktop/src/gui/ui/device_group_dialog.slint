@@ -4,7 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { CompactButton, ImGuiCheckBox, ControlStyle, FontAwesomeIcons, IconButton } from "common.slint";
 import { GalleryStrings } from "device_strings.slint";
-import { OdeskTheme } from "brand_style.slint";
+import { BrandStyle, OdeskTheme } from "brand_style.slint";
 
 export struct DeviceGroupOption {
     name: string,
@@ -35,15 +35,18 @@ export component DeviceGroupDialog inherits Rectangle {
         outline-color: UiSurface.edge;
         TouchArea {}
         Text {
+            font-family: BrandStyle.ui-font;
             x: 18px; y: 16px; height: 24px;
             text: GalleryStrings.texts[30];
             color: OdeskTheme.text; font-size: 17px; font-weight: 600;
         }
         Text {
+            font-family: BrandStyle.ui-font;
             x: 18px; y: 47px; width: parent.width - 36px; height: 18px;
             text: root.device-name; color: OdeskTheme.text; font-size: 12px; overflow: elide;
         }
         Text {
+            font-family: BrandStyle.ui-font;
             x: 18px; y: 67px; width: parent.width - 36px; height: 16px;
             text: root.subtitle; overflow: elide; color: OdeskTheme.text-secondary; font-size: 11px;
         }
@@ -72,6 +75,7 @@ export component DeviceGroupDialog inherits Rectangle {
                             checked: parent.selected;
                         }
                         Text {
+                            font-family: BrandStyle.ui-font;
                             x: 39px;
                             width: max(0px, parent.width - (parent.custom ? 99px : 48px));
                             height: parent.height;
@@ -125,6 +129,7 @@ export component DeviceGroupDialog inherits Rectangle {
             accepted => { root.save(root.new-group); }
         }
         if root.error != "": Text {
+            font-family: BrandStyle.ui-font;
             x: 18px; y: group-list.y + group-list.height + 48px;
             width: parent.width - 36px; height: 32px;
             text: root.error; color: OdeskTheme.danger-text; font-size: 11px; wrap: word-wrap;
