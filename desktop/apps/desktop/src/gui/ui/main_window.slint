@@ -10,7 +10,7 @@ import { UiRadius } from "ui_radius.slint";
 import { WorkbenchStyle, WorkbenchButton, WorkbenchCard, WorkbenchNotice, WorkbenchTooltip } from "workbench_controls.slint";
 import { DetailPopup, DetailPopupRow } from "detail_popup.slint";
 import { GalleryStrings } from "device_strings.slint";
-import { DeviceCardStyle } from "device_card_actions.slint";
+import { DeviceCardBadge, DeviceCardStyle } from "device_card_actions.slint";
 import { GalleryMenuButton, GalleryMenuItem } from "gallery_menu_button.slint";
 import { DeviceGroupDialog, DeviceGroupOption } from "device_group_dialog.slint";
 import { GalleryView, GalleryTile, GalleryRecentDevice, GalleryActionDevice } from "gallery_view.slint";
@@ -131,21 +131,11 @@ component ModeSwitch inherits WorkbenchButton {
     }
 }
 
-component RecentActionSegment inherits WorkbenchButton {
-    in property <bool> leading;
-    soft: true;
-    width: 34px; height: 22px;
+component RecentActionButton inherits WorkbenchButton {
+    width: 32px; height: 24px;
+    icon-size: 16px;
     vertical-hit-padding: 2px;
-    normal-background: self.leading ? OdeskTheme.field-surface : OdeskTheme.accent-soft;
-    hover-background: self.leading ? OdeskTheme.accent-soft-hover : OdeskTheme.accent-soft-hover;
-    pressed-background: OdeskTheme.accent-soft-pressed;
-    icon-color: self.destructive ? white : WorkbenchStyle.accent;
-    outline-color: WorkbenchStyle.accent;
     tooltip-above: true;
-    border-top-left-radius: self.leading ? UiRadius.control : 0px;
-    border-bottom-left-radius: self.border-top-left-radius;
-    border-top-right-radius: self.leading ? 0px : UiRadius.control;
-    border-bottom-right-radius: self.border-top-right-radius;
 }
 
 component CopyButton inherits WorkbenchButton {
@@ -2140,6 +2130,8 @@ export component MainWindow inherits Window {
                         width: root.recent-preview-width;
                         height: root.recent-card-height + 2px;
                         background: transparent;
+                        private property <length> badge-inset: 8px;
+                        private property <length> badge-height: 22px;
                         private property <bool> available: connection.lan || connection.online || connection.connected;
                         private property <string> source: connection.incoming ? connection.source
                             : connection.lan ? connection.endpoint : connection.remote-id;
@@ -2210,10 +2202,9 @@ export component MainWindow inherits Window {
                                     color: white; font-size: 11px; horizontal-alignment: center;
                                     vertical-alignment: center; overflow: elide;
                                 }
-                                if !connection.incoming: Rectangle {
-                                    x: 8px; y: 8px;
-                                    width: presence-label.preferred-width + 24px; height: 20px;
-                                    background: OdeskTheme.surface; border-radius: self.height / 2;
+                                if !connection.incoming: DeviceCardBadge {
+                                    x: connection-card.badge-inset; y: connection-card.badge-inset;
+                                    width: presence-label.preferred-width + 24px; height: connection-card.badge-height;
                                     Rectangle {
                                         x: 8px; y: (parent.height - self.height) / 2;
                                         width: 5px; height: 5px; border-radius: self.height / 2;
@@ -2247,8 +2238,9 @@ export component MainWindow inherits Window {
                         card-touch := TouchArea {
                             width: connection-card.content-width;
                             height: root.recent-card-height;
-                            mouse-cursor: connection.incoming ? default : pointer;
-                            clicked => { connection-card.connect(); }
+                            // The gap between the buttons must not activate the card.
+                            mouse-cursor: connection.incoming || self.over-actions ? default : pointer;
+                            clicked => { if !self.over-actions { connection-card.connect(); } }
                             private property <bool> over-menu: self.mouse-x >= card-menu.x - 4px
                                 && self.mouse-y <= card-menu.y + card-menu.height + 4px;
                             private property <bool> over-actions: !connection.incoming
@@ -2272,8 +2264,8 @@ export component MainWindow inherits Window {
                             changed mouse-x => { if self.over-details { self.update-details(); } }
                             changed mouse-y => { if self.over-details { self.update-details(); } }
                             card-menu := GalleryMenuButton {
-                                x: parent.width - self.width - 8px; y: 8px;
-                                width: 24px; height: 24px;
+                                x: parent.width - self.width - connection-card.badge-inset; y: connection-card.badge-inset;
+                                width: 30px; height: connection-card.badge-height;
                                 compact-trigger: true;
                                 compact-menu: true;
                                 enabled: !root.gallery-mode;
@@ -2359,11 +2351,14 @@ export component MainWindow inherits Window {
                                 private property <length> edge-inset: 9px;
                                 x: parent.width - self.width - self.edge-inset;
                                 y: parent.height - self.height - self.edge-inset;
-                                width: view-action.width + connect-action.width; height: view-action.height;
-                                view-action := RecentActionSegment {
+                                width: connect-action.x + connect-action.width; height: view-action.height;
+                                view-action := RecentActionButton {
                                     x: 0px; y: 0px;
-                                    leading: true;
-                                    icon: FontAwesomeIcons.play;
+                                    soft: true;
+                                    normal-background: UiTheme.pick(#eff3f8, ControlStyle.surface);
+                                    hover-background: UiTheme.pick(#e2e9f2, ControlStyle.hover);
+                                    pressed-background: UiTheme.pick(#d2ddea, ControlStyle.pressed);
+                                    icon-image: @image-url("icons/monitor-play.svg");
                                     tooltip: UiStrings.view-only;
                                     clicked => {
                                         root.copy-feedback = CopyFeedback.idle;
@@ -2371,23 +2366,12 @@ export component MainWindow inherits Window {
                                         root.recent-view-only(connection.remote-id);
                                     }
                                 }
-                                connect-action := RecentActionSegment {
-                                    x: view-action.width; y: 0px;
+                                connect-action := RecentActionButton {
+                                    x: view-action.width + 4px; y: 0px;
+                                    primary: !connection.connected;
                                     destructive: connection.connected;
-                                    icon: connection.connected ? FontAwesomeIcons.xmark : "";
+                                    icon-image: connection.connected ? @image-url("icons/close-white.svg") : @image-url("icons/arrow-right-white.svg");
                                     tooltip: connection.connected ? GalleryStrings.texts[96] : UiStrings.connect;
-                                    if !connection.connected: Path {
-                                        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-                                        width: 17px; height: 10px;
-                                        viewbox-width: 19; viewbox-height: 10;
-                                        commands: "M1 5H18 M14.75 1.75L18 5L14.75 8.25";
-                                        stroke: parent.icon-color; stroke-width: 1.75px;
-                                        stroke-line-cap: round; stroke-line-join: round;
-                                    }
-                                    if !connection.connected: Rectangle {
-                                        x: 0px; y: 0px; width: 1px; height: parent.height;
-                                        background: WorkbenchStyle.separator;
-                                    }
                                     clicked => {
                                         root.copy-feedback = CopyFeedback.idle;
                                         root.recent-tooltip-visible = false;

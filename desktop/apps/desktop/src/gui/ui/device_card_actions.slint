@@ -1,5 +1,6 @@
 import { UiRadius } from "ui_radius.slint";
-import { IconButton, FontAwesomeIcons } from "common.slint";
+import { FlatSurface, UiSurface } from "ui_surface.slint";
+import { ControlStyle, IconButton, FontAwesomeIcons } from "common.slint";
 import { GalleryStrings } from "device_strings.slint";
 import { OdeskTheme } from "brand_style.slint";
 
@@ -10,6 +11,15 @@ export global DeviceCardStyle {
     out property <color> offline-border: OdeskTheme.dark ? #34352f : #dcdcd8;
     out property <color> offline-text: OdeskTheme.dark ? #8d8d85 : #6f6f6b;
     out property <color> offline-placeholder: OdeskTheme.dark ? #2c2d29 : #ececeb;
+}
+
+export component DeviceCardBadge inherits FlatSurface {
+    in property <bool> hovered;
+    in property <bool> pressed;
+    in property <bool> focused;
+    border-radius: self.height / 2;
+    background: root.pressed ? ControlStyle.selected : root.hovered ? ControlStyle.hover : OdeskTheme.surface;
+    outline-color: root.focused ? UiSurface.focus : UiSurface.edge;
 }
 
 component CardAction inherits IconButton {
