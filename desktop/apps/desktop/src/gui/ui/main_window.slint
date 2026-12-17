@@ -223,6 +223,8 @@ export global UiStrings {
     in-out property <string> signaling-proxy-hint: "proxy:8080 (leave blank for direct access)";
     in-out property <string> self-hosted: "Self-hosted server";
     in-out property <string> autostart: "Start with system";
+    in-out property <string> keep-awake: "Keep computer awake";
+    in-out property <string> keep-awake-hint;
     in-out property <string> daemon: "Run in background";
     in-out property <string> auto-download-updates: "Automatically download updates";
     in-out property <string> auto-download-updates-hint;
@@ -1013,6 +1015,8 @@ export component MainWindow inherits Window {
     in property <bool> host-proxy-save-pending;
     in-out property <bool> force-relay-enabled: false;
     in-out property <bool> self-hosted-enabled: false;
+    in property <[string]> keep-awake-options;
+    in-out property <int> keep-awake-index: 0;
     in-out property <bool> autostart-enabled: false;
     in property <bool> autostart-available: true;
     in property <bool> service-autostart-platform: false;
@@ -4006,9 +4010,27 @@ export component MainWindow inherits Window {
                             }
                         }
                         SettingsGroup {
-                            title: GalleryStrings.texts[123]; rows: 2
+                            title: GalleryStrings.texts[123];
+                            rows: 2
                                 + (root.auto-download-updates-supported ? 1 : 0)
-                                + (root.auto-install-updates-supported ? 1 : 0);
+                                + (root.auto-install-updates-supported ? 1 : 0)
+                                + (root.keep-awake-options.length > 0 ? 1 : 0);
+                            if root.keep-awake-options.length > 0: SettingsHintArea {
+                                hover-changed(show, px, py) => {
+                                    root.update-toggle-hint(UiStrings.keep-awake-hint, show, px, py);
+                                }
+                                SettingsRow {
+                                    width: parent.width; label: UiStrings.keep-awake;
+                                    label-reserve: awake-select.width + 28px;
+                                    awake-select := SettingsSelect {
+                                        x: parent.width - self.width - 12px; y: 4px; width: 196px;
+                                        accessible-label: UiStrings.keep-awake;
+                                        accessible-description: UiStrings.keep-awake-hint;
+                                        model: root.keep-awake-options;
+                                        current-index <=> root.keep-awake-index;
+                                    }
+                                }
+                            }
                             if !root.autostart-system-managed: SettingsToggleRow { label: UiStrings.autostart; checked <=> root.autostart-enabled; enabled: root.autostart-available && !root.settings-session-active; }
                             if root.autostart-system-managed: SettingsToggleRow {
                                 label: UiStrings.autostart;
