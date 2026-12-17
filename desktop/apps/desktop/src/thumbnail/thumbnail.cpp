@@ -41,12 +41,28 @@
 namespace odesk {
 namespace {
 
+std::filesystem::path LongPath(const std::filesystem::path& path) {
+#ifdef _WIN32
+  auto absolute = path.is_absolute() ? path : std::filesystem::absolute(path);
+  auto native = absolute.native();
+  if (native.rfind(L"\\\\?\\", 0) == 0) return absolute;
+  if (native.rfind(L"\\\\", 0) == 0)
+    native = L"\\\\?\\UNC\\" + native.substr(2);
+  else
+    native = L"\\\\?\\" + native;
+  return std::filesystem::path(native);
+#else
+  return path;
+#endif
+}
+
 bool OpenHistoryDirectory(const std::string& directory) {
   std::error_code error;
-  std::filesystem::create_directories(directory, error);
+  const auto path = LongPath(std::filesystem::path(directory));
+  std::filesystem::create_directories(path, error);
   if (!error) {
     // An existing directory can still deny access to its contents.
-    const std::filesystem::directory_iterator probe(directory, error);
+    const std::filesystem::directory_iterator probe(path, error);
   }
   if (!error) return true;
   LOG_WARN("Cannot open connection history directory '{}': {} ({})",
@@ -139,7 +155,7 @@ bool SetConnectionTime(const std::filesystem::path& path, int64_t connected_at) 
       time >= Seconds(FileTime::max().time_since_epoch()))
     return false;
   std::error_code error;
-  std::filesystem::last_write_time(path,
+  std::filesystem::last_write_time(LongPath(path),
       FileTime(std::chrono::duration_cast<FileTime::duration>(time)), error);
   return !error;
 }
@@ -212,7 +228,9 @@ using FileTime = std::filesystem::file_time_type;
 
 bool WriteMetadata(const std::filesystem::path& path, const nlohmann::json& record,
                    std::optional<FileTime> modified, int64_t connected_at = 0) {
-  const auto temporary = path.string() + ".tmp";
+  const auto target = LongPath(path);
+  auto temporary = target;
+  temporary += ".tmp";
   std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
   output << record.dump();
   output.close();
@@ -225,13 +243,13 @@ bool WriteMetadata(const std::filesystem::path& path, const nlohmann::json& reco
   }
 #ifdef _WIN32
   // Windows rename does not replace an existing destination.
-  if (!MoveFileExW(std::filesystem::path(temporary).c_str(), path.c_str(),
+  if (!MoveFileExW(temporary.c_str(), target.c_str(),
                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
     std::filesystem::remove(temporary, error);
     return false;
   }
 #else
-  std::filesystem::rename(temporary, path, error);
+  std::filesystem::rename(temporary, target, error);
   if (error) {
     std::filesystem::remove(temporary, error);
     return false;
@@ -345,11 +363,11 @@ Thumbnail::PasswordEditResult Thumbnail::EditConnectionPassword(
   // different certificate. Require the pin already approved in the vault.
   if (lan::IsDnsName(connection.lan.address) && !LoadStoredPassword(target, connection))
     return PasswordEditResult::MissingFingerprint;
-  std::ifstream input(path, std::ios::binary);
+  std::ifstream input(LongPath(path), std::ios::binary);
   auto record = nlohmann::json::parse(input, nullptr, false);
   input.close();
   if (!record.is_object()) return PasswordEditResult::Failed;
-  const auto modified = std::filesystem::last_write_time(path);
+  const auto modified = std::filesystem::last_write_time(LongPath(path));
   connection.password = password;
   const auto result = StoreVerified(target, connection);
   if (result != StoreResult::Verified) {
@@ -442,7 +460,7 @@ bool Thumbnail::WriteRecord(const RecentConnection& connection, std::optional<Fi
 
 bool Thumbnail::ReadRecord(const std::filesystem::path& path,
                            RecentConnection* connection, ReadMode mode, WriteMode* next_write) {
-  std::ifstream input(path, std::ios::binary);
+  std::ifstream input(LongPath(path), std::ios::binary);
   auto record = nlohmann::json::parse(input, nullptr, false);
   input.close();
   if (!record.is_object()) return false;
@@ -661,7 +679,7 @@ int Thumbnail::SaveToThumbnail(const char* nv12, int width, int height,
   } else {
     // A session opened before a manual edit can still update its preview and
     // host metadata, but it no longer owns the saved password or its TLS pin.
-    std::ifstream input(path, std::ios::binary);
+    std::ifstream input(LongPath(path), std::ios::binary);
     auto record = nlohmann::json::parse(input, nullptr, false);
     input.close();
     if (!record.is_object()) return -1;
@@ -679,12 +697,12 @@ int Thumbnail::SaveToThumbnail(const char* nv12, int width, int height,
     std::vector<uint8_t> rgba(size_t(image_width) * image_height * 4);
     if (!ScaleNv12ToABGR(nv12, width, height, image_width, image_height,
                          rgba.data()) ||
-        !stbi_write_png(image.string().c_str(), image_width, image_height, 4,
+        !stbi_write_png(LongPath(image).string().c_str(), image_width, image_height, 4,
                          rgba.data(), image_width * 4))
       return -1;
   } else if (!save_previews_) {
     std::error_code error;
-    std::filesystem::remove(image, error);
+    std::filesystem::remove(LongPath(image), error);
     if (error) return -1;
   }
   return 0;
@@ -929,7 +947,7 @@ bool Thumbnail::DeleteMetadata(const std::filesystem::path& path, bool legacy_pa
   RecentConnection connection;
   const bool saved = ReadRecord(path, &connection, ReadMode::Metadata)
       ? connection.remember_password
-      : std::filesystem::exists(path) && (IsRemoteId(id) || IsLanRecordId(id));
+      : std::filesystem::exists(LongPath(path)) && (IsRemoteId(id) || IsLanRecordId(id));
   const bool forgot_unlock = IsIncomingRecordId(id) || unlock::ForgetPassword(UnlockHistoryKey(id));
   if (!forgot_unlock || ((saved || legacy_password) &&
       !credential_store::Remove(Purpose::Connection, CredentialTarget(id)))) {
@@ -937,7 +955,7 @@ bool Thumbnail::DeleteMetadata(const std::filesystem::path& path, bool legacy_pa
     // retry system credential deletion after the vault becomes available.
     return WriteMetadata(path, {{"version", 4}, {"remote_id", id}, {"credential_store", "delete"}}, {});
   }
-  std::filesystem::remove(path);
+  std::filesystem::remove(LongPath(path));
   return true;
 }
 
@@ -949,7 +967,7 @@ int Thumbnail::DeleteThumbnail(const std::string& filename_keyword) try {
   if (cloud) id.resize(9);
   else if (!IsLanRecordId(id) && !IsIncomingRecordId(id)) return -1;
   ClaimRecordGeneration(id);
-  const auto directory = std::filesystem::path(save_path_);
+  const auto directory = LongPath(std::filesystem::path(save_path_));
   std::filesystem::remove(directory / (id + ".png"));
   bool legacy_password = false;
   if (cloud) {
@@ -972,7 +990,7 @@ std::vector<std::filesystem::path> Thumbnail::FindThumbnailPath(
   std::vector<std::filesystem::path> thumbnails_path;
 
   // Let the caller distinguish an unreadable store from an empty one.
-  for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+  for (const auto& entry : std::filesystem::directory_iterator(LongPath(directory))) {
     if (entry.is_regular_file()) {
       thumbnails_path.push_back(entry.path());
     }
@@ -990,9 +1008,10 @@ std::vector<std::filesystem::path> Thumbnail::FindThumbnailPath(
 int Thumbnail::DeleteAllFilesInDirectory() {
   if (!available_) return -1;
   std::lock_guard lock(mutex_);
-  if (!std::filesystem::is_directory(save_path_)) return -1;
+  const auto directory = LongPath(std::filesystem::path(save_path_));
+  if (!std::filesystem::is_directory(directory)) return -1;
   std::map<std::filesystem::path, bool> metadata;
-  for (const auto& entry : std::filesystem::directory_iterator(save_path_)) {
+  for (const auto& entry : std::filesystem::directory_iterator(directory)) {
     if (!entry.is_regular_file()) continue;
     const auto path = entry.path();
     const auto name = path.filename().string();
