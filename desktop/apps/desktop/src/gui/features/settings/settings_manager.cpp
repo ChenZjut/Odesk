@@ -21,10 +21,8 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
-#include <unistd.h>
-#endif
-#if defined(__linux__) && !defined(__OHOS__)
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include "credential_store.h"
@@ -39,9 +37,6 @@ namespace odesk {
 namespace {
 
 #if defined(__linux__) && !defined(__OHOS__)
-constexpr const char *kCredentialCacheNames[] = {
-    "secure_cache_v3.enc", "secure_cache_v2.enc", "secure_cache.enc"};
-
 bool RestrictCachePermissions(const std::filesystem::path &path,
                               bool directory = false) {
   const int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK |
@@ -69,6 +64,11 @@ bool RestrictCachePermissions(const std::filesystem::path &path,
   }
   return error == 0;
 }
+#endif
+
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
+constexpr const char *kCredentialCacheNames[] = {
+    "secure_cache_v3.enc", "secure_cache_v2.enc", "secure_cache.enc"};
 
 [[noreturn]] void CacheReadError(const std::filesystem::path &path, int error) {
   const std::system_error failure(
@@ -306,7 +306,7 @@ int SettingsManager::SaveLocked() {
 
 bool SettingsManager::ReadV3Locked() {
   CacheV3 loaded{};
-#if defined(__linux__) && !defined(__OHOS__)
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (!ReadCredentialCache(owner_.cache_path_ + "/secure_cache_v3.enc",
                            &loaded, sizeof(loaded))) {
     return false;
@@ -341,7 +341,7 @@ bool SettingsManager::ReadV3Locked() {
 }
 
 bool SettingsManager::ReadV2Locked() {
-#if defined(__linux__) && !defined(__OHOS__)
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (!ReadCredentialCache(owner_.cache_path_ + "/secure_cache_v2.enc",
                            &cache_v2_, sizeof(cache_v2_))) {
     return false;
@@ -398,19 +398,20 @@ int SettingsManager::Load() {
       LOG_INFO("Migrated settings from v2 to v3 cache file");
     }
   } else {
-#if defined(__linux__) && !defined(__OHOS__)
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
     const bool loaded_v1 = ReadCredentialCache(
         owner_.cache_path_ + "/secure_cache.enc", &cache_v1_, sizeof(cache_v1_));
-    if (!loaded_v1) {
-      // Permission/I/O errors throw above. Invalid existing files also must
-      // never trigger first-run identity generation or thumbnail deletion.
-      if (HasExistingCredentialCache(owner_.cache_path_))
-        CacheReadError(owner_.cache_path_, EINVAL);
+    // An unreadable or invalid cache must never trigger first-run identity generation.
+    if (!loaded_v1 && HasExistingCredentialCache(owner_.cache_path_))
+      CacheReadError(owner_.cache_path_, EINVAL);
 #else
     std::ifstream cache_v1_file(owner_.cache_path_ + "/secure_cache.enc",
                                 std::ios::binary);
-    if (!cache_v1_file) {
+    const bool loaded_v1 = static_cast<bool>(cache_v1_file);
+    if (loaded_v1)
+      cache_v1_file.read(reinterpret_cast<char *>(&cache_v1_), sizeof(cache_v1_));
 #endif
+    if (!loaded_v1) {
       lock.unlock();
 
       std::memset(owner_.password_saved_, 0, sizeof(owner_.password_saved_));
@@ -426,9 +427,6 @@ int SettingsManager::Load() {
       return -1;
     }
 
-#if !defined(__linux__) || defined(__OHOS__)
-    cache_v1_file.read(reinterpret_cast<char *>(&cache_v1_), sizeof(cache_v1_));
-#endif
     cache_v1_
         .client_id_with_password[sizeof(cache_v1_.client_id_with_password) -
                                  1] = '\0';
@@ -671,7 +669,7 @@ std::filesystem::path SettingsManager::ConfiguredHistoryDirectory() const {
          Thumbnail::Digest(HistoryServerEndpoint(address, port));
 }
 
-bool SettingsManager::UpgradeHistory() try {
+void SettingsManager::UpgradeHistory() try {
   // The desktop client holds the single-instance guard throughout startup.
   // Commit the owner before moving anything so an interrupted upgrade can
   // resume even when the configured server has since changed.
@@ -682,32 +680,39 @@ bool SettingsManager::UpgradeHistory() try {
   nlohmann::json state;
   if (std::filesystem::exists(marker)) {
     std::ifstream(marker) >> state;
-    if (state.at("complete").get<bool>()) return true;
+    if (state.at("complete").get<bool>()) {
+      history_owner_recorded_ = true;
+      return;
+    }
   } else {
     state = {{"owner", current.filename().string()}, {"complete", false}};
     if (!gallery::WriteAtomically(marker, state.dump())) {
-      LOG_ERROR("Could not record the original history server");
-      return false;
+      LOG_ERROR("Could not record the original history server in '{}'", PathToUtf8(marker));
+      return;
     }
   }
   const auto owner = state.at("owner").get<std::string>();
   if (owner.size() != 64 || owner.find_first_not_of("0123456789abcdef") != std::string::npos)
     throw std::runtime_error("Invalid history server in upgrade marker");
+  history_owner_recorded_ = true;
   if (MoveLegacyHistory(servers / owner)) {
     state["complete"] = true;
-    if (gallery::WriteAtomically(marker, state.dump())) return true;
+    if (gallery::WriteAtomically(marker, state.dump())) return;
   }
   LOG_WARN("History upgrade incomplete; will retry for the original server on next launch");
-  return true;
+} catch (const std::filesystem::filesystem_error& error) {
+  LOG_WARN("Cannot upgrade history under '{}/recent_servers': {} ({})",
+           owner_.cache_path_, error.code().message(), error.code().value());
 } catch (const std::exception& error) {
   LOG_WARN("Could not upgrade recent history: {}", error.what());
-  return false;
 }
 
 bool SettingsManager::MoveLegacyHistory(const std::filesystem::path& directory) {
+  if (!legacy_history_->Available()) return false;
   credential_store::ScopedAccess access(credential_store::ScopedAccess::Mode::Background);
   const std::filesystem::path root(owner_.cache_path_);
   Thumbnail destination((directory / "thumbnails").string(), owner_.aes128_key_, owner_.aes128_iv_);
+  if (!destination.Available()) return false;
   // Older versions encoded the entire record in the screenshot filename.
   if (legacy_history_->SetSavePreviews(false) != 0) return false;
   std::vector<std::pair<std::string, Thumbnail::RecentConnection>> records;
@@ -798,12 +803,24 @@ void SettingsManager::ApplyPreviewPreference() {
   // Directories that have not been opened in this process must also be cleared.
   bool success = true;
   if (!enabled) {
-    for (const auto& entry : std::filesystem::directory_iterator(history_directory_.parent_path())) {
-      if (!entry.is_directory() || !std::filesystem::is_directory(entry.path() / "thumbnails"))
-        continue;
-      auto& store = history_stores_[entry.path()];
-      if (!store) store = std::make_shared<Thumbnail>((entry.path() / "thumbnails").string(),
-                                                      owner_.aes128_key_, owner_.aes128_iv_);
+    const auto servers = history_directory_.parent_path();
+    std::error_code error;
+    for (std::filesystem::directory_iterator it(servers, error), end;
+         !error && it != end; it.increment(error)) {
+      std::error_code status;
+      const auto directory = it->path() / "thumbnails";
+      if (it->is_directory(status) && std::filesystem::is_directory(directory, status)) {
+        auto& store = history_stores_[it->path()];
+        if (!store) store = std::make_shared<Thumbnail>(directory.string(), owner_.aes128_key_,
+                                                        owner_.aes128_iv_);
+      } else if (status && status != std::errc::no_such_file_or_directory) {
+        success = false;
+        LOG_WARN("Cannot check preview directory '{}': {}", PathToUtf8(directory), status.message());
+      }
+    }
+    if (error) {
+      success = false;
+      LOG_WARN("Cannot scan history directory '{}': {}", PathToUtf8(servers), error.message());
     }
   }
   for (const auto& [_, store] : history_stores_)

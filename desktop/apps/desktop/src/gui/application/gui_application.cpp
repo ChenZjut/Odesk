@@ -88,6 +88,7 @@
 #include "platform/windows/service/interactive_desktop.h"
 #include "platform/windows/service/unattended_config.h"
 #elif defined(__APPLE__)
+#include "platform/macos/runtime_daemon.h"
 #include "platform/macos/gui/tray/mac_tray.h"
 #include "platform/macos/gui/video_frame_scheduler.h"
 #include "platform/macos/gui/metal_video_renderer.h"
@@ -1831,6 +1832,18 @@ int GuiApplication::Run(bool login_launch) {
     // than initializing a new identity or crashing with an uncaught exception.
     return -1;
   }
+#elif defined(__APPLE__)
+  if (!InitializeSettings()) {
+    // Retrying the same inaccessible identity directory would loop on login.
+    platform::MacRuntimeDaemon::Instance().Shutdown(false);
+    if (!login_launch) {
+      const auto message = localization::Literal(
+          "无法加载或保存设备身份。请检查以下目录及其读写权限，然后重新打开 Odesk。",
+          static_cast<int>(config_center_->GetLanguage())) + "\n\n" + cache_path_;
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Odesk", message.c_str(), nullptr);
+    }
+    return -1;
+  }
 #else
   if (!InitializeSettings()) return -1;
 #endif
@@ -1934,8 +1947,18 @@ int GuiApplication::Run(bool login_launch) {
 void GuiApplication::InitializeLogger() { InitLogger(exec_log_path_); }
 
 bool GuiApplication::InitializeSettings() {
-  settings_.Load();
-  if (!settings_.UpgradeHistory()) return false;
+  try {
+    settings_.Load();
+  } catch (const std::system_error& error) {
+    LOG_ERROR("Cannot initialize device identities in '{}': {} ({})",
+              cache_path_, error.what(), error.code().value());
+    return false;
+  } catch (...) {
+    LOG_ERROR("Cannot read or initialize device identities in '{}'. Existing credentials were preserved.",
+              cache_path_);
+    return false;
+  }
+  settings_.UpgradeHistory();
   settings_.SelectHistoryServer();
   settings_.ApplyPreviewPreference();
   ReloadRecentConnections();
