@@ -181,7 +181,6 @@ private:
   // 读取当前系统深色偏好（非 Windows 平台始终返回 false）。
   static bool SystemPrefersDark();
   bool SaveClipboardSyncSetting(bool enabled);
-  void SyncMacosModifierSwapSetting();
   bool ValidateSelfHostedSettingsFromUi(bool gallery_window = false);
   bool SaveSettingsFromUi(bool gallery_window = false);
   bool PersistSettingsFromUi(bool gallery_window);
