@@ -1,6 +1,8 @@
 ; Set search path
 !addincludedir "${__FILEDIR__}"
 
+Unicode true
+
 ; Installer initial constants
 !define PRODUCT_NAME "Odesk"
 !define PRODUCT_VERSION "${VERSION}"
@@ -24,20 +26,22 @@ SetCompressor /FINAL lzma
 RequestExecutionLevel admin
 
 ; ------ MUI Modern UI Definition ------
-!include "MUI.nsh"
+!include "MUI2.nsh"
+!include "nsDialogs.nsh"
 !define MUI_ABORTWARNING
+!define MUI_WELCOMEPAGE_TITLE_3LINES
+!define MUI_WELCOMEPAGE_TEXT "$(WelcomeDrivers)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 
 ; Add run-after-install option
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Run ${PRODUCT_NAME}"
+!define MUI_FINISHPAGE_TITLE_3LINES
 !define MUI_FINISHPAGE_RUN_FUNCTION LaunchApp
 
 !insertmacro MUI_PAGE_FINISH
-!insertmacro MUI_LANGUAGE "SimpChinese"
-!insertmacro MUI_RESERVEFILE_INSTALLOPTIONS
+!include "installer_languages.nsh"
 ; ------ End of MUI Definition ------
 
 ; Include LogicLib for process handling
@@ -46,7 +50,28 @@ RequestExecutionLevel admin
 !include "x64.nsh"
 Var UpdateMode
 
+; NSIS matches the UI language before .onInit. The primary language alone
+; cannot distinguish Hong Kong and Macao from other Chinese variants.
+!macro SelectChineseVariant
+    ${If} $LANGUAGE = ${LANG_SIMPCHINESE}
+    ${OrIf} $LANGUAGE = ${LANG_TRADCHINESE}
+        System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
+        ${If} $0 = 0x0c04 ; zh-HK
+        ${OrIf} $0 = 0x1404 ; zh-MO
+        ${OrIf} $0 = ${LANG_TRADCHINESE}
+            StrCpy $LANGUAGE ${LANG_TRADCHINESE}
+        ${Else}
+            StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
+        ${EndIf}
+    ${EndIf}
+!macroend
+
+Function un.onInit
+    !insertmacro SelectChineseVariant
+FunctionEnd
+
 Function .onInit
+    !insertmacro SelectChineseVariant
     ${GetParameters} $0
     ClearErrors
     ${GetOptions} $0 "/ODESK_UPDATE" $1
@@ -59,13 +84,13 @@ FunctionEnd
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
 OutFile "odesk-win-x64-${PRODUCT_VERSION}.exe"
 VIProductVersion "${PRODUCT_VERSION_NUMERIC}"
-VIAddVersionKey /LANG=2052 "CompanyName" "Odesk"
-VIAddVersionKey /LANG=2052 "FileDescription" "Odesk Installer"
-VIAddVersionKey /LANG=2052 "FileVersion" "${PRODUCT_VERSION}"
-VIAddVersionKey /LANG=2052 "LegalCopyright" "Copyright (C) 2026 Odesk contributors"
-VIAddVersionKey /LANG=2052 "OriginalFilename" "odesk-win-x64-${PRODUCT_VERSION}.exe"
-VIAddVersionKey /LANG=2052 "ProductName" "${PRODUCT_NAME}"
-VIAddVersionKey /LANG=2052 "ProductVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "CompanyName" "Odesk"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "Odesk Installer"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Copyright (C) 2026 Odesk contributors"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "OriginalFilename" "odesk-win-x64-${PRODUCT_VERSION}.exe"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "${PRODUCT_NAME}"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${PRODUCT_VERSION}"
 InstallDir "$PROGRAMFILES\Odesk"
 InstallDirRegKey HKCU "Software\${PRODUCT_NAME}" "InstallDir"
 ShowInstDetails show
@@ -82,7 +107,7 @@ Section "MainSection"
     nsProcess::_FindProcess "$1"
     Pop $R0
     ${If} $R0 = 0  ;
-        MessageBox MB_ICONQUESTION|MB_YESNO "Odesk is running. Do you want to close it and continue the installation?" IDYES closeApp IDNO cancelInstall
+        MessageBox MB_ICONQUESTION|MB_YESNO "$(CloseToInstall)" IDYES closeApp IDNO cancelInstall
     ${Else}
         Goto installApp
     ${EndIf}
@@ -95,7 +120,7 @@ closeApp:
 
 cancelInstall:
     SetDetailsPrint both
-    MessageBox MB_ICONEXCLAMATION|MB_OK "Installation has been aborted."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "$(MUI_TEXT_ABORT_TITLE)"
     Abort
 
 installApp:
@@ -151,9 +176,9 @@ installApp:
     ExecWait '"$INSTDIR\Odesk.exe" --autostart-migrate' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-        DetailPrint "Odesk will retry auto-start migration on the next launch."
+        DetailPrint "$(RetryAutostart)"
         IfSilent +2
-        MessageBox MB_ICONEXCLAMATION|MB_OK "Odesk will retry auto-start migration when you next open it."
+        MessageBox MB_ICONEXCLAMATION|MB_OK "$(RetryAutostart)"
     ${EndIf}
 
     ; Write uninstall information
@@ -186,7 +211,7 @@ Section "Uninstall"
     nsProcess::_FindProcess "$1"
     Pop $R0
     ${If} $R0 = 0
-        MessageBox MB_ICONQUESTION|MB_YESNO "Odesk is running. Do you want to close it and uninstall?" IDYES closeApp IDNO cancelUninstall
+        MessageBox MB_ICONQUESTION|MB_YESNO "$(CloseToUninstall)" IDYES closeApp IDNO cancelUninstall
     ${Else}
         Goto uninstallApp
     ${EndIf}
@@ -199,7 +224,7 @@ closeApp:
 
 cancelUninstall:
     SetDetailsPrint both
-    MessageBox MB_ICONEXCLAMATION|MB_OK "Uninstallation has been aborted."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "$(MUI_UNTEXT_ABORT_TITLE)"
     Abort
 
 uninstallApp:
@@ -207,7 +232,7 @@ uninstallApp:
     ExecWait '"$INSTDIR\Odesk.exe" --autostart-uninstall' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-        MessageBox MB_ICONEXCLAMATION|MB_OK "Could not remove Odesk auto-start. Remove any remaining Odesk Autostart tasks in Task Scheduler."
+        MessageBox MB_ICONEXCLAMATION|MB_OK "$(RemoveAutostartFailed)"
     ${EndIf}
     Call un.UnregisterInstalledService
 
@@ -231,12 +256,12 @@ uninstallApp:
 
     SetShellVarContext all
     IfFileExists "$APPDATA\OdeskUnattended" 0 keepMachineProfile
-    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete the machine device ID, saved password and trusted devices? Choose No to keep them for reinstallation." /SD IDNO IDNO keepMachineProfile
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(DeleteMachineProfile)" /SD IDNO IDNO keepMachineProfile
     ClearErrors
     ExecWait '"$INSTDIR\Odesk.exe" --purge-unattended-profile' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-        MessageBox MB_ICONSTOP|MB_OK "Could not delete the machine profile. Close all Odesk processes and retry the uninstall."
+        MessageBox MB_ICONSTOP|MB_OK "$(PurgeFailed)"
         Abort
     ${EndIf}
 keepMachineProfile:
@@ -289,19 +314,19 @@ Function StopInstalledService
     IfFileExists "$INSTDIR\Odesk.exe" 0 stop_with_sc
     IfFileExists "$INSTDIR\odesk_service.exe" 0 stop_with_sc
 
-    DetailPrint "Stopping existing Odesk service"
+    DetailPrint "$(StopService)"
     ExecWait '"$INSTDIR\Odesk.exe" --service-stop' $0
     ${If} $0 = 0
         Return
     ${EndIf}
 
 stop_with_sc:
-    DetailPrint "Stopping existing Odesk service via Service Control Manager"
+    DetailPrint "$(StopService) (SCM)"
     ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
     ${If} $0 != 0
     ${AndIf} $0 != 1060
     ${AndIf} $0 != 1062
-        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the existing Odesk service. The installation will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "$(StopFailed)$\r$\n$(MUI_TEXT_ABORT_TITLE)"
         Abort
     ${EndIf}
     Sleep 1500
@@ -312,10 +337,10 @@ Function RegisterInstalledService
     IfFileExists "$INSTDIR\odesk_service.exe" 0 missing_service_binary
     IfFileExists "$INSTDIR\odesk_session_helper.exe" 0 missing_service_binary
 
-    DetailPrint "Registering Odesk service"
+    DetailPrint "$(RegisterService)"
     ExecWait '"$INSTDIR\odesk_service.exe" --install' $0
     ${If} $0 != 0
-        MessageBox MB_ICONSTOP|MB_OK "Failed to register the Odesk service (exit code $0). The installation will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "$(RegistrationFailed)$\r$\n$LOCALAPPDATA\Odesk\logs\odesk-service-cli.log$\r$\n$(MUI_TEXT_ABORT_TITLE)"
         Abort
     ${EndIf}
 
@@ -327,15 +352,15 @@ Function RegisterInstalledService
     ${If} $1 = 1
         ExecWait '"$INSTDIR\odesk_service.exe" --start' $0
         ${If} $0 != 0
-            MessageBox MB_ICONEXCLAMATION|MB_OK "Could not restart the unattended host. Run odesk_service.exe --start from an administrator terminal."
+            MessageBox MB_ICONEXCLAMATION|MB_OK "$(RestartUnattendedFailed)"
         ${EndIf}
     ${EndIf}
-    DetailPrint "Odesk service registered"
+    DetailPrint "$(ServiceRegistered)"
 
     Return
 
 missing_service_binary:
-    MessageBox MB_ICONSTOP|MB_OK "Odesk service files are missing from the installer package. The installation will be aborted."
+    MessageBox MB_ICONSTOP|MB_OK "$(NoServiceFiles)$\r$\n$(MUI_TEXT_ABORT_TITLE)"
     Abort
 FunctionEnd
 
@@ -346,7 +371,7 @@ Function un.UnregisterInstalledService
     SetRegView 32
     IfFileExists "$INSTDIR\odesk_service.exe" 0 unregister_with_sc
 
-    DetailPrint "Removing Odesk service"
+    DetailPrint "$(RemoveService)"
     ; --uninstall stops the service before deleting it.
     ExecWait '"$INSTDIR\odesk_service.exe" --uninstall' $0
     ${If} $0 = 0
@@ -354,12 +379,12 @@ Function un.UnregisterInstalledService
     ${EndIf}
 
 unregister_with_sc:
-    DetailPrint "Removing Odesk service via Service Control Manager"
+    DetailPrint "$(RemoveService) (SCM)"
     ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
     ${If} $0 != 0
     ${AndIf} $0 != 1060
     ${AndIf} $0 != 1062
-        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the Odesk service. Uninstall will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "$(StopFailed)$\r$\n$(MUI_UNTEXT_ABORT_TITLE)"
         Abort
     ${EndIf}
     Sleep 1500
@@ -367,7 +392,7 @@ unregister_with_sc:
     ExecWait '"$SYSDIR\sc.exe" delete ${PRODUCT_SERVICE_NAME}' $0
     ${If} $0 != 0
     ${AndIf} $0 != 1060
-        MessageBox MB_ICONSTOP|MB_OK "Failed to remove the Odesk service. Uninstall will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "$(RemoveFailed)$\r$\n$(MUI_UNTEXT_ABORT_TITLE)"
         Abort
     ${EndIf}
 FunctionEnd
@@ -391,7 +416,7 @@ Function un.RemoveUsbmmiddDriver
         Return
     ${EndIf}
 
-    DetailPrint "Removing the usbmmidd virtual display driver installed by Odesk"
+    DetailPrint "$(RemoveDriver)"
     SetOutPath "$INSTDIR\usbmmidd_v2"
     ; Unplug every virtual monitor first (the driver allows up to four).
     StrCpy $1 0
@@ -408,7 +433,7 @@ unplug_loop:
     nsExec::ExecToLog '"$INSTDIR\usbmmidd_v2\deviceinstaller64.exe" remove usbmmidd'
     Pop $2
     ${If} $2 != 0
-        DetailPrint "usbmmidd driver removal returned $2; remove 'USB Mobile Monitor Virtual Display' from Device Manager if it remains"
+        DetailPrint "$(DriverRemovalFailed)"
     ${EndIf}
     SetOutPath "$TEMP"
 
