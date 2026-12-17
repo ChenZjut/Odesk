@@ -4096,7 +4096,8 @@ void IceTransportController::PostUpdates(webrtc::NetworkControlUpdate update) {
       applied_audio_reserve_bps_ != audio_reserve_bps_)
     update.pacer_config =
         controller_->GetPacingRates(webrtc_clock_->CurrentTime());
-  if (update.pacer_config && task_queue_pacer_ && paced_sender_) {
+  if (update.pacer_config && task_queue_pacer_ && paced_sender_ &&
+      !update.pacer_config->data_rate().IsZero()) {
     applied_audio_reserve_bps_ = audio_reserve_bps_;
     // Allocation alone does not protect audio during a long IDR. Its
     // packets bypass this pacer and still need airtime as the IDR drains.

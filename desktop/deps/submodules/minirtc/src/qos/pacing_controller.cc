@@ -279,6 +279,7 @@ void PacingController::ClearProbingSendFailure(const char* trigger) {
 }
 
 TimeDelta PacingController::ExpectedQueueTime() const {
+  if (adjusted_media_rate_.IsZero()) return TimeDelta::Zero();
   return QueueSizeData() / adjusted_media_rate_;
 }
 
