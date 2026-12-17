@@ -45,6 +45,7 @@ const uiNames: Record<UIAction, string> = {
   unlock: "odesk_ui_unlock",
   recovery: "odesk_ui_recovery",
   input: "odesk_ui_input",
+  wheel: "odesk_ui_wheel",
   audio: "odesk_ui_audio",
 };
 function output(value: Data, meta?: Data): CallToolResult {
