@@ -297,11 +297,11 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   auto path_manager = std::make_unique<odesk::PathManager>("Odesk");
   odesk::InitLogger(path_manager->GetLogPath());
 
-#ifdef _WIN32
-#if ODESK_PORTABLE
   // The first configuration save runs before the GUI creates its cache.
-  path_manager->CreateDirectories(path_manager->GetCachePath());
-#endif
+  const auto cache_path = path_manager->GetCachePath();
+  path_manager->CreateDirectories(cache_path);
+
+#ifdef _WIN32
   odesk::get_logger()->info(
       "Odesk executable: {}",
       std::filesystem::path(odesk::platform::CurrentExecutablePath()).u8string());
@@ -318,8 +318,7 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 #endif
 
   // Keep the startup configuration: loading it also repairs invalid settings.
-  auto config = std::make_unique<odesk::ConfigCenter>(
-      path_manager->GetCachePath() / "config.ini");
+  auto config = std::make_unique<odesk::ConfigCenter>(cache_path / "config.ini");
   bool enable_daemon = config->IsEnableDaemon();
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (!config->MigrateAutostart()) {
