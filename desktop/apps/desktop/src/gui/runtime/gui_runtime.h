@@ -350,6 +350,8 @@ class GuiRuntime : protected gui_detail::GuiState {
 #ifdef __APPLE__
   void SyncMacKeyboardInput(const std::vector<std::string>& controllers);
 #endif
+  bool SupportsClipboardWriteAck() const;
+  void RefreshHostCapabilities();
 #ifdef _WIN32
   bool WaitingForPrivacyDisplay();
   bool DeferDisplayPublication();
@@ -361,6 +363,9 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::unordered_map<std::string, LockedMouseMotion> locked_mouse_motion_;
   std::shared_ptr<LocalHostChannel> local_host_;
   std::atomic<bool> local_gui_ready_{false};
+  // The service relays clipboard writes to the attached user's desktop.
+  std::atomic<bool> frontend_clipboard_sync_{false};
+  std::optional<bool> reported_clipboard_sync_;
   // The persistent host and its user-session frontend can each own LAN connections.
   std::atomic<bool> frontend_lan_controller_{false};
   std::optional<bool> reported_lan_controller_;
@@ -392,6 +397,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool ForwardUserSessionData(const std::string& id, const std::string& stream,
                               const char* data, size_t size, bool trusted);
   void PublishLocalHostStatus();
+  void SendLocalHostHello();
   bool UpdateMaintenanceActive() const;
   bool SendLocalHostCommand(nlohmann::json message);
 #endif

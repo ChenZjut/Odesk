@@ -425,9 +425,7 @@ void GuiRuntime::HandleScreenLock() {
   }
   if (advertised_disconnect_policy_ != policy) {
     advertised_disconnect_policy_ = policy;
-    for (const auto& id : ConnectedControllers())
-      if ((!managed_host_frontend_ || id.rfind("lan/", 0) == 0) && IsAuthorizedController(id))
-        AnnounceHostCapabilities(id);
+    RefreshHostCapabilities();
   }
 #endif
   // Serialize request consumption with incoming admission so a reconnect
