@@ -18,6 +18,9 @@
 #include "runtime/gui_runtime.h"
 #include "runtime/privacy_session_policy.h"
 #include "speaker_capturer_factory.h"
+#ifdef __APPLE__
+#include "platform/macos/input/keyboard/keyboard_capturer.h"
+#endif
 #if defined(__linux__) && !defined(__OHOS__)
 #include "platform/linux/screen_capturer/screen_capturer_linux.h"
 #include "platform/linux/input/keyboard/keyboard_capturer.h"
@@ -159,7 +162,7 @@ uint64_t SessionDeviceManager::RecordCaptureCadence(
 
 void SessionDeviceManager::Initialize() {
 #ifdef __APPLE__
-  mac_keyboard_source_.Refresh();
+  mac_keyboard_source_.Refresh(false);
 #endif
   screen_capturer_factory_ = new ScreenCapturerFactory();
   device_controller_factory_ = new DeviceControllerFactory();
@@ -172,6 +175,17 @@ void SessionDeviceManager::Initialize() {
         keyboard_wakeup_();
     });
   }
+#ifdef __APPLE__
+  if (auto* capture = dynamic_cast<PlatformKeyboardCapturer*>(keyboard_capturer_)) {
+    capture->SetSystemKeyCallback([this](MacSystemKey key) {
+      // UpdateMacRelayTarget identifies a single, controllable Windows host.
+      if (!owner_.keyboard_.MacRelayActive()) return false;
+      if (captured_keyboard_inputs_.PushSystemKey(key) && keyboard_wakeup_)
+        keyboard_wakeup_();
+      return true;
+    });
+  }
+#endif
 }
 
 int SessionDeviceManager::EnsureCaptureReady() {
@@ -721,6 +735,8 @@ int SessionDeviceManager::StopKeyboardCapturer() {
   owner_.keyboard_capturer_is_started_ = false;
 #ifdef __APPLE__
   window_key_monitor_.reset();
+  owner_.keyboard_.SetMacRelayTarget({});
+  DrainCapturedKeyboardInput();
 #endif
   if (keyboard_capturer_) keyboard_capturer_->Unhook();
   // A shortcut queued by the previous window must not toggle its successor.
@@ -828,7 +844,8 @@ void SessionDeviceManager::RefreshIdleDisplays() {
   if (recreate_peer) owner_.CloseConnectionPeer();
 }
 
-void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) {
+void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress,
+                                              bool gallery_keyboard_active) {
 #if defined(__linux__) && !defined(__OHOS__)
   uint64_t newest_epoch;
   auto controllers = owner_.ConnectedControllers(&newest_epoch);
@@ -836,8 +853,7 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
   auto controllers = owner_.ConnectedControllers();
 #endif
 #ifdef __APPLE__
-  mac_keyboard_source_.Refresh();
-  if (!controllers.empty()) owner_.SyncMacKeyboardInput(controllers);
+  mac_keyboard_source_.Refresh(!controllers.empty());
 #endif
   // The interactive frontend also captures audio for mirrored Windows sessions.
   speaker_capture_.SetMuteLocalOutput(!owner_.unattended_host_ &&
@@ -1004,8 +1020,14 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
     }
   }
 #endif
-  if (owner_.start_keyboard_capturer_ && owner_.focus_on_stream_window_ &&
-      !owner_.privacy_.Snapshot().input_blocked) {
+  const bool input_blocked = owner_.privacy_.Snapshot().input_blocked;
+  const bool stream_keyboard_active = owner_.start_keyboard_capturer_ &&
+      owner_.focus_on_stream_window_ && !input_blocked;
+#ifdef __APPLE__
+  UpdateMacRelayTarget(stream_keyboard_active || gallery_keyboard_active);
+  if (!controllers.empty()) owner_.SyncMacKeyboardInput(controllers);
+#endif
+  if (stream_keyboard_active) {
     // Keep repeats and releases with the window handler that saw the press.
     bool can_start_hook = !window_shortcut_in_progress;
 #if defined(_WIN32) || defined(__APPLE__)
@@ -1052,8 +1074,13 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
 #endif
         LOG_WARN("Native keyboard capture stopped; using Slint keyboard events");
       }
-      DrainCapturedKeyboardInput();
     }
+#ifdef __APPLE__
+    // A held window key may delay installation of the native hook.
+    DrainCapturedKeyboardInput();
+#else
+    if (owner_.keyboard_capturer_is_started_) DrainCapturedKeyboardInput();
+#endif
     // Window input remains active while a held key delays the first hook.
     if (owner_.keyboard_capturer_is_started_ || !can_start_hook)
       owner_.keyboard_.SendHeartbeat(false);
@@ -1062,24 +1089,45 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
     StopKeyboardCapturer();
   }
 
+#ifdef __APPLE__
+  if (!stream_keyboard_active) DrainCapturedKeyboardInput();
+#endif
+  if (gallery_keyboard_active && !input_blocked) owner_.keyboard_.SendHeartbeat(false);
   owner_.keyboard_.CheckRemoteTimeouts();
 }
 
+#ifdef __APPLE__
+void SessionDeviceManager::UpdateMacRelayTarget(bool active) {
+  // DeskHub takes local keys from its window, but relayed keys already carry
+  // their original codes and can be sent without starting a native hook.
+  std::string relay_target;
+  if (active && !owner_.privacy_.Snapshot().input_blocked &&
+      owner_.gallery_group_control_id_.empty()) {
+    const auto target = owner_.FindRemoteSession(owner_.controlled_remote_id_);
+    if (target && !target->view_only_ && target->control_mouse_ && !target->closing_ && target->peer_ &&
+        target->connection_status_ ==
+            MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+      std::lock_guard lock(target->remote_version_mutex_);
+      if (target->remote_platform_ == HostPlatform::Windows)
+        relay_target = owner_.controlled_remote_id_;
+    }
+  }
+  owner_.keyboard_.SetMacRelayTarget(relay_target);
+}
+#endif
+
 void SessionDeviceManager::DrainCapturedKeyboardInput() {
   const auto inputs = captured_keyboard_inputs_.Drain();
-  if (owner_.privacy_.Snapshot().input_blocked) return;
+  const bool input_blocked = owner_.privacy_.Snapshot().input_blocked;
   if (inputs.resync) {
+    if (input_blocked) return;
     LOG_WARN("Captured keyboard queue overflow; reconciling pressed keys");
-    owner_.keyboard_.RecoverCapturedState(inputs.pressed);
+    owner_.keyboard_.RecoverCapturedState(inputs);
     return;
   }
   for (const auto& event : inputs.events) {
-    if (event.text.empty()) {
-      const auto& key = event.key;
-      owner_.keyboard_.SendKeyCommand(key.key_code, key.is_down, key.scan_code, key.extended);
-    } else {
-      owner_.keyboard_.SendText(event.text);
-    }
+    if (input_blocked && !(event.key.preserve_metadata && !event.key.is_down)) continue;
+    owner_.keyboard_.SendCapturedEvent(event);
   }
 }
 

@@ -21,6 +21,7 @@
 
 #include "device_controller.h"
 #include "captured_key_press.h"
+#include "unicode_key_packet.h"
 #include "windows_fullscreen_shortcut.h"
 #include "../windows_raw_keyboard_guard.h"
 
@@ -75,6 +76,7 @@ class PlatformKeyboardCapturer final : public KeyboardCapturer {
   std::array<bool, 256> local_keys_down_{};
   std::array<CapturedKeyPress<DWORD>, 256> captured_keys_{};
   std::bitset<256> text_keys_;
+  UnicodeKeyPacket packet_;
   HKL dead_key_layout_ = nullptr;
   bool caps_lock_ = false;
   CapturedKeyPress<DWORD> fullscreen_press_{};

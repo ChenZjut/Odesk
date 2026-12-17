@@ -89,7 +89,8 @@ GuiRuntime::~GuiRuntime() {
   RestoreHostDisplayResolutions(true);
 }
 
-void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool precise_scroll) {
+void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool precise_scroll,
+                                 const std::string& relay_target) {
   const bool mouse = action.type == ControlType::mouse;
   if (mouse && keyboard_.DeferPointerForPaste(action, wheel_delta, precise_scroll)) return;
   const bool text = action.type == ControlType::text_input;
@@ -100,6 +101,7 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool pr
   const std::string& target_id = controlled_remote_id_;
   if (target_id.empty()) return;
   const bool group = gallery_group_control_id_ == target_id;
+  if (!relay_target.empty() && (!text || group || relay_target != target_id)) return;
   const bool releasing =
       (mouse && (action.m.flag == MouseFlag::left_up ||
                  action.m.flag == MouseFlag::right_up ||
@@ -127,7 +129,15 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool pr
       config_center_->IsSwapMacosCtrlCmd();
   for (const auto& [id, props] : remote_sessions_) {
     if ((!group && id != target_id) || !available(props) || props->view_only_) continue;
-    if (text && props->keyboard_layout_mode_ == KeyboardLayoutMode::Physical) continue;
+    if (!relay_target.empty()) {
+      // A commit already resolved by the first controller can arrive after
+      // requesting physical keys. Only the original Windows host may receive it.
+      std::lock_guard version_lock(props->remote_version_mutex_);
+      if (!props->control_mouse_ || props->remote_platform_ != HostPlatform::Windows ||
+          !props->supports_text_input_) continue;
+    } else if (text && props->keyboard_layout_mode_ == KeyboardLayoutMode::Physical) {
+      continue;
+    }
     if (mouse && action.m.relative && !props->relative_mouse_supported_) continue;
     if (wheel) {
       const bool precise = precise_scroll && props->precise_wheel_supported_;

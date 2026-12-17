@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "rd_log.h"
+#include "unicode_key_packet.h"
 #include "windows_input_injector.h"
 #include "windows_input_marker.h"
 #include "windows_keyboard_input.h"
@@ -176,15 +177,26 @@ void PlatformKeyboardCapturer::ForwardKey(int code, bool down,
   auto& key = captured_keys_[slot].key;
   const bool repeat = key.key_code != 0;
   key = down ? KeyboardKey{code, scan_code, extended} : KeyboardKey{};
+  const bool packet = code == VK_PACKET && text_enabled_ &&
+                      layout_mode_ != KeyboardLayoutMode::Physical;
+  if (!packet) packet_.Reset();
+  if (packet && down && (!repeat || text_keys_.test(slot))) {
+    CancelDeadKey();
+    text_keys_.set(slot);
+    Event event;
+    event.length = packet_.Decode(scan_code, event.text);
+    if (event.length) Enqueue(event);
+    return;
+  }
   if (code == VK_CAPITAL && down && !repeat) caps_lock_ = !caps_lock_;
   // Keep both edges with the original handler if modifiers or mode change
   // while the physical key is held. Text commits have no remote held state.
   if (text_keys_.test(slot)) {
     if (!down) text_keys_.reset(slot);
-    else if (UsesLayoutText()) CaptureLayoutText(code, scan_code);
+    else if (TranslatesLayoutKeys(layout_mode_)) CaptureLayoutText(code, scan_code);
     return;
   }
-  if (down && !repeat && UsesLayoutText() && on_text_ &&
+  if (down && !repeat && TranslatesLayoutKeys(layout_mode_) && on_text_ &&
       CaptureLayoutText(code, scan_code)) {
     text_keys_.set(slot);
     return;
@@ -237,7 +249,13 @@ bool PlatformKeyboardCapturer::CaptureLayoutText(int code, uint32_t scan_code) {
     return true;
   }
   if (!count) return false;
+  // Require the same VK and Shift state. AltGr, dead-key compositions
+  // and repeats of text presses must stay text.
+  const bool composing = dead_key_layout_ != nullptr;
   dead_key_layout_ = nullptr;
+  if (count == 1 && !altgr && !composing && !text_keys_.test(code) &&
+      ImeTypingKey(chars[0], state[VK_SHIFT] != 0, layout_mode_.load()) == code)
+    return false;
   if (std::any_of(chars, chars + count, [](wchar_t c) {
         return c < L' ' || (c >= 0x7f && c <= 0x9f);
       })) return false;
@@ -272,6 +290,7 @@ void PlatformKeyboardCapturer::ForwardLocalModifiers() {
 }
 
 void PlatformKeyboardCapturer::ReleaseCapturedKeys() {
+  packet_.Reset();
   CancelDeadKey();
   for (const bool modifiers : {false, true}) {
     for (const auto& press : captured_keys_) {
@@ -527,7 +546,7 @@ bool PlatformKeyboardCapturer::HandleKeyboardInput(
                                        keyboard.scanCode, extended);
 
   const int slot = CaptureSlot(key_code, extended);
-  if (!UsesLayoutText()) CancelDeadKey();
+  if (!TranslatesLayoutKeys(layout_mode_)) CancelDeadKey();
   if (foreground_window != capture_window_ || !CaptureAllowed()) {
     // Focus or the pointer can leave before the UI thread stops the hook.
     local_keys_down_[slot] = is_down;
