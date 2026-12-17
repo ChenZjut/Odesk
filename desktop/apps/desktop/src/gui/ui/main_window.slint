@@ -78,9 +78,9 @@ component ModeSwitch inherits WorkbenchButton {
         + max(left-label-metrics.preferred-width, right-label-metrics.preferred-width)));
     private property <length> label-inset: 4px;
     height: 28px;
-    normal-background: OdeskTheme.canvas-alt;
-    hover-background: OdeskTheme.surface-hover;
-    pressed-background: OdeskTheme.surface-pressed;
+    normal-background: OdeskTheme.field-surface;
+    hover-background: OdeskTheme.accent-soft-hover;
+    pressed-background: OdeskTheme.accent-soft-pressed;
     normal-outline-color: OdeskTheme.border-strong;
     outline-color: self.outline-focused ? WorkbenchStyle.muted-text : self.normal-outline-color;
     accessible-role: switch;
@@ -136,7 +136,7 @@ component RecentActionSegment inherits WorkbenchButton {
     soft: true;
     width: 34px; height: 22px;
     vertical-hit-padding: 2px;
-    normal-background: self.leading ? OdeskTheme.canvas-alt : OdeskTheme.accent-soft;
+    normal-background: self.leading ? OdeskTheme.field-surface : OdeskTheme.accent-soft;
     hover-background: self.leading ? OdeskTheme.accent-soft-hover : OdeskTheme.accent-soft-hover;
     pressed-background: OdeskTheme.accent-soft-pressed;
     icon-color: self.destructive ? white : WorkbenchStyle.accent;

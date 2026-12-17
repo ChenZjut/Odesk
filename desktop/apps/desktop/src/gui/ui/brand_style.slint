@@ -14,11 +14,12 @@ export global OdeskTheme {
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
     }
 
-    // 中性基底
-    out property <color> canvas: root.dark ? #151614 : #f7f7f5;
-    out property <color> canvas-alt: root.dark ? #1b1c19 : #f2f2f0;
+    // 中性基底：浅色面加入极淡的翡翠绿，降低大面积纯白的对比度。
+    out property <color> canvas: root.dark ? #151614 : #f1f7f3;
+    out property <color> canvas-alt: root.dark ? #1b1c19 : #e8f2eb;
     out property <color> surface: root.dark ? #202120 : #ffffff;
-    out property <color> surface-subtle: root.dark ? #262725 : #fafaf9;
+    out property <color> surface-subtle: root.dark ? #262725 : #f3faf6;
+    out property <color> field-surface: root.dark ? #1b2c24 : #eaf7ef;
     out property <color> surface-hover: root.dark ? #2b2c29 : #f2f2f0;
     out property <color> surface-pressed: root.dark ? #34352f : #eaeae7;
 
