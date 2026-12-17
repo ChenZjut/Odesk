@@ -5096,6 +5096,11 @@ void GuiApplication::SyncMainWindow() {
     ui_->main->set_offline_warning(UiText(offline_warning_text_));
     show_offline_warning_window_ = false;
   }
+  if (password_save_warning_.load() && ui_->main->window().is_visible() &&
+      ui_->main->get_offline_warning().empty() && password_save_warning_.exchange(false)) {
+    ui_->main->set_offline_warning(UiText(localization::Literal(
+        "无法保存密码，请检查系统凭据库后重试。", localization_language_index_)));
+  }
 
   // Keep this filter separate from DeskHub's current group, keyed by name so
   // adding/removing groups does not silently select a different one by index.
@@ -6330,6 +6335,11 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     NotifyVideoFrameReady(*props);
   }
   view.was_visible = visible;
+  if (visible && props->password_save_failed_ && !props->password_save_warning_shown_) {
+    stream->invoke_show_drop_error(UiText(localization::Literal(
+        "无法保存密码，请检查系统凭据库后重试。", localization_language_index_)));
+    props->password_save_warning_shown_ = true;
+  }
   std::optional<bool> lock_result;
   std::optional<bool> lock_policy;
   bool other_controllers = false;
