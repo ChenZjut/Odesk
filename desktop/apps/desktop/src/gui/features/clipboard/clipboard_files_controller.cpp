@@ -307,7 +307,6 @@ void ClipboardController::StopFiles() {
   {
     std::lock_guard lock(file_progress_mutex_);
     file_progress_.reset();
-    text_notice_.reset();
     file_progress_session_.reset();
   }
 }
