@@ -177,15 +177,15 @@ void PlatformKeyboardCapturer::ForwardKey(int code, bool down,
   auto& key = captured_keys_[slot].key;
   const bool repeat = key.key_code != 0;
   key = down ? KeyboardKey{code, scan_code, extended} : KeyboardKey{};
-  const bool packet = code == VK_PACKET && text_enabled_ &&
-                      layout_mode_ != KeyboardLayoutMode::Physical;
+  const bool packet = code == VK_PACKET && on_text_ &&
+                      TranslatesLayoutKeys(layout_mode_);
   if (!packet) packet_.Reset();
   if (packet && down && (!repeat || text_keys_.test(slot))) {
     CancelDeadKey();
     text_keys_.set(slot);
-    Event event;
-    event.length = packet_.Decode(scan_code, event.text);
-    if (event.length) Enqueue(event);
+    char utf8[4];
+    const int length = packet_.Decode(scan_code, utf8);
+    if (length) on_text_(std::string(utf8, length));
     return;
   }
   if (code == VK_CAPITAL && down && !repeat) caps_lock_ = !caps_lock_;
