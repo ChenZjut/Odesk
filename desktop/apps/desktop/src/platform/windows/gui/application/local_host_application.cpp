@@ -40,7 +40,7 @@ void GuiRuntime::SendLocalHostHello() {
     lan_controller = !lan_controllers_.empty();
   }
   const bool clipboard_sync = clipboard_.SyncEnabled();
-  if (local_host_->Send({{"op", "hello"}, {"rtc_endpoint", kRtcEndpointVersion},
+  if (local_host_->Send({{"op", "hello"},
           {"lan_controller", lan_controller}, {"clipboard_sync", clipboard_sync},
           {"privacy_on_connect", config_center_->IsEnablePrivacyScreen()},
           {"privacy_display_off", config_center_->GetPrivacyScreenMode() == PrivacyScreenMode::display_off},
