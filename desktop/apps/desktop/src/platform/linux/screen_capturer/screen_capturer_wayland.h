@@ -19,6 +19,7 @@ struct pw_thread_loop;
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -37,7 +38,7 @@ class ScreenCapturerWayland : public ScreenCapturer {
   enum class PipeWireConnectMode { kTargetObject, kNodeId, kAny };
 
  public:
-  ScreenCapturerWayland();
+  explicit ScreenCapturerWayland(std::function<void()> on_share_ended = {});
   ~ScreenCapturerWayland();
 
  public:
@@ -87,6 +88,7 @@ class ScreenCapturerWayland : public ScreenCapturer {
   static constexpr int kFallbackHeight = 1080;
 
   std::thread thread_;
+  std::function<void()> on_share_ended_;
   std::atomic<bool> running_{false};
   std::atomic<bool> worker_exited_{false};
   std::atomic<bool> paused_{false};
