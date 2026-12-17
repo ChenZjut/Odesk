@@ -1229,6 +1229,18 @@ std::vector<INPUT> BuildMouseInputs(const SecureMouseRequest& request) {
       action_input.mi.dwFlags = MOUSEEVENTF_HWHEEL;
       action_input.mi.mouseData = static_cast<DWORD>(request.wheel) * WHEEL_DELTA;
       break;
+    case odesk::kServiceBackDown:
+    case odesk::kServiceBackUp:
+    case odesk::kServiceForwardDown:
+    case odesk::kServiceForwardUp: {
+      const bool down = request.flag == odesk::kServiceBackDown ||
+                        request.flag == odesk::kServiceForwardDown;
+      const bool back = request.flag == odesk::kServiceBackDown ||
+                        request.flag == odesk::kServiceBackUp;
+      action_input.mi.dwFlags = down ? MOUSEEVENTF_XDOWN : MOUSEEVENTF_XUP;
+      action_input.mi.mouseData = back ? XBUTTON1 : XBUTTON2;
+      break;
+    }
     case odesk::kServicePreciseWheelVertical:
     case odesk::kServicePreciseWheelHorizontal:
       action_input.mi.dwFlags = request.flag == odesk::kServicePreciseWheelVertical

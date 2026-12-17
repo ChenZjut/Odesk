@@ -38,7 +38,6 @@
 #include "interactive_desktop.h"
 #include "platform/windows/input/absolute_mouse_coordinates.h"
 #include "service_host.h"
-#include "session_helper_shared.h"
 #include "unattended_config.h"
 #endif
 
@@ -605,6 +604,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
         props->display_windows_reported_ = remote_action.i.display_windows_reported;
         props->relative_mouse_supported_ = remote_action.i.supports_relative_mouse;
         props->precise_wheel_supported_ = remote_action.i.supports_precise_wheel;
+        props->side_buttons_supported_ = remote_action.i.supports_side_buttons;
         const auto platform = remote_action.i.platform;
         auto layout_mode = KeyboardLayoutMode::Physical;
         if (remote_action.i.supports_text_input) {
@@ -906,14 +906,7 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const std::string& remote_id,
             return {};
           }
 
-          int flag = static_cast<int>(mouse.flag);
-          int wheel = mouse.s;
-          if (mouse.wheel_delta != 0) {
-            flag = mouse.flag == MouseFlag::wheel_vertical
-                       ? kServicePreciseWheelVertical : kServicePreciseWheelHorizontal;
-            wheel = mouse.wheel_delta;
-          }
-          response = devices_.SendServiceMouseCommand(x, y, wheel, flag, mouse.relative);
+          response = devices_.SendServiceMouseCommand(x, y, mouse);
           auto json = nlohmann::json::parse(response, nullptr, false);
           const bool sent = json.is_object() && json.value("ok", false);
           static thread_local bool logged_service_input = false;
@@ -925,7 +918,9 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const std::string& remote_id,
           const std::string error =
               json.is_object() ? json.value("error", "") : "";
           // An older service explicitly rejected the new command before injection.
-          if (mouse.relative && !attempted_user_input && error == "unknown_command" &&
+          if (!attempted_user_input &&
+              ((mouse.relative && error == "unknown_command") ||
+               (IsSideButton(mouse.flag) && error == "invalid_mouse_flag")) &&
               PreferUserDesktopInput(IsCurrentSessionUserDesktopActive(),
                                      windows_consent_ui_.load()))
             return {devices_.SendMouseCommand(remote_action, display)};
