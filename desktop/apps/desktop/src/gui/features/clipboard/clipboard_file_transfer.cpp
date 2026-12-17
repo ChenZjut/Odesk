@@ -2,6 +2,9 @@
 
 #include <nlohmann/json.hpp>
 #include <random>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include "filesystem_utf8.h"
 #include "rd_log.h"
@@ -19,6 +22,16 @@ constexpr auto kTimeout = file_transfer::kDesktopTimeout;
 std::string Utf8(const std::filesystem::path& path) {
   const auto value = path.u8string();
   return {value.begin(), value.end()};
+}
+
+bool Linked(const std::filesystem::path& path) {
+#ifdef _WIN32
+  const auto attributes = GetFileAttributesW(path.c_str());
+  return attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+  std::error_code ec;
+  return std::filesystem::is_symlink(std::filesystem::symlink_status(path, ec)) || ec;
+#endif
 }
 
 std::filesystem::path MakeCache() {
@@ -70,7 +83,7 @@ void ClipboardFileTransfer::RevokeLocked() {
 
 void ClipboardFileTransfer::Stop() {
   std::lock_guard stop_lock(stop_mutex_);
-  { std::lock_guard lock(mutex_); stopping_ = true; }
+  { std::lock_guard lock(mutex_); stopping_ = true; ++generation_; }
   wake_.notify_all();
   if (worker_.joinable()) worker_.join();
 }
@@ -162,7 +175,7 @@ void ClipboardFileTransfer::StartCopy(const std::vector<std::string>& paths) {
   for (const auto& value : paths) {
     const auto path = PathFromUtf8(value);
     std::error_code ec;
-    if (!path.is_absolute() || !std::filesystem::is_regular_file(path, ec)) return;
+    if (!path.is_absolute() || Linked(path) || !std::filesystem::is_regular_file(path, ec)) return;
     const auto size = std::filesystem::file_size(path, ec);
     const auto name = Utf8(path.filename());
     if (ec || size > INT64_MAX || name.empty() || name.size() > 240) return;
@@ -196,6 +209,10 @@ void ClipboardFileTransfer::StartNext() {
     return;
   }
   const auto& item = items_[next_++];
+  // The source can be replaced by a link after it was offered.
+  if (Linked(PathFromUtf8(item.path))) {
+    SendPacket(kFailed, send_token_); ResetOutgoing(file_transfer::Status::Failed); return;
+  }
   outgoing_ = std::make_unique<file_transfer::Session>(
       [this](const char*, const char* data, size_t size) {
         return SendPacket(kChunk, send_token_, data, size);
