@@ -110,8 +110,8 @@ jobs:
         if: ${{ inputs.sync_latest == true }}
         shell: bash
         run: |
-          SHA=$(git ls-remote origin "refs/tags/${RELEASE_TAG}" | awk '{print $1}')
-          test -n "$SHA"
+          git fetch --depth=1 origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          SHA=$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -f latest "$SHA"
