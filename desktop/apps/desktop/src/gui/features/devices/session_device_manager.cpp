@@ -1236,7 +1236,7 @@ bool SessionDeviceManager::SendKeyboardCommand(int key_code, bool is_down,
 #ifdef __APPLE__
 bool SessionDeviceManager::SendMacKeyboardCommand(const KeyboardKey& key, bool down,
                                                   uint64_t modifiers) {
-  auto* capture = dynamic_cast<PlatformKeyboardCapturer*>(keyboard_capturer_.get());
+  auto* capture = dynamic_cast<PlatformKeyboardCapturer*>(keyboard_capturer_);
   return capture && capture->SendKeyWithModifiers(key, down, modifiers) == 0;
 }
 #endif
