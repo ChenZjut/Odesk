@@ -9,7 +9,15 @@ Device registration, presence, remote-session signaling, and temporary TURN cred
 [![Docker Pulls](https://img.shields.io/docker/pulls/odesk/odesk-server)](https://hub.docker.com/r/odesk/odesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
-[Deployment](#run-services) · [Client setup](#clients) · [Admin dashboard](#admin) · [Status API](#stats) · [Maintenance](#operations) · [Build](#build)
+[Deploy with AI](#ai-deployment) · [Deployment](#run-services) · [Client setup](#clients) · [Admin dashboard](#admin) · [Status API](#stats) · [Maintenance](#operations) · [Build](#build)
+
+<a id="ai-deployment"></a>
+
+## Deploy with AI
+
+If your AI assistant can read this repository, copy the prompt below and replace the bracketed values. Otherwise, include the [AI deployment guide](docs/AI_DEPLOYMENT_EN.md) as a file or a raw link. Keep passwords and private keys on the server.
+
+> Follow `docs/AI_DEPLOYMENT_EN.md` to deploy Odesk Server on [server name or SSH alias]. Clients will connect to [public IP or domain]. Check for existing services and data first. For a fresh install, prefer the official stable Docker Compose release and leave the dashboard disabled. Ask only for information you cannot determine. Give me the client settings, certificate trust steps and verification results, including anything you could not test.
 
 ## Components and capabilities
 
