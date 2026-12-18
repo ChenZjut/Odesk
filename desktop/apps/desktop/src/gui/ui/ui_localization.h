@@ -328,6 +328,7 @@ inline int ApplyStreamWindowStrings(
   strings.set_clipboard_global_off(Text(localization::Literal("请先在设置中开启剪贴板同步", language)));
   strings.set_fullscreen_window(Text(localization::Literal("全屏显示此窗口", language)));
   strings.set_automatic_lock_description(Text(localization::stream_automatic_lock[language]));
+  strings.set_lock_remote(Text(localization::lock_remote[language]));
   strings.set_lock_and_disconnect(Text(localization::stream_lock_and_disconnect[language]));
   strings.set_other_controllers(Text(localization::stream_other_controllers[language]));
   strings.set_requesting_lock(Text(localization::stream_requesting_lock[language]));
