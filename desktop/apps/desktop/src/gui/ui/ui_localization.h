@@ -346,18 +346,10 @@ inline int ApplyStreamWindowStrings(
   strings.set_video_quality(Text(localization::video_quality[language]));
   strings.set_frame_rate(Text(localization::video_frame_rate[language]));
   strings.set_remote_resolution(Text(localization::resolution[language]));
-  strings.set_adaptation_policy(
-      Text(localization::video_adaptation_policy[language]));
   strings.set_quality_low(Text(localization::video_quality_low[language]));
   strings.set_quality_medium(
       Text(localization::video_quality_medium[language]));
   strings.set_quality_high(Text(localization::video_quality_high[language]));
-  strings.set_priority_frame_rate(
-      Text(localization::video_priority_frame_rate[language]));
-  strings.set_priority_quality(
-      Text(localization::video_priority_quality[language]));
-  strings.set_priority_balanced(
-      Text(localization::video_priority_balanced[language]));
   strings.set_audio(Text(localization::audio_capture[language]));
   strings.set_mute(Text(localization::mute[language]));
   strings.set_select_file(Text(localization::select_file[language]));

@@ -12,6 +12,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 #include "api/array_view.h"
 #include "api/transport/network_types.h"
@@ -142,12 +143,12 @@ class PacedSender : public webrtc::RtpPacketPacer,
       }
     }
     if (on_sent_packet_func_) {
-      // Assign the sequence number at the final serialized send point so all
-      // packets sharing an SSRC (including RTX and padding) use one sequence
-      // space in their actual transmission order.
+      // RTX and probe padding can overtake queued media. Assign both the
+      // per-SSRC and transport-wide numbers in actual send order.
       auto sequence_it =
           ssrc_seq_.try_emplace(packet->Ssrc(), uint16_t{1}).first;
       packet->UpdateSequenceNumber(sequence_it->second++);
+      packet->set_transport_sequence_number(transport_seq_++);
 
       on_sent_packet_func_(std::move(packet), cluster_info);
     }
@@ -220,6 +221,8 @@ class PacedSender : public webrtc::RtpPacketPacer,
   // Sets the pacing rates. Must be called once before packets can be sent.
   void SetPacingRates(webrtc::DataRate pacing_rate,
                       webrtc::DataRate padding_rate) override;
+  void ApplyPacingConfig(std::optional<webrtc::PacerConfig> config,
+                         webrtc::DataRate audio_reserve, bool route_changed);
 
   // Currently audio traffic is not accounted for by pacer and passed through.
   // With the introduction of audio BWE, audio traffic will be accounted for
@@ -347,7 +350,6 @@ class PacedSender : public webrtc::RtpPacketPacer,
 
   // Filtered size of enqueued packets, in bytes.
   rtc::ExpFilter packet_size_;
-  bool include_overhead_;
 
   Stats current_stats_;
   mutable std::mutex stats_mutex_;

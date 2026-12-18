@@ -144,6 +144,7 @@ class PacingController {
 
   // Sets the pacing rates. Must be called once before packets can be sent.
   void SetPacingRates(DataRate pacing_rate, DataRate padding_rate);
+  void ResetPacingDebt();
   DataRate pacing_rate() const { return adjusted_media_rate_; }
 
   // Currently audio traffic is not accounted by pacer and passed through.
@@ -173,7 +174,8 @@ class PacingController {
   // values are used as lookup index).
   const std::array<int, kNumMediaTypes>& SizeInPacketsPerRtpPacketMediaType()
       const;
-  // Totals size of packets in the pacer queue.
+  // Packet and queue sizes use the same configured wire overhead.
+  DataSize PacketSize(const RtpPacketToSend& packet) const;
   DataSize QueueSizeData() const;
   bool HasKeyframePackets(uint32_t ssrc) const {
     return packet_queue_.HasKeyframePackets(ssrc);

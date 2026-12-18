@@ -46,13 +46,9 @@ export global StreamStrings {
     in-out property <string> video-settings-unavailable: "The remote device does not support live video settings";
     in-out property <string> video-quality: "Video quality";
     in-out property <string> frame-rate: "Capture frame rate";
-    in-out property <string> adaptation-policy: "Video preference";
     in-out property <string> quality-low: "Low";
     in-out property <string> quality-medium: "Medium";
     in-out property <string> quality-high: "High";
-    in-out property <string> priority-frame-rate: "Frame rate";
-    in-out property <string> priority-quality: "Quality";
-    in-out property <string> priority-balanced: "Balanced";
 
     in-out property <string> open-display-window: "Open in separate window";
     in-out property <string> cannot-open-display-window: "This display cannot be opened in a separate window.";
@@ -929,6 +925,8 @@ export component StreamWindow inherits Window {
     in property <bool> has-frame: false;
     in property <string> status-text: "";
     in property <string> receiving-text: "";
+    // A disconnect can arrive while a minimized window still holds its last frame.
+    private property <bool> show-frame: root.has-frame && root.status-text == "";
     in property <string> service-warning: "";
     in property <string> video-warning: "";
     private property <string> drop-error;
@@ -1086,8 +1084,7 @@ export component StreamWindow inherits Window {
     private property <[string]> standard-frame-rates: ["30 fps", "60 fps"];
     private property <[string]> all-frame-rates: ["30 fps", "60 fps", "120 fps", "144 fps"];
     in-out property <int> frame-rate-index: 1;
-    in-out property <int> adaptation-policy-index: 1;
-    callback change-video-settings(int, int, int);
+    callback change-video-settings(int, int);
     in-out property <float> mouse-sensitivity-percent: 100;
     in-out property <float> wheel-sensitivity-percent: 100;
     in property <string> sensitivity-error;
@@ -1275,7 +1272,7 @@ export component StreamWindow inherits Window {
     changed video-menu-open => { if !self.video-menu-open { root.commit-input-sensitivity(); } }
     private property <length> video-menu-width: min(320px, video.width - 8px);
     private property <length> settings-content-height:
-        (root.video-settings-enabled && root.video-settings-feedback == "" ? 182px : 220px)
+        (root.video-settings-enabled && root.video-settings-feedback == "" ? 125px : 163px)
         + 2 * (18px + 4px + 27px + 8px) + (root.sensitivity-error == "" ? 0px : 28px)
         + (root.swap-macos-ctrl-cmd-visible ? 2 : 1) * 36px
         + (root.remote-resolution-visible ? 57px + (root.remote-resolution-feedback == "" ? 0px : 32px) : 0px);
@@ -1774,7 +1771,7 @@ export component StreamWindow inherits Window {
         video := Rectangle {
             y: 0px;
             height: parent.height - self.y;
-            background: root.native-video-enabled ? transparent : black;
+            background: root.native-video-enabled && root.status-text == "" ? transparent : black;
             clip: true;
 
             frame-image := Image {
@@ -1783,18 +1780,15 @@ export component StreamWindow inherits Window {
                 height: parent.height - self.y;
                 source: root.frame;
                 image-fit: contain;
-                visible: root.has-frame && !root.native-video-enabled;
+                visible: root.show-frame && !root.native-video-enabled;
             }
 
             Text {
                 font-family: BrandStyle.ui-font;
-                // A connection state and the frame-waiting state may change in
-                // the same UI tick. Render them through one text item so two
-                // independent labels can never occupy the center together.
-                visible: !root.has-frame && (root.receiving-text != "" || root.status-text != "");
-                text: root.receiving-text != "" ? root.receiving-text : root.status-text;
-                color: root.receiving-text != "" ? OdeskTheme.tooltip-text : white;
-                font-size: root.receiving-text != "" ? 14px : ImGuiFontStyle.prominent;
+                visible: !root.show-frame && self.text != "";
+                text: root.status-text != "" ? root.status-text : root.receiving-text;
+                color: root.status-text != "" ? white : OdeskTheme.tooltip-text;
+                font-size: root.status-text != "" ? ImGuiFontStyle.prominent : 14px;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -1910,7 +1904,7 @@ export component StreamWindow inherits Window {
                     return x >= self.frame-x && x < self.frame-x + self.frame-width
                         && y >= self.frame-y && y < self.frame-y + self.frame-height;
                 }
-                out property <bool> over-frame: !root.game-mouse-active && root.has-frame
+                out property <bool> over-frame: !root.game-mouse-active && root.show-frame
                     && !root.modal-visible && !root.control-menu-open && !root.control-drag-pending
                     && (root.sensitivity-capture-active
                         || (pointer.remote-hover-or-grab && root.inside-video-surface(self.local-x, self.local-y)))
@@ -1932,7 +1926,7 @@ export component StreamWindow inherits Window {
 
             if !root.mouse-control-enabled && root.host-cursor.valid
                 && !cursor-bitmap.over-frame && !root.game-mouse-active
-                && root.has-frame && !root.modal-visible: StreamCursorSprite {
+                && root.show-frame && !root.modal-visible: StreamCursorSprite {
                 x: cursor-bitmap.frame-x; y: cursor-bitmap.frame-y;
                 width: cursor-bitmap.frame-width; height: cursor-bitmap.frame-height;
                 bitmap: root.remote-cursor-image; bitmap-scale: root.remote-cursor-bitmap-scale;
@@ -2740,18 +2734,12 @@ export component StreamWindow inherits Window {
                             label: StreamStrings.video-quality;
                             options: [StreamStrings.quality-low, StreamStrings.quality-medium, StreamStrings.quality-high];
                             selected: root.video-quality-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(index, root.frame-rate-index, root.adaptation-policy-index); }
+                            choose(index) => { root.change-video-settings(index, root.frame-rate-index); }
                         }
                         VideoSettingRow {
                             label: StreamStrings.frame-rate; options: root.high-frame-rate-supported ? root.all-frame-rates : root.standard-frame-rates;
                             selected: root.frame-rate-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(root.video-quality-index, index, root.adaptation-policy-index); }
-                        }
-                        VideoSettingRow {
-                            label: StreamStrings.adaptation-policy;
-                            options: [StreamStrings.priority-frame-rate, StreamStrings.priority-quality, StreamStrings.priority-balanced];
-                            selected: root.adaptation-policy-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(root.video-quality-index, root.frame-rate-index, index); }
+                            choose(index) => { root.change-video-settings(root.video-quality-index, index); }
                         }
                         if !root.video-settings-enabled || root.video-settings-feedback != "": Text {
                             font-family: BrandStyle.ui-font;

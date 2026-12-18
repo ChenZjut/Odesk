@@ -7,6 +7,7 @@
 #include <sstream>
 #include <vector>
 
+#include "common.h"
 #include "log.h"
 #include "native_video_frame.h"
 #include "nlohmann/json.hpp"
@@ -15,8 +16,13 @@
 
 namespace minirtc {
 
-Stream::Stream(std::shared_ptr<::rtc::Track> track, uint32_t ssrc)
-    : track_(std::move(track)), ssrc_(ssrc) {}
+Stream::Stream(std::shared_ptr<::rtc::Track> track, uint32_t ssrc, uint32_t rtx_ssrc)
+    : track_(std::move(track)), ssrc_(ssrc), rtx_ssrc_(rtx_ssrc) {}
+
+Stream::~Stream() {
+  SSRCManager::Instance().DeleteSsrc(ssrc_);
+  if (rtx_ssrc_) SSRCManager::Instance().DeleteSsrc(rtx_ssrc_);
+}
 
 DataChannelTransport::DataChannelTransport(
     std::shared_ptr<SystemClock> clock,
@@ -67,7 +73,9 @@ void DataChannelTransport::SetVideoConfig(
   video_frame_rate_limit_ = media_config_.max_frame_rate;
   media_config_.video_content_type = video_content_type;
   media_config_.desktop_realtime_rate_control = desktop_realtime_rate_control;
-  media_config_.video_degradation_preference = video_degradation_preference;
+  (void)video_degradation_preference;
+  media_config_.video_degradation_preference =
+      MiniRtcVideoDegradationPreferenceBalanced;
   media_config_.max_bitrate = video_content_type == MiniRtcVideoContentTypeScreenContent
       ? kMaxScreenEncoderBitrateBps : kDefaultMaxEncoderBitrateBps;
   media_config_.init_bitrate = media_config_.average_bitrate =
@@ -89,9 +97,9 @@ int DataChannelTransport::UpdateVideoSettings(
     MiniRtcVideoQuality quality, int frame_rate,
     MiniRtcVideoDegradationPreference preference) {
   if (quality < MiniRtcVideoQualityLow || quality > MiniRtcVideoQualityHigh ||
-      !minirtc::IsLiveVideoFrameRate(frame_rate) ||
-      preference > MiniRtcVideoDegradationPreferenceBalanced)
+      !minirtc::IsLiveVideoFrameRate(frame_rate))
     return -1;
+  preference = MiniRtcVideoDegradationPreferenceBalanced;
   std::future<int> result;
   {
     std::lock_guard settings_lock(video_settings_mutex_);
@@ -814,15 +822,18 @@ void DataChannelTransport::ConfigureVideoFromAnswer(
       else
         packetizer =
             std::make_shared<::rtc::H264RtpPacketizer>(separator, config, 1150);
+      const auto feedback = WebVideoFeedback::Negotiate(
+          offer, remote, pt, stream.rtx_ssrc_);
       media_handler_->RegisterStream(
-          stream.ssrc_, std::make_shared<::rtc::RtcpSrReporter>(config));
+          stream.ssrc_, std::make_shared<::rtc::RtcpSrReporter>(config), feedback);
       packetizer->addToChain(media_handler_);
       stream.track_->setMediaHandler(packetizer);
       stream.video_codec_type_ = type;
       stream.video_limits_ = *limits;
       stream.codec_ = std::move(encoder);
-      LOG_INFO("Web video [{}] negotiated {} (PT {}) using {}", remote.mid(),
-               accepted->format, pt, stream.codec_->GetEncoderName());
+      LOG_INFO("Web video [{}] negotiated {} (PT {}) using {}, RTX PT={} AST={}",
+               remote.mid(), accepted->format, pt, stream.codec_->GetEncoderName(),
+               feedback.rtx_pt, feedback.abs_send_time);
       break;
     }
     if (!stream.codec_)

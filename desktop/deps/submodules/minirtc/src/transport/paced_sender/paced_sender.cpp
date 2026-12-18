@@ -47,7 +47,6 @@ PacedSender::PacedSender(std::shared_ptr<IceAgent> ice_agent,
       transport_ready_(false),
       is_shutdown_(false),
       packet_size_(/*alpha=*/0.95),
-      include_overhead_(false),
       disable_receiver_padding_probing_(disable_receiver_padding_probing),
       task_queue_pacer_(task_queue),
       last_send_time_(webrtc::Timestamp::Millis(0)),
@@ -340,7 +339,6 @@ PacedSender::GeneratePadding(webrtc::DataSize size) {
         static_cast<webrtc::RtpPacketToSend *>(packet.release()));
 
     rtp_packet_to_send->set_capture_time(padding_time);
-    rtp_packet_to_send->set_transport_sequence_number((transport_seq_)++);
     rtp_packet_to_send->set_packet_type(webrtc::RtpPacketMediaType::kPadding);
 
     to_send_rtp_packets.push_back(std::move(rtp_packet_to_send));
@@ -519,6 +517,34 @@ void PacedSender::SetPacingRates(webrtc::DataRate pacing_rate,
   });
 }
 
+void PacedSender::ApplyPacingConfig(std::optional<webrtc::PacerConfig> config,
+                                    webrtc::DataRate audio_reserve,
+                                    bool route_changed) {
+  RunOrPost([this, config, audio_reserve, route_changed] {
+    // Install the new limits and clear old debt before a single reschedule.
+    // The first ICE selection can precede the first controller rate update.
+    if (route_changed) {
+      pacing_controller_.ResetPacingDebt();
+      pacing_controller_.SetMaxBurstSize(webrtc::PacingController::kMaxBurstSize);
+      max_hold_back_window_ = kDefaultMaxHoldBackWindow;
+    }
+    if (config) {
+      if (config->max_burst_size)
+        pacing_controller_.SetMaxBurstSize(*config->max_burst_size);
+      if (config->max_hold_back_window)
+        max_hold_back_window_ = std::max(webrtc::TimeDelta::Zero(),
+                                         *config->max_hold_back_window);
+      // Audio bypasses pacing but still needs airtime during a large IDR.
+      const auto total = config->data_rate();
+      const auto reserve = std::min(total * 0.5, audio_reserve);
+      const auto padding = config->pad_rate();
+      pacing_controller_.SetPacingRates(total - reserve,
+                                        padding - std::min(padding, reserve));
+    }
+    MaybeScheduleProcessPackets();
+  });
+}
+
 bool PacedSender::EnqueuePackets(
     std::vector<std::unique_ptr<webrtc::RtpPacketToSend>> packets) {
   if (packets.empty()) return false;
@@ -573,12 +599,7 @@ void PacedSender::EnqueuePacketOnQueue(
 
 void PacedSender::EnqueueReadyPacket(
     std::unique_ptr<webrtc::RtpPacketToSend> packet) {
-  packet->set_transport_sequence_number(transport_seq_++);
-  size_t packet_size = packet->payload_size() + packet->padding_size();
-  if (include_overhead_) {
-    packet_size += packet->headers_size();
-  }
-  packet_size_.Apply(1, packet_size);
+  packet_size_.Apply(1, pacing_controller_.PacketSize(*packet).bytes());
   if (!has_local_video_ &&
       packet->packet_type() == webrtc::RtpPacketMediaType::kVideo) {
     has_local_video_ = true;
@@ -636,7 +657,6 @@ void PacedSender::SetAccountForAudioPackets(bool account_for_audio) {
 
 void PacedSender::SetIncludeOverhead() {
   RunOrPost([this] {
-    include_overhead_ = true;
     pacing_controller_.SetIncludeOverhead();
     MaybeProcessPackets(webrtc::Timestamp::MinusInfinity());
   });

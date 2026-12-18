@@ -104,7 +104,7 @@ void GuiRuntime::InitializeLan() {
     params.video_quality = MiniRtcVideoQuality::MiniRtcVideoQualityHigh;
     params.video_frame_rate = 60;
     params.video_degradation_preference =
-        MiniRtcVideoDegradationPreferenceMaintainResolution;
+        MiniRtcVideoDegradationPreferenceBalanced;
     params.on_receive_audio_buffer = PeerEventHandler::OnReceiveAudioBuffer;
     params.on_receive_data_buffer = PeerEventHandler::OnReceiveDataBuffer;
     params.on_connection_status = PeerEventHandler::OnConnectionStatus;

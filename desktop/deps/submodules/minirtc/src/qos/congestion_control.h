@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <deque>
 #include <memory>
+#include <optional>
 
 #include "acknowledged_bitrate_estimator_interface.h"
 #include "alr_detector.h"
@@ -12,7 +13,6 @@
 #include "bitrate_limits.h"
 #include "delay_based_bwe.h"
 #include "delivery_rate_limiter.h"
-#include "lan_low_latency_policy.h"
 #include "packet_loss_tracker.h"
 #include "probe_bitrate_estimator.h"
 #include "probe_controller.h"
@@ -45,18 +45,22 @@ class CongestionControl {
                     DataSize data_in_flight = DataSize::Zero(),
                     bool is_keyframe = false);
 
+  void HoldProbesUntil(Timestamp until) {
+    probe_controller_->HoldProbesUntil(until);
+  }
   void OnProbeCompleted(int cluster_id, int sent_packets, Timestamp at_time);
   void OnProbeAborted(int cluster_id, Timestamp at_time, const char* reason);
   void OnVideoSendPaused(bool paused, Timestamp at_time);
   void SetMaxTotalAllocatedBitrate(DataRate bitrate);
   PacerConfig GetPacingRates(Timestamp at_time) const;
+  // Read on the controller queue before posting an encoder allocation.
+  std::optional<DataRate> VideoResumeLimit(Timestamp at_time) const;
 
   NetworkControlUpdate SetRelayPath(bool relay_path, Timestamp at_time,
-                                    bool route_changed = false,
-                                    bool host_direct_path = false);
+                                    bool route_changed = false);
 
-  bool IsLanDirectLowLatencyActive() const {
-    return lan_low_latency_policy_.active();
+  bool IsOverusing() const {
+    return delay_based_bwe_->last_state() == BandwidthUsage::kBwOverusing;
   }
 
   void MaybeTriggerOnNetworkChanged(NetworkControlUpdate* update,
@@ -66,7 +70,6 @@ class CongestionControl {
   void ClampConstraints();
   std::vector<ProbeClusterConfig> ResetConstraints(
       TargetRateConstraints new_constraints);
-  void UpdateStartupPacing(Timestamp at_time, NetworkControlUpdate* update);
   void UpdatePacketLoss(Timestamp at_time);
   void ResetDirectFeedback();
 
@@ -120,16 +123,13 @@ class CongestionControl {
   TimeDelta direct_min_rtt_ = TimeDelta::PlusInfinity();
   Timestamp clean_direct_since_ = Timestamp::MinusInfinity();
   Timestamp last_video_send_ = Timestamp::MinusInfinity();
+  Timestamp resume_until_ = Timestamp::MinusInfinity();
   Timestamp first_video_send_ = Timestamp::MinusInfinity();
-  std::optional<DataRate> startup_pacing_limit_;
 
   bool previously_in_alr_ = false;
   bool last_reported_in_alr_ = false;
   bool relay_path_ = false;
-  bool host_direct_path_ = false;
-  LanLowLatencyPolicy lan_low_latency_policy_;
   std::optional<BandwidthLimitedCause> last_probe_limited_cause_;
-  bool first_feedback_received_ = false;
   Timestamp last_diagnostic_time_ = Timestamp::MinusInfinity();
   DataSize outstanding_data_ = DataSize::Zero();
   std::optional<DataSize> current_data_window_;

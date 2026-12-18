@@ -643,11 +643,10 @@ bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
     owner_.privacy_.SuspendForDesktop();
   }
   if (owner_.is_server_mode_ || !owner_.WindowsInputStage().empty()) {
-    static const bool process_elevated = IsAdministratorProcess();
     return DispatchDesktopInput(
         [&] {
           return ShouldTryUserDesktopInput(owner_.windows_consent_ui_.load(),
-                                           owner_.local_service_available_.load(), process_elevated);
+                                           owner_.local_service_available_.load());
         },
         [&] {
           SetLastError(ERROR_SUCCESS);
@@ -812,11 +811,10 @@ InputOutcome KeyboardController::InjectRemoteText(const std::string& text) {
   if (!BuildWindowsTextInputs(text, inputs)) return InputOutcome::failed;
   if (owner_.privacy_.Engaged() && !IsWindowsPrivacyDesktopAvailable())
     owner_.privacy_.SuspendForDesktop();
-  static const bool process_elevated = IsAdministratorProcess();
   const bool injected = DispatchDesktopInput(
       [&] {
         return ShouldTryUserDesktopInput(owner_.windows_consent_ui_.load(),
-                                         owner_.local_service_available_.load(), process_elevated);
+                                         owner_.local_service_available_.load());
       },
       [&] {
         const UINT sent = SendWindowsTextInputs(

@@ -234,8 +234,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
                        bound_peer, wire_id.data(), wire_id.size(),
                        static_cast<MiniRtcVideoQuality>(subscription->quality),
                        subscription->fps == 15 ? 15 : subscription->frame_rate,
-                       static_cast<MiniRtcVideoDegradationPreference>(
-                           subscription->EncoderPreference())) == 0;
+                       MiniRtcVideoDegradationPreferenceBalanced) == 0;
       if (accepted && (!previous || previous->max_bitrate_bps.value_or(0) !=
                                        subscription->max_bitrate_bps.value_or(0)))
         accepted = MiniRtcUpdateVideoBitrateLimit(
@@ -374,6 +373,8 @@ void PeerEventHandler::OnReceiveDataBuffer(
   }
 
   if (remote_action.type == ControlType::video_settings_status) {
+    // Never restore a legacy policy from a host acknowledgement.
+    remote_action.vs.preference = kAutomaticVideoPreference;
     if (auto props = runtime->FindRemoteSession(remote_id)) {
       if (source_id != props->control_data_label_) return;
       std::lock_guard lock(props->video_settings_mutex_);
@@ -417,6 +418,8 @@ void PeerEventHandler::OnReceiveDataBuffer(
          source_id != kWebControlStream) ||
         !runtime->IsAuthorizedController(remote_id))
       return;
+    // Older Web clients match all request fields against the acknowledgement.
+    // Echo their preference unchanged while always using automatic adaptation.
     const auto& settings = remote_action.vs;
     const auto preview = runtime->preview_subscriptions_.Get(remote_id);
     remote_action.vs.accepted =
@@ -425,14 +428,13 @@ void PeerEventHandler::OnReceiveDataBuffer(
             bound_peer, wire_id.data(), wire_id.size(),
             static_cast<MiniRtcVideoQuality>(settings.quality),
             preview && preview->fps == 15 ? 15 : settings.frame_rate,
-            static_cast<MiniRtcVideoDegradationPreference>(settings.preference)) == 0;
+            MiniRtcVideoDegradationPreferenceBalanced) == 0;
     if (remote_action.vs.accepted)
       runtime->preview_subscriptions_.SetVideoFrameRate(remote_id, settings.frame_rate);
     LOG_INFO(
-        "Video settings: source={} request={} quality={} fps={} preference={} "
-        "accepted={}",
+        "Video settings: source={} request={} quality={} fps={} accepted={}",
         source_id, settings.request_id, settings.quality, settings.frame_rate,
-        settings.preference, remote_action.vs.accepted);
+        remote_action.vs.accepted);
     remote_action.type = ControlType::video_settings_status;
     const auto message = remote_action.to_json();
     PeerSendReliableDataFrameToPeer(bound_peer, message.data(), message.size(),
@@ -872,13 +874,29 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const std::string& remote_id,
   }
   if (!translated) locked_mouse_motion_.erase(remote_id);
   if (is_server_mode_) {
-    static const bool process_elevated = IsAdministratorProcess();
+    POINT target{};
+    const auto map_position = [&] {
+      int x = 0, y = 0;
+      if (!BuildAbsoluteMousePosition(devices_.display_info_list(), display,
+                                      mouse.x, mouse.y, &x, &y))
+        return false;
+      target.x = x;
+      target.y = y;
+      return true;
+    };
+    // A first click may activate a higher-integrity window. Avoid hit testing and
+    // copying the display list on the ordinary mouse-move path.
+    const bool has_target = mouse.flag != MouseFlag::move &&
+                            (mouse.relative ? GetPhysicalCursorPos(&target) != FALSE
+                                            : map_position());
     std::string response;
     bool attempted_user_input = false;
     const bool delivered = DispatchDesktopInput(
         [&] {
           return ShouldTryUserDesktopInput(windows_consent_ui_.load(),
-                                           local_service_available_.load(), process_elevated);
+                                           local_service_available_.load(),
+                                           WindowsInputKind::mouse,
+                                           has_target ? &target : nullptr);
         },
         [&] {
           attempted_user_input = true;
@@ -901,13 +919,16 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const std::string& remote_id,
               y = std::lround(std::clamp(mouse.dy, -kMaxRelativeMouseDelta,
                                          kMaxRelativeMouseDelta));
             }
-          } else if (!BuildAbsoluteMousePosition(devices_.display_info_list(), display,
-                                                 mouse.x, mouse.y, &x, &y)) {
-            LOG_WARN(
-                "Secure desktop mouse injection skipped, invalid display "
-                "mapping: display_index={}, x={}, y={}",
-                display, remote_action.m.x, remote_action.m.y);
-            return {};
+          } else {
+            if (!has_target && !map_position()) {
+              LOG_WARN(
+                  "Secure desktop mouse injection skipped, invalid display "
+                  "mapping: display_index={}, x={}, y={}",
+                  display, remote_action.m.x, remote_action.m.y);
+              return {};
+            }
+            x = target.x;
+            y = target.y;
           }
 
           response = devices_.SendServiceMouseCommand(x, y, mouse);

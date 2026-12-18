@@ -32,6 +32,7 @@
 #include "congestion_control_feedback.h"
 #include "data_channel_receive.h"
 #include "data_channel_send.h"
+#include "desktop_startup.h"
 #include "encoder_input_timing.h"
 #include "ice_agent.h"
 #include "media_channel.h"
@@ -78,7 +79,7 @@ class IceTransportController
  public:
   void Create(bool offer_peer, std::string remote_user_id,
               rtp::PAYLOAD_TYPE video_codec_payload_type,
-              bool video_rtx_enabled, bool hardware_acceleration,
+              rtp::PAYLOAD_TYPE video_rtx_pt, bool hardware_acceleration,
               bool native_video_output,
               std::optional<uint8_t> video_abs_send_time_ext_id,
               std::optional<uint8_t> video_abs_recv_time_ext_id,
@@ -150,7 +151,7 @@ class IceTransportController
   void FullIntraRequestAllVideoStreams();
 
   void UpdateNetworkAvaliablity(bool network_available);
-  void SetRelayPath(bool relay_path, bool host_direct_path = false);
+  void SetRelayPath(bool relay_path, int64_t rtt_ms, size_t network_overhead_bytes);
 
   int DecryptIncomingPacket(uint8_t* buffer, int* size, uint32_t* out_ssrc);
 
@@ -162,7 +163,7 @@ class IceTransportController
 
   void OnReceiveCompleteAudio(const char* data, size_t size,
                               const std::string& channel_name,
-                              uint16_t sequence, uint32_t timestamp);
+                              uint16_t sequence, uint32_t timestamp, int red_distance);
   void OnReceiveCompleteData(const char* data, size_t size,
                              const std::string& channel_name);
 
@@ -175,7 +176,8 @@ class IceTransportController
   void OnTransportClockOffset(int64_t offset_us, int64_t rtt_us);
   void ResetTransportClockOffset();
   void OnCongestionControlFeedback(
-      const webrtc::rtcp::CongestionControlFeedback& feedback);
+      const webrtc::rtcp::CongestionControlFeedback& feedback,
+      webrtc::Timestamp receive_time);
   void OnReceiveNack(uint32_t media_ssrc,
                      const std::vector<uint16_t>& nack_sequence_numbers);
 
@@ -190,9 +192,11 @@ class IceTransportController
   int ConfigureStreamCodecs(bool hardware_acceleration, VideoCodecType codec_type);
 
  private:
+  void UpdateTransportOverhead();
+
   struct PacketFeedbackRegistration {
-    int64_t send_time_ms = 0;
-    size_t send_size = 0;  // Includes SRTP overhead when the packet is protected.
+    webrtc::Timestamp send_time = webrtc::Timestamp::MinusInfinity();
+    size_t send_size = 0;  // Wire bytes including SRTP and network headers.
     bool tracked = false;
     int64_t fec_feedback_id = -1;
     std::optional<webrtc::SentPacket> sent_packet;
@@ -207,7 +211,7 @@ class IceTransportController
   void OnSentPacket(const webrtc::RtpPacketToSend& packet,
                     const PacketFeedbackRegistration& registration,
                     const webrtc::PacedPacketInfo& pacing_info);
-  void PostUpdates(webrtc::NetworkControlUpdate update);
+  void PostUpdates(webrtc::NetworkControlUpdate update, bool route_changed = false);
   void UpdateVideoBitrateAllocation();
   void UpdateFecProtection();
   void ResetFecAdaptation(bool reset_feedback = true);
@@ -228,7 +232,7 @@ class IceTransportController
  private:
   enum class StreamType { kAudio, kVideo, kData };
   std::function<int(const char*, size_t)> CreateUnpacedSendFunction(
-      StreamType type);
+      StreamType type, bool bulk = false);
   enum class StreamDirection { kSend, kReceive };
 
   // Each receive channel owns one counter. The output callback keeps its
@@ -258,6 +262,7 @@ class IceTransportController
     StreamDirection direction;
     MiniRtcAudioContentType audio_content_type = MiniRtcAudioContentTypeSpeech;
     std::unique_ptr<AudioJitterBuffer> audio_jitter_buffer;
+    uint64_t audio_drain_generation = 0;  // Audio queue only.
     std::atomic<int64_t> audio_red_until_ms{0};
     std::atomic<int> audio_red_distance{1};
 
@@ -281,10 +286,7 @@ class IceTransportController
     FecAdaptationController fec_controller;
     FecProtectionConfig fec_protection;
     int64_t fec_last_active_ms = -1;
-    bool startup_resolution_attempted = false;
-    bool startup_keyframe_pending = false;
-    int startup_keyframe_retry_count = 0;
-    int64_t startup_keyframe_started_ms = 0;
+    DesktopStartup startup;
     size_t regular_keyframe_size_budget_bytes = 0;
     size_t keyframe_size_budget_bytes = 0;
     int64_t next_keyframe_retry_log_ms = 0;
@@ -456,6 +458,8 @@ class IceTransportController
     }
 
     std::pair<int, int> FittedTarget(int max_pixels) const {
+      if (startup.limit.pixels)
+        max_pixels = std::min(max_pixels, startup.limit.pixels);
       auto size = FitVideoResolution(source_width, source_height,
                                      target_width.value_or(source_width),
                                      target_height.value_or(source_height), {}, max_pixels);
@@ -463,8 +467,21 @@ class IceTransportController
       return size;
     }
 
+    bool StartupExpired(int64_t now_ms) const {
+      return startup.pending &&
+             ((!startup.limit.pixels && resolution_upgrade_network_blocked) ||
+              now_ms - startup.started_ms >= DesktopStartup::kEncodeTimeoutMs);
+    }
+
+    void ResetStartup() {
+      if (startup.pending) FinishStartupKeyframe();
+      const bool attempted = startup.attempted;
+      startup = {};
+      startup.attempted = attempted;
+    }
+
     void FinishStartupKeyframe() {
-      startup_keyframe_pending = false;
+      startup.pending = false;
       keyframe_size_budget_bytes = regular_keyframe_size_budget_bytes;
     }
 
@@ -599,6 +616,7 @@ class IceTransportController
                           StreamType expected);
   bool IsStreamActive(const StreamContext& context, int64_t now_ms,
                       bool include_capture = true) const;
+  void HoldStartupProbes(int64_t duration_ms);
   bool PrepareStartupKeyframe(const std::shared_ptr<StreamContext>& context,
                               int64_t frame_bitrate, bool* force_keyframe);
   void NoteKeyframeBudgetFailure(const std::shared_ptr<StreamContext>& context,
@@ -659,9 +677,10 @@ class IceTransportController
   std::atomic<bool> ice_ready_{false};
   std::atomic<bool> dtls_ready_{false};
   std::atomic<bool> media_transport_ready_{false};
+  std::atomic<int64_t> startup_rtt_ms_{0};
+  std::atomic<size_t> network_overhead_bytes_{28};  // IPv4/UDP until ICE selects a pair.
   // -1 means ICE has not selected a pair yet, 0 direct, 1 relay.
   std::atomic<int> relay_path_state_{-1};
-  std::atomic<int> host_direct_path_state_{-1};
   uint64_t cc_route_id_ = 0;      // Accessed only on task_queue_cc_.
   double cwnd_reduce_ratio_ = 0;  // Protected by stream_senders_mutex_.
   std::atomic<int64_t> video_transport_bitrate_bps_{MINIRTC_INIT_BITRATE};
@@ -683,6 +702,12 @@ class IceTransportController
   mutable std::mutex transport_feedback_adapter_mutex_;
   std::unique_ptr<CongestionControl> controller_;
   BitrateProber prober_;
+  // The socket callbacks count actual wire traffic. The congestion queue
+  // samples these counters, including when no new GCC estimate is emitted.
+  std::atomic<uint64_t> audio_bytes_{0}, control_bytes_{0}, paced_bytes_{0};
+  int64_t traffic_sample_ms_ = -1, last_paced_ms_ = -1;
+  int64_t audio_bps_ = 0, control_bps_ = 0, paced_bps_ = 0;
+  const std::shared_ptr<BulkPacer> bulk_pacer_ = std::make_shared<BulkPacer>();
   TaskQueue bulk_data_queue_{"bulk data", TaskQueue::Precision::kHigh};
   TaskQueue data_queue_{"data channels", TaskQueue::Precision::kHigh};
   std::shared_ptr<TaskQueue> task_queue_cc_;
@@ -720,7 +745,6 @@ class IceTransportController
   bool audio_codec_inited_ = false;
 
  private:
-  int applied_probe_limit_bps_ = -1;  // Congestion queue.
   int video_bitrate_limit_bps_ = 0;  // Accessed only on the congestion queue.
   int64_t target_bitrate_ = 0;
   int64_t audio_reserve_bps_ = 0;  // CC queue, audio bypasses the pacer.

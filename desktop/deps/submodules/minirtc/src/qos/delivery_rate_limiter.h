@@ -18,7 +18,7 @@ namespace minirtc::webrtc {
 
 // Idle screen traffic can leave a high bandwidth estimate untested for
 // seconds. Pace a new picture against packet dispersion until the queue
-// drains. Only sustained evidence during a keyframe can drive AIMD directly.
+// drains. A temporary pushback alone cannot establish a new AIMD rate.
 class DeliveryRateLimiter {
  public:
   void OnRefresh(Timestamp now) {
@@ -34,11 +34,17 @@ class DeliveryRateLimiter {
     return now < pushback_until_ ? pushback_ : DataRate::PlusInfinity();
   }
 
-  DataRate PacingLimit(Timestamp now, DataRate target) const {
+  DataRate PacingLimit(Timestamp now, DataRate target,
+                       DataRate refresh_floor = DataRate::Zero()) const {
     auto limit = PushbackLimit(now);
     if (now < refresh_until_) {
-      limit =
-          std::min(limit, now < sample_until_ ? sample_ : InitialLimit(target));
+      // A drained, application-limited train measures demand, not capacity.
+      // Preserve limits from growing queues and constrained recovery.
+      const bool sampled = now < sample_until_;
+      auto refresh = sampled ? sample_ : InitialLimit(target);
+      if (!sampled || sample_drained_)
+        refresh = std::max(refresh, refresh_floor);
+      limit = std::min(limit, refresh);
     }
     return limit;
   }
@@ -49,9 +55,18 @@ class DeliveryRateLimiter {
             sample_ < target * 0.85);
   }
 
-  bool ReorderingWithoutBacklog(Timestamp now) const {
-    return now - last_correction_ <= TimeDelta::Millis(200) &&
-           now - last_low_queue_ <= TimeDelta::Millis(120);
+  bool ReorderingWithoutBacklog(Timestamp now,
+                                bool require_low_delay = false) const {
+    // The feedback path may reorder as well. A single high RTT report
+    // between two low ones should not immediately revoke confirmation.
+    if (now - last_correction_ > TimeDelta::Millis(450)) return false;
+    return require_low_delay ? now - last_low_queue_ <= TimeDelta::Millis(120)
+                             : now - last_drained_ <= TimeDelta::Millis(350);
+  }
+
+  std::optional<DataRate> RecentDelivery(Timestamp now) const {
+    if (now >= train_until_) return std::nullopt;
+    return std::min(train_rate_, PushbackLimit(now));
   }
 
   static bool StartupTrainDelivered(const std::vector<PacketResult>& packets) {
@@ -85,6 +100,11 @@ class DeliveryRateLimiter {
         packets.begin(), packets.end(),
         [](const PacketResult& p) { return p.previously_reported_lost; });
     if (corrections) last_correction_ = now;
+    // Use a separate, looser bound for reordered feedback. The 10 ms
+    // sample below also permits pacing increases and must stay strict.
+    if (!packets.empty() && !excess_in_flight &&
+        queue_delay <= TimeDelta::Millis(50))
+      last_drained_ = now;
     if (queue_delay <= TimeDelta::Millis(10) && !packets.empty()) {
       last_low_queue_ = now;
       low_queue_ = queue_delay;
@@ -147,6 +167,16 @@ class DeliveryRateLimiter {
 
     if (!train) return std::nullopt;
     const bool spaced = train->spaced && train->received >= TimeDelta::Millis(9);
+    // After an idle desktop starts moving, the ACK window still includes
+    // idle time. Save the observed serialization rate of a complete train
+    // briefly while AIMD confirms overuse. Never infer it from a probe,
+    // compressed ACKs, missing packets or a single long gap.
+    if (train->spaced && train->regular && train->growing &&
+        packets.size() == reported && train->received >= TimeDelta::Millis(12) &&
+        train->rate < target * 0.75) {
+      train_rate_ = train->rate;
+      train_until_ = now + TimeDelta::Millis(550);
+    }
     if (urgent && spaced && (heavy_loss || (train->regular && train->growing))) {
       // With >=40% loss a gap may contain several missing packets. Allow
       // temporary pushback only if even the fastest pair is too slow. Such
@@ -205,6 +235,7 @@ class DeliveryRateLimiter {
       before_step_ = DataRate::PlusInfinity();
     }
     sample_ = std::max(minimum, limit);
+    sample_drained_ = drained && !train->growing && !constrained;
     sample_until_ = now + TimeDelta::Millis(400);
     if (sample_ < target * 1.2)
       refresh_until_ = std::max(refresh_until_, sample_until_);
@@ -272,7 +303,11 @@ class DeliveryRateLimiter {
   };
 
   static DataRate InitialLimit(DataRate target) {
-    return std::min(target * 1.25, DataRate::KilobitsPerSec(6000));
+    // Keep the refresh/keyframe pacing headroom relative to the current
+    // target instead of capping it at an absolute 6 Mbps. A fixed ceiling
+    // falls below a 4K desktop's own bitrate and re-creates the pacer queue
+    // spikes this limiter exists to prevent.
+    return target * 1.5;
   }
 
   static bool IsOrdinary(const PacketResult& packet) {
@@ -346,7 +381,10 @@ class DeliveryRateLimiter {
   }
 
   DeliveryWindow window_;
+  DataRate train_rate_ = DataRate::Zero();
+  Timestamp train_until_ = Timestamp::MinusInfinity();
   Timestamp last_correction_ = Timestamp::MinusInfinity();
+  Timestamp last_drained_ = Timestamp::MinusInfinity();
   Timestamp last_low_queue_ = Timestamp::MinusInfinity();
   TimeDelta low_queue_ = TimeDelta::PlusInfinity();
   Timestamp refresh_until_ = Timestamp::MinusInfinity();
@@ -355,6 +393,7 @@ class DeliveryRateLimiter {
   Timestamp sample_until_ = Timestamp::MinusInfinity();
   Timestamp pushback_until_ = Timestamp::MinusInfinity();
   DataRate sample_ = DataRate::PlusInfinity();
+  bool sample_drained_ = false;
   DataRate pushback_ = DataRate::PlusInfinity();
   Timestamp next_step_ = Timestamp::MinusInfinity();
   TimeDelta rollback_queue_ = TimeDelta::PlusInfinity();

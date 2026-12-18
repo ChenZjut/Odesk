@@ -193,7 +193,8 @@ class IceTransport {
   void OnReceiveBuffer(NiceAgent* agent, guint stream_id, guint component_id,
                        guint size, gchar* buffer, gpointer user_ptr);
 
-  void OnDtlsHandshakeDone(gpointer user_ptr);
+  int OnDtlsHandshakeDone(gpointer user_ptr);
+  void MaybeReportSecureReady();
 
   bool ParseRtcpPacket(const uint8_t* buffer, size_t size,
                        RtcpPacketInfo* rtcp_packet_info);
@@ -212,7 +213,7 @@ class IceTransport {
                             RtcpPacketInfo* rtcp_packet_info);
 
   bool HandleCongestionControlFeedback(const RtcpCommonHeader& rtcp_block,
-                                       RtcpPacketInfo* rtcp_packet_info);
+                                       webrtc::Timestamp receive_time);
 
   bool HandleNack(const RtcpCommonHeader& rtcp_block,
                   RtcpPacketInfo* rtcp_packet_info);
