@@ -52,18 +52,17 @@ bool BuildAbsoluteMousePosition(const std::vector<DisplayInfo> &displays,
                                 float normalized_y, int *absolute_x_out,
                                 int *absolute_y_out) {
   if (absolute_x_out == nullptr || absolute_y_out == nullptr ||
-      display_index < 0 || display_index >= static_cast<int>(displays.size())) {
-    return false;
-  }
-
-  const DisplayInfo &display = displays[display_index];
-  if (display.width <= 0 || display.height <= 0 ||
+      display_index < 0 || display_index >= static_cast<int>(displays.size()) ||
       !std::isfinite(normalized_x) || !std::isfinite(normalized_y)) {
     return false;
   }
 
-  *absolute_x_out = MouseDisplayCoordinate(normalized_x, display.left, display.width);
-  *absolute_y_out = MouseDisplayCoordinate(normalized_y, display.top, display.height);
+  const auto bounds = GetWindowsInputDisplayBounds(displays[display_index]);
+  if (!bounds) return false;
+  *absolute_x_out = MouseDisplayCoordinate(normalized_x, bounds->left,
+                                           bounds->right - bounds->left);
+  *absolute_y_out = MouseDisplayCoordinate(normalized_y, bounds->top,
+                                           bounds->bottom - bounds->top);
   return true;
 }
 
@@ -864,11 +863,10 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const std::string& remote_id,
   if (locked) {
     const auto displays = devices_.display_info_list();
     if (display < 0 || display >= static_cast<int>(displays.size())) return InputOutcome::failed;
-    const auto& target = displays[display];
-    if (anchor.x >= target.left && anchor.x < target.right &&
-        anchor.y >= target.top && anchor.y < target.bottom) {
+    const auto target = GetWindowsInputDisplayBounds(displays[display]);
+    if (target && PtInRect(&*target, anchor)) {
       if (!std::isfinite(mouse.x) || !std::isfinite(mouse.y)) return InputOutcome::failed;
-      mouse = locked_mouse_motion_[remote_id].Translate(mouse, locked, target);
+      mouse = locked_mouse_motion_[remote_id].Translate(mouse, locked, *target);
       translated = true;
     }
   }
