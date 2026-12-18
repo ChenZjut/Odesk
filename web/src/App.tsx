@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ConnectView from "./ConnectView";
 import {
-  forgetCredential,
-  rememberPreferred,
-  saveCredential,
-} from "./credentials";
-import {
   notifyDesktopHost,
   readDesktopBootstrap,
 } from "./desktopBridge";
@@ -40,8 +35,6 @@ interface LastConnection {
   mode: "code" | "id";
   value: string;
   server: string;
-  // 握手失败回到连接页时沿用本次输入的密码；不写入 localStorage。
-  password?: string;
 }
 
 // 配对接口由 Odesk 业务服务提供，Web 页面与该服务同源（开发环境走 Vite 代理）。
@@ -88,10 +81,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   // 服务端要求密码（PASSWORD_REQUIRED）或密码错误时，连接页展开密码输入框。
   const [passwordRequired, setPasswordRequired] = useState(false);
-  // 握手失败回到连接页时保留上次提交的目标（组件会重新挂载）。
+  // 握手失败回到连接页时保留上次提交的目标（组件会重新挂载），不保留密码。
   const [lastConnection, setLastConnection] = useState<LastConnection | null>(null);
-  // 鉴权成功后按“记住密码”偏好写入或清除本机凭据。
-  const pendingPassword = useRef("");
   const [notice, setNotice] = useState("");
   const [privacyEnabled, setPrivacyEnabled] = useState(false);
   const [privacySupported, setPrivacySupported] = useState(false);
@@ -141,13 +132,6 @@ export default function App() {
             everConnected = true;
             setBusy(false);
             remember(id);
-            if (!pairMode) {
-              if (rememberPreferred()) {
-                saveCredential(id, pendingPassword.current);
-              } else {
-                forgetCredential(id);
-              }
-            }
           }
         },
         onError: (message, code) => {
@@ -201,8 +185,7 @@ export default function App() {
       setBusy(true);
       setError("");
       setPasswordRequired(false);
-      pendingPassword.current = password;
-      setLastConnection({ mode: "id", value: id, server, password });
+      setLastConnection({ mode: "id", value: id, server });
       setState("signaling");
       setDisplays([]);
       setNotice("");
@@ -377,9 +360,6 @@ export default function App() {
           initialMode={lastConnection?.mode ?? "id"}
           initialCode={lastConnection?.mode === "code" ? lastConnection.value : ""}
           initialId={lastConnection?.mode === "id" ? lastConnection.value : ""}
-          initialPassword={
-            lastConnection?.mode === "id" ? (lastConnection.password ?? "") : ""
-          }
           initialServer={lastConnection?.server ?? ""}
           theme={theme}
           onToggleTheme={() =>

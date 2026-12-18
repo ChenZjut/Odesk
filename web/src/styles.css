@@ -405,28 +405,6 @@ button.connect-action {
   font-size: 12px !important;
 }
 
-.connect-remember {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 12px;
-  color: var(--cv-muted);
-  font-size: 12px;
-  font-weight: 400 !important;
-  cursor: pointer;
-}
-
-.connect-remember + .connect-option {
-  margin-top: 18px;
-}
-
-.connect-remember input {
-  width: 14px;
-  height: 14px;
-  min-height: 0;
-  accent-color: var(--cv-primary);
-}
-
 .connect-feedback {
   display: grid;
   align-content: center;

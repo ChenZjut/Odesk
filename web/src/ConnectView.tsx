@@ -3,11 +3,6 @@ import pkg from "../package.json";
 import supportAlipay from "./assets/support-alipay.png";
 import supportWechat from "./assets/support-wechat.png";
 import {
-  readCredentials,
-  rememberPreferred,
-  setRememberPreferred,
-} from "./credentials";
-import {
   HistoryIcon,
   MoonIcon,
   Spinner,
@@ -28,7 +23,6 @@ interface Props {
   initialMode: "code" | "id";
   initialCode: string;
   initialId: string;
-  initialPassword: string;
   initialServer: string;
   theme: "light" | "dark";
   onToggleTheme(): void;
@@ -144,7 +138,6 @@ export default function ConnectView({
   initialMode,
   initialCode,
   initialId,
-  initialPassword,
   initialServer,
   theme,
   onToggleTheme,
@@ -155,7 +148,7 @@ export default function ConnectView({
   const [mode, setMode] = useState<"code" | "id">(initialMode);
   const [code, setCode] = useState(initialCode);
   const [id, setId] = useState(initialId);
-  const [password, setPassword] = useState(initialPassword);
+  const [password, setPassword] = useState("");
   const [idTouched, setIdTouched] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
   const passwordInput = useRef<HTMLInputElement>(null);
@@ -174,7 +167,6 @@ export default function ConnectView({
     return initialServer || override || auto;
   });
   const [recent, setRecent] = useState<RecentDevice[]>([]);
-  const [remember, setRemember] = useState(() => rememberPreferred());
   const [localError, setLocalError] = useState("");
   // 下载弹窗：平台在左列，安装方式在右侧，与官网下载面板一致。
   const [downloadOpen, setDownloadOpen] = useState(false);
@@ -217,14 +209,9 @@ export default function ConnectView({
       if (Array.isArray(saved)) {
         setRecent(saved.slice(0, 5));
         const first = saved[0];
-        const credentials = readCredentials();
-        // 失败重试时优先沿用上次提交的目标。
+        // 失败重试时优先沿用上次提交的目标；连接密码不在浏览器中持久化。
         const target: string = initialId || first?.id || "";
-        if (target) {
-          setId(target);
-          // 失败重试时沿用上次提交的密码，否则用已记住的密码。
-          if (!initialPassword) setPassword(credentials[target] ?? "");
-        }
+        if (target) setId(target);
       }
     } catch {
       setRecent([]);
@@ -274,24 +261,17 @@ export default function ConnectView({
       return;
     }
     setLocalError("");
-    setRememberPreferred(remember);
     onConnect(id, password, server);
   };
 
   const pickRecent = (deviceId: string) => {
     if (busy) return;
-    const saved = readCredentials()[deviceId] ?? "";
     setId(deviceId);
-    setPassword(saved);
+    setPassword("");
     setIdTouched(false);
     setPasswordTouched(false);
     setLocalError("");
-    // 已记住密码的最近设备直接发起连接，否则只填入并聚焦密码。
-    // 之前只回填字段，若内容本来就相同会看起来“点了没反应”。
-    if (saved) {
-      onConnect(deviceId, saved, server);
-      return;
-    }
+    // 连接密码每次由用户重新输入，浏览器只保留设备 ID 历史。
     passwordInput.current?.focus();
   };
 
@@ -493,15 +473,6 @@ export default function ConnectView({
                     aria-describedby="connect-feedback"
                   />
                 </div>
-
-                <label className="connect-remember">
-                  <input
-                    type="checkbox"
-                    checked={remember}
-                    onChange={(event) => setRemember(event.target.checked)}
-                  />
-                  记住密码（仅保存在本机浏览器）
-                </label>
               </>
             )}
 
@@ -547,12 +518,7 @@ export default function ConnectView({
                     onClick={() => pickRecent(device.id)}
                     className="connect-recent-item"
                   >
-                    <span className="connect-recent-id">
-                      {device.id}
-                      {readCredentials()[device.id] && (
-                        <span className="connect-recent-badge">已记住密码</span>
-                      )}
-                    </span>
+                    <span className="connect-recent-id">{device.id}</span>
                     <span className="connect-recent-date">
                       {new Date(device.last).toLocaleDateString("zh-CN")}
                     </span>

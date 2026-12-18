@@ -8,6 +8,10 @@ if (saved === "dark" || (!saved && window.matchMedia("(prefers-color-scheme: dar
   document.documentElement.classList.add("dark");
 }
 
+// 旧版本曾在 localStorage 中明文缓存连接密码；升级后清理遗留键。
+localStorage.removeItem("odesk.credentials");
+localStorage.removeItem("odesk.remember");
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />
