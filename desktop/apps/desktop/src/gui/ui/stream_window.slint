@@ -585,6 +585,32 @@ component DisplayTabs inherits Rectangle {
     }
 }
 
+component WindowsCaptionButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> window-active;
+    in property <bool> close-button;
+    private property <color> foreground: WindowsTitlebarTheme.caption-text(root.window-active);
+    out property <color> glyph-color: touch.has-hover && WindowsTitlebarTheme.high-contrast
+        ? WindowsTitlebarTheme.highlight-text : root.close-button && touch.has-hover ? white : root.foreground;
+    callback clicked();
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    background: !touch.has-hover ? transparent
+        : WindowsTitlebarTheme.high-contrast ? WindowsTitlebarTheme.highlight
+        : root.close-button ? (touch.pressed ? #c84031 : #c42b1c)
+        : root.foreground.with-alpha(touch.pressed ? 0.06 : 0.1);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        width: 10px; height: 10px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        @children
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
 component StreamTitlebar inherits Rectangle {
     x: 0px; y: 0px;
     in property <bool> custom-titlebar;
@@ -609,9 +635,60 @@ component StreamTitlebar inherits Rectangle {
     callback activate-display-tab(int, bool);
     callback toggle-fullscreen();
 
+    // Paint the full caption over the video surface, including the button area.
+    if root.windows-titlebar: Rectangle {
+        x: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: title-tabs.background;
+    }
+    if root.windows-titlebar: HorizontalLayout {
+        x: parent.width - self.width;
+        width: root.caption-controls-width;
+        height: parent.height;
+        minimize := WindowsCaptionButton {
+            label: StreamStrings.window-minimize;
+            window-active: root.window-active;
+            clicked => { root.minimize-stream-window(); }
+            Rectangle {
+                width: 10px; height: 1px; border-radius: 0.5px;
+                background: minimize.glyph-color;
+            }
+        }
+        maximize := WindowsCaptionButton {
+            label: root.window-maximized ? StreamStrings.window-restore : StreamStrings.window-maximize;
+            window-active: root.window-active;
+            clicked => { root.toggle-maximize-stream-window(); }
+            if root.window-maximized: Path {
+                width: 10px; height: 10px;
+                viewbox-width: 10; viewbox-height: 10;
+                commands: "M 2.5 1.5 Q 2.8 0.5 4 0.5 H 8 Q 9.5 0.5 9.5 2 V 6 Q 9.5 7.2 8.5 7.5";
+                stroke: maximize.glyph-color; stroke-width: 1px; stroke-line-cap: round;
+            }
+            Rectangle {
+                x: 0px; y: root.window-maximized ? 2px : 0px;
+                width: root.window-maximized ? 8px : 10px; height: self.width;
+                border-radius: 2px; border-width: 1px; border-color: maximize.glyph-color;
+            }
+        }
+        close := WindowsCaptionButton {
+            label: StreamStrings.window-close;
+            window-active: root.window-active;
+            close-button: true;
+            clicked => { root.close-stream-window(); }
+            Path {
+                width: 10px; height: 10px;
+                viewbox-width: 10; viewbox-height: 10;
+                commands: "M 0.5 0.5 L 9.5 9.5 M 9.5 0.5 L 0.5 9.5";
+                stroke: close.glyph-color; stroke-width: 1px; stroke-line-cap: round;
+            }
+        }
+    }
+
     if root.custom-titlebar: LinuxTitlebar {
         width: parent.width;
         height: root.height;
+        background: title-tabs.background;
         z: 100;
         window-active: root.window-active;
         can-maximize: true;
@@ -786,11 +863,13 @@ export component DisplayWindow inherits Window {
     forward-focus: input;
     title: root.display-title;
     icon: @image-url("../../../resources/linux/odesk_256x256.png");
-    preferred-width: 960px;
-    preferred-height: 540px + root.titlebar-height;
-    min-width: 240px;
-    min-height: 135px + root.titlebar-height;
-    no-frame: root.custom-titlebar || root.windows-titlebar;
+    in property <length> work-area-width: 16384px;
+    in property <length> work-area-height: 16384px;
+    preferred-width: min(960px, root.work-area-width);
+    preferred-height: min(540px + root.titlebar-height, root.work-area-height);
+    min-width: min(240px, root.work-area-width);
+    min-height: min(135px + root.titlebar-height, root.work-area-height);
+    no-frame: root.custom-titlebar;
     background: root.native-video-enabled || root.custom-titlebar || root.windows-titlebar ? transparent : black;
     Rectangle {
         width: root.width; height: root.height;
@@ -888,11 +967,13 @@ export component StreamWindow inherits Window {
     // 软件渲染在编译期按字面量嵌入默认字体，必须与 BrandStyle.ui-font 保持一致。
     default-font-family: "Microsoft YaHei UI";
     icon: @image-url("../../../resources/linux/odesk_256x256.png");
-    preferred-width: 1280px;
-    preferred-height: 720px + root.titlebar-height;
-    min-width: 640px;
-    min-height: 360px + root.titlebar-height;
-    no-frame: root.custom-titlebar || root.windows-titlebar;
+    in property <length> work-area-width: 16384px;
+    in property <length> work-area-height: 16384px;
+    preferred-width: min(1280px, root.work-area-width);
+    preferred-height: min(720px + root.titlebar-height, root.work-area-height);
+    min-width: min(640px, root.work-area-width);
+    min-height: min(360px + root.titlebar-height, root.work-area-height);
+    no-frame: root.custom-titlebar;
     background: root.native-video-enabled || root.draws-caption ? transparent : black;
     default-font-size: ImGuiFontStyle.base;
 

@@ -129,6 +129,7 @@
 #endif
 #include "window_geometry.h"
 #include "window_presentation.h"
+#include "window_work_area.h"
 
 namespace odesk {
 namespace {
@@ -1106,59 +1107,21 @@ SDL_DisplayID DisplayForSlintWindow(const slint::Window& window) {
   return display != 0 ? display : SDL_GetPrimaryDisplay();
 }
 
-#if !defined(__APPLE__)
-window_geometry::PhysicalSize PhysicalWindowSize(const slint::Window& window,
-                                                 float logical_width,
-                                                 float logical_height) {
-  const auto size = window.size();
-  if (size.width > 0 && size.height > 0) {
-    return {static_cast<int>(size.width), static_cast<int>(size.height)};
-  }
-
-  const float scale = std::max(window.scale_factor(), 0.01f);
-  return {std::max(1, static_cast<int>(std::lround(logical_width * scale))),
-          std::max(1, static_cast<int>(std::lround(logical_height * scale)))};
-}
-
-window_geometry::PhysicalRect PhysicalDisplayBounds(const SDL_Rect& bounds) {
-  return {bounds.x, bounds.y, bounds.w, bounds.h};
-}
-#endif
-
-bool PositionWindowAtCenter(slint::Window& window, const slint::Window& anchor,
-                            float logical_width, float logical_height) {
+template <typename Component>
+bool PositionWindowAtCenter(const Component& component, const slint::Window& anchor,
+                            window_work_area::WindowFit& fit, float width, float height) {
+  const auto display = window_work_area::DisplayOf(anchor);
+  const auto area = window_work_area::Query(display, anchor.scale_factor());
+  if (!area) {
 #if defined(_WIN32)
-  if (PositionWindowsStreamWindow(window, anchor, logical_width, logical_height)) return true;
-#endif
-  if (!CanUseGlobalPointerPosition()) {
-    return false;
-  }
-
-  const SDL_DisplayID display = DisplayForSlintWindow(anchor);
-  SDL_Rect usable_bounds{};
-  if (display == 0 || !SDL_GetDisplayUsableBounds(display, &usable_bounds)) {
-    LOG_WARN("Unable to obtain usable display bounds for stream window: {}",
-             SDL_GetError());
-    return false;
-  }
-
-#if defined(__APPLE__)
-  const float target_x =
-      static_cast<float>(usable_bounds.x) +
-      std::max(0.0f, (usable_bounds.w - logical_width) / 2.0f);
-  const float target_y =
-      static_cast<float>(usable_bounds.y) +
-      std::max(0.0f, (usable_bounds.h - logical_height) / 2.0f);
-  window.set_position(
-      slint::LogicalPosition(slint::Point<float>{target_x, target_y}));
+    return CenterWindowOnMonitor(component->window(), anchor, width, height);
 #else
-  const auto target = window_geometry::CenteredPosition(
-      PhysicalDisplayBounds(usable_bounds),
-      PhysicalWindowSize(window, logical_width, logical_height));
-  window.set_position(slint::PhysicalPosition(
-      slint::Point<int32_t>{target.x, target.y}));
+    return false;
 #endif
-  return true;
+  }
+  fit.Remember(display, *area);
+  fit.Fit(component, *area, {width, height}, &anchor);
+  return window_work_area::CanPosition(component->window());
 }
 
 template <typename WindowHandle>
@@ -1319,6 +1282,7 @@ struct GuiApplication::StreamView {
     slint::ComponentHandle<ui::DisplayWindow> window = ui::DisplayWindow::create();
     std::shared_ptr<gui_detail::DisplayWindowFrame> frame;
     gui_detail::DisplayWindowFrame::Presenter presenter;
+    window_work_area::WindowFit fit;
     FirstFrameRetry first_frame_retry;
     FirstFrameRetry::Clock::time_point visible_since = FirstFrameRetry::Clock::now();
 #if defined(__APPLE__)
@@ -1381,6 +1345,7 @@ struct GuiApplication::StreamView {
   std::string endpoint;
   unsigned endpoint_window_number = 1;
   ConfigCenter::StreamWindowSize normal_size{1280, 720};
+  window_work_area::WindowFit fit;
   int position_attempts = 2;
 #if defined(_WIN32)
   WindowsStreamFullscreen windows_fullscreen;
@@ -1478,9 +1443,8 @@ struct GuiApplication::StreamView {
     const bool maximized = native.is_maximized();
 #endif
 #if defined(_WIN32)
-    if (window->get_windows_titlebar() && native.win32_hwnd() &&
-        !ConfigureWindowsStreamTitlebar(window))
-      window->set_windows_titlebar(false);
+    if (window->get_windows_titlebar() && native.win32_hwnd())
+      ConfigureWindowsStreamTitlebar(window);
     window->set_fullscreen_top_padding(
         windows_fullscreen.Update(native.win32_hwnd(), fullscreen));
 #endif
@@ -1489,6 +1453,9 @@ struct GuiApplication::StreamView {
     window->set_window_maximized(maximized);
 #endif
     if (position_attempts > 0 || !Visible() || fullscreen || maximized) return;
+    if (const auto area = fit.Changed(native))
+      fit.Fit(window, *area, {float(normal_size.width), float(normal_size.height)});
+    if (fit.preferred.KeepPreferred(window_work_area::CurrentSize(native))) return;
     const auto size = native.size();
     const float scale = native.scale_factor();
     if (!(scale > 0)) return;
@@ -3524,6 +3491,8 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     auto& display = view.display_windows.try_emplace(slot, std::move(frame)).first->second;
     BindDisplayWindowInput(view, slot);
     SyncStreamDisplayTabs(view, true);
+    PositionWindowAtCenter(display.window, view.window->window(), display.fit, 960,
+        540 + (display.window->get_custom_titlebar() ? kStreamTitlebarLogicalHeight : 0));
     display.window->window().set_minimized(false);
     display.window->show();
 #if defined(__APPLE__)
@@ -5964,7 +5933,7 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
   ui_->ConfigureLinuxTitlebar(stream, use_x11_custom_titlebar_);
 #endif
 #if defined(_WIN32)
-  stream->set_windows_titlebar(SupportsWindowsStreamTitlebar());
+  InitializeWindowsStreamTitlebar(stream);
   stream->set_fullscreen_shortcut_label("Ctrl+Alt+F");
 #elif defined(__APPLE__)
   stream->set_fullscreen_shortcut_label("Globe+F");
@@ -6114,13 +6083,15 @@ void GuiApplication::BindDisplayWindowInput(StreamView& view, int slot) {
 #endif
   });
 #if defined(_WIN32)
-  window->set_windows_titlebar(view.window->get_windows_titlebar());
+  InitializeWindowsStreamTitlebar(window);
 #elif defined(__linux__) && !defined(__OHOS__)
   window->window().set_xdg_app_id("odesk-remote-control");
   ui_->ConfigureLinuxTitlebar(window, use_x11_custom_titlebar_);
   window->on_stream_title_drag([&display](int phase, float x, float y) {
     DragWindow(display.window, phase, x, y, display.drag);
   });
+#endif
+#if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
   window->on_minimize_stream_window([&display] { display.window->window().set_minimized(true); });
   window->on_toggle_maximize_stream_window([&display] {
     auto& native = display.window->window();
@@ -6257,12 +6228,15 @@ void GuiApplication::SyncDisplayWindows(StreamView& view) {
     display.window->set_window_maximized(native.is_maximized());
 #endif
 #if defined(_WIN32)
-    if (display.window->get_windows_titlebar() && native.win32_hwnd() &&
-        !ConfigureWindowsStreamTitlebar(display.window))
-      display.window->set_windows_titlebar(false);
+    if (display.window->get_windows_titlebar() && native.win32_hwnd())
+      ConfigureWindowsStreamTitlebar(display.window);
 #endif
     auto& frame = *display.frame;
-    const bool visible = !display.window->window().is_minimized();
+    const bool visible = !native.is_minimized();
+    if (visible && !display.window->get_fullscreen_enabled() && !native.is_maximized()) {
+      if (const auto area = display.fit.Changed(native))
+        display.fit.Fit(display.window, *area, window_work_area::CurrentSize(native));
+    }
     const bool was_visible = frame.visible.exchange(visible);
     if (visible && !was_visible) {
       display.presenter.Invalidate();
@@ -6472,7 +6446,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   SyncDisplayWindows(view);
   SyncStreamDisplayTabs(view, status == MiniRtcConnectionConnected);
   if (view.position_attempts > 0 && NativeWindowReady(stream->window())) {
-    if (PositionWindowAtCenter(stream->window(), ui_->main->window(),
+    if (PositionWindowAtCenter(stream, ui_->main->window(), view.fit,
             view.normal_size.width, view.normal_size.height))
       --view.position_attempts;
     else

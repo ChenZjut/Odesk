@@ -11,7 +11,8 @@
 
 namespace odesk {
 
-bool SupportsWindowsStreamTitlebar();
+template <typename Window>
+void InitializeWindowsStreamTitlebar(const slint::ComponentHandle<Window>& stream);
 
 template <typename Window>
 bool ConfigureWindowsStreamTitlebar(const slint::ComponentHandle<Window>& stream);
