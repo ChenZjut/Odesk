@@ -184,7 +184,7 @@ def deploy(args):
             port = int(match.group(1) or 9090)
             if args.port is not None and args.port != port:
                 raise ValueError(f"Existing signaling service is configured for port {port}")
-        if not (certs / "api.odesk.cn_bundle.crt").is_file():
+        if not (certs / "signal.odesk.online_bundle.crt").is_file():
             raise ValueError("Configure the native signaling certificate before deployment")
     else:
         port, certs, existing_container = compose_settings(directory)

@@ -55,7 +55,7 @@ Description=Odesk admin update worker
 After=network-online.target
 
 [Service]
-ExecStart=/usr/bin/python3 /usr/local/libexec/odesk-update.py compose --deployment /opt/odesk --state-dir /var/lib/odesk-updater --tls-name 203.0.113.10 --port 9099 --ca-file /var/lib/odesk/certs/api.odesk.cn_root.crt
+ExecStart=/usr/bin/python3 /usr/local/libexec/odesk-update.py compose --deployment /opt/odesk --state-dir /var/lib/odesk-updater --tls-name 203.0.113.10 --port 9099 --ca-file /var/lib/odesk/certs/signal.odesk.online_root.crt
 Restart=on-failure
 RestartSec=5
 UMask=0022
@@ -79,7 +79,7 @@ systemctl status odesk-updater
 3. 在该账号的 PowerShell 中运行以下命令，先验证页面能够检查版本。按实际情况替换证书名、端口、安装目录和 CA 路径。
 
 ```powershell
-python.exe C:\ProgramData\OdeskUpdater\odesk-update.py windows --deployment C:\OdeskServer --state-dir C:\ProgramData\OdeskUpdater --task "Odesk Server" --tls-name 203.0.113.10 --port 9090 --ca-file C:\OdeskServer\certs\api.odesk.cn_root.crt
+python.exe C:\ProgramData\OdeskUpdater\odesk-update.py windows --deployment C:\OdeskServer --state-dir C:\ProgramData\OdeskUpdater --task "Odesk Server" --tls-name 203.0.113.10 --port 9090 --ca-file C:\OdeskServer\certs\signal.odesk.online_root.crt
 ```
 
 常驻时先结束前台升级程序，再创建单独的“系统启动时”升级任务。操作指向部署账号安装的 `python.exe` 完整路径，参数从上例的脚本路径开始。为两个任务设置“无论用户是否登录都要运行”，关闭任务的运行时长限制。可将升级任务的输出重定向到受限目录以便排查。

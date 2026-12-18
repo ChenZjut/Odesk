@@ -293,11 +293,11 @@ class Deployment:
             # Trust the OS or the deployment CA and match the exact installed leaf.
             # Reload on every check so certificate renewal needs no worker restart.
             context = ssl.create_default_context(cafile=str(self.ca_file) if self.ca_file else None)
-            ca = self.cert_dir / "api.odesk.cn_root.crt"
+            ca = self.cert_dir / "signal.odesk.online_root.crt"
             if ca.is_file():
                 context.load_verify_locations(cafile=str(ca))
                 context.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
-            pem = (self.cert_dir / "api.odesk.cn_bundle.crt").read_text(encoding="ascii")
+            pem = (self.cert_dir / "signal.odesk.online_bundle.crt").read_text(encoding="ascii")
             leaf, end, _ = pem.partition("-----END CERTIFICATE-----")
             expected = ssl.PEM_cert_to_DER_cert(leaf + end)
             context.check_hostname = False

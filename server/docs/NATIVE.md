@@ -42,20 +42,20 @@ chmod 0600 /etc/odesk/server.env
 
 下面两种证书方式选一种。已有部署请保留原证书和私钥。
 
-**用 IP 连接。** 把示例 IP 换成客户端实际访问的服务器 IP。脚本在临时目录生成新证书，再将所需文件装入服务目录。将 `api.odesk.cn_root.crt` 分发到两端，按[客户端证书说明](DEPLOYMENT.md#clients)导入信任库。私钥留在服务器。
+**用 IP 连接。** 把示例 IP 换成客户端实际访问的服务器 IP。脚本在临时目录生成新证书，再将所需文件装入服务目录。将 `signal.odesk.online_root.crt` 分发到两端，按[客户端证书说明](DEPLOYMENT.md#clients)导入信任库。私钥留在服务器。
 
 ```bash
 PUBLIC_IP=203.0.113.10
 bash "$WORK/generate_certs.sh" "$PUBLIC_IP" "$WORK/certs"
-install -o root -g odesk -m 0640 "$WORK/certs/api.odesk.cn.key" "$CERT_DIR/"
+install -o root -g odesk -m 0640 "$WORK/certs/signal.odesk.online.key" "$CERT_DIR/"
 install -m 0644 "$WORK/certs/"*.crt "$CERT_DIR/"
 ```
 
 **用域名连接。** 使用已签发且包含该域名的证书。下面以 `desk.example.com` 的 Let's Encrypt 证书为例，替换为实际路径。续期后也要更新这两份副本。
 
 ```bash
-install -m 0644 /etc/letsencrypt/live/desk.example.com/fullchain.pem "$CERT_DIR/api.odesk.cn_bundle.crt"
-install -o root -g odesk -m 0640 /etc/letsencrypt/live/desk.example.com/privkey.pem "$CERT_DIR/api.odesk.cn.key"
+install -m 0644 /etc/letsencrypt/live/desk.example.com/fullchain.pem "$CERT_DIR/signal.odesk.online_bundle.crt"
+install -o root -g odesk -m 0640 /etc/letsencrypt/live/desk.example.com/privkey.pem "$CERT_DIR/signal.odesk.online.key"
 ```
 
 ## 3. 启动服务并连接客户端
@@ -70,7 +70,7 @@ systemctl is-active odesk-server odesk-updater
 正常输出为 `active`。首次启动时监听端口可能稍晚就绪，下面的检查会短暂重试。用 IP 证书时，下面的命令通过回环地址检查本机服务，同时按证书中的实际 IP 验证 TLS。成功后 `/stats` 返回含 `online_device_count` 的 JSON。
 
 ```bash
-curl --fail --retry 5 --retry-connrefused --cacert "$CERT_DIR/api.odesk.cn_root.crt" \
+curl --fail --retry 5 --retry-connrefused --cacert "$CERT_DIR/signal.odesk.online_root.crt" \
   --connect-to "$PUBLIC_IP:9090:127.0.0.1:9090" "https://$PUBLIC_IP:9090/stats"
 ```
 

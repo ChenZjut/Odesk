@@ -108,31 +108,31 @@ Default files are stored under `${ODESK_DATA_DIR}/certs/`:
 
 | File | Purpose |
 | --- | --- |
-| `api.odesk.cn_root.crt` | Root certificate distributed to clients |
-| `api.odesk.cn_bundle.crt` | Server certificate chain |
-| `api.odesk.cn.key` | Server private key, retained on the server |
+| `signal.odesk.online_root.crt` | Root certificate distributed to clients |
+| `signal.odesk.online_bundle.crt` | Server certificate chain |
+| `signal.odesk.online.key` | Server private key, retained on the server |
 
-These are **filenames expected by the program**; your server does not need the `api.odesk.cn` domain. The [certificate generator](../docker/generate_certs.sh) includes only `EXTERNAL_IP` as an IP subject alternative name. Use that IP in clients. For a custom domain, supply a valid certificate chain covering that domain and its private key at the `bundle.crt` and `.key` paths listed above.
+These are **filenames expected by the program**; your server does not need the `signal.odesk.online` domain. The [certificate generator](../docker/generate_certs.sh) includes only `EXTERNAL_IP` as an IP subject alternative name. Use that IP in clients. For a custom domain, supply a valid certificate chain covering that domain and its private key at the `bundle.crt` and `.key` paths listed above.
 
 The [initialization script](../docker/init.sh) generates certificates only when all three files above are absent. If the certificate chain or key is missing, empty or mismatched, initialization stops and preserves the existing files. Image upgrades and IP changes in `.env` reuse existing certificates. A certificate issued by a system-trusted CA can omit the local root certificate.
 
-Copy your deployment's `api.odesk.cn_root.crt` to each client and import it into the system trust store:
+Copy your deployment's `signal.odesk.online_root.crt` to each client and import it into the system trust store:
 
 ```powershell
 # Windows: administrator PowerShell; substitute the actual file path
-certutil -addstore "Root" "C:\path\to\api.odesk.cn_root.crt"
+certutil -addstore "Root" "C:\path\to\signal.odesk.online_root.crt"
 ```
 
 ```bash
 # Ubuntu / Debian
-sudo cp /path/to/api.odesk.cn_root.crt /usr/local/share/ca-certificates/
+sudo cp /path/to/signal.odesk.online_root.crt /usr/local/share/ca-certificates/
 sudo update-ca-certificates
 ```
 
 ```bash
 # macOS
 sudo security add-trusted-cert -d -r trustRoot \
-  -k /Library/Keychains/System.keychain /path/to/api.odesk.cn_root.crt
+  -k /Library/Keychains/System.keychain /path/to/signal.odesk.online_root.crt
 ```
 
 After manually installing the root certificate profile on an iPhone or iPad, open **Settings → General → About → Certificate Trust Settings** and enable full trust for that root.
@@ -141,10 +141,10 @@ After manually installing the root certificate profile on an iPhone or iPad, ope
 
 ### Replace certificates issued by the old generator
 
-The old generator issued server certificates valid for 3650 days. iOS rejects them even when the device trusts the root. Run `openssl x509 -in api.odesk.cn_bundle.crt -noout -dates` to check the server certificate's validity dates. The updated generator issues server certificates valid for 825 days. Schedule replacement before expiry.
+The old generator issued server certificates valid for 3650 days. iOS rejects them even when the device trusts the root. Run `openssl x509 -in signal.odesk.online_bundle.crt -noout -dates` to check the server certificate's validity dates. The updated generator issues server certificates valid for 825 days. Schedule replacement before expiry.
 
 1. On the server, run the updated script with `bash docker/generate_certs.sh <EXTERNAL_IP> <absolute-path-to-new-empty-directory>`. Substitute the actual IP and directory. Each run creates a new root and server certificate.
-2. Distribute the new directory's `api.odesk.cn_root.crt` to all clients and enable trust for it. Keep the old root trusted until the switch is complete.
+2. Distribute the new directory's `signal.odesk.online_root.crt` to all clients and enable trust for it. Keep the old root trusted until the switch is complete.
 3. In the deployment directory, run `sudo docker compose down`. Move `${ODESK_DATA_DIR}/certs` to a backup location, put the new directory at the original `certs` path, then run `sudo docker compose up -d --no-build`.
 4. Reconnect using the configured IP. Once all clients connect, remove trust for the old root. To roll back, stop the services, restore the saved certificate directory, and start the services again.
 
@@ -167,7 +167,7 @@ The desktop client uses the **system trust store** and has no certificate-file p
 `GET /stats` and `GET /api/stats` share the WSS HTTPS port, return aggregate statistics, allow cross-origin reads, and **do not require admin login**. Check from the server with the command below. Replace the example IP and adjust the root-certificate path if you changed the data directory:
 
 ```bash
-curl --fail --cacert /var/lib/odesk/certs/api.odesk.cn_root.crt \
+curl --fail --cacert /var/lib/odesk/certs/signal.odesk.online_root.crt \
   https://203.0.113.10:9099/stats
 ```
 

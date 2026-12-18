@@ -108,31 +108,31 @@ Web 控制端（`web-*`）登录和刷新时均无法领取 TURN 凭据。会话
 
 | 文件 | 用途 |
 | --- | --- |
-| `api.odesk.cn_root.crt` | 分发到客户端的根证书 |
-| `api.odesk.cn_bundle.crt` | 服务端证书链 |
-| `api.odesk.cn.key` | 服务端私钥，保留在服务器 |
+| `signal.odesk.online_root.crt` | 分发到客户端的根证书 |
+| `signal.odesk.online_bundle.crt` | 服务端证书链 |
+| `signal.odesk.online.key` | 服务端私钥，保留在服务器 |
 
-这些是程序约定的**文件名**，不要求服务器使用 `api.odesk.cn` 域名。[自动生成脚本](../docker/generate_certs.sh) 只将 `EXTERNAL_IP` 写入证书的 IP 地址范围；客户端应使用该 IP。使用自定义域名时，需提供包含该域名的有效证书链和私钥，分别放到 `bundle.crt` 和 `.key` 对应的上述路径。
+这些是程序约定的**文件名**，不要求服务器使用 `signal.odesk.online` 域名。[自动生成脚本](../docker/generate_certs.sh) 只将 `EXTERNAL_IP` 写入证书的 IP 地址范围；客户端应使用该 IP。使用自定义域名时，需提供包含该域名的有效证书链和私钥，分别放到 `bundle.crt` 和 `.key` 对应的上述路径。
 
 [初始化脚本](../docker/init.sh) 仅在上述三个文件均不存在时生成证书。已有证书链和私钥必须完整、非空且匹配，否则初始化会停止并保留原文件。升级镜像或修改 `.env` 中的 IP 后仍会复用已有证书。使用受系统信任的 CA 证书时可省略本地根证书。
 
-将自己部署的 `api.odesk.cn_root.crt` 复制到客户端后，按平台导入系统信任库：
+将自己部署的 `signal.odesk.online_root.crt` 复制到客户端后，按平台导入系统信任库：
 
 ```powershell
 # Windows：管理员 PowerShell，替换为实际文件路径
-certutil -addstore "Root" "C:\path\to\api.odesk.cn_root.crt"
+certutil -addstore "Root" "C:\path\to\signal.odesk.online_root.crt"
 ```
 
 ```bash
 # Ubuntu / Debian
-sudo cp /path/to/api.odesk.cn_root.crt /usr/local/share/ca-certificates/
+sudo cp /path/to/signal.odesk.online_root.crt /usr/local/share/ca-certificates/
 sudo update-ca-certificates
 ```
 
 ```bash
 # macOS
 sudo security add-trusted-cert -d -r trustRoot \
-  -k /Library/Keychains/System.keychain /path/to/api.odesk.cn_root.crt
+  -k /Library/Keychains/System.keychain /path/to/signal.odesk.online_root.crt
 ```
 
 在 iPhone 或 iPad 上手动安装根证书描述文件后，打开 **设置 → 通用 → 关于本机 → 证书信任设置**，为该根证书启用完全信任。
@@ -141,10 +141,10 @@ sudo security add-trusted-cert -d -r trustRoot \
 
 ### 更换旧版自动生成的证书
 
-旧版脚本签发的服务器证书有效期为 3650 天，即使设备已信任根证书，iOS 仍会拒绝连接。可用 `openssl x509 -in api.odesk.cn_bundle.crt -noout -dates` 查看服务器证书的起止日期。新版脚本签发的服务器证书有效期为 825 天，请在到期前换证。
+旧版脚本签发的服务器证书有效期为 3650 天，即使设备已信任根证书，iOS 仍会拒绝连接。可用 `openssl x509 -in signal.odesk.online_bundle.crt -noout -dates` 查看服务器证书的起止日期。新版脚本签发的服务器证书有效期为 825 天，请在到期前换证。
 
 1. 在服务器上用新版脚本运行 `bash docker/generate_certs.sh <EXTERNAL_IP> <新建空目录的绝对路径>`，将两个参数替换为实际值。脚本每次生成一套新证书。
-2. 将新目录中的 `api.odesk.cn_root.crt` 分发给所有客户端并启用信任，切换前保留对旧根证书的信任。
+2. 将新目录中的 `signal.odesk.online_root.crt` 分发给所有客户端并启用信任，切换前保留对旧根证书的信任。
 3. 在部署目录运行 `sudo docker compose down`。将 `${ODESK_DATA_DIR}/certs` 移到备份位置，把新目录放到原来的 `certs` 路径，然后运行 `sudo docker compose up -d --no-build`。
 4. 使用配置的 IP 重新连接。确认客户端均可连接后移除旧根证书的信任。如需回退，停止服务、恢复备份的证书目录，再启动服务。
 
@@ -167,7 +167,7 @@ sudo security add-trusted-cert -d -r trustRoot \
 `GET /stats` 和 `GET /api/stats` 与 WSS 共用 HTTPS 端口，**无需管理登录**，返回汇总统计并允许跨域读取。可在服务器上使用以下命令检查；替换示例 IP，若调整了数据目录也需修改根证书路径：
 
 ```bash
-curl --fail --cacert /var/lib/odesk/certs/api.odesk.cn_root.crt \
+curl --fail --cacert /var/lib/odesk/certs/signal.odesk.online_root.crt \
   https://203.0.113.10:9099/stats
 ```
 

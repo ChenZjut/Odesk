@@ -22,7 +22,7 @@ Set-Location $dir
 
 选择一种证书方式。
 
-- **域名。** 创建 `certs` 子目录，把匹配信令域名的 PEM 证书链和无口令 PEM 私钥分别放到 `certs\api.odesk.cn_bundle.crt` 和 `certs\api.odesk.cn.key`。文件名固定，域名可以自选。
+- **域名。** 创建 `certs` 子目录，把匹配信令域名的 PEM 证书链和无口令 PEM 私钥分别放到 `certs\signal.odesk.online_bundle.crt` 和 `certs\signal.odesk.online.key`。文件名固定，域名可以自选。
 - **IP。** 把下面的 IP 换成两端实际访问的服务器地址。在装有 Git for Windows 的主机上运行随包提供的脚本。也可以在另一台机器上用 Bash 和 OpenSSL 生成后，将三个文件放到服务器的 `certs` 目录。正常运行服务只需要解压包和证书。
 
 ```powershell
@@ -32,7 +32,7 @@ if (Test-Path .\certs) { throw 'Keep existing certificates or use a new director
 if ($LASTEXITCODE) { throw 'Certificate generation failed' }
 ```
 
-使用自签证书时，只将 `api.odesk.cn_root.crt` 分发给客户端，在两端运行账户的信任库中导入。例如 Windows 当前用户可运行 `certutil -user -addstore Root .\api.odesk.cn_root.crt`。以系统服务身份连接的客户端需在管理员终端导入本机信任库（省略 `-user`）。
+使用自签证书时，只将 `signal.odesk.online_root.crt` 分发给客户端，在两端运行账户的信任库中导入。例如 Windows 当前用户可运行 `certutil -user -addstore Root .\signal.odesk.online_root.crt`。以系统服务身份连接的客户端需在管理员终端导入本机信任库（省略 `-user`）。
 
 ## 2. 启动并验证信令
 
@@ -54,7 +54,7 @@ $env:ADMIN_PASSWORD = ([PSCredential]::new('admin', (Read-Host 'Admin password' 
 ```powershell
 Set-Location C:\OdeskServer
 $serverIP = '203.0.113.10'
-curl.exe --fail --retry 5 --retry-connrefused --ssl-revoke-best-effort --cacert .\certs\api.odesk.cn_root.crt --connect-to "${serverIP}:9090:127.0.0.1:9090" "https://${serverIP}:9090/stats"
+curl.exe --fail --retry 5 --retry-connrefused --ssl-revoke-best-effort --cacert .\certs\signal.odesk.online_root.crt --connect-to "${serverIP}:9090:127.0.0.1:9090" "https://${serverIP}:9090/stats"
 ```
 
 使用受信任的域名证书时，可直接打开 `https://你的域名:9090/stats`。成功时返回包含 `online_device_count` 的 JSON。为需要访问的客户端放通 Windows 防火墙和云安全组的 TCP 9090。在控制端、被控端的 **设置 → 常规 → 自建服务配置** 中填写相同主机及端口，启用并保存。

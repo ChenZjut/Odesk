@@ -334,8 +334,8 @@ context_ptr SignalServer::OnTlsInit(websocketpp::connection_hdl) {
 }
 
 void SignalServer::ReloadTlsContext() {
-  const auto cert = certs_dir_ + "/api.odesk.cn_bundle.crt";
-  const auto key = certs_dir_ + "/api.odesk.cn.key";
+  const auto cert = certs_dir_ + "/signal.odesk.online_bundle.crt";
+  const auto key = certs_dir_ + "/signal.odesk.online.key";
   auto stamp = [](const std::string& path) {
     return std::to_string(
                std::chrono::duration_cast<std::chrono::nanoseconds>(

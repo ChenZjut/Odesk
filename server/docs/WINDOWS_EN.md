@@ -22,7 +22,7 @@ Set-Location $dir
 
 Choose one certificate option.
 
-- **Hostname.** Create a `certs` subdirectory. Install a PEM certificate chain covering the hostname as `certs\api.odesk.cn_bundle.crt` and its unencrypted PEM private key as `certs\api.odesk.cn.key`. These filenames are fixed.
+- **Hostname.** Create a `certs` subdirectory. Install a PEM certificate chain covering the hostname as `certs\signal.odesk.online_bundle.crt` and its unencrypted PEM private key as `certs\signal.odesk.online.key`. These filenames are fixed.
 - **IP address.** Replace the example IP below with the address clients will use. Run the bundled generator on a machine with Git for Windows. You can also generate the three files with Bash and OpenSSL on another machine and copy them into the server's `certs` directory. The server itself only needs the extracted package and certificates.
 
 ```powershell
@@ -32,7 +32,7 @@ if (Test-Path .\certs) { throw 'Keep existing certificates or use a new director
 if ($LASTEXITCODE) { throw 'Certificate generation failed' }
 ```
 
-Distribute only `api.odesk.cn_root.crt` to clients when using the generated CA. Install it in the trust store used by each client. On Windows, `certutil -user -addstore Root .\api.odesk.cn_root.crt` installs it for the current user. For clients running as a system service, use an administrator shell and omit `-user` to install it in the machine store.
+Distribute only `signal.odesk.online_root.crt` to clients when using the generated CA. Install it in the trust store used by each client. On Windows, `certutil -user -addstore Root .\signal.odesk.online_root.crt` installs it for the current user. For clients running as a system service, use an administrator shell and omit `-user` to install it in the machine store.
 
 ## 2. Start and verify signaling
 
@@ -54,7 +54,7 @@ The default port is TCP 9090. The process reads `certs\` and `admin\` next to th
 ```powershell
 Set-Location C:\OdeskServer
 $serverIP = '203.0.113.10'
-curl.exe --fail --retry 5 --retry-connrefused --ssl-revoke-best-effort --cacert .\certs\api.odesk.cn_root.crt --connect-to "${serverIP}:9090:127.0.0.1:9090" "https://${serverIP}:9090/stats"
+curl.exe --fail --retry 5 --retry-connrefused --ssl-revoke-best-effort --cacert .\certs\signal.odesk.online_root.crt --connect-to "${serverIP}:9090:127.0.0.1:9090" "https://${serverIP}:9090/stats"
 ```
 
 For a publicly trusted hostname, open `https://your-hostname:9090/stats`. The JSON response includes `online_device_count`. Allow the signaling port through Windows Firewall and the cloud security group for the required client networks. On both clients, open **Settings → General → Self-Hosted Config**, enter the same host and port, enable the setting and save.
