@@ -1661,12 +1661,13 @@ struct GuiApplication::SlintUi {
   std::shared_ptr<void> file_dialog_lifetime = std::make_shared<int>(0);
   bool file_dialog_open = false;
 #if _WIN32
-  struct ReceiveFolderDialog {
+  struct PathDialogRequest {
     bool gallery;
+    WindowsPathKind kind;
     std::stop_source stop;
     std::future<std::string> result;
   };
-  std::optional<ReceiveFolderDialog> receive_folder_dialog;
+  std::optional<PathDialogRequest> path_dialog;
 #endif
   std::chrono::steady_clock::time_point system_proxy_checked{};
   std::future<int> proxy_check;
@@ -2438,9 +2439,8 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
     return;
   }
 #if _WIN32
-  if (ui_->receive_folder_dialog &&
-      ui_->receive_folder_dialog->gallery == gallery_window) {
-    CancelReceiveFolderDialog();
+  if (ui_->path_dialog && ui_->path_dialog->gallery == gallery_window) {
+    CancelWindowsPathDialog();
   }
 #endif
   auto& main = ui_->Window(gallery_window);
@@ -2993,15 +2993,16 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (!owner) return;
     try {
       std::stop_source stop;
+      const auto kind = WindowsPathKind::receive_folder;
       std::packaged_task<std::string()> select(
-          [owner, title, initial_folder = std::string(main->get_file_save_path()),
+          [owner, kind, title, initial_folder = std::string(main->get_file_save_path()),
            token = stop.get_token()] {
-            return ChooseWindowsFolder(owner, title, initial_folder, token);
+            return ChooseWindowsPath(owner, kind, title, initial_folder, token);
           });
       auto result = select.get_future();
       std::thread(std::move(select)).detach();
-      ui_->receive_folder_dialog.emplace(gallery_window, std::move(stop),
-                                         std::move(result));
+      ui_->path_dialog.emplace(PathDialogRequest{gallery_window, kind, std::move(stop),
+                                                std::move(result)});
       main->set_receive_folder_pending(true);
       ui_->file_dialog_open = true;
     } catch (const std::system_error& error) {
@@ -3830,7 +3831,7 @@ void GuiApplication::Tick() {
   }
   PollDiagnosticExport();
 #ifdef _WIN32
-  PollReceiveFolderDialog();
+  PollWindowsPathDialog();
   TickLocalHost();
 #endif
   TickLan();
@@ -9046,31 +9047,44 @@ void GuiApplication::OpenFileDialog(const std::string& title,
 }
 
 #if _WIN32
-void GuiApplication::CancelReceiveFolderDialog() {
-  auto& picker = ui_->receive_folder_dialog;
+void GuiApplication::CancelWindowsPathDialog() {
+  auto& picker = ui_->path_dialog;
   if (!picker) return;
   picker->stop.request_stop();
-  ui_->Window(picker->gallery)->set_receive_folder_pending(false);
+  if (picker->kind == WindowsPathKind::receive_folder) {
+    ui_->Window(picker->gallery)->set_receive_folder_pending(false);
+  } else {
+    for (const auto& window : {ui_->main, ui_->wall}) window->set_feedback_exporting(false);
+  }
   picker.reset();
   ui_->file_dialog_open = false;
 }
 
-void GuiApplication::PollReceiveFolderDialog() {
-  auto& picker = ui_->receive_folder_dialog;
-  if (!picker || picker->result.wait_for(0ms) != std::future_status::ready) return;
-
+void GuiApplication::PollWindowsPathDialog() {
+  auto& picker = ui_->path_dialog;
+  if (!picker) return;
   auto& window = ui_->Window(picker->gallery);
+  const bool save = picker->kind == WindowsPathKind::diagnostic_zip;
+  if (save && !ui_->main->get_feedback_open() && !ui_->wall->get_feedback_open()) {
+    CancelWindowsPathDialog();
+    return;
+  }
+  if (picker->result.wait_for(0ms) != std::future_status::ready) return;
+  auto result = std::move(picker->result);
+  picker.reset();
+  ui_->file_dialog_open = false;
+  if (!save) window->set_receive_folder_pending(false);
   try {
-    const auto path = picker->result.get();
-    if (window->get_settings_open() && !path.empty()) {
+    auto path = result.get();
+    if (save) {
+      SaveDiagnosticLogs(std::move(path));
+    } else if (window->get_settings_open() && !path.empty()) {
       window->set_file_save_path(UiText(path));
     }
   } catch (const std::exception& error) {
-    LOG_WARN("Windows folder selection failed: {}", error.what());
+    LOG_WARN("Windows file dialog failed: {}", error.what());
+    if (save) FinishDiagnosticExport(feedback::ExportError::write_failed);
   }
-  window->set_receive_folder_pending(false);
-  picker.reset();
-  ui_->file_dialog_open = false;
 }
 #endif
 
@@ -9086,7 +9100,6 @@ std::string GuiApplication::DiagnosticReport(bool failure) const {
 
 void GuiApplication::ExportDiagnosticLogs() {
   if (!ui_ || exit_ || ui_->file_dialog_open || ui_->diagnostic_export.valid()) return;
-  ui_->file_dialog_open = true;
   for (const auto& window : {ui_->main, ui_->wall}) {
     window->set_feedback_exporting(true);
     window->set_feedback_status("");
@@ -9095,55 +9108,37 @@ void GuiApplication::ExportDiagnosticLogs() {
   }
   const auto filename = feedback::DiagnosticFileName();
   const auto title = localization::Literal("导出诊断日志", localization_language_index_);
+#ifdef _WIN32
+  const bool gallery_window = ui_->wall && ui_->wall->window().is_visible() &&
+                              ui_->wall->get_feedback_open();
+  const HWND owner = ui_->Window(gallery_window)->window().win32_hwnd();
+  if (!owner) {
+    FinishDiagnosticExport(feedback::ExportError::write_failed);
+    return;
+  }
+  try {
+    std::stop_source stop;
+    const auto kind = WindowsPathKind::diagnostic_zip;
+    std::packaged_task<std::string()> choose(
+        [owner, kind, title, filename, token = stop.get_token()] {
+          return ChooseWindowsPath(owner, kind, title, filename, token);
+        });
+    auto result = choose.get_future();
+    std::thread(std::move(choose)).detach();
+    ui_->path_dialog.emplace(PathDialogRequest{gallery_window, kind, std::move(stop),
+                                              std::move(result)});
+    ui_->file_dialog_open = true;
+  } catch (const std::system_error& error) {
+    LOG_WARN("Failed to start the Windows save dialog: {}", error.what());
+    FinishDiagnosticExport(feedback::ExportError::write_failed);
+  }
+#else
+  ui_->file_dialog_open = true;
   std::weak_ptr<void> lifetime = ui_->file_dialog_lifetime;
   auto finished = [this, lifetime](std::string path) {
     if (lifetime.expired()) return;
     ui_->file_dialog_open = false;
-    if (exit_) return;
-    if (path.empty()) {
-      for (const auto& window : {ui_->main, ui_->wall}) window->set_feedback_exporting(false);
-      return;
-    }
-    try {
-      auto destination = PathFromUtf8(path);
-      auto extension = destination.extension().string();
-      std::transform(extension.begin(), extension.end(), extension.begin(),
-                     [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-      if (extension != ".zip") {
-        destination += ".zip";
-        path += ".zip";
-        // The save dialog only confirms replacement of the original path.
-        if (std::filesystem::exists(destination)) throw std::runtime_error("Destination exists");
-      }
-#ifdef __OHOS__
-      // The folder picker cannot confirm replacement of an existing archive.
-      if (std::filesystem::exists(destination)) throw std::runtime_error("Destination exists");
-#endif
-      ui_->diagnostic_saved_path = path;
-      get_logger()->flush();
-      feedback::DiagnosticLogDirectories directories{};
-      directories.application = exec_log_path_;
-      directories.transport = dll_log_path_;
-#ifdef _WIN32
-      directories.user_profile = platform::GetLogPath("Odesk");
-      if (managed_host_frontend_) {
-        directories.host = PathFromUtf8(local_host_status_.diagnostic_log_directory);
-        directories.host_components = PathFromUtf8(local_host_status_.diagnostic_component_directory);
-        directories.using_last_host_directories = !local_host_ || !local_host_->Connected() ||
-            !local_host_status_.values.contains("diagnostic_log_directory");
-      }
-#endif
-      ui_->diagnostic_export = std::async(std::launch::async,
-          [directories = std::move(directories), destination] {
-            return feedback::ExportDiagnostics(directories, destination, ODESK_VERSION);
-          });
-    } catch (...) {
-      for (const auto& window : {ui_->main, ui_->wall}) {
-        window->set_feedback_exporting(false);
-        window->set_feedback_status(UiText(localization::Literal(
-            "无法保存诊断包，请选择其他位置重试。", localization_language_index_)));
-      }
-    }
+    if (!exit_) SaveDiagnosticLogs(std::move(path));
   };
 #if defined(__APPLE__)
   SaveNativeFileDialog(title, filename, std::move(finished));
@@ -9156,6 +9151,53 @@ void GuiApplication::ExportDiagnosticLogs() {
                                          filters, "ZIP archive");
   finished(path ? path : "");
 #endif
+#endif
+}
+
+void GuiApplication::SaveDiagnosticLogs(std::string path) {
+  if (path.empty()) {
+    for (const auto& window : {ui_->main, ui_->wall}) window->set_feedback_exporting(false);
+    return;
+  }
+  try {
+    auto destination = PathFromUtf8(path);
+    auto extension = PathToUtf8(destination.extension());
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    // A save dialog only confirms replacement of the path it displayed.
+    bool check_exists = extension != ".zip";
+    if (check_exists) {
+      destination += ".zip";
+      path += ".zip";
+    }
+#ifdef __OHOS__
+    check_exists = true;  // A folder picker never confirms replacement.
+#endif
+    ui_->diagnostic_saved_path = std::move(path);
+    feedback::DiagnosticLogDirectories directories{};
+    directories.application = exec_log_path_;
+    directories.transport = PathFromUtf8(dll_log_path_);
+#ifdef _WIN32
+    if (managed_host_frontend_) {
+      directories.host = PathFromUtf8(local_host_status_.diagnostic_log_directory);
+      directories.host_components = PathFromUtf8(local_host_status_.diagnostic_component_directory);
+      directories.using_last_host_directories = !local_host_ || !local_host_->Connected() ||
+          !local_host_status_.values.contains("diagnostic_log_directory");
+    }
+#endif
+    ui_->diagnostic_export = std::async(std::launch::async,
+        [directories = std::move(directories), destination, check_exists]() mutable {
+          if (check_exists && std::filesystem::exists(destination))
+            return feedback::ExportResult{feedback::ExportError::write_failed};
+#ifdef _WIN32
+          directories.user_profile = platform::GetLogPath("Odesk");
+#endif
+          get_logger()->flush();
+          return feedback::ExportDiagnostics(directories, destination, ODESK_VERSION);
+        });
+  } catch (...) {
+    FinishDiagnosticExport(feedback::ExportError::write_failed);
+  }
 }
 
 void GuiApplication::PollDiagnosticExport() {
@@ -9163,8 +9205,12 @@ void GuiApplication::PollDiagnosticExport() {
       ui_->diagnostic_export.wait_for(0ms) != std::future_status::ready) return;
   feedback::ExportResult result{feedback::ExportError::write_failed};
   try { result = ui_->diagnostic_export.get(); } catch (...) {}
+  FinishDiagnosticExport(result.error);
+}
+
+void GuiApplication::FinishDiagnosticExport(feedback::ExportError error) {
   const char* message = "无法保存诊断包，请选择其他位置重试。";
-  switch (result.error) {
+  switch (error) {
     case feedback::ExportError::none:
       message = "诊断日志已导出，请将 ZIP 附到 GitHub Issue。"; break;
     case feedback::ExportError::no_logs:
@@ -9173,7 +9219,7 @@ void GuiApplication::PollDiagnosticExport() {
       message = "无法读取日志，请稍后重试。"; break;
     case feedback::ExportError::write_failed: break;
   }
-  const bool succeeded = result.error == feedback::ExportError::none;
+  const bool succeeded = error == feedback::ExportError::none;
   for (const auto& window : {ui_->main, ui_->wall}) {
     window->set_feedback_exporting(false);
     window->set_feedback_succeeded(succeeded);
@@ -10920,7 +10966,7 @@ void GuiApplication::Cleanup() {
   }
   ui_->file_dialog_lifetime.reset();
 #if _WIN32
-  CancelReceiveFolderDialog();
+  CancelWindowsPathDialog();
 #endif
 #if defined(__APPLE__)
   CancelNativeFileDialog();

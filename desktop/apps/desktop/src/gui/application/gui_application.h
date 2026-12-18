@@ -15,6 +15,10 @@
 #include <string>
 #include <unordered_map>
 
+namespace feedback {
+enum class ExportError;
+}
+
 #include <remote_action.h>
 
 #include "application/signal_connection_indicator.h"
@@ -97,6 +101,8 @@ private:
 #endif
   std::string DiagnosticReport(bool failure) const;
   void ExportDiagnosticLogs();
+  void SaveDiagnosticLogs(std::string path);
+  void FinishDiagnosticExport(feedback::ExportError error);
   void PollDiagnosticExport();
   void ShareLocalCursorState();
   bool RequestPasswordChange(const std::string &password);
@@ -229,8 +235,8 @@ private:
   void OpenFileDialog(const std::string& title,
                       std::function<void(std::string)> completion);
 #if _WIN32
-  void PollReceiveFolderDialog();
-  void CancelReceiveFolderDialog();
+  void PollWindowsPathDialog();
+  void CancelWindowsPathDialog();
 #endif
   bool OpenUrl(const std::string &url);
 
