@@ -3001,8 +3001,8 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
           });
       auto result = select.get_future();
       std::thread(std::move(select)).detach();
-      ui_->path_dialog.emplace(PathDialogRequest{gallery_window, kind, std::move(stop),
-                                                std::move(result)});
+      ui_->path_dialog.emplace(SlintUi::PathDialogRequest{
+          gallery_window, kind, std::move(stop), std::move(result)});
       main->set_receive_folder_pending(true);
       ui_->file_dialog_open = true;
     } catch (const std::system_error& error) {
@@ -9130,8 +9130,8 @@ void GuiApplication::ExportDiagnosticLogs() {
         });
     auto result = choose.get_future();
     std::thread(std::move(choose)).detach();
-    ui_->path_dialog.emplace(PathDialogRequest{gallery_window, kind, std::move(stop),
-                                              std::move(result)});
+    ui_->path_dialog.emplace(SlintUi::PathDialogRequest{
+        gallery_window, kind, std::move(stop), std::move(result)});
     ui_->file_dialog_open = true;
   } catch (const std::system_error& error) {
     LOG_WARN("Failed to start the Windows save dialog: {}", error.what());
