@@ -164,6 +164,7 @@ private:
   void SetStreamKeyboardFocus(StreamView& view, bool focused, int slot = -1);
   void RestoreClipboardFocus(RemoteSession& session);
   bool UpdateStreamKeyboardCapture(StreamView& view);
+  void SyncKeyboardLocks();
   bool AcceptStreamInput(StreamView& view, int slot = -1);
   void SyncIncomingControllers();
   void SyncTrustedDevices();

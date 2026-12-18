@@ -251,9 +251,14 @@ bool PlatformKeyboardCapturer::CaptureLayoutText(CGKeyCode key, CGEventRef event
   UniChar layout_chars[32];
   UniCharCount count = 0;
   UInt32 dead = dead_key_state_;
+  // UCKeyTranslate expects Carbon modifiers. Shifting Quartz flags directly
+  // turns Caps Lock into Command and makes a physical A look like posted text.
+  const UInt32 modifiers = ((flags & kCGEventFlagMaskShift) ? shiftKey : 0) |
+                           ((flags & kCGEventFlagMaskAlphaShift) ? alphaLock : 0) |
+                           ((flags & kCGEventFlagMaskAlternate) ? optionKey : 0);
   const auto status = UCKeyTranslate(
       reinterpret_cast<const UCKeyboardLayout*>(CFDataGetBytePtr(text_layout_)), key,
-      kUCKeyActionDown, (flags >> 16) & 0xff,
+      kUCKeyActionDown, modifiers >> 8,
       CGEventGetIntegerValueField(event, kCGKeyboardEventKeyboardType),
       0, &dead, 32, &count, layout_chars);
 

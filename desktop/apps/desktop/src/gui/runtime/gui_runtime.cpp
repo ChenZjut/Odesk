@@ -105,7 +105,8 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool pr
   const bool releasing =
       (mouse && IsMouseButtonUp(action.m.flag)) ||
       (action.type == ControlType::keyboard && action.k.flag == KeyFlag::key_up) ||
-      (action.type == ControlType::keyboard_state && action.ks.pressed_count == 0);
+      (action.type == ControlType::keyboard_state && action.ks.pressed_count == 0 &&
+       action.keyboard_locks.Empty());
   const auto available = [](const auto& props) {
     return props && props->peer_ && !props->closing_ &&
            props->connection_status_ == MiniRtcConnectionStatus::MiniRtcConnectionConnected;
