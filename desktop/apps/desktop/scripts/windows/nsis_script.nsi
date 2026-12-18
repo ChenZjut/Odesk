@@ -14,6 +14,7 @@ Unicode true
 !define UNLOCK_CLSID "{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}"
 !define UNLOCK_PROVIDER "Software\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\${UNLOCK_CLSID}"
 !define UNLOCK_COM "Software\Classes\CLSID\${UNLOCK_CLSID}"
+!define UNLOCK_DLL "$SYSDIR\odesk_unlock.dll"
 !define PRODUCT_SERVICE_NAME "OdeskService"
 Var DriverName
 
@@ -52,6 +53,7 @@ RequestExecutionLevel admin
 Var UpdateMode
 Var CreateDesktopShortcut
 Var DriverSetupResult
+Var UnlockSetupResult
 Var ServiceWasRunning
 Var InstallFailureCode
 
@@ -220,17 +222,14 @@ files_installed:
 
     ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
     ; system directory even when the user chooses a custom application folder.
+    StrCpy $UnlockSetupResult 0
     !if "${TARGET_ARCH}" == "x64"
         SetRegView 64
         ${DisableX64FSRedirection}
     !else
         ${IfNot} ${RunningX64}
     !endif
-        SetOutPath "$SYSDIR"
-        File "..\..\..\..\build\windows\x64\release\odesk_unlock.dll"
-        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "" "$SYSDIR\odesk_unlock.dll"
-        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "ThreadingModel" "Apartment"
-        WriteRegStr HKLM "${UNLOCK_PROVIDER}" "" "Odesk"
+        Call InstallUnlockComponent
         SetOutPath "$INSTDIR"
     !if "${TARGET_ARCH}" == "x64"
         ${EnableX64FSRedirection}
@@ -264,6 +263,19 @@ files_installed:
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "NoModify" 1
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "NoRepair" 1
     WriteRegStr HKCU "Software\${PRODUCT_NAME}" "InstallDir" "$INSTDIR"
+    ; Report the optional component only after the service and uninstall entry
+    ; are in place. Keep the existing silent driver result precedence.
+    ${If} $UnlockSetupResult = 3010
+        ${If} $DriverSetupResult = 0
+            StrCpy $DriverSetupResult 3010
+        ${EndIf}
+        DetailPrint "$(UnlockPending)"
+        MessageBox MB_ICONINFORMATION|MB_OK "$(UnlockPending)" /SD IDOK
+    ${ElseIf} $UnlockSetupResult != 0
+        StrCpy $DriverSetupResult 1603
+        DetailPrint "$(UnlockFailed)"
+        MessageBox MB_ICONEXCLAMATION|MB_OK "$(UnlockFailed)" /SD IDOK
+    ${EndIf}
 SectionEnd
 
 Section -AdditionalIcons
@@ -318,7 +330,9 @@ uninstallApp:
     !endif
         DeleteRegKey HKLM "${UNLOCK_PROVIDER}"
         DeleteRegKey HKLM "${UNLOCK_COM}"
-        Delete /REBOOTOK "$SYSDIR\odesk_unlock.dll"
+        ; Cancel the source of a queued replacement before removing the DLL.
+        Delete "${UNLOCK_DLL}.pending"
+        Delete /REBOOTOK "${UNLOCK_DLL}"
     !if "${TARGET_ARCH}" == "x64"
         ${EnableX64FSRedirection}
         SetRegView 32
@@ -370,6 +384,73 @@ keepMachineProfile:
 SectionEnd
 
 ; ------ Functions ------
+Function InstallUnlockComponent
+    ; Never extract over a loaded DLL. Keep both the temporary file and any
+    ; delayed replacement in the native system directory, outside $INSTDIR.
+    StrCpy $UnlockSetupResult 1603
+    ClearErrors
+    GetTempFileName $0 "$SYSDIR"
+    IfErrors done
+    SetOverwrite try
+    File "/oname=$0" "..\..\..\..\build\windows\x64\release\odesk_unlock.dll"
+    SetOverwrite lastused
+    IfErrors cleanup
+
+    ; A second install before restart supersedes the previous pending file.
+    ; REPLACE_EXISTING | WRITE_THROUGH, on the same volume.
+    System::Call 'kernel32::MoveFileExW(w r0, w "${UNLOCK_DLL}.pending", i 9) i .r1 ?e'
+    Pop $2
+    ${If} $1 = 0
+        DetailPrint "odesk_unlock.dll (stage, Win32 $2)"
+        Goto cleanup
+    ${EndIf}
+    StrCpy $0 "${UNLOCK_DLL}.pending"
+    System::Call 'kernel32::MoveFileExW(w r0, w "${UNLOCK_DLL}", i 9) i .r1 ?e'
+    Pop $2
+    ${If} $1 != 0
+        ClearErrors
+        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "" "${UNLOCK_DLL}"
+        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "ThreadingModel" "Apartment"
+        WriteRegStr HKLM "${UNLOCK_PROVIDER}" "" "Odesk"
+        IfErrors done
+        StrCpy $UnlockSetupResult 0
+        Return
+    ${EndIf}
+
+    DetailPrint "odesk_unlock.dll (replace, Win32 $2)"
+    ; A mapped image can report ACCESS_DENIED on rename. Check for a real
+    ; sharing conflict without writing, truncating or changing permissions.
+    ${If} $2 = 5
+        System::Call 'kernel32::CreateFileW(w "${UNLOCK_DLL}", i 0x40000000, i 7, p 0, i 3, i 0x200000, p 0) p .r1 ?e'
+        Pop $2
+        ${If} $1 != -1
+            System::Call 'kernel32::CloseHandle(p r1)'
+            Goto cleanup
+        ${EndIf}
+    ${EndIf}
+    ${If} $2 != 32
+    ${AndIf} $2 != 33
+    ${AndIf} $2 != 1224
+        Goto cleanup
+    ${EndIf}
+    ; Only defer an existing installation. Never register a file that setup
+    ; could not replace. Preserve the current registration until restart.
+    ReadRegStr $3 HKLM "${UNLOCK_COM}\InprocServer32" ""
+    StrCmp $3 "${UNLOCK_DLL}" 0 cleanup
+    ; REPLACE_EXISTING | DELAY_UNTIL_REBOOT
+    System::Call 'kernel32::MoveFileExW(w r0, w "${UNLOCK_DLL}", i 5) i .r1 ?e'
+    Pop $2
+    ${If} $1 != 0
+        StrCpy $UnlockSetupResult 3010
+        Return
+    ${EndIf}
+    DetailPrint "odesk_unlock.dll (defer, Win32 $2)"
+cleanup:
+    Delete "$0"
+done:
+    ClearErrors
+FunctionEnd
+
 Function LaunchApp
     ${If} $UpdateMode = 1
         Return
