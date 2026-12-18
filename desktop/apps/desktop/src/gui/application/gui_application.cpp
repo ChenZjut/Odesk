@@ -3146,7 +3146,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (text.empty()) return false;
     return SDL_SetClipboardText(text.c_str());
   });
-  main->on_export_diagnostic_logs([this] { ExportDiagnosticLogs(); });
+  main->on_export_diagnostic_logs([this, gallery_window] { ExportDiagnosticLogs(gallery_window); });
   main->on_dismiss_release_welcome([this] {
     ui_->main->set_release_welcome_open(false);
     // Retry if the initial write failed while the dialog was on screen.
@@ -9103,7 +9103,7 @@ std::string GuiApplication::DiagnosticReport(bool failure) const {
   return std::string("Odesk ") + ODESK_VERSION + " (" + SDL_GetPlatform() + ")\n" + report;
 }
 
-void GuiApplication::ExportDiagnosticLogs() {
+void GuiApplication::ExportDiagnosticLogs(bool gallery_window) {
   if (!ui_ || exit_ || ui_->file_dialog_open || ui_->diagnostic_export.valid()) return;
   for (const auto& window : {ui_->main, ui_->wall}) {
     window->set_feedback_exporting(true);
@@ -9114,8 +9114,6 @@ void GuiApplication::ExportDiagnosticLogs() {
   const auto filename = feedback::DiagnosticFileName();
   const auto title = localization::Literal("导出诊断日志", localization_language_index_);
 #ifdef _WIN32
-  const bool gallery_window = ui_->wall && ui_->wall->window().is_visible() &&
-                              ui_->wall->get_feedback_open();
   const HWND owner = ui_->Window(gallery_window)->window().win32_hwnd();
   if (!owner) {
     FinishDiagnosticExport(feedback::ExportError::write_failed);
@@ -9138,6 +9136,7 @@ void GuiApplication::ExportDiagnosticLogs() {
     FinishDiagnosticExport(feedback::ExportError::write_failed);
   }
 #else
+  (void)gallery_window;
   ui_->file_dialog_open = true;
   std::weak_ptr<void> lifetime = ui_->file_dialog_lifetime;
   auto finished = [this, lifetime](std::string path) {

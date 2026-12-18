@@ -15,10 +15,6 @@
 #include <string>
 #include <unordered_map>
 
-namespace feedback {
-enum class ExportError;
-}
-
 #include <remote_action.h>
 
 #include "application/signal_connection_indicator.h"
@@ -28,6 +24,8 @@ enum class ExportError;
 #include "runtime/gui_runtime.h"
 
 namespace odesk {
+
+namespace feedback { enum class ExportError; }
 
 class UpdateChecker;
 class UnattendedPower;
@@ -100,7 +98,7 @@ private:
   bool IdleForUpdate();
 #endif
   std::string DiagnosticReport(bool failure) const;
-  void ExportDiagnosticLogs();
+  void ExportDiagnosticLogs(bool gallery_window);
   void SaveDiagnosticLogs(std::string path);
   void FinishDiagnosticExport(feedback::ExportError error);
   void PollDiagnosticExport();
