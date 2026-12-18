@@ -13,7 +13,7 @@ export interface SignalingLogin {
   // 完整登录身份；重连时原样作为 user_id 发回，可能带 @password。
   identity: string;
   heartbeatSeconds: number;
-  // 登录消息下发的 ICE 配置；没有时沿用旧配置。
+  // 登录消息下发的 STUN 配置；TURN 中继由桌面宿主收集。
   iceServers?: RTCIceServer[];
 }
 
@@ -39,8 +39,8 @@ const TRANSIENT_LOGIN_ERRORS = new Set([
   "AUTHENTICATION_THROTTLED",
 ]);
 
-// 解析 Odesk 的 ice 配置（version: 1，servers 数组）。
-// 任何一项非法都整体丢弃，避免混用多次连接尝试的凭据。
+// 解析服务端下发的 ICE 配置（version: 1）。Web 端只保留 STUN 地址；
+// 中继候选由桌面宿主收集，不能把 TURN 凭据或过期的旧配置带进浏览器。
 export function parseIceConfiguration(
   source: unknown,
 ): RTCIceServer[] | null {
@@ -48,14 +48,20 @@ export function parseIceConfiguration(
     return null;
   }
   const ice = source as Record<string, unknown>;
+  const nowSeconds = Math.floor(Date.now() / 1000);
   if (
     ice.version !== 1 ||
+    typeof ice.id !== "string" ||
+    !/^[0-9a-fA-F-]{1,64}$/.test(ice.id) ||
+    !Number.isSafeInteger(ice.expires_at) ||
+    (ice.expires_at as number) <= nowSeconds + 5 ||
     !Array.isArray(ice.servers) ||
     ice.servers.length > 16
   ) {
     return null;
   }
-  const servers: RTCIceServer[] = [];
+  const servers = new Set<string>();
+  let urlCount = 0;
   for (const entry of ice.servers) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       return null;
@@ -63,53 +69,35 @@ export function parseIceConfiguration(
     const item = entry as Record<string, unknown>;
     const urls = typeof item.urls === "string" ? [item.urls] : item.urls;
     if (!Array.isArray(urls) || urls.length === 0) return null;
-    if (!urls.every((url): url is string => typeof url === "string")) {
-      return null;
+    for (const url of urls) {
+      if (++urlCount > 32 || typeof url !== "string" || url.length > 512) {
+        return null;
+      }
+      // 老服务端可能把 STUN/TURN 放在同一个条目里；Web 只使用 STUN。
+      if (/^turns?:/i.test(url)) continue;
+      const match =
+        /^stun:(\[[0-9A-Za-z:.%_-]+\]|[A-Za-z0-9._-]+)(?::([0-9]{1,5}))?$/.exec(
+          url,
+        );
+      if (!match) return null;
+      const [, host, portText] = match;
+      const port = portText === undefined ? 3478 : Number(portText);
+      if (
+        port < 1 ||
+        port > 65535 ||
+        host.length + 1 + String(port).length > 255 ||
+        (host.startsWith("[") && !host.includes(":"))
+      ) {
+        return null;
+      }
+      const normalizedHost = host.replace(/^[^%]+/, (value) =>
+        value.toLowerCase(),
+      );
+      servers.add(`stun:${normalizedHost}:${port}`);
+      if (servers.size > 8) return null;
     }
-    const server: RTCIceServer = { urls };
-    if (typeof item.username === "string" && item.username) {
-      server.username = item.username;
-    }
-    if (typeof item.credential === "string" && item.credential) {
-      server.credential = item.credential;
-    }
-    servers.push(server);
   }
-  return servers;
-}
-
-// 兼容旧版 turn 字段（host/port/username/password/expires_at）。
-export function parseTurnCredentials(turn: unknown): RTCIceServer | null {
-  if (!turn || typeof turn !== "object" || Array.isArray(turn)) return null;
-  const item = turn as Record<string, unknown>;
-  const host = typeof item.host === "string" ? item.host.trim() : "";
-  const port = item.port;
-  const username = typeof item.username === "string" ? item.username : "";
-  const password = typeof item.password === "string" ? item.password : "";
-  const expiresAt = item.expires_at;
-  if (
-    !host ||
-    typeof port !== "number" ||
-    !Number.isInteger(port) ||
-    port < 1 ||
-    port > 65535 ||
-    !username ||
-    !password
-  ) {
-    return null;
-  }
-  if (typeof expiresAt === "number" && expiresAt * 1000 <= Date.now()) {
-    return null;
-  }
-  const urlHost = host.includes(":") ? `[${host}]` : host;
-  return {
-    urls: [
-      `turn:${urlHost}:${port}?transport=udp`,
-      `turn:${urlHost}:${port}?transport=tcp`,
-    ],
-    username,
-    credential: password,
-  };
+  return Array.from(servers, (url) => ({ urls: [url] }));
 }
 
 export class OdeskSignaling {
@@ -330,15 +318,8 @@ export class OdeskSignaling {
   private resolveIceServers(
     message: Record<string, any>,
   ): RTCIceServer[] | undefined {
-    if (Object.prototype.hasOwnProperty.call(message, "ice")) {
-      const parsed = parseIceConfiguration(message.ice);
-      if (parsed) return parsed;
-    }
-    if (Object.prototype.hasOwnProperty.call(message, "turn")) {
-      const turn = parseTurnCredentials(message.turn);
-      if (turn) return [turn];
-    }
-    return undefined;
+    if (!Object.prototype.hasOwnProperty.call(message, "ice")) return undefined;
+    return parseIceConfiguration(message.ice) ?? undefined;
   }
 
   private startHeartbeat(): void {

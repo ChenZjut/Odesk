@@ -23,6 +23,12 @@ export const ControlType = {
   display_resolution: 15,
   display_resolution_status: 16,
   touch_frame: 17,
+  microphone_request: 18,
+  microphone_status: 19,
+  cursor_image: 20,
+  display_windows: 21,
+  disconnect_lock_request: 22,
+  disconnect_lock_result: 23,
 } as const;
 
 export type ControlType = (typeof ControlType)[keyof typeof ControlType];
@@ -30,6 +36,8 @@ export type ControlType = (typeof ControlType)[keyof typeof ControlType];
 /** Data channel names from libs/wire/include/stream_names.h */
 export const StreamName = {
   audio: "control_audio",
+  microphone: "microphone",
+  cursorImage: "cursor_image",
   data: "data",
   mouse: "mouse",
   keyboard: "keyboard",

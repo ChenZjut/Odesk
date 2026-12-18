@@ -260,7 +260,7 @@ interface BrowserPending {
 export class RemoteSession {
   private signaling?: OdeskSignaling;
   private pc?: RTCPeerConnection;
-  // 服务端下发的 TURN/STUN（登录消息或 offer 中的 ice / turn）。
+  // 仅使用 STUN；中继候选由桌面宿主收集，Web 端不接收 TURN 凭据。
   private iceServers: RTCIceServer[] = [];
   private control?: RTCDataChannel;
   private motion?: RTCDataChannel;
@@ -568,13 +568,13 @@ export class RemoteSession {
   }
 
   // quality: 0 低 / 1 中 / 2 高；frameRate 必须是 30/60/120/144；
-  // preference: 0 帧率优先 / 1 画质优先 / 2 平衡。
-  setVideoSettings(quality: number, frameRate: number, preference = 1): void {
+  // preference 固定为 2（平衡/自动），由宿主机按编码与网络负载自动适配。
+  setVideoSettings(quality: number, frameRate: number, preference = 2): void {
     if (!this.hostSupportsVideoSettings) return;
     const rate = this.hostSupportsHighFrameRate
       ? frameRate
       : Math.min(frameRate, 60);
-    const pref = preference >= 0 && preference <= 2 ? preference : 1;
+    const pref = preference >= 0 && preference <= 2 ? preference : 2;
     this.videoRequestId = (this.videoRequestId + 1) >>> 0;
     this.sendInput({
       type: ControlType.videoSettings,
@@ -1781,6 +1781,7 @@ export class RemoteSession {
       }
     }
     this.activeJoin = false;
+    this.targetPassword = undefined;
     this.ticket = undefined;
     this.closePeer();
     if (this.acceptTimer) window.clearTimeout(this.acceptTimer);
@@ -2001,14 +2002,6 @@ export class RemoteSession {
         break;
       case "new_candidate_mid":
         this.onRemoteCandidate(message);
-        break;
-      case "turn_credentials":
-        if (message.status !== "success") {
-          console.warn(
-            "[turn] 动态 TURN 凭据刷新失败：",
-            message.reason ?? "未知错误",
-          );
-        }
         break;
       default:
         break;

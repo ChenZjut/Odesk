@@ -62,12 +62,8 @@ const QUALITY_OPTIONS = [
 
 const FRAME_RATE_OPTIONS = [30, 60, 120, 144];
 
-// 0 帧率优先 / 1 画质优先 / 2 平衡，与桌面端 remote_action.h 一致。
-const PREFERENCE_OPTIONS = [
-  { label: "帧率优先", value: 0 },
-  { label: "画质优先", value: 1 },
-  { label: "平衡", value: 2 },
-];
+// 自动画质策略固定为平衡模式（协议字段 preference=2），不再暴露手动偏好。
+const AUTOMATIC_PREFERENCE = 2;
 
 const MOUSE_MODE_KEY = "odesk.mouse.mode";
 const VM_FOLLOW_KEY = "odesk.virtualMouse.follow";
@@ -445,7 +441,6 @@ export default function SessionView({
   const [engaged, setEngaged] = useState(false);
   const [quality, setQuality] = useState(1);
   const [frameRate, setFrameRate] = useState(30);
-  const [preference, setPreference] = useState(1);
   const [displayId, setDisplayId] = useState<number | null>(null);
   // 中继带宽有限时 60fps 会打满链路；Web 默认按 1080p30 建链，
   // 与上游 Web 的默认一致，连接建立后主动下发一次。
@@ -453,7 +448,7 @@ export default function SessionView({
   useEffect(() => {
     if (state !== "connected" || defaultVideoApplied.current) return;
     defaultVideoApplied.current = true;
-    session.setVideoSettings(1, 30, 1);
+    session.setVideoSettings(1, 30, AUTOMATIC_PREFERENCE);
   }, [state, session]);
   // 页面式菜单：主网格点进子页，返回键回到主网格，与上游 Web 一致。
   const [page, setPage] = useState<MenuPage>("main");
@@ -983,15 +978,12 @@ export default function SessionView({
   const applyVideoSettings = (next: {
     quality?: number;
     frameRate?: number;
-    preference?: number;
   }) => {
     const q = next.quality ?? quality;
     const f = next.frameRate ?? frameRate;
-    const p = next.preference ?? preference;
     setQuality(q);
     setFrameRate(f);
-    setPreference(p);
-    session.setVideoSettings(q, f, p);
+    session.setVideoSettings(q, f, AUTOMATIC_PREFERENCE);
   };
 
   const toggleMouseMode = () => {
@@ -2094,23 +2086,6 @@ export default function SessionView({
                     ))}
                   </div>
                 </div>
-                <div className="grid gap-1">
-                  <span className="type-caption text-slate-400">画面偏好</span>
-                  <div className="flex gap-1">
-                    {PREFERENCE_OPTIONS.map((option) => (
-                      <Segment
-                        key={option.value}
-                        active={preference === option.value}
-                        disabled={!connected}
-                        onClick={() =>
-                          applyVideoSettings({ preference: option.value })
-                        }
-                      >
-                        {option.label}
-                      </Segment>
-                    ))}
-                  </div>
-                </div>
               </div>
             )}
 
@@ -2427,9 +2402,13 @@ export default function SessionView({
                 ? down
                   ? "left_down"
                   : "left_up"
-                : down
-                  ? "right_down"
-                  : "right_up",
+                : button === "middle"
+                  ? down
+                    ? "middle_down"
+                    : "middle_up"
+                  : down
+                    ? "right_down"
+                    : "right_up",
               virtualRef.current.x,
               virtualRef.current.y,
             )
