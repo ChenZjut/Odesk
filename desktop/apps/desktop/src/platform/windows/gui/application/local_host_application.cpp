@@ -511,6 +511,7 @@ void GuiApplication::TickLocalHost() {
       } else if (op == "detached") {
         SharedDxgiCursorState().SetExternalCursorHidden(false);
         signal_connected_ = false;
+        announcements_.SetConnected(false);
         device_presence_cache_.SetSignalConnected(false);
         signal_status_ = MiniRtcSignalReconnecting;
         std::map<std::string, uint64_t> mirrors;
@@ -565,6 +566,7 @@ void GuiApplication::TickLocalHost() {
         local_status_deadline_ = GetTickCount64() + 15000;
         if (online && !signal_connected_) need_to_send_recent_connections_ = true;
         signal_connected_ = online;
+        announcements_.SetConnected(online);
         device_presence_cache_.SetSignalConnected(online);
         signal_status_ = online ? MiniRtcSignalConnected : MiniRtcSignalReconnecting;
         if (!online && IdConnectionsAllowed() && status.value("server_restarting", false))

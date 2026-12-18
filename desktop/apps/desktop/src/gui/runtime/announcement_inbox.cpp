@@ -105,6 +105,7 @@ void AnnouncementInbox::BeginCatalog() {
 }
 void AnnouncementInbox::SetConnected(bool connected) {
   std::lock_guard<std::mutex> lock(mutex_);
+  if (connected_ == connected) return;
   connected_ = connected;
   BeginCatalog();
 }

@@ -1,0 +1,721 @@
+# Odesk 问题记录与处理跟踪
+
+> 最后更新：2026-12-18  
+> 基准：`main` 分支，最新提交 `6a723de`，最新发布 `v0.2.0-20261218`  
+> 状态说明：✅ 已修复　🟡 已修复待验证 / 部分解决　🔴 未修复
+
+## 问题总览
+
+| ID | 时间 | 问题 | 状态 | 处理/对应提交 |
+|---|---|---|---|---|
+| 1 | 2026-12-18 | Windows 便携版被控记录突然消失、没有数据 | ✅ | `8bbf974` |
+| 2 | 2026-12-18 | 移除自动画质偏好后 CLI/桌面端编译失败 | ✅ | `bebde03` |
+| 3 | 2026-12-18 | Mac 退出报异常 | 🟡 | `59fd0b0`，待 Mac 真机回归 |
+| 4 | 2026-12-18 | Windows 被控端输入卡死、画面闪烁 | 🟡 | `1048af4`，AMD 主机仍有 360 场景，见问题 10 |
+| 5 | 2026-12-18 | Windows 打包缺失 VB-CABLE 虚拟麦克风 | 🟡 | `0454e9a`，待安装包/麦克风回归 |
+| 6 | 2026-12-18 | Web 连接密码明文持久化/可被读取 | ✅ | `ab383cc` |
+| 7 | 2026-12-18 | Web 相对上游的功能缺口 | ✅ | `5695688` |
+| 8 | 2026-12-18 | Web 卡顿、2K 分辨率被降级 | 🟡 | `9de4e0d` + Web 已上线；需用新版宿主回归 |
+| 9 | 2026-12-18 | 旧 IP:8443 残留入口与域名入口不一致 | ✅ | 运维停用旧配置，统一 `https://odesk.online` |
+| 10 | 2026-12-18 | Windows 控制窗口顶栏闪白、全屏跳动 | ✅ | `6a723de`，已发布 `v0.2.0-20261218` |
+| 11 | 2026-12-18 | AMD R5 430 被控机卡住 + 360 报木马 | 🔴 | 待现场验证 360 拦截；待代码签名与误报申诉 |
+| 12 | — | 多控制端连接模式能力说明 | 说明 | 当前多对一，无独占开关 |
+| 13 | 2026-12-18 | 本端消息中心全部看不到消息，但家里被控端能看到公告 | 🟢 已定位并修复 | 托管宿主前端（Windows 服务模式）未把公告连接状态同步给 `AnnouncementInbox`，导致永远不发起公告拉取；已补 `SetConnected` 同步（待 CI/真机验证） |
+| 14 | 2026-12-18 | 刚连接能维持 1920×1080，随后很快降到 1696×954；偶发又“稳定”在 1080p30 | 🔴 | 已定位：中继带宽受限 + DXGI→GDI 回退 + 静态内容保持造成假稳定；待修复 |
+| 15 | 2026-12-18 | 该 AMD 被控机跨网始终直连不通、只能走中继 | 🔴 | 待排查：该机 NAT/CGNAT/双层 NAT、防火墙/360 或 IPv6 缺失 |
+
+---
+
+## 1. Windows 被控记录突然消失、没有数据
+
+**现象**
+
+- Windows 端被控记录/最近连接预览无数据，像是历史记录突然消失。
+
+**根因**
+
+- `thumbnail.cpp` 在 Windows 上直接使用普通路径处理缩略图和连接记录。
+- 便携版或深层数据目录下，`incoming-<hash>.json`、缩略图元数据临时文件等路径可能超过 Windows `MAX_PATH`，导致保存或读取失败。
+
+**修复**
+
+- 提交：`8bbf974 fix(history): 修复 Windows 长路径下被控记录保存与读取失败`
+- 修改：[thumbnail.cpp](../desktop/apps/desktop/src/thumbnail/thumbnail.cpp)
+- 为 Windows 引入扩展长度路径前缀，覆盖：
+  - 目录打开；
+  - 元数据临时文件写入和重命名；
+  - 记录读取；
+  - 缩略图写入、删除和遍历。
+
+**后续验证**
+
+- 在便携版、深层目录、较长用户名路径下重新连接一次，确认最近设备记录和缩略图都能写入并可再次读出。
+- 若仍无数据，检查 `%ProgramData%` / 便携目录下 `host/thumbnails/` 是否可写。
+
+---
+
+## 2. 移除自动画质偏好后编译失败
+
+**现象**
+
+- CI 构建失败。
+
+**根因**
+
+- 删除三档手动画质偏好后，`controller_session.cpp` 仍引用已移除的 `PreviewSubscription::preference` 字段，导致编译错误。
+
+**修复**
+
+- 提交：`bebde03 fix(cli): 修复自动画质偏好移除后的编译失败`
+- 改为统一使用 Balanced 自动降级策略，并同步 CLI 预览说明为自动适配文案。
+
+**状态**
+
+- ✅ 已修复并推送，CI 验证通过。
+
+---
+
+## 3. Mac 退出时报异常
+
+**现象**
+
+- Mac 控制 Windows 后退出客户端，系统报告异常/崩溃。
+
+**根因**
+
+- 本地缺少上游 Slint 的定时器销毁补丁。
+- 定时器销毁时仍可能触发挂起回调，主线程 `slint_callback_call` 访问已释放的回调，导致退出/断开时崩溃。
+
+**修复**
+
+- 提交：`59fd0b0 fix(macos): 补齐 Slint 定时器销毁回调补丁`
+- 同步上游 `6d3d2859` / `1.19.1-timer-destruction.patch`：定时器销毁时取消挂起回调。
+
+**状态与后续验证**
+
+- 🟡 代码已修复并推送，待 Mac 真机回归确认。
+- macOS 端连接后正常退出、断线退出、关闭主窗口三种路径各测一次，确认不再生成崩溃报告。
+
+---
+
+## 4. Windows 被控端远程使用中卡死、屏幕闪烁
+
+**现象**
+
+- Mac 控制 Windows 时：
+  - 被控 Windows 屏幕一闪一闪；
+  - 用着用着卡死，鼠标键盘无反应；
+  - 日志中看到 `SendInput ... err=31`、输入队列持续积压；
+  - 老 Radeon 显卡机器上画面明显卡顿/闪烁。
+
+**根因（早期版本）**
+
+1. **输入路径**
+   - 旧输入注入逻辑在遇到高权限窗口/托盘菜单时返回 `error=31`，反复重试，输入队列阻塞，客户端表现为卡死。
+2. **视频链路**
+   - 老 AMD 显卡硬件 H.264 编码初始化失败，回退 `OpenH264` 软件编码，但仍按较高帧率运行，过载。
+   - 视频准入持续丢帧、帧丢弃阈值较紧、LAN pacing 频繁切换、首次连接 UDP 受阻后退化 TCP 队头阻塞等叠加，导致周期性闪烁。
+3. **输入残留**
+   - 断连/恢复时存在残留帧等问题。
+
+**修复**
+
+- 提交：`1048af4 fix(desktop): 同步上游 v1.7.13 视频与输入稳定性修复`
+- 主要内容：
+  - MiniRTC 同步到 `ba4208a`，保留本地零码率保护和共享库构建补丁；
+  - 统一自动视频画质适配、300kbps 起步，移除三档手动偏好；
+  - 移植上游 `2d03c5e3`：按目标进程完整性路由 Windows 输入；
+  - 移植上游 `f6a83539`：恢复/断开残留帧清理；
+  - 同步本地化与测试。
+- 相关：`59fd0b0` 修复 Mac 退出异常。
+
+**状态与遗留**
+
+- 🟡 代码已修复并进入 `v0.2.0-20261218`；早期日志对应的是 `v0.1.0-20261217`。
+- 但 AMD R5 430 那台机器用 `v0.1.0-20261218` 验证时仍复现卡住，最新排查指向 **360 拦截 `SendInput`（error=31）**，不是原来的重试队列逻辑本身，见问题 11。
+- 该机器硬件编码失败、只能软件编码的问题仍存在，后续单独优化。
+
+---
+
+## 5. 打包缺失 VB-CABLE 虚拟麦克风
+
+**现象**
+
+- Windows 安装/便携包相对上游缺少虚拟麦克风相关组件，麦克风功能不完整。
+
+**根因**
+
+- NSIS 安装包和便携包清单未重新纳入 `VBCABLE_Driver_Pack46.zip`，安装阶段也未调用内置驱动准备命令。
+
+**修复**
+
+- 提交：`0454e9a fix(windows): 打包补齐 VB-CABLE 虚拟麦克风`
+- 修改：
+  - [nsis_script.nsi](../desktop/apps/desktop/scripts/windows/nsis_script.nsi)：重新纳入 `VBCABLE_Driver_Pack46.zip`，安装阶段调用内置显示/音频驱动准备命令；
+  - [desktop-build.yml](../.github/workflows/desktop-build.yml)：便携包清单加入 `VBCABLE_Driver_Pack46.zip`。
+
+**状态与后续验证**
+
+- 🟡 打包代码已修复并推送，待安装包/冒烟验证。
+- 确认安装目录/便携包内存在 `VBCABLE_Driver_Pack46.zip`。
+- 在被控端音频设置中确认虚拟麦克风设备可用。
+
+---
+
+## 6. Web 连接密码明文持久化、可在代码中读取
+
+**现象**
+
+- Web 端勾选记住密码后，会以明文写入浏览器 `localStorage` 的 `odesk.credentials`；
+- 密码在 React state / DOM input 的 `value` 中可被获取。
+
+**根因**
+
+- 本地实现新增了记住密码逻辑，与上游“仅会话内存保留密码”的设计不一致。
+
+**修复**
+
+- 提交：`ab383cc fix(web): 不再在浏览器持久化连接密码`
+- 改动：
+  - 删除 `web/src/credentials.ts`；
+  - 移除记住密码和 `localStorage` 持久化；
+  - 连接页不再回填密码，最近设备仅保留设备 ID；
+  - 退出/断开时清理会话密码；
+  - 自动清理旧版遗留凭据键。
+
+**说明**
+
+- 连接过程中密码仍需存在于当前页面内存中完成信令认证，这是正常行为；已不再落盘或跨会话持久化。
+- `localStorage` 中旧版 `odesk.credentials` 会自动清理。
+
+---
+
+## 7. Web 相对上游的功能缺口
+
+**现象**
+
+- 本地 Web 与上游 `crossdesk-web-client` 存在功能和协议差异。
+
+**修复**
+
+- 提交：`5695688 feat(web): 同步上游 TURN 与虚拟鼠标功能`
+- 同步内容：
+  - 上游 `d969865`：Web 仅使用 STUN，中继候选由被控桌面宿主统一收集；
+  - 上游 `4007c1e`：虚拟鼠标中键点击、长按拖拽；
+  - 上游 `8774458`：虚拟鼠标半透明圆角样式，对齐移动端；
+  - 画质偏好改为自动平衡模式，移除失效的手动画质选项；
+  - 补齐 `odeskWire.ts` 枚举和流名契约。
+
+**验证**
+
+- `npm run check:wire`、`npm run build` 通过。
+
+---
+
+## 8. Web 卡顿、2K 分辨率被降级
+
+**现象**
+
+- Web 端重新部署/升级后性能不如旧版本：
+  - 2K 被降到低分辨率；
+  - 画面卡顿，QoS 反馈短暂断档后画质骤降；
+  - 截图出现 9fps 左右、标称目标仍为 30fps。
+
+**根因**
+
+1. Web 端连接后默认下发 `quality=1`（中档），`video_bitrate.cpp` 把最大像素硬限制为 `1920×1080`，2K 无法保持。
+2. Web 通道创建 `ResolutionAdapter` 时未传入 HEVC 协商标志，无法走 H.265 屏幕内容高细节 Balanced 路径。
+3. Web QoS 反馈断档 5 秒后会直接触发兜底，码率瞬间降到约 500kbps，导致分辨率骤降。
+4. 运行中的 Windows 宿主客户端还是旧版本，不包含上述宿主侧修复；Web 前端更新不能单独解决宿主降档问题。
+
+**修复**
+
+- 提交：`9de4e0d fix(video): restore 2K Web quality and smooth QoS fallback`
+- 改动：
+  - `web/src/SessionView.tsx`：默认画质改为高 `quality=2`，移除连接后强制下发 `quality=1`；
+  - `resolution_adapter.h`：增加 `SetHevc()`；
+  - `datachannel_transport.cpp`：按协商结果传入 HEVC 标志，启用高细节 Balanced 路径；
+  - `web_qos_controller.cpp`：反馈过期宽限从 5 秒延长到 15 秒，断档时平滑衰减码率，避免直接砸到 500kbps；
+  - 更新 Wire 契约并通过 `npm run check:wire`、`npm run build`。
+- 部署：
+  - 已上传最新 `web/dist` 到服务器 `/opt/odesk/web`，旧版本备份；
+  - 公网 `https://odesk.online` 已引用新资源 `assets/index-C-xdmkMk.js`；
+  - Windows 宿主修复已包含在 `v0.2.0-20261218` 客户端包中。
+
+**后续验证 / 未完成项**
+
+- 🟡 需要把 Windows 被控端升级并重启到包含 `9de4e0d` 的宿主版本（如 `v0.2.0-20261218`），再验证：
+  - 宿主日志出现 `Web negotiated video settings: quality=2`；
+  - 2K 分辨率保持；
+  - 反馈断档时码率平滑恢复，不再骤降到 500kbps。
+
+---
+
+## 9. 旧 IP:8443 残留入口
+
+**现象**
+
+- 服务器上仍保留 `IP:8443` 的旧兼容入口，与正式域名入口并存。
+
+**处理**
+
+- 停用 `/etc/nginx/conf.d/odesk-web.conf`；
+- 原配置备份为 `/root/odesk-web-8443.conf.bak-20261218-134315`；
+- `nginx -t` 通过后执行 `nginx reload`；
+- 确认 8443 不再监听，`https://odesk.online` / `https://www.odesk.online` 正常。
+
+**结论**
+
+- ✅ 统一走域名入口，旧 IP 直连入口已停用。
+
+---
+
+## 10. Windows 远程控制窗口顶栏闪白、全屏跳动
+
+**现象**
+
+- 本机控制远端窗口时，点击本机托盘/小窗再回到被控画面，顶部标题栏出现白条闪烁；
+- 全屏后白条更明显，底部/顶部有跳动。
+
+**根因**
+
+- 旧实现使用 DWM 扩展标题栏 + `DWMWA_CAPTION_COLOR`，在窗口激活/失活时重绘原生 caption 区域导致闪白；
+- 全屏时隐藏 Slint 标题栏，只剩 DWM 区域和 1px 裁剪处理，白条和跳动更明显。
+
+**修复**
+
+- 提交：`6a723de fix(windows): sync Slint session titlebar and work-area fit`
+- 改动：
+  - [stream_window.slint](../desktop/apps/desktop/src/gui/ui/stream_window.slint)：新增 `WindowsCaptionButton`，Slint 完整绘制 Windows 标题栏和最小化/最大化/关闭按钮；
+  - [stream_titlebar.cpp](../desktop/apps/desktop/src/platform/windows/gui/stream_titlebar.cpp) / `.h`：移除 DWM 扩展 caption 与焦点重绘路径，保留 `WS_THICKFRAME` 缩放边框，处理 `WM_NCCALCSIZE` / 窗口最大化几何；
+  - 新增 [window_work_area.h](../desktop/apps/desktop/src/gui/application/window_work_area.h) 并接入窗口定位/work area 适配；
+  - 同步全屏/多屏/DPI 几何修正。
+
+**发布状态**
+
+- ✅ 已发布 `v0.2.0-20261218`：
+  - tag / GitHub Release 正式化；
+  - `latest` tag 与 Release 资产同步；
+  - 网站下载资产和 `version.json` 更新；
+  - 管理后台公告已发布。
+
+**后续验证**
+
+- Windows 本机 100% / 125% / 150% 缩放、多屏、全屏切换、从托盘/小窗切换焦点各回归一次。
+
+---
+
+## 11. AMD R5 430 被控机卡住 + 360 报木马（未完全解决）
+
+**现象**
+
+- AMD R5 430 被控机使用最新打包（版本串 `v0.1.0-20261218`，实际包含最新代码）仍出现：
+  - 远程画面卡住，显示帧率 1fps、分辨率 576×324；
+  - 客户端统计：视频入站约 2.5Mbps，输出约 11kbps，丢包 0%；
+  - 被控端编码器为 `OpenH264 (H.264)`；
+  - 键鼠输入无效，看起来“输出、输入、网络信号都没有”；
+  - 安装/使用过程中 360 报木马，告警为 `HEUR/QVM202.0.24C5.Malware.Gen`，路径位于 `odesk-win-x64-...zip\odesk-win-x64-...`。
+
+### 11.1 卡住的证据与根因判断
+
+来自诊断包 `Odesk-diagnostics-20261218-084335-win`（版本 `v0.1.0-20261217`，同一台 AMD R5 430）：
+
+- 主机没有整体崩溃：
+  - DXGI 捕获成功：`adapter='Radeon R5 430'`、`sampling desktop at 60 fps`；
+  - Odesk 日志和 RTC 会话持续运行到诊断导出时刻。
+- 键鼠注入从 `08:40:32` 起持续失败：
+  - 用户桌面路径：`SendInput failed ... err=31`；
+  - 服务会话助手路径：`send_input_failed`、`code=31`；
+  - 输入排队 `queue_ms=11963` 后仍失败；
+  - 会话状态为 unlocked、Default 桌面可接收输入，但 `SendInput` 仍返回 `ERROR_GEN_FAILURE(31)`，符合外部安全软件/驱动拦截模拟输入的特征。
+- 画面 1fps / 576×324 / 低输出码率：
+  - 键鼠输入进不去，桌面画面长期不变；
+  - 发送端反复命中 `Freeze resolution for static content`，进入静态内容低帧率/低分辨率保持状态；
+  - 网络丢包 0%，入站仍有视频流量，说明不是网络完全断开，更像输入失效 + 静态画面降档。
+- 旧 AMD 硬件编码问题叠加：
+  - `Media Foundation (H.264, HW)`、`AMD Media Foundation (H.264, D3D11)` 初始化失败；
+  - 回退 `OpenH264` 软件编码；
+  - host 日志持续 `Video admission blocked`，性能余量小。
+- 注意：现有完整日志来自 `v0.1.0-20261217`；截图是 `v0.1.0-20261218`，若新版再次复现，需要导出新版诊断包确认是否仍是同样的 `error=31`。
+
+### 11.2 360 报毒原因
+
+- 告警 `HEUR/QVM202.0.24C5.Malware.Gen` 属于 360 QVM 启发式告警，不是明确命中某个已知病毒家族。
+- 抽查 CI 发布包 `v0.2.0-20261218` 的 Authenticode 签名结果为 `NotSigned`；当前 Windows 正式 tag 发布流程不自动签名，只在手动触发勾选 `sign_windows_test` 时走 SignPath 测试签名。
+- 包内包含高风险启发式特征组件：
+  - `odesk_service.exe`；
+  - `odesk_session_helper.exe`；
+  - `odesk_privacy_cursor_helper.exe`；
+  - `odesk_privacy_window.dll`；
+  - `odesk_unlock.dll`；
+  - `usbmmidd_v2` 虚拟显示器驱动；
+  - `VBCABLE_Driver_Pack46.zip` 虚拟声卡驱动。
+- 结论：**大概率是未签名 + 远控高权限/驱动组件导致的误报**，但不能只靠口头解释，需要正式签名与向 360 提交误报申诉。
+
+### 11.3 已尝试的处理
+
+- 代码层已同步 `1048af4` 的输入完整性路由、自动视频适配和残留帧清理；
+- 已发布 `v0.2.0-20261218`（包含 Web 2K 修复和 Windows 标题栏修复）；
+- 尚未对 AMD 机器完成“关闭 360 核晶/驱动防护”的 A/B 验证，也尚未做 Windows 正式代码签名。
+
+### 11.4 未修复，后续处理方案
+
+**短期现场验证（优先）**
+
+1. 在 AMD 被控机上检查 360 隔离区，若 `odesk_session_helper.exe`、`odesk_service.exe` 或相关 dll 被隔离，先恢复。
+2. 把 Odesk 安装目录/便携包目录加入 360 信任白名单。
+3. 临时关闭 360“核晶防护/驱动防护”（或退出 360）后重连测试键鼠：
+   - 如果输入恢复 → 确认是 360 拦截模拟输入，保留日志和 360 告警截图作为证据；
+   - 如果输入仍失败 → 重新导出最新版诊断包，并查看 Windows 事件查看器的系统日志（WHEA、AMD 显卡 TDR、Kernel-Power 41 等），排除系统/驱动卡死。
+4. 若画面恢复但仍只有低分辨率/低帧率，再检查 host 日志中是否仍停留在静态内容 hold，以及 `Video admission blocked` 是否持续。
+
+**中期发布修复**
+
+1. **Windows 正式代码签名**
+   - 给 CI tag 发布流程接入正式签名证书（SignPath 或自有 Authenticode 证书）；
+   - 签名对象：`Odesk.exe`、`odesk_service.exe`、`odesk_session_helper.exe`、`odesk_privacy_cursor_helper.exe`、`odesk_privacy_window.dll`、`odesk_unlock.dll`、updater/uninstaller，以及 installer 本身；
+   - 便携包需对所有 PE 签名后再压缩；
+   - 发布校验增加 `Get-AuthenticodeSignature` 检查。
+2. **提交 360 误报申诉**
+   - 通过 360 误报反馈入口上传签名后的安装包/zip 和文件哈希；
+   - 记录申诉编号，发布公告中补充 360 白名单指引。
+3. **降低启发式触发面**
+   - 评估把 `VBCABLE_Driver_Pack46.zip`、`usbmmidd_v2` 从主安装包拆为“按需下载/明确授权安装”的可选驱动；
+   - 保留版本信息、公司名、产品名，避免无签名/无元数据二进制；
+   - 如果仍误报，增加安装包的版本化白名单说明与用户引导。
+4. **旧 AMD 软件编码优化**
+   - 对 `OpenH264` 软件编码场景增加低配策略（如上限 30fps、根据 CPU/编码队列动态降级）；
+   - 确认输入恢复后静态内容退出 hold，分辨率能从 576×324 恢复。
+
+**验收标准**
+
+- AMD 被控机上打开 Odesk 信任后，远程鼠标、键盘、点击、拖拽均可用；
+- 360 不再拦截/隔离 Odesk 组件；
+- 新版安装包/便携包在 360 下不再报 `HEUR/QVM202.0.24C5.Malware.Gen`；
+- 画面可从静态保持恢复到正常帧率和分辨率。
+
+---
+
+## 12. 多控制端连接模式说明（非故障）
+
+**结论**
+
+- 当前客户端是**多对一**，不是一对一独占；你控制某台电脑时，其他通过鉴权的控制端仍可同时接入。
+
+**实现依据**
+
+- 被控端按 `remote_id` 维护多个控制端会话、显示选择和输入状态；
+- `other_controllers_connected` 用于通知控制端存在其他控制者；
+- 自动隐私屏只在首个控制端接入时触发；
+- 断开锁只在所有控制端都断开后执行；
+- 服务端传输层同一宿主支持多个 guest 会话，第二控制端不会替换原始默认路由。
+
+**边界**
+
+- 新控制端仍需通过设备 ID/密码、可信设备等鉴权；
+- 多个控制端选择同一显示器时输入会互相影响；
+- 局域网连接管理器资源边界（架构文档）：最多 24 个通道、未认证最多 16 个、异步密码验证与 Peer 准备各最多 2 个任务、同时准入的准备中/已认证会话最多 8 个；
+- 当前没有“仅允许单个控制端/独占控制”的开关。
+
+**后续可选**
+
+- 如果产品需要独占模式，需新增“仅允许一个控制端”策略和宿主端准入仲裁；目前未排期。
+
+---
+
+## 13. 本端消息推送记录全部看不到，被控端能看到公告（已定位并修复）
+
+**根因（2026-12-18 定位）**
+
+- Windows 安装版启用后台服务后，GUI 进入 `managed_host_frontend_` 模式；该模式不再直接连接信令，而是通过本地宿主通道接收 `status` 心跳。
+- `local_host_application.cpp` 在处理 `status` 和 `detached` 时只更新了 `signal_connected_` / `device_presence_cache_`，**漏掉了 `announcements_.SetConnected(online)`**。
+- `AnnouncementInbox::TakePendingRequest()` 要求 `connected_ == true` 才会生成 `announcements_list` 请求，因此托管前端模式下公告请求从未发出，消息中心永远为空；而独立/非托管运行（或旧版本/被控端独立界面）会走 `PeerEventHandler::OnSignalStatus`，其中调用了 `SetConnected`，所以能看到公告。
+- 该问题与账号、服务端公告数据、缓存无关，是 Windows 托管前端的状态同步遗漏。
+
+**修复**
+
+- `AnnouncementInbox::SetConnected` 增加幂等保护（状态未变化不重复 `BeginCatalog()`），避免每次 250ms 状态心跳重置分页。
+- `local_host_application.cpp`：
+  - `op == "detached"` 时调用 `announcements_.SetConnected(false)`；
+  - `op == "status"` 计算出 `online` 后调用 `announcements_.SetConnected(online)`，与 `signal_connected_` 保持一致。
+- 待 CI 构建后在本端 Windows 服务模式客户端回归：消息列表加载、公告详情、已读/未读、新公告推送、重启恢复。
+
+**原排查记录（保留）**
+
+**现象**
+
+- 本端 Odesk Windows 客户端打开“消息”弹窗后列表为空白，没有显示任何历史消息或公告；
+- 弹窗右上角仍显示“全部已读”和关闭按钮，界面没有报错提示；
+- 同一时间家里被控端可以看到公告，说明服务端公告数据和发布流程本身是正常的；
+- 截图：本地客户端主界面切到桌面墙，消息面板为空。
+
+**当前判断**
+
+- 🔴 尚未定位根因，未修复。
+- 问题更像是**本端客户端/账号/网络链路**没有拉到或没有渲染公告，而不是服务端公告不存在：
+  - 可能方向一：本端公告拉取接口请求失败、返回空，或当前登录账号/设备 ID 与公告可见范围不匹配；
+  - 可能方向二：本端与家里的客户端版本不同，旧版本消息中心缺少公告拉取/展示逻辑，或本地缓存/已读状态把记录过滤掉；
+  - 可能方向三：本端连接服务器地址/域名、登录态或 WebSocket 推送订阅异常，导致只显示空列表；
+  - 可能方向四：本端或服务端返回的公告数据格式/时间/分页字段导致渲染过滤为空。
+
+**后续排查步骤**
+
+1. 对比本端与家里被控端的客户端版本、登录账号/设备 ID、连接服务器地址（域名与端口）以及系统时间。
+2. 在本端抓取消息中心打开时的公告接口/推送日志，确认请求是否发出、返回码、响应体是否为空。
+3. 检查本地消息缓存、`localStorage`/配置文件、已读状态和筛选条件，确认不是被“全部已读”或缓存损坏误清空。
+4. 核对服务端管理后台公告列表和可见范围配置，确认公告已发布且对本端账号/设备可见。
+5. 若接口本身正常但界面仍为空，检查客户端消息列表的排序/过滤/渲染逻辑以及空态分支。
+6. 修复后分别在本端和家里被控端回归：历史公告、新发布公告、已读/未读状态、重启后恢复均正常。
+
+**验收标准**
+
+- 本端消息中心能显示已发布公告；
+- 新公告发布后本端能正常收到并展示；
+- 与家里被控端的可见结果一致，且切换账号/重启客户端后不丢失。
+
+---
+
+## 14. 刚连接能维持 1920×1080，随后很快降到 1696×954（待排查）
+
+**现象**
+
+- 远端画面刚打开时能维持 `1920×1080` 一段时间，随后很快掉到 `1696×954`。
+- 截图中的状态：
+  - 控制端 `v0.2.0-20261218`（NVDEC H.264），被控端 `v0.1.0-20261218`（OpenH264 软件编码）；
+  - 采集方式 `GDI`；
+  - 分辨率 `1696×954`，显示帧率 `31fps`；
+  - 视频入站约 `4.1Mbps`，输出约 `18kbps`，丢包率 `0%`；
+  - 连接延迟约 `18ms`，连接模式 `中继(UDP)`，加密开启。
+
+**代码侧关键事实**
+
+- `1696×954` 正好是 `1920×1080` 经过 `ResolutionAdapter` 一次 0.88 线性降档后的结果：
+  - `kDownscaleStep = 0.88`，`GetNextLowerResolution()` 会按源分辨率比例生成下一档；
+  - 也就是说这不是随机花屏，而是自适应分辨率策略主动降了一档。
+- Balanced 屏幕内容策略不是优先保分辨率：
+  - 1080p@30 在 Balanced 屏幕运动预算下推荐码率约 `6.8Mbps`，起用门槛约为 `4.08Mbps`；
+  - 720p@30 推荐约 `3.2Mbps`，起用门槛约 `1.92Mbps`；
+  - 目标码率介于两档之间时，会按比例插值到中间分辨率（约 1696×954 附近）。
+- `kBandwidthResolutionStartupGraceMs = 5000`、`kBandwidthMappingStabilityMs = 2000`：
+  - 连接初期不会立刻按带宽估计降档，通常先维持/上探高分辨率；
+  - 宽限期和稳定性确认结束后（大约数秒），才会执行带宽分辨率降档。
+- 另一个降档入口是编码侧 `MaybeDegradeResolutionOnEncodeTime()`：
+  - 当编码队列延迟、丢帧率、pacer 拒绝率或编码帧率持续不达标时，直接按 `0.88` 步长降一档，并打印 `Adaptive resolution downgrade`。
+
+**原因分析（按可能性排序）**
+
+1. **中继 UDP 路径的可用码率预算不足（最可能）**
+   - 截图显示走 `中继(UDP)`，入站约 `4.1Mbps`、丢包 `0%`、延迟 `18ms`；
+   - 网络本身没有丢包，但 1080p@30 Balanced 推荐约 `6.8Mbps`，且 4.1Mbps 是包含音频/FEC/协议开销的总入站码率，真正分给视频的 media budget 更低；
+   - 启动宽限期结束后，策略按约 3~4Mbps 的视频预算映射出 `1696×954`，正好降一档。
+   - 如果直连/P2P 或中继带宽足够，分辨率应能保持 1080p。
+2. **被控端 GDI 采集 + OpenH264 软件编码顶不住 1080p@30（很可能叠加）**
+   - 截图明确显示 `采集方式 GDI`、`被控端编码器 OpenH264 (H.264)`；
+   - GDI 是 CPU 截图路径，老 AMD R5 430 又没有可用硬件 H.264 编码器，1080p 下容易触发编码队列延迟/丢帧和 `Video admission blocked`；
+   - 一旦编码侧持续压力，`MaybeDegradeResolutionOnEncodeTime()` 会主动降一档到 1696×954 来保帧率。
+   - 截图中帧率仍约 31fps，符合“牺牲一点分辨率换稳定帧率”的 Balanced 逻辑。
+3. **启动阶段先上探原生分辨率，宽限期后回落**
+   - 初期可能先维持/上探到 1920×1080，几秒后带宽/编码稳定性确认完成才开始降档，所以表现为“刚打开能撑一会，然后突然掉下来”。
+
+**待确认的日志关键词**
+
+需要复现时导出控制端和被控端最新诊断包，重点看被控端 `minirtc.log` 和 `odesk.log`：
+
+- `Bandwidth resolution downgrade`：确认是否是中继带宽预算映射触发；
+- `Adaptive resolution downgrade`：确认是否是 GDI/OpenH264 编码队列或帧健康压力触发；
+- `Video admission blocked`：编码/发送准入是否持续拒绝；
+- `Windows capturer: using GDI` 以及之前是否有 `DXGI init failed` / `WGC init failed`：确认为什么退化到 GDI；
+- `Video settings` / `Web negotiated video settings`：确认当前画质、帧率和编码器协商；
+- ICE 路由日志：确认为什么走中继 UDP 而不是直连/P2P。
+
+**修复/优化方向（待排期）**
+
+1. 先做 A/B：同一对机器同一网络下对比“中继 vs 直连”：
+   - 如果直连能稳定 1920×1080 → 重点处理中继带宽/路由与 Balanced 1080p 门槛；
+   - 如果直连也掉 → 重点处理 GDI 回退与 OpenH264 软编压力。
+2. 修复或规避 GDI 回退：查明 DXGI/WGC 初始化失败原因，优先恢复 DXGI/WGC 采集；GDI 只作为兜底。
+3. 对老 AMD/OpenH264 软件编码场景设置更低过载保护（如 30fps 上限、编码队列阈值/降档前先降帧率、避免一刀切先降分辨率）。
+4. 评估 Balanced 屏幕内容的 1080p 门槛与中继场景策略，避免网络 0 丢包时仍因带宽预算不足快速降分辨率。
+5. 如需严格保证 1080p，可提供“分辨率优先”策略，但需接受帧率下降或码率上升的代价。
+
+**验收标准**
+
+- 同网络直连下能稳定保持 1920×1080；
+- 中继下如确实受带宽限制，应在日志中明确可解释的降档原因，且不出现短时间先 1080p 再突然掉的抖动体验；
+- GDI 不再是默认采集路径，OpenH264 1080p 不持续触发 `Video admission blocked`。
+
+### 14.1 18:08 诊断包复核（2026-12-18 18:08）
+
+诊断包：`Odesk-diagnostics-20261218-180851`
+
+**日志中的实测事实**
+
+1. **被控端显示模式在 17:59:33 变为 1920×1080**
+   - 白天此前所有会话都是 `Local display [1:DISPLAY1] 1600x900`；
+   - 17:59:33 `Remembered attached display mode: 1920x1080`，此后捕获源为 1920×1080。
+   - 这解释了“设置了一下”后分辨率上限变成 1920×1080，之前捕获源本身只有 1600×900。
+2. **截图里的 1920×1080 30fps 是静态画面的短暂状态，不是真正稳定**
+   - 截图统计：视频入站仅约 `69kbps`、输出约 `8kbps`、丢包 0%，说明当时桌面几乎完全静止；
+   - host 日志 18:02:45 升级探针到 1920×1080 成功，18:02:47 进入 `Hold static-content bandwidth downgrades ... current=1920x1080`，静态内容保持逻辑阻止了降档；
+   - 18:02:57 离开静态保持后马上出现：
+     `Bandwidth resolution downgrade: bitrate=2345226 mapped=1536x864 1920x1080 -> 1696x954`
+   - 后续继续下降：18:03:57 `1440x810`、18:04:39 `1358x764`、18:05:44 `712x400`、18:08:53 `672x378`。
+   - 也就是说：**截图发生在静态保持的窗口内；同一份日志之后已经重新降档，并非真正稳定在 1080p30。**
+3. **本地宽带不是瓶颈，瓶颈在端到端的中继路径**
+   - 测速截图：下载 `58.14Mbps`、上传 `50.39Mbps`、ping `9/23/13ms`、抖动 `2.89ms`；
+   - host 日志显示 ICE 选中 `relay/udp`：
+     `Selected ICE path: local=relay/udp remote=srflx/udp`
+     `Traversal using relay server`
+     并且后台直连探测 30 秒未能切到直连；
+   - BWE 实际估计码率只有约 `2.35Mbps`（触发降档时的 `bitrate=2345226`），远低于 1080p@30 Balanced 推荐约 `6.8Mbps`，因此一旦离开静态保持必然降档。
+4. **DXGI 启动后约 4 秒退化到 GDI，WGC 也失败**
+   - 18:00:13 `Windows capturer: started DXGI`；
+   - 18:00:17.633 `DXGI: requesting cursor-free capture for monitor 0`；
+   - 18:00:17.665 `Windows capturer: advancing from DXGI to the next capture backend (last progress 563 ms ago, reset pending=true)`；
+   - 18:00:17.695 `WGC: initialize session 0 failed, ret=86`；
+   - 18:00:17.698 `Windows capturer: started GDI`。
+   - 18:02:31–18:02:34 的会话同样重复一次 `DXGI → WGC 失败 → GDI`。
+   - 也就是说：**每次开始捕获约 3~4 秒后，DXGI 在切换到无光标捕获时停滞，WGC 初始化又失败，最终退回 GDI**。
+5. **老 AMD 软件编码压力持续存在**
+   - `Media Foundation (H.264, HW)` 与 `AMD Media Foundation (H.264, D3D11)` 初始化均失败，回退 `OpenH264 (H.264)`；
+   - 日志持续出现 `Video admission blocked`（如 18:02:13 rejected=4）；
+   - `Resolution upgrade probe failed ... reason=low_frame_rate fps=28/29 capture_fps=30 required_fps=30` 多次出现；升级探针长期失败，导致分辨率被压在低位；
+   - 多次 `Keyframe budget retry`，关键帧预算不足时缩减尺寸，进一步压低实际分辨率。
+6. **切换画质/设置会短暂把分辨率拉回 1080p**
+   - 18:00:41 `Live video settings: quality=2, fps=30` 触发升级探针，短暂到 1920×1080；
+   - 18:04:51 quality=1、18:05:04 再切回 quality=2，又触发一次重协商/升级；
+   - 这解释了“只设置了一下，看起来又好了”，但本质只是重发 Video settings 触发重新上探，带宽和 GDI/软编瓶颈没变。
+   - 另：设置面板截图显示选了 `60fps`，但 host 实际收到的 `Video settings` 仍是 `fps=30`（Balanced 有效上限 30fps），设置项与实际生效值存在不一致，待确认是否为 UI 残留选项或未应用。
+
+**修正后的根因判断**
+
+不是“随机又好了”，而是三个因素叠加造成了看起来矛盾的体验：
+
+1. **端到端中继 UDP 带宽只有约 2.3~4Mbps**，不足以支撑 1080p@30 的动态屏幕内容；
+2. **老 AMD R5 430 + DXGI 约 4 秒后退回 GDI + OpenH264 软件编码**，编码/采集链路持续吃紧，升级探针因 29fps<30fps 等低帧率失败；
+3. **静态内容 hold 逻辑**在桌面静止时把分辨率锁在 1920×1080（实际视频码率仅 69kbps），一旦画面动起来或离开 hold 就按低带宽预算降到 1696×954 甚至 672×378；重新发送画质设置会短暂触发上探，制造“设置一下又好了”的假象。
+
+**下一步处理**
+
+1. 先隔离网络：同一网络下对比直连（LAN/公网直连）与中继：
+   - 直连能稳 1080p → 重点优化中继线路/服务器带宽，或优先直连；
+   - 直连也掉 → 重点修 GDI 回退和 OpenH264 软编。
+2. 修复 DXGI 无光标捕获停滞：排查 `screen_capturer_dxgi.cpp:947` 附近 cursor-free 请求触发后无新帧的逻辑；同时修复 WGC `initialize session 0 failed, ret=86`（疑似 session 号/会话权限问题），避免每次会话退回 GDI。
+3. 调优老 AMD 软件编码策略：
+   - 允许低配机器 30fps 上限并降低 `Video admission blocked` 失败率；
+   - 修正升级探针 29fps vs required 30fps 的判定抖动，避免反复失败锁死低分辨率；
+   - 调整关键帧预算重试策略，避免 `Keyframe budget retry` 连续缩小尺寸。
+4. 修正静态内容保持策略：低带宽下不要在静态时先锁 1080p、画面一动又骤降；应统一按可用带宽和动态内容平滑切换，避免视觉上“稳一会就掉”。
+5. 确认设置面板“60fps”与实际下发 `fps=30` 的差异，让 UI 显示与实际生效策略一致。
+
+---
+
+## 15. AMD 被控机跨网直连不通，始终走中继（待排查）
+
+**现象**
+
+- 该 AMD R5 430 被控机跨网络连接时一直走中继，无法直连；
+- 用户自己的家用电脑和办公电脑处于不同网络时却可以直连（P2P）；
+- 同局域网时（如控制端 192.168.3.70 ↔ 被控端 192.168.3.12）可以直连成功。
+
+**日志证据**
+
+来自 `Odesk-diagnostics-20261218-180851/host/minirtc.log`：
+
+- 被控端网络：本地候选只有 `192.168.3.12`（IPv4，另有 1 个 IPv6 link-local 被排除）。
+- 跨网控制端候选：
+  - 私有 `172.18.68.86`（无法路由到 192.168.3.0/24）；
+  - 公网映射 `srflx/udp 202.101.187.66`；
+- 直连探测对：
+  - `local=host/udp 192.168.3.12 -> remote=srflx/udp 202.101.187.66` 一直 `IN_PROGRESS`；
+  - `local=host/tcp-act -> remote=srflx/tcp-pass 202.101.187.66` 未成功；
+  - 30 秒 `background-direct` 探测未切换到直连；
+- 唯一成功的是中继：
+  - `local=relay/udp/[121.40.139.130] -> remote=relay/udp` 或 `remote=srflx/udp`；
+  - 最终 `Selected ICE path: local=relay/udp remote=srflx/udp` / `Traversal using relay server`。
+- 同局域网连接时（08:37、08:42、12:19）走 `host/udp` 或 `host/tcp-passive`，确认软件直连能力本身没有问题。
+- 每次连接 `ICE STUN sample` 只记录到 `samples=1 mapping=insufficient-samples port_pattern=unknown`，说明 NAT 映射样本不足，端口预测/打洞增强可能没有发挥作用。
+
+**原因判断（按可能性）**
+
+1. **被控端所在网络 NAT 严格 / 对称 NAT / CGNAT 或双层 NAT**
+   - 本地 `192.168.3.12` 经 NAT 后的公网映射无法被对端稳定访问；
+   - UDP 打洞和 TCP 打洞都失败，只有中继可用；
+   - 该机测速为杭州华数宽带，运营商侧可能存在 CGNAT/对称 NAT，或光猫+路由器双层 NAT。
+2. **该机/网络缺少可用公网 IPv6**
+   - 日志只保留 1 个 IPv4 候选，IPv6 link-local 被排除，没有全局 IPv6 候选；
+   - 用户家用/办公电脑可能有 IPv6 或其他更宽松的 NAT，能走直连。
+3. **360 / Windows 防火墙拦截入站 P2P 探测**
+   - 这台机器安装了 360 且之前有拦截行为；
+   - 中继是主动出站到 TURN 服务器，容易通过；直连需要接收对端地址的入站 UDP/TCP 打洞包，可能被 360 流量防火墙/Windows 防火墙拦截。
+4. **控制端当前网络也有 NAT，但仅凭现象看被控端网络嫌疑最大**
+   - 控制端自身也有私有地址 `172.18.68.86`，不过同一控制端能直连用户自己家/办公电脑，说明控制端侧不是唯一决定因素。
+
+**后续排查步骤**
+
+1. 在 AMD 被控机上查公网 IP 与路由器 WAN IP 是否一致：
+   - 不一致 → 运营商 CGNAT；联系宽带开通公网 IPv4，或尝试 IPv6。
+2. 检查光猫/路由器拓扑：
+   - 若光猫拨号 + 路由器再次拨号 → 双层 NAT；
+   - 改为光猫桥接 + 路由器 PPPoE，或开启路由器 UPnP / 为被控机设置 DMZ 后重测。
+3. 检查路由器 NAT 类型 / 对称 NAT；尝试开启 UPnP、DMZ 主机，确认是否能直连。
+4. 在 AMD 被控机上暂时把 Odesk 加入 360 信任/放行网络访问，并在 Windows Defender 防火墙允许 Odesk 专用/公用网络入站，再测直连。
+5. 检查路由器/系统是否禁用 IPv6；如运营商支持 IPv6，开启后测试是否能建立 IPv6 直连。
+6. 若现场无法改网络，软件侧可改进：
+   - 增加多 STUN 服务器样本采集与 NAT 类型判定（当前 `samples=1`，打洞增强未生效）；
+   - 记录并展示直连失败的具体阶段（NAT 映射、UDP 检查超时、TCP 失败），方便用户定位；
+   - 评估端口预测/中继带宽优化，降低中继回退对画质的影响。
+
+**验收标准**
+
+- 被控端网络满足直连条件时，能够从 relay 切换到 P2P 直连（host/udp 或 host/tcp，或 IPv6）；
+- 若网络确实为对称 NAT/CGNAT 无法打洞，应在界面和日志中明确提示原因，并走中继保障可用。
+
+---
+
+## 上游最新代码能力评估（2026-12-18 晚核对）
+
+核对基线：
+
+- 桌面端上游 `origin/dev`：`395be82c`（2026-12-18 17:33，v1.7.13-1 之后共 9 个新提交），MiniRTC 指向 `ac9fc19`；
+- 服务端上游 `origin/cli`：`a7e8cef`（2026-12-17，无新增）；
+- Web 上游 `origin/main`：`8774458`（2026-12-15，已通过 `5695688` 同步）；
+- Odesk 当前 MiniRTC 不包含上游最新 `0d03d8a`、`70460d8`、`bf0ce93` 等 Balanced 画质改动。
+
+| 问题 | 上游最新是否能解 | 说明 |
+|---|---|---|
+| 问题 14：1080p 很快掉档 / 29fps 升级探针失败 / 静态犯错觉 | 部分能 | 上游 `793de2bf` / `b8496a0d` / `75027e3e` 引入 MiniRTC `0d03d8a`、`70460d8`：Balanced 在码率不足时先降帧率（30→24/20/15）再降分辨率、移除 `low_frame_rate required_fps` 卡死逻辑、重构关键帧预算和静态保持；`a3e70bfe` 还修 NVDEC 分辨率变化缓冲。限制：无法突破中继 ~2.3Mbps 带宽，不会让 1080p30 动态画面成立；也没有修 DXGI→GDI 回退和 WGC ret=86（上游这批提交未改 Windows 采集代码）。 |
+| 问题 15：AMD 被控机跨网只能中继 | 基本不能 | 上游最新 MiniRTC 新提交集中在视频分层/码率/画质，没有新增 NAT/CGNAT/对称 NAT 打洞方案；已有 direct-path probing 改动在当前基线中已存在。根因需现场处理 CGNAT/双层 NAT、360/Windows 防火墙入站和 IPv6，或另行做 ICE/NAT 增强。 |
+| 问题 11：AMD 卡住 + 360 报木马 | 基本不能 | 上游最新未改 Windows 输入/会话助手/安全实现；SignPath 仍仅手动触发的 installer test-signing，NSIS 仍打包 helper/usbmmidd/VBCABLE，360 QVM 误报面和 `SendInput err=31` 拦截问题仍在。`395be82c` 仅避免更新时重创建桌面快捷方式。需本地做全量代码签名、360 申诉、白名单和驱动包拆分。 |
+| 问题 13：本端消息中心空白 | 上游有相关重构，但本地可小修 | 根因已定位为 Windows 托管宿主前端漏调 `announcements_.SetConnected(online)`；上游最新通过 `d0915184` 的注册消息路由重构覆盖了这条路径，但整体重构很大，本次本地已做最小修复，无需整包引入。 |
+| 问题 8：Web 2K/卡顿 | 已有本地修复，上游无替代 | 上游 Web 仍停在 `8774458`（已同步）；本地 `9de4e0d` 已修复 Web 默认画质、HEVC 标记、QoS 宽限。后续可选择性合并新版 MiniRTC 画质改进，但不能覆盖本地修复。 |
+| 新发现（非已列问题） | 可选同步 | 上游 `395be82c`：Windows 更新时避免重复重建桌面快捷方式（refs #1150），可后续同步。 |
+
+**结论**：上游最新代码真正有价值的是问题 14 的 **Balanced 自适应画质重构**（优先保分辨率、降帧率，而不是快速掉分辨率，且修掉 29fps 探针失败），值得优先移植 `793de2bf` 之后的 MiniRTC 改动；问题 11、13、15 仍需本地/现场解决，不能指望上游最新提交直接修好。
+
+---
+
+## 后续行动清单
+
+| 优先级 | 事项 | 状态 |
+|---|---|---|
+| P0 | AMD 主机：360 隔离区恢复文件 + 添加信任白名单 + 临时关闭核晶/驱动防护做 A/B 测试 | 待现场执行 |
+| P0 | Windows 发布包接入正式 Authenticode 签名（含所有内部 exe/dll/helper 与 installer） | 未开始 |
+| P0 | 向 360 提交误报申诉并跟踪结果 | 未开始 |
+| P1 | 用 `v0.2.0-20261218` 回归 Mac 退出异常、Windows 输入、Web 2K/卡顿 | 待验证 |
+| P1 | 本端消息中心空白：托管宿主前端补 `announcements_.SetConnected` 同步 | 已修复，待 CI/真机验证 |
+| P1 | 修复 1080p 掉档：对比直连/中继带宽，修复 DXGI→GDI 回退与 WGC ret=86，优化 OpenH264 软编与静态保持策略 | 根因已定位，待修复 |
+| P1 | 排查 AMD 被控机跨网只能中继：检查 CGNAT/双层 NAT、360/防火墙入站、IPv6 与 STUN 样本 | 待现场排查 |
+| P1 | 旧 AMD OpenH264 软件编码低配策略优化 | 待排期 |
+| P2 | 评估拆分 VB-CABLE / usbmmidd 可选驱动包，降低误报面 | 待评估 |
+| P2 | 如产品需要，设计单控制端独占模式 | 待评估 |
+
+## 参考与排查材料
+
+- 项目计划：[ODESK-PLAN.md](./ODESK-PLAN.md)
+- 近日诊断包：`.work/logs/Odesk-diagnostics-20261218-084335-win/`
+- Windows 发布工作流：[desktop-build.yml](../.github/workflows/desktop-build.yml)
+- Windows 安装脚本：[nsis_script.nsi](../desktop/apps/desktop/scripts/windows/nsis_script.nsi)
+- Windows 输入注入：[windows_input_injector.cpp](../desktop/apps/desktop/src/platform/windows/input/windows_input_injector.cpp)
+- 会话助手注入：[session_helper_main.cpp](../desktop/apps/desktop/src/platform/windows/service/session_helper_main.cpp)
+- 静态画面保持策略：[ice_transport_controller.cpp](../desktop/deps/submodules/minirtc/src/transport/ice_transport_controller.cpp)
