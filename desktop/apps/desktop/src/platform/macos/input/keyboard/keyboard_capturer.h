@@ -9,6 +9,7 @@
 
 #include <ApplicationServices/ApplicationServices.h>
 
+#include <chrono>
 #include <functional>
 #include <unordered_map>
 
@@ -55,6 +56,7 @@ class PlatformKeyboardCapturer final : public KeyboardCapturer {
                             CGEventType type, int changing_key = -1);
 
  private:
+  bool InjectedCapsLockActive() const;
   struct KeyPress : CapturedKeyPress<CGEventTimestamp> {
     KeyPress(KeyboardKey key, CGEventTimestamp time, CGEventFlags modifiers = 0)
         : CapturedKeyPress{key, time}, inferred_modifiers(modifiers) {}
@@ -80,6 +82,8 @@ class PlatformKeyboardCapturer final : public KeyboardCapturer {
   UInt32 dead_key_state_ = 0;
   CGEventFlags captured_modifier_sides_ = 0;
   CGEventFlags forwarded_modifier_sides_ = 0;
+  bool injected_caps_lock_ = false;
+  std::chrono::steady_clock::time_point caps_lock_settle_until_{};
 
  public:
   bool caps_lock_flag_ = false;

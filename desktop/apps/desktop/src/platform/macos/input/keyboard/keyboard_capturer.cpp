@@ -676,6 +676,15 @@ static bool ToggleMacCapsLockState(bool& caps_locked) {
   return kr == KERN_SUCCESS;
 }
 
+bool PlatformKeyboardCapturer::InjectedCapsLockActive() const {
+  // CGEventPost is asynchronous. An immediate release or a key in the same
+  // batch must not post the old lock state back to the session.
+  if (std::chrono::steady_clock::now() < caps_lock_settle_until_)
+    return injected_caps_lock_;
+  return (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) &
+          kCGEventFlagMaskAlphaShift) != 0;
+}
+
 int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
                                                  uint32_t scan_code,
                                                  bool extended) {
@@ -700,14 +709,15 @@ int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
       return -1;
     }
 
-    bool caps_locked =
-        (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) &
-         kCGEventFlagMaskAlphaShift) != 0;
-    if (cg_key_code == kVK_CapsLock && is_down &&
-        !ToggleMacCapsLockState(caps_locked)) {
-      CFRelease(event);
-      LOG_ERROR("ToggleMacCapsLockState failed");
-      return -1;
+    bool caps_locked = InjectedCapsLockActive();
+    if (cg_key_code == kVK_CapsLock && is_down) {
+      if (!ToggleMacCapsLockState(caps_locked)) {
+        CFRelease(event);
+        LOG_ERROR("ToggleMacCapsLockState failed");
+        return -1;
+      }
+      injected_caps_lock_ = caps_locked;
+      caps_lock_settle_until_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
     }
 
     // Quartz classifies function, navigation and keypad keys on both edges.
@@ -761,6 +771,9 @@ int PlatformKeyboardCapturer::SendTextCommand(const std::string& text) {
   std::vector<UniChar> characters(length);
   CFStringGetCharacters(string, CFRangeMake(0, length), characters.data());
   CFRelease(string);
+  // Zero flags would unlock the session on a Mac without a HID keyboard.
+  // Text commits must still exclude shortcut modifiers and key-class flags.
+  const CGEventFlags flags = InjectedCapsLockActive() ? kCGEventFlagMaskAlphaShift : 0;
   for (CFIndex index = 0; index < length;) {
     const UniChar character = characters[index];
     if (character == '\n' || character == '\r' || character == '\t') {
@@ -783,7 +796,7 @@ int PlatformKeyboardCapturer::SendTextCommand(const std::string& text) {
       return -1;
     }
     for (CGEventRef event : {down, up}) {
-      CGEventSetFlags(event, 0);
+      CGEventSetFlags(event, flags);
       CGEventKeyboardSetUnicodeString(event, count, characters.data() + index);
       CGEventSetIntegerValueField(event, kCGEventSourceUserData,
                                  kOdeskInjectedEvent);
