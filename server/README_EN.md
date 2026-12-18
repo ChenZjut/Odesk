@@ -53,7 +53,7 @@ sudo docker compose up -d --no-build
 sudo docker compose ps
 ```
 
-The first start creates certificates and a database. Then complete **certificate trust and client setup** below. Compose's health check only checks certificate files; verify HTTPS and an actual remote session too. The Compose port defaults to `9099`; the standalone binary defaults to `9090`.
+The one-shot `odesk-init` task prepares directories, generates or reuses certificates, and checks that the certificate matches the private key before starting `odesk_server` and `odesk_coturn`. The signaling service creates the database on first startup. Then complete **certificate trust and client setup** below and verify HTTPS and an actual remote session. The Compose port defaults to `9099`; the standalone binary defaults to `9090`.
 
 [Full deployment guide](docs/DEPLOYMENT_EN.md) · [Custom ICE / TURN endpoints](docs/DEPLOYMENT_EN.md#ice)
 

@@ -53,7 +53,7 @@ sudo docker compose up -d --no-build
 sudo docker compose ps
 ```
 
-首次启动生成证书与数据库，随后按下文完成**证书信任与客户端配置**。Compose 健康检查仅检查证书文件，仍需验证 HTTPS 与真实远控连接。Compose 默认端口为 `9099`，独立二进制默认端口为 `9090`。
+`odesk-init` 一次性任务会准备目录、生成或复用证书并检查证书与私钥匹配，成功后再启动 `odesk_server` 与 `odesk_coturn`；信令服务首次运行时创建数据库。随后按下文完成**证书信任与客户端配置**，并验证 HTTPS 与真实远控连接。Compose 默认端口为 `9099`，独立二进制默认端口为 `9090`。
 
 [完整部署指南](docs/DEPLOYMENT.md) · [自定义 ICE / TURN 节点](docs/DEPLOYMENT.md#ice)
 
