@@ -375,16 +375,8 @@ function setup_targets()
     target("version_checker_test")
         set_kind("binary")
         set_default(false)
-        add_packages("cpp-httplib", "nlohmann_json")
-        add_deps("rd_log", "odesk_wire", "updater_core")
-        add_includedirs("apps/desktop/src/version_checker")
-        add_files("apps/desktop/tests/version_checker_test.cpp",
-            "apps/desktop/src/version_checker/version_checker.cpp",
-            "apps/desktop/src/version_checker/linux_update_download.cpp")
-        if is_os("macosx") then
-            add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
-            add_frameworks("Security", "CoreFoundation")
-        end
+        add_deps("version_checker")
+        add_files("apps/desktop/tests/version_checker_test.cpp")
 
     target("update_checker_test")
         set_kind("binary")
@@ -723,7 +715,6 @@ function setup_targets()
 
     target("version_checker")
         set_kind("object")
-        add_packages("cpp-httplib")
         add_packages("nlohmann_json", {public = true})
         add_deps("rd_log", "odesk_wire", "updater_core")
         if is_config("ODESK_PORTABLE", true) then
@@ -731,10 +722,6 @@ function setup_targets()
         end
         add_files("apps/desktop/src/version_checker/*.cpp")
         add_includedirs("apps/desktop/src/version_checker", {public = true})
-        if is_os("macosx") then
-            add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
-            add_frameworks("Security", "CoreFoundation")
-        end
 
     target("odesk_business")
         set_kind("object")
