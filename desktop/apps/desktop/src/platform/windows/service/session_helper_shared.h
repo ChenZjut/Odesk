@@ -21,6 +21,7 @@ inline constexpr wchar_t kOdeskSessionHelperPipePrefix[] =
 inline constexpr wchar_t kOdeskSecureInputHelperPipePrefix[] =
     L"\\\\.\\pipe\\OdeskSecureInputHelper-";
 inline constexpr char kOdeskSessionHelperStatusCommand[] = "status";
+inline constexpr DWORD kActiveSessionPollMs = 250;
 inline constexpr char kOdeskSecureInputKeyboardCommandPrefix[] =
     "keyboard:";
 inline constexpr char kOdeskSecureInputMouseCommandPrefix[] = "mouse:";
