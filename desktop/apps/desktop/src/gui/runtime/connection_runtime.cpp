@@ -18,6 +18,7 @@
 #include "runtime/gui_runtime.h"
 #ifdef _WIN32
 #include "service_host.h"
+#include "platform/windows/privacy/privacy_display_off.h"
 #endif
 
 namespace odesk {
@@ -350,9 +351,15 @@ void GuiRuntime::HandleServerControllerDisconnected(
     preview_subscriptions_.Remove(remote_id);
     if (pending_disconnect_lock_ && pending_disconnect_lock_->id == remote_id)
       pending_disconnect_lock_.reset();
-    disconnect_lock_.Disconnected(remote_id,
-        config_center_->IsLockOnDisconnect() &&
-        !(managed_host_frontend_ && remote_id.rfind("lan/", 0) != 0));
+    bool lock_on_disconnect = config_center_->IsLockOnDisconnect() && !UsesHostMirror(remote_id);
+    const bool displays_off = (lock_on_disconnect || disconnect_lock_.DisplaySleepPending()) &&
+        disconnect_lock_.IsOnlyController(remote_id) && PrivacyDisplaysOff();
+#ifdef _WIN32
+    // Acquire before Disconnected() can release the virtual output. Manual
+    // locking already queued sleep when the lock request was acknowledged.
+    if (displays_off) privacy_restore_hold_ = HoldWindowsPrivacyDisplayRestore();
+#endif
+    disconnect_lock_.Disconnected(remote_id, lock_on_disconnect, displays_off);
     remote_input_.Disconnect(remote_id);
     devices_.OnControllerConnectionsChanged();
     controller_hosts_.erase(remote_id);
@@ -421,6 +428,20 @@ void GuiRuntime::QueueDisconnectLock(const std::string& id, PeerEventHandler* so
   SendDisconnectLockResult(id, request, false);
 }
 
+bool GuiRuntime::PrivacyDisplaysOff() const {
+#ifdef _WIN32
+  // The GUI owns the privacy guard even when the persistent host owns the connection.
+  if (unattended_host_)
+    return local_gui_ready_ && GetWindowsPrivacyOutputState() == PrivacyOutputState::isolated;
+  // Isolation can precede the first confirmed frame on a sleeping console.
+  return privacy_.Snapshot().physical_displays_off ||
+         (privacy_.PreparingDisplayOff() &&
+          GetWindowsPrivacyOutputState() == PrivacyOutputState::isolated);
+#else
+  return false;
+#endif
+}
+
 void GuiRuntime::HandleScreenLock() {
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   std::optional<PendingDisconnectLock> request;
@@ -431,12 +452,18 @@ void GuiRuntime::HandleScreenLock() {
     policy = {config_center_->IsLockOnDisconnect(), HasOtherLockControllers()};
   }
   if (request && IsAuthorizedController(request->id)) {
+    // The session bus query can block. Recheck the connection and deadline under the mutex afterwards.
+    const bool already_locked = std::chrono::steady_clock::now() < request->deadline &&
+                                QueryScreenLock() == ScreenLockState::locked;
     std::unique_lock lock(connection_status_mutex_);
     const auto epoch = controller_connection_epochs_.find(request->id);
     if (epoch != controller_connection_epochs_.end() && epoch->second == request->epoch) {
+      // LockWorkStation can trigger privacy recovery before the peer disconnects.
+      const bool displays_off = PrivacyDisplaysOff();
       const bool accepted = !stopping_ && !config_center_->IsLockOnDisconnect() &&
           disconnect_lock_.IsOnlyController(request->id) && !HasOtherLockControllers() &&
-          std::chrono::steady_clock::now() < request->deadline && LockScreen();
+          std::chrono::steady_clock::now() < request->deadline && (already_locked || LockScreen());
+      if (accepted && displays_off) disconnect_lock_.ScheduleDisplaySleep();
       lock.unlock();
       SendDisconnectLockResult(request->id, request->request, accepted);
     }
@@ -446,16 +473,46 @@ void GuiRuntime::HandleScreenLock() {
     RefreshHostCapabilities();
   }
 #endif
-  // Serialize request consumption with incoming admission so a reconnect
-  // cancels a pending lock before it can interrupt the new controller.
+  // Recheck admission after querying Windows so that a new connection
+  // cancels both the pending lock and any delayed display sleep.
   std::unique_lock lock(connection_status_mutex_);
-  if (!disconnect_lock_.TakeRequest(config_center_->IsLockOnDisconnect() && !HasOtherLockControllers()))
-    return;
+#ifdef _WIN32
+  if (disconnect_lock_.ShouldCheckDisplaySleep()) {
+    lock.unlock();
+    const bool locked = QueryScreenLock() == ScreenLockState::locked;
+    const bool restored = GetWindowsPrivacyOutputState() == PrivacyOutputState::inactive;
+    lock.lock();
+    LASTINPUTINFO input{sizeof(input)};
+    if (GetLastInputInfo(&input) &&
+        disconnect_lock_.TakeDisplaySleep(locked, privacy_restore_hold_ || restored, input.dwTime) &&
+        !stopping_ && !HasOtherLockControllers()) {
+      // Creating a native window and processing WM_SYSCOMMAND can dispatch
+      // other UI messages. Never hold the admission lock across either.
+      auto hold = std::move(privacy_restore_hold_);
+      lock.unlock();
+      RequestDisplaySleep(std::move(hold));
+      return;
+    }
+  }
+#endif
+  const auto automatic = disconnect_lock_.TakeRequest(
+      config_center_->IsLockOnDisconnect() && !HasOtherLockControllers());
+#ifdef _WIN32
+  if (automatic != DisconnectLockPolicy::Request::lock_and_sleep_displays &&
+      !disconnect_lock_.DisplaySleepPending())
+    privacy_restore_hold_.reset();
+#endif
+  if (automatic == DisconnectLockPolicy::Request::none) return;
   // Restore while the interactive desktop is still available. This forced
   // path does not reacquire connection_status_mutex_.
   RestoreHostDisplayResolutions(true);
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
-  if (LockScreen()) LOG_INFO("Requested screen lock after last controller disconnected");
+  if (LockScreen() || (automatic == DisconnectLockPolicy::Request::lock_and_sleep_displays &&
+                       QueryScreenLock() == ScreenLockState::locked)) {
+    LOG_INFO("Requested screen lock after last controller disconnected");
+    if (automatic == DisconnectLockPolicy::Request::lock_and_sleep_displays)
+      disconnect_lock_.ScheduleDisplaySleep();
+  }
 #endif
 }
 
