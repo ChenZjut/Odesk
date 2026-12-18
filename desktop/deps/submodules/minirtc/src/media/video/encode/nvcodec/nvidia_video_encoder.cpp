@@ -4,6 +4,7 @@
 #include <chrono>
 
 #include "log.h"
+#include "video_adaptation_policy.h"
 #include "video_encoder_factory.h"
 #ifdef _WIN32
 #include "nv_encoder_d3d11.h"
@@ -14,6 +15,18 @@
 
 namespace minirtc {
 namespace {
+
+bool IsRefreshPicture(const std::vector<uint8_t>& packet, bool hevc) {
+  size_t start = 0, prefix = 0;
+  while (h26x::FindStartCode(packet.data(), packet.size(), start, &start, &prefix)) {
+    start += prefix;
+    if (packet.size() - start < (hevc ? 3u : 2u)) return false;
+    const int type = hevc ? (packet[start] >> 1) & 63 : packet[start] & 31;
+    if (hevc && type <= 31) return type >= 16 && type <= 21;
+    if (!hevc && type >= 1 && type <= 5) return type == 5;
+  }
+  return false;
+}
 
 void ConfigureDesktopBuffer(NV_ENC_RC_PARAMS& rc) {
   // Keep the VBV near the desktop refresh allowance (180 ms), including
@@ -106,7 +119,9 @@ bool NvidiaVideoEncoder::UsesDesktopFrameBudget() const {
 }
 
 int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
-                                    [[maybe_unused]] bool use_directx) {
+                                    bool use_directx, bool allow_layers) {
+  temporal_layers_.Reset(codec_, config.scalability_mode);
+  temporal_svc_ = false;
   frame_width_ = config.init_width;
   frame_height_ = config.init_height;
   key_frame_interval_ = config.key_frame_interval;
@@ -128,8 +143,13 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
   try {
     if (LoadNvEncodeApi() != 0) return -1;
 #ifdef _WIN32
+    const bool resizing = use_directx && directx_ != nullptr;
     if (use_directx) {
-      directx_ = NvEncoderD3D11::Create(frame_width_, frame_height_).release();
+      auto replacement = resizing
+          ? directx_->Reopen(frame_width_, frame_height_)
+          : NvEncoderD3D11::Create(frame_width_, frame_height_);
+      if (resizing) ReleaseEncoderResources();
+      directx_ = replacement.release();
       if (!directx_) return -1;
       encoder_ = directx_;
     } else
@@ -240,8 +260,22 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
       encodeConfig.rcParams.maxQP.qpIntra = codec_ == VideoCodecType::H264 ? 44 : 45;
       encodeConfig.rcParams.maxQP.qpInterP = max_delta_qp_;
       ConfigureDesktopBuffer(encodeConfig.rcParams);
+#ifdef _WIN32
+      // Leave room for headers and other streams within the 120 ms pacer
+      // deadline. The next rate update restores the regular desktop VBV.
+      if (resizing) {
+        auto& rc = encodeConfig.rcParams;
+        rc.vbvBufferSize = std::max(1u, rc.averageBitRate / 10);
+        rc.vbvInitialDelay = rc.vbvBufferSize;
+      }
+#endif
     }
     encodeConfig.rcParams.enableLookahead = 0;
+    // SDK 13 exposes SVC separately for each codec. The two newer codecs
+    // store the maximum as a zero-based index, unlike H.264.
+    temporal_svc_ = allow_layers && config.scalability_mode != ScalabilityMode::kL1T1 &&
+        encoder_->GetCapabilityValue(codec_guid_, NV_ENC_CAPS_SUPPORT_TEMPORAL_SVC) &&
+        encoder_->GetCapabilityValue(codec_guid_, NV_ENC_CAPS_NUM_MAX_TEMPORAL_LAYERS) >= 2;
     if (codec_ == VideoCodecType::AV1) {
       // Bound the sequence's advertised maximum dimensions and level to this
       // stream. A resize creates a new sequence and starts with a key frame.
@@ -253,7 +287,12 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
       auto& av1 = encodeConfig.encodeCodecConfig.av1Config;
       encodeConfig.profileGUID = NV_ENC_AV1_PROFILE_MAIN_GUID;
       av1.chromaFormatIDC = 1;
-      av1.inputPixelBitDepthMinus8 = av1.pixelBitDepthMinus8 = 0;
+      av1.inputBitDepth = av1.outputBitDepth = NV_ENC_BIT_DEPTH_8;
+      if (temporal_svc_) {
+        av1.enableTemporalSVC = 1;
+        av1.numTemporalLayers = 2;
+        av1.maxTemporalLayersMinus1 = 1;
+      }
       av1.outputAnnexBFormat = 0;
       av1.disableSeqHdr = 0;
       av1.repeatSeqHdr = 1;
@@ -266,13 +305,28 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
       auto& hevc = encodeConfig.encodeCodecConfig.hevcConfig;
       encodeConfig.profileGUID = NV_ENC_HEVC_PROFILE_MAIN_GUID;
       hevc.chromaFormatIDC = 1;
-      hevc.pixelBitDepthMinus8 = 0;
+      hevc.inputBitDepth = hevc.outputBitDepth = NV_ENC_BIT_DEPTH_8;
+      if (temporal_svc_) {
+        hevc.enableTemporalSVC = 1;
+        hevc.numTemporalLayers = 2;
+        hevc.maxTemporalLayersMinus1 = 1;
+      }
       hevc.idrPeriod = encodeConfig.gopLength;
       hevc.disableSPSPPS = 0;
       hevc.repeatSPSPPS = 1;
       hevc.outputAUD = 1;
     } else {
       auto& h264 = encodeConfig.encodeCodecConfig.h264Config;
+      h264.chromaFormatIDC = 1;
+      h264.inputBitDepth = h264.outputBitDepth = NV_ENC_BIT_DEPTH_8;
+      if (temporal_svc_) {
+        h264.enableTemporalSVC = 1;
+        h264.disableSVCPrefixNalu = 1;
+        h264.numTemporalLayers = h264.maxTemporalLayers = 2;
+        // Ampere with API 13 rejects even two temporal layers with fewer
+        // than four DPB slots, including the ultra-low-latency default.
+        h264.maxNumRefFrames = std::max(h264.maxNumRefFrames, 4u);
+      }
       h264.idrPeriod = encodeConfig.gopLength;
       h264.level = max_fps_ > 60 ? NV_ENC_LEVEL_AUTOSELECT : NV_ENC_LEVEL_H264_52;
       h264.disableSPSPPS = 0;
@@ -281,6 +335,11 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
 
     encoder_->CreateEncoder(&init_params);
   } catch (const NVENCException& exception) {
+    if (temporal_svc_) {
+      LOG_WARN("NVENC rejected temporal coding, retrying without it: {}", exception.what());
+      ReleaseEncoderResources();
+      return InitBackend(config, use_directx, false);
+    }
     LOG_ERROR("NVENC encoder init failed, status=[{}]: {}",
               static_cast<int>(exception.getErrorCode()), exception.what());
     ReleaseEncoderResources();
@@ -389,7 +448,8 @@ int NvidiaVideoEncoder::Encode(
 
 int NvidiaVideoEncoder::EncodeHardware(
     const RawFrame& raw_frame,
-    const std::function<int(const EncodedFrame&)>& on_encoded_image) {
+    const std::function<int(const EncodedFrame&)>& on_encoded_image,
+    bool retry_idr) {
 
 #ifdef SAVE_RECEIVED_NV12_STREAM
   if (const auto* native = raw_frame.NativeFrame()) {
@@ -474,21 +534,34 @@ int NvidiaVideoEncoder::EncodeHardware(
     return -1;
   }
 
-  next_frame_is_key_ = false;
   ++seq_;
+  next_frame_is_key_ = false;
   for (size_t packet_index = 0; packet_index < encoded_packets_.size();
        ++packet_index) {
     const auto& packet = encoded_packets_[packet_index];
     auto packet_type = frame_type;
+    bool av1_disposable = false;
     if (codec_ == VideoCodecType::AV1) {
       Av1TemporalUnit unit;
       if (!ReadAv1TemporalUnit(packet.data(), packet.size(), av1_sequence_, unit) ||
-          !unit.has_picture || (key_frame && !unit.key_frame) ||
+          !unit.has_picture ||
           (unit.key_frame && !unit.has_sequence) ||
           (unit.has_sequence && !initial_config_.av1_level.Allows(
               av1_sequence_.level_index, av1_sequence_.high_tier)))
         NVENC_THROW_ERROR("Invalid AV1 temporal unit or level", NV_ENC_ERR_GENERIC);
       packet_type = unit.key_frame ? kVideoFrameKey : kVideoFrameDelta;
+      av1_disposable = unit.disposable;
+    } else if (temporal_svc_) {
+      packet_type = IsRefreshPicture(packet, codec_ == VideoCodecType::H265)
+                        ? kVideoFrameKey : kVideoFrameDelta;
+    }
+    // On an enhancement slot the driver may defer a forced keyframe to
+    // the following base slot. Retry the same capture before publishing it.
+    if (key_frame && packet_type != kVideoFrameKey) {
+      next_frame_is_key_ = true;
+      if (!temporal_svc_ || !retry_idr || encoded_packets_.size() != 1)
+        NVENC_THROW_ERROR("NVENC did not produce the requested keyframe", NV_ENC_ERR_GENERIC);
+      return EncodeHardware(raw_frame, on_encoded_image, false);
     }
     if (on_encoded_image) {
       EncodedFrame encoded_frame(packet.data(), packet.size(),
@@ -496,6 +569,7 @@ int NvidiaVideoEncoder::EncodeHardware(
                                  encoder_->GetEncodeHeight());
 
       encoded_frame.SetFrameType(packet_type);
+      temporal_layers_.Annotate(encoded_frame, av1_disposable);
       encoded_frame.SetEncodedWidth(encoder_->GetEncodeWidth());
       encoded_frame.SetEncodedHeight(encoder_->GetEncodeHeight());
       encoded_frame.SetCapturedTimestamp(raw_frame.CapturedTimestamp());
@@ -626,9 +700,10 @@ bool NvidiaVideoEncoder::PrefersAdmissionFrameRate() const {
 int NvidiaVideoEncoder::SetInputFrameRate(int fps) {
   if (fallback_) return fallback_->SetInputFrameRate(fps);
   if (!encoder_ || !UsesDesktopFrameBudget() || fps <= 0) return -1;
-  // A temporary admission dip must not give a single picture the budget
-  // of a long idle interval when motion resumes.
-  const uint32_t rate = std::min(initial_config_.max_frame_rate, std::max(30, fps));
+  // Match the desktop admission ladder while bounding the per-picture
+  // budget after idle captures. A 30 fps floor defeats the 15/20/24 rungs.
+  const uint32_t rate = std::min(initial_config_.max_frame_rate,
+      std::max(VideoAdaptationPolicy::kBalancedMinimumFrameRate, fps));
   if (rate == admission_fps_) return 0;
   if (rate != max_fps_ && ReconfigureRate(average_bitrate_, rate, max_delta_qp_) != 0)
     return -1;
@@ -689,9 +764,9 @@ int NvidiaVideoEncoder::ResetEncodeResolution(unsigned int width,
 #ifdef _WIN32
   if (directx_ && (!support_dynamic_resolution_ || !directx_->Fits(width, height))) {
     auto config = CurrentConfig(width, height);
-    // All DirectX submissions are synchronous. Retire the old session first
-    // so a resolution switch also works at the driver's concurrent-session cap.
-    ReleaseEncoderResources();
+    // Admission has already published the trial cadence before Encode().
+    // Preserve it across the reopen until the next rate update.
+    if (UsesDesktopFrameBudget()) config.max_frame_rate = admission_fps_;
     if (InitBackend(config, true) != 0)
       NVENC_THROW_ERROR("Could not reopen Direct3D encoder at the requested size",
                         NV_ENC_ERR_ENCODER_NOT_INITIALIZED);

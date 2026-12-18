@@ -26,6 +26,7 @@
 #include "audio_decoder.h"
 #include "audio_encoder.h"
 #include "audio_jitter_buffer.h"
+#include "bitrate_allocator.h"
 #include "bitrate_prober.h"
 #include "clock/system_clock.h"
 #include "congestion_control.h"
@@ -100,6 +101,11 @@ class IceTransportController
     audio_red_negotiated_ = audio_red;
   }
   void SetSrtpEnabled(bool enable_srtp) { enable_srtp_ = enable_srtp; }
+  void SetAv1Svc(bool send, bool receive) {
+    media_config_.scalability_mode =
+        send ? ScalabilityMode::kL2T2 : ScalabilityMode::kL1T1;
+    receive_av1_svc_ = receive;
+  }
   void SetAudioDataSrtpEnabled(bool enabled) {
     audio_data_srtp_enabled_ = enable_srtp_ && enabled;
   }
@@ -131,6 +137,8 @@ class IceTransportController
                        const std::string& channel_name);
 
   int UpdateVideoBitrateLimit(int max_bitrate_bps);
+  int SetVideoLayerLimit(const std::string& channel_name, int max_spatial_id,
+                         int max_temporal_id);
   int SetVideoSendPaused(bool paused);
   int SetAudioSendPaused(bool paused);
   int UpdateVideoResolution(int width, int height);
@@ -279,10 +287,17 @@ class IceTransportController
     bool bitrate_update_queued = false;
     int64_t bitrate_retry_after_ms = 0;
     VideoEncoderRateControl video_rate_control;
+    int max_spatial_id = 1;
+    int max_temporal_id = 1;
+    bool suppress_temporal_enhancement = false;
+    uint64_t dropped_temporal_enhancements = 0;
+    int64_t svc_base_pixels = 0;
     VideoSendDiagnostics video_send_diagnostics;
     EncoderInputCadence encoder_input_cadence;
     std::optional<int> admission_frame_rate;
+    int quality_frame_rate_limit = 0;
     int applied_input_frame_rate = 0;
+    BitrateAllocator::Stream video_allocation;
     FecAdaptationController fec_controller;
     FecProtectionConfig fec_protection;
     int64_t fec_last_active_ms = -1;
@@ -360,8 +375,8 @@ class IceTransportController
     int encoded_frame_rate_window_frame_count = 0;
     int measured_encoded_frame_rate = 0;
     bool encoded_frame_rate_ready = false;
-    int64_t encoded_frame_rate_healthy_since_ms = 0;
-    int64_t upgrade_frame_rate_healthy_since_ms = 0;
+    int64_t upgrade_resources_healthy_since_ms = 0;
+    int upgrade_observed_frames = 0;
     std::array<int, 3> encoded_frame_rate_windows{};
     size_t encoded_frame_rate_valid_window_count = 0;
     std::atomic<uint64_t> capture_input_frame_total{0};
@@ -377,6 +392,8 @@ class IceTransportController
     uint64_t frame_admission_window_capture_start = 0;
     uint64_t frame_admission_window_pacer_rejected_start = 0;
     uint64_t frame_admission_window_encode_queue_dropped_start = 0;
+    uint64_t frame_admission_window_rate_dropped_start = 0;
+    uint64_t frame_admission_rate_dropped_samples = 0;
     uint64_t frame_admission_capture_samples = 0;
     uint64_t frame_admission_pacer_rejected_samples = 0;
     uint64_t frame_admission_encode_queue_dropped_samples = 0;
@@ -542,6 +559,7 @@ class IceTransportController
           pacer_rejected_frame_total.load(std::memory_order_acquire);
       frame_admission_window_encode_queue_dropped_start =
           encode_queue_dropped_frame_total.load(std::memory_order_acquire);
+      frame_admission_rate_dropped_samples = 0;
       frame_admission_capture_samples = 0;
       frame_admission_pacer_rejected_samples = 0;
       frame_admission_encode_queue_dropped_samples = 0;
@@ -561,8 +579,8 @@ class IceTransportController
       encoded_frame_rate_window_frame_count = 0;
       measured_encoded_frame_rate = 0;
       encoded_frame_rate_ready = false;
-      encoded_frame_rate_healthy_since_ms = 0;
-      upgrade_frame_rate_healthy_since_ms = 0;
+      upgrade_resources_healthy_since_ms = 0;
+      upgrade_observed_frames = 0;
       encoded_frame_rate_windows.fill(0);
       encoded_frame_rate_valid_window_count = 0;
       ResetFrameAdmissionTracking();
@@ -621,6 +639,8 @@ class IceTransportController
                               int64_t frame_bitrate, bool* force_keyframe);
   void NoteKeyframeBudgetFailure(const std::shared_ptr<StreamContext>& context,
                                  int retry_width, int retry_height);
+  bool ShouldDropTemporalEnhancement(StreamContext& context,
+                                     const EncodedFrame& frame) const;
   int OnVideoEncoded(const std::string& channel_name,
                      const std::shared_ptr<StreamContext>& context,
                      int queue_delay_ms, bool measure_encode_delay,
@@ -729,6 +749,7 @@ class IceTransportController
   bool hardware_acceleration_;
   VideoCodecType video_codec_type_ = VideoCodecType::H264;
   bool video_codec_hardware_ = false;
+  bool receive_av1_svc_ = false;
   // Guarded by stream_senders_mutex_, separately for each display.
   std::unordered_map<std::string, VideoFrameCadence> video_frame_cadences_;
   // Guarded by stream_senders_mutex_; each controller owns one peer's send state.
