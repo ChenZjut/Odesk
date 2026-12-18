@@ -50,6 +50,7 @@ RequestExecutionLevel admin
 !include "FileFunc.nsh"
 !include "x64.nsh"
 Var UpdateMode
+Var CreateDesktopShortcut
 Var DriverSetupResult
 Var ServiceWasRunning
 Var InstallFailureCode
@@ -143,6 +144,13 @@ cancelInstall:
     Abort
 
 installApp:
+    ; Manual upgrades lack the updater flag. Check before replacing the executable.
+    StrCpy $CreateDesktopShortcut 0
+    ${If} $UpdateMode = 0
+    ${AndIfNot} ${FileExists} "$INSTDIR\Odesk.exe"
+        StrCpy $CreateDesktopShortcut 1
+    ${EndIf}
+
     ; Finish extraction in NSIS private storage before modifying the installation.
     InitPluginsDir
     SetOutPath "$PLUGINSDIR"
@@ -259,8 +267,9 @@ files_installed:
 SectionEnd
 
 Section -AdditionalIcons
-    ; Desktop shortcut
-    CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\Odesk.exe" "" "$INSTDIR\Odesk.exe"
+    ${If} $CreateDesktopShortcut = 1
+        CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\Odesk.exe" "" "$INSTDIR\Odesk.exe"
+    ${EndIf}
 
     ; Start menu shortcut
     CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}.lnk" "$INSTDIR\Odesk.exe" "" "$INSTDIR\Odesk.exe"
