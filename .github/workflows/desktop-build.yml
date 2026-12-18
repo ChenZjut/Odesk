@@ -654,7 +654,8 @@ jobs:
             @("odesk_session_helper.exe", "odesk_session_helper.exe"),
             @("odesk_privacy_cursor_helper.exe", "odesk_privacy_cursor_helper.exe"),
             @("odesk_privacy_window.dll", "odesk_privacy_window.dll"),
-            @("slint_cpp.dll", "slint_cpp.dll")
+            @("slint_cpp.dll", "slint_cpp.dll"),
+            @("VBCABLE_Driver_Pack46.zip", "VBCABLE_Driver_Pack46.zip")
           )
 
           foreach ($file in $portableFiles) {

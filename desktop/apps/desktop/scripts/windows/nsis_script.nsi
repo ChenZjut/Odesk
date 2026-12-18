@@ -15,6 +15,7 @@ Unicode true
 !define UNLOCK_PROVIDER "Software\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\${UNLOCK_CLSID}"
 !define UNLOCK_COM "Software\Classes\CLSID\${UNLOCK_CLSID}"
 !define PRODUCT_SERVICE_NAME "OdeskService"
+Var DriverName
 
 ; Installer icon path
 !define MUI_ICON "${__FILEDIR__}\..\..\resources\windows\odesk.ico"
@@ -49,6 +50,7 @@ RequestExecutionLevel admin
 !include "FileFunc.nsh"
 !include "x64.nsh"
 Var UpdateMode
+Var DriverSetupResult
 Var ServiceWasRunning
 Var InstallFailureCode
 
@@ -163,6 +165,9 @@ installApp:
     ; copies apps\desktop\resources\windows\usbmmidd_v2 into the release
     ; output directory after building odesk; its License.txt ships with it.
     File /r "..\..\..\..\build\windows\x64\release\usbmmidd_v2"
+    ; VB-CABLE virtual microphone package used by the audio driver setup
+    ; command and the in-app microphone preparation flow.
+    File "..\..\..\..\build\windows\x64\release\VBCABLE_Driver_Pack46.zip"
     ClearErrors
     WriteUninstaller "$PLUGINSDIR\payload\uninstall.exe"
     IfErrors install_files_failed
@@ -226,6 +231,7 @@ files_installed:
         ${EndIf}
     !endif
 
+    Call PrepareBundledDrivers
     Call RegisterInstalledService
 
     ; Import the previous user's startup preference after installing service
@@ -360,6 +366,47 @@ Function LaunchApp
         Return
     ${EndIf}
     Exec "$INSTDIR\Odesk.exe"
+FunctionEnd
+
+!macro PrepareDriver name argument
+    StrCpy $DriverName "${name}"
+    DetailPrint "$(PrepareDriver)"
+    ClearErrors
+    ExecWait '"$INSTDIR\Odesk.exe" ${argument}' $0
+    ${If} ${Errors}
+        StrCpy $0 1603
+    ${EndIf}
+    ${If} $0 = 3010
+        DetailPrint "$(DriverPending)"
+        ${If} $DriverSetupResult = 0
+            StrCpy $DriverSetupResult 3010
+        ${EndIf}
+    ${ElseIf} $0 = 3017
+        ${If} $DriverSetupResult != 1603
+            StrCpy $DriverSetupResult 3017
+        ${EndIf}
+        DetailPrint "$(DriverDeferred)"
+    ${ElseIf} $0 != 0
+        StrCpy $DriverSetupResult 1603
+        DetailPrint "$(DriverFailed)"
+        MessageBox MB_ICONEXCLAMATION|MB_OK "$(DriverFailed)$\r$\n$(DriverRetry)" /SD IDOK
+    ${Else}
+        DetailPrint "$(DriverInstalled)"
+    ${EndIf}
+!macroend
+
+Function PrepareBundledDrivers
+    StrCpy $DriverSetupResult 0
+    !insertmacro PrepareDriver "Amyuni usbmmidd" "--install-display-driver"
+    !insertmacro PrepareDriver "VB-CABLE" "--install-audio-driver"
+FunctionEnd
+
+Function .onInstSuccess
+    ; Odesk updaters require zero after a successful app upgrade.
+    ${If} $UpdateMode = 0
+        IfSilent 0 +2
+        SetErrorLevel $DriverSetupResult
+    ${EndIf}
 FunctionEnd
 
 Function .onInstFailed
