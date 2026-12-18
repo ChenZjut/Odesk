@@ -314,6 +314,8 @@ int DataChannelTransport::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
         std::min(self->media_config_.max_frame_rate, budget.max_fps),
         raw_frame.Width(), raw_frame.Height(), keep_resolution);
     const auto preference = self->media_config_.video_degradation_preference;
+    self->resolution_adapter_->SetHevc(
+        stream->video_codec_type_ == VideoCodecType::H265);
     self->resolution_adapter_->SetPreferences(self->video_quality_, fps_limit, preference);
     // Price the largest frame this stream can display at its cadence floor.
     const auto budget_size = stream->video_limits_.Resolution(

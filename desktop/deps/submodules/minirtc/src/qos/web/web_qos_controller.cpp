@@ -10,6 +10,10 @@ namespace {
 constexpr int kMinNetworkBps = 64000;
 constexpr int kFallbackBps = 500000;
 constexpr int kRecoveryProbeBps = 1000000;
+// Keep a recently working rate through brief page visibility changes, then
+// decay gradually instead of collapsing straight to the startup fallback.
+constexpr int64_t kFeedbackStaleMs = 15000;
+constexpr double kStaleDecayPerSecond = 0.3;
 using webrtc::DataRate;
 using webrtc::TimeDelta;
 using webrtc::Timestamp;
@@ -30,6 +34,8 @@ void WebQosController::Start(int64_t now_ms) {
   send_window_ms_ = now_ms;
   sent_bytes_ = 0;
   application_limited_ = false;
+  stale_feedback_ = false;
+  pre_stale_bps_ = 0;
 }
 
 void WebQosController::OnPacketSent(size_t bytes) {
@@ -278,22 +284,48 @@ WebQosController::Budget WebQosController::Update(int64_t now_ms,
   }
   ApplyReceiverLimit(now_ms);
   estimator_.UpdateEstimate(Timestamp::Millis(now_ms));
+  const double seconds =
+      std::clamp((now_ms - last_update_ms_) / 1000.0, 0.0, 1.0);
   int desired = estimator_.target_rate().bps<int>();
-  if (budget_.feedback_age_ms > 5000 ||
-      (last_remb_ms_ < 0 && last_report_ms_ < 0 && last_telemetry_ms_ < 0 &&
-       now_ms - started_ms_ > 2000)) {
+  int restored_bps = 0;
+  const bool never_feedback =
+      last_remb_ms_ < 0 && last_report_ms_ < 0 && last_telemetry_ms_ < 0;
+  if (never_feedback && now_ms - started_ms_ > 2000) {
     desired = std::min(desired, kFallbackBps);
+  } else if (budget_.feedback_age_ms > kFeedbackStaleMs) {
+    if (!stale_feedback_) {
+      stale_feedback_ = true;
+      pre_stale_bps_ = budget_.network_bps;
+    }
+    const double decay = std::exp(-kStaleDecayPerSecond * seconds);
+    const int stale_target = std::max(
+        kFallbackBps,
+        static_cast<int>(std::lround(budget_.network_bps * decay)));
+    desired = std::min(desired, stale_target);
+  } else if (stale_feedback_) {
+    stale_feedback_ = false;
+    const bool fresh_healthy =
+        budget_.loss_ratio <= 0.02 &&
+        (min_rtt_ms_ == 0 || budget_.rtt_ms <= min_rtt_ms_ + 50);
+    if (fresh_healthy && pre_stale_bps_ > budget_.network_bps) {
+      restored_bps = std::min(pre_stale_bps_, max_network_bps_);
+      estimator_.SetSendBitrate(DataRate::BitsPerSec(restored_bps),
+                                Timestamp::Millis(now_ms));
+    }
+    pre_stale_bps_ = 0;
+    recovery_probe_until_ms_ =
+        std::max(recovery_probe_until_ms_, now_ms + 2000);
   }
   const bool recovery_probe = now_ms < recovery_probe_until_ms_;
   if (recovery_probe) desired = std::max(desired, kRecoveryProbeBps);
   // Apply decreases immediately; never jump to a large REMB during startup.
-  const double seconds =
-      std::clamp((now_ms - last_update_ms_) / 1000.0, 0.0, 1.0);
   const int increase =
       static_cast<int>((budget_.network_bps * 0.15 + 10000) * seconds);
   budget_.network_bps =
       std::clamp(std::min(desired, budget_.network_bps + increase),
                  kMinNetworkBps, max_network_bps_);
+  if (restored_bps > budget_.network_bps)
+    budget_.network_bps = restored_bps;
   if (recovery_probe)
     budget_.network_bps = std::max(budget_.network_bps, kRecoveryProbeBps);
   // Ten-millisecond Opus packets include substantial per-packet overhead.

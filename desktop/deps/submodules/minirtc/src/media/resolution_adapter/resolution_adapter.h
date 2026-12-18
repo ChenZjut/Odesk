@@ -67,12 +67,14 @@ class ResolutionAdapter {
     video_degradation_preference_ = preference;
   }
 
+  void SetHevc(bool hevc) { hevc_ = hevc; }
+
  private:
   std::vector<ResolutionBitrateLimits> GetBitrateLimits(int fps) const;
   int ScreenMotionBudget(double recommended_kbps_60, int pixels, int fps) const;
   std::vector<uint8_t> tmp_buffer_;
   std::vector<uint8_t> scale_scratch_buffer_;
-  const bool hevc_;
+  bool hevc_;
   MiniRtcVideoQuality video_quality_;
   int video_frame_rate_;
   MiniRtcVideoContentType video_content_type_;

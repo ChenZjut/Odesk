@@ -87,6 +87,8 @@ class WebQosController {
   int64_t last_packet_feedback_ms_ = -1;
   int64_t last_recovery_probe_ms_ = -1;
   int64_t recovery_probe_until_ms_ = -1;
+  bool stale_feedback_ = false;
+  int pre_stale_bps_ = 0;
 };
 
 }  // namespace minirtc

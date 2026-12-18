@@ -439,16 +439,15 @@ export default function SessionView({
   const suppressOrbClick = useRef(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [engaged, setEngaged] = useState(false);
-  const [quality, setQuality] = useState(1);
+  const [quality, setQuality] = useState(2);
   const [frameRate, setFrameRate] = useState(30);
   const [displayId, setDisplayId] = useState<number | null>(null);
-  // 中继带宽有限时 60fps 会打满链路；Web 默认按 1080p30 建链，
-  // 与上游 Web 的默认一致，连接建立后主动下发一次。
+  // Web 默认按高画质 30fps 建链，避免连接后就被限制在 1080p。
   const defaultVideoApplied = useRef(false);
   useEffect(() => {
     if (state !== "connected" || defaultVideoApplied.current) return;
     defaultVideoApplied.current = true;
-    session.setVideoSettings(1, 30, AUTOMATIC_PREFERENCE);
+    session.setVideoSettings(2, 30, AUTOMATIC_PREFERENCE);
   }, [state, session]);
   // 页面式菜单：主网格点进子页，返回键回到主网格，与上游 Web 一致。
   const [page, setPage] = useState<MenuPage>("main");
