@@ -9,9 +9,19 @@ on:
         description: "Existing version tag whose assets and metadata should be uploaded to the server."
         required: true
         type: string
+      allow_prerelease:
+        description: "Allow publishing date/prerelease tags such as v0.3.0-20261218."
+        required: false
+        type: boolean
+        default: false
+      sync_latest:
+        description: "Point the latest tag and Latest Release at this version."
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
 
 defaults:
   run:
@@ -36,6 +46,8 @@ jobs:
 
       - name: Download release information and assets
         shell: bash
+        env:
+          ALLOW_PRERELEASE: ${{ inputs.allow_prerelease }}
         run: |
           python3 - <<'PY'
           import os
@@ -47,9 +59,11 @@ jobs:
             --json tagName,name,body,publishedAt,isDraft,isPrerelease > release.json
           python3 - <<'PY'
           import json
+          import os
           from pathlib import Path
           release = json.loads(Path('release.json').read_text())
-          if release['isDraft'] or release['isPrerelease']:
+          allow_prerelease = os.environ.get('ALLOW_PRERELEASE') == 'true'
+          if release['isDraft'] or (release['isPrerelease'] and not allow_prerelease):
               raise ValueError('Only published stable releases update version.json')
           PY
           gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" \
@@ -91,3 +105,36 @@ jobs:
           remote_host: ${{ secrets.SERVER_HOST }}
           remote_user: ${{ secrets.SERVER_USER }}
           remote_key: ${{ secrets.SERVER_KEY }}
+
+      - name: Sync latest tag
+        if: ${{ inputs.sync_latest == true }}
+        shell: bash
+        run: |
+          SHA=$(git ls-remote origin "refs/tags/${RELEASE_TAG}" | awk '{print $1}')
+          test -n "$SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f latest "$SHA"
+          git push origin latest --force
+
+      - name: Sync Latest Release
+        if: ${{ inputs.sync_latest == true }}
+        shell: bash
+        run: |
+          jq -r '.body' release.json > latest-notes.md
+          if ! gh release view latest --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create latest --repo "${GITHUB_REPOSITORY}" \
+              --title "Latest Release" --notes-file latest-notes.md --latest
+          fi
+          gh release view latest --repo "${GITHUB_REPOSITORY}" \
+            --json assets -q '.assets[].name' > latest-assets.txt
+          gh release upload latest release/odesk-* --clobber --repo "${GITHUB_REPOSITORY}"
+          while IFS= read -r asset; do
+            case "$asset" in
+              ""|odesk-*-${RELEASE_TAG}.*) ;;
+              odesk-*) gh release delete-asset latest "$asset" --yes --repo "${GITHUB_REPOSITORY}" ;;
+            esac
+          done < latest-assets.txt
+          gh release edit latest --repo "${GITHUB_REPOSITORY}" \
+            --title "Latest Release" --notes-file latest-notes.md \
+            --draft=false --prerelease=false --latest
