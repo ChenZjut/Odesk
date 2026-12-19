@@ -81,6 +81,7 @@ public:
     ClipboardFileTransfer::ReceiveProgress transfer;
     std::chrono::steady_clock::time_point started, updated;
     Clipboard::FileOfferError offer_error = Clipboard::FileOfferError::NoError;
+    bool paste_failed = false;
   };
   std::optional<Notification> NotificationSnapshot();
   void CancelFileReceive(uint64_t id);
@@ -92,6 +93,7 @@ private:
   bool FileSessionActive(const std::string& remote_id, const std::shared_ptr<FileSession>& session);
   void SendLocalFiles(bool changed, uint64_t copy_sequence = 0);
   void ApplyPendingFiles();
+  void ShowFilePasteFailure();
   void StopFiles();
   void ClearFileOffer();
   void RevokeFileOffers();

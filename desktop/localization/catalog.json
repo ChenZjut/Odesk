@@ -13692,6 +13692,20 @@
       "tr": "Panodaki dosyalar alınamadı",
       "he": "לא ניתן לקבל את הקבצים מלוח העריכה"
     },
+    "剪贴板文件粘贴失败": {
+      "zh-Hans": "剪贴板文件粘贴失败",
+      "en": "Could not paste clipboard files",
+      "ru": "Не удалось вставить файлы из буфера обмена",
+      "zh-Hant": "剪貼簿檔案貼上失敗",
+      "ja": "クリップボードのファイルを貼り付けられませんでした",
+      "ko": "클립보드 파일을 붙여넣지 못했습니다",
+      "de": "Dateien aus der Zwischenablage konnten nicht eingefügt werden",
+      "fr": "Impossible de coller les fichiers du presse-papiers",
+      "es": "No se pudieron pegar los archivos del portapapeles",
+      "pt-BR": "Não foi possível colar os arquivos da área de transferência",
+      "tr": "Panodaki dosyalar yapıştırılamadı",
+      "he": "לא ניתן להדביק את הקבצים מלוח העריכה"
+    },
     "已取消文件接收": {
       "zh-Hans": "已取消文件接收",
       "en": "File reception cancelled",
@@ -14503,34 +14517,6 @@
       "pt-BR": "Adicionar por IP",
       "tr": "IP ile ekle",
       "he": "הוספה לפי IP"
-    },
-    "显示帧率": {
-      "zh-Hans": "显示帧率",
-      "en": "Display FPS",
-      "ru": "FPS показа",
-      "zh-Hant": "顯示幀率",
-      "ja": "表示 FPS",
-      "ko": "표시 FPS",
-      "de": "Anzeige-FPS",
-      "fr": "FPS affichés",
-      "es": "FPS mostrados",
-      "pt-BR": "FPS exibidos",
-      "tr": "Görüntü FPS",
-      "he": "קצב תצוגה"
-    },
-    "解码帧率": {
-      "zh-Hans": "解码帧率",
-      "en": "Decode FPS",
-      "ru": "FPS декодирования",
-      "zh-Hant": "解碼幀率",
-      "ja": "デコード FPS",
-      "ko": "디코딩 FPS",
-      "de": "Dekodier-FPS",
-      "fr": "FPS décodés",
-      "es": "FPS decodificados",
-      "pt-BR": "FPS decodificados",
-      "tr": "Çözme FPS",
-      "he": "קצב פענוח"
     },
     "目标帧率": {
       "zh-Hans": "目标帧率",
@@ -15652,6 +15638,7 @@
       "正在接收剪贴板文件",
       "剪贴板文件接收完成",
       "剪贴板文件接收失败",
+      "剪贴板文件粘贴失败",
       "已取消文件接收",
       "{0} / {1} 个文件",
       "文件粘贴暂不可用",
@@ -15697,8 +15684,6 @@
       "正在获取后台主机状态",
       "后台主机位于其他 Windows 会话",
       "通过 IP 添加",
-      "显示帧率",
-      "解码帧率",
       "目标帧率"
     ],
     "android": [
