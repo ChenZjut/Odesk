@@ -386,6 +386,43 @@ button.connect-action {
   border-color: var(--cv-danger);
 }
 
+.connect-password-field {
+  position: relative;
+  display: flex;
+}
+
+.connect-panel .connect-password-field input {
+  padding-right: 44px;
+}
+
+.connect-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--cv-muted);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.connect-password-toggle:hover {
+  background: #e8f6ef;
+  color: var(--cv-ink);
+}
+
+.connect-password-toggle:focus-visible {
+  outline: 2px solid var(--cv-primary);
+  outline-offset: 0;
+}
+
 .connect-code-input {
   letter-spacing: 0.3em;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -632,6 +669,10 @@ button.connect-action {
 }
 
 .dark .connect-theme:hover {
+  background: #0f1c17;
+}
+
+.dark .connect-password-toggle:hover {
   background: #0f1c17;
 }
 

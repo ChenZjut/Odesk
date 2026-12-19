@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import pkg from "../package.json";
 import supportAlipay from "./assets/support-alipay.png";
 import supportWechat from "./assets/support-wechat.png";
 import {
+  EyeIcon,
+  EyeOffIcon,
   HistoryIcon,
   MoonIcon,
   Spinner,
@@ -36,8 +38,9 @@ const ID_PATTERN = /^\d{9}$/;
 const PASSWORD_PATTERN = /^[A-Za-z0-9]{6}$/;
 const CODE_PATTERN = /^[A-Z2-7]{8}$/;
 
-// 下载地址在构建时注入：安装版是 NSIS 安装包，免安装版是解压即用的 zip。
-// 未配置的平台或安装方式在弹窗里置灰，不给出无效链接。
+// 下载地址优先取版本服务的最新清单（version.odesk.online/version.json），
+// 构建时注入的 VITE_DOWNLOAD_* 仅作为清单不可用时的兜底；两者都没有时保持置灰占位。
+const VERSION_MANIFEST_URL = "https://version.odesk.online/version.json";
 const WINDOWS_INSTALLER_URL =
   import.meta.env.VITE_DOWNLOAD_WINDOWS_INSTALLER?.trim() ?? "";
 const WINDOWS_PORTABLE_URL =
@@ -51,11 +54,21 @@ const MACOS_INSTALLER_URL =
 const MACOS_PORTABLE_URL =
   import.meta.env.VITE_DOWNLOAD_MACOS_PORTABLE?.trim() ?? "";
 
+interface ManifestDownload {
+  url?: string;
+  filename?: string;
+  version?: string;
+  size?: number;
+}
+type ManifestDownloads = Record<string, ManifestDownload>;
+
 interface DownloadVariant {
   label: string;
   hint: string;
   file: string;
   url: string;
+  manifestKey: string;
+  extension: string;
 }
 
 interface DownloadPlatform {
@@ -74,13 +87,17 @@ const DOWNLOAD_PLATFORMS: DownloadPlatform[] = [
       {
         label: "安装版",
         hint: "向导安装，注册系统服务，支持开机自启与锁屏解锁",
-        file: ".exe · 约 20 MB",
+        file: ".exe",
+        extension: ".exe",
+        manifestKey: "windows-x64",
         url: WINDOWS_INSTALLER_URL,
       },
       {
         label: "免安装版",
         hint: "解压即用，不写入注册表，适合便携存放",
-        file: ".zip · 约 31 MB",
+        file: ".zip",
+        extension: ".zip",
+        manifestKey: "windows-x64-portable",
         url: WINDOWS_PORTABLE_URL,
       },
     ],
@@ -93,13 +110,17 @@ const DOWNLOAD_PLATFORMS: DownloadPlatform[] = [
       {
         label: "安装版",
         hint: "注册系统服务并集成桌面环境，适用于 X11 / Wayland 主机",
-        file: ".deb · 约 23 MB",
+        file: ".deb",
+        extension: ".deb",
+        manifestKey: "linux-amd64",
         url: LINUX_INSTALLER_URL,
       },
       {
         label: "虚拟桌面版",
         hint: "附带 Xfce 虚拟桌面，适合无显示器的被控主机",
-        file: ".deb · 约 23 MB",
+        file: ".deb",
+        extension: ".deb",
+        manifestKey: "linux-amd64-virtual-desktop-xfce",
         url: LINUX_VIRTUAL_DESKTOP_URL,
       },
     ],
@@ -112,18 +133,32 @@ const DOWNLOAD_PLATFORMS: DownloadPlatform[] = [
       {
         label: "安装版",
         hint: "pkg 安装包；未签名，首次打开需在「隐私与安全性」中放行",
-        file: ".pkg · 约 25 MB",
+        file: ".pkg",
+        extension: ".pkg",
+        manifestKey: "macos-arm64",
         url: MACOS_INSTALLER_URL,
       },
       {
         label: "免安装版",
         hint: "解压后将 Odesk.app 拖入「应用程序」",
-        file: ".zip · 约 26 MB",
+        file: ".zip",
+        extension: ".zip",
+        manifestKey: "macos-arm64-portable",
         url: MACOS_PORTABLE_URL,
       },
     ],
   },
 ];
+
+function fileNameFromUrl(url: string): string | undefined {
+  try {
+    const path = new URL(url).pathname;
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    return name || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // 赞助收款码：微信与支付宝各一张，点“请作者喝杯咖啡”后弹出。
 const SUPPORT_CODES = [
@@ -149,6 +184,7 @@ export default function ConnectView({
   const [code, setCode] = useState(initialCode);
   const [id, setId] = useState(initialId);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [idTouched, setIdTouched] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
   const passwordInput = useRef<HTMLInputElement>(null);
@@ -171,7 +207,56 @@ export default function ConnectView({
   // 下载弹窗：平台在左列，安装方式在右侧，与官网下载面板一致。
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloadPlatform, setDownloadPlatform] = useState("windows");
+  const [manifestDownloads, setManifestDownloads] = useState<ManifestDownloads>({});
   const [supportOpen, setSupportOpen] = useState(false);
+
+  // 运行时拉取版本清单，避免每次发版都要重新构建 Web 才能更新下载地址。
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(VERSION_MANIFEST_URL, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: unknown) => {
+        if (!body || typeof body !== "object") return;
+        const downloads = (body as { downloads?: unknown }).downloads;
+        if (!downloads || typeof downloads !== "object") return;
+        setManifestDownloads(downloads as ManifestDownloads);
+      })
+      .catch(() => {
+        // 清单不可用时保留构建时注入的兜底地址或置灰占位。
+      });
+    return () => controller.abort();
+  }, []);
+
+  const platforms = useMemo<DownloadPlatform[]>(
+    () =>
+      DOWNLOAD_PLATFORMS.map((platform) => ({
+        ...platform,
+        variants: platform.variants.map((variant) => {
+          const entry = manifestDownloads[variant.manifestKey];
+          if (entry?.url) {
+            return {
+              ...variant,
+              file: entry.filename ?? fileNameFromUrl(entry.url) ?? variant.file,
+              url: entry.url,
+            };
+          }
+          // macOS 免安装包未写入版本清单，按安装版版本号推导同版本资产地址。
+          if (variant.manifestKey === "macos-arm64-portable") {
+            const version = manifestDownloads["macos-arm64"]?.version;
+            if (version) {
+              const filename = `odesk-macos-arm64-portable-v${version}.zip`;
+              return {
+                ...variant,
+                file: filename,
+                url: `https://download.odesk.online/${filename}`,
+              };
+            }
+          }
+          return variant;
+        }),
+      })),
+    [manifestDownloads],
+  );
 
   useEffect(() => {
     if (!downloadOpen && !supportOpen) return;
@@ -268,6 +353,7 @@ export default function ConnectView({
     if (busy) return;
     setId(deviceId);
     setPassword("");
+    setShowPassword(false);
     setIdTouched(false);
     setPasswordTouched(false);
     setLocalError("");
@@ -302,7 +388,9 @@ export default function ConnectView({
           </p>
           <nav className="connect-resources" aria-label="Odesk 资源">
             <div className="connect-resource-actions">
-              {DOWNLOAD_PLATFORMS[0].variants.some((variant) => variant.url) ? (
+              {platforms.some((platform) =>
+                platform.variants.some((variant) => variant.url),
+              ) ? (
                 <button
                   type="button"
                   className="connect-action"
@@ -441,37 +529,53 @@ export default function ConnectView({
 
                 <div className="connect-option">
                   <label htmlFor="device-password">密码</label>
-                  <input
-                    id="device-password"
-                    ref={passwordInput}
-                    value={password}
-                    onChange={(event) => {
-                      setPassword(
-                        event.target.value.replace(/[^A-Za-z0-9]/g, "").slice(0, 6),
-                      );
-                      setPasswordTouched(false);
-                      setLocalError("");
-                    }}
-                    onBlur={() => {
-                      if (!password) {
-                        setPasswordTouched(true);
-                        setLocalError("请输入 6 位密码");
-                        return;
-                      }
-                      if (!passwordValid) {
-                        setPasswordTouched(true);
-                        setLocalError("密码为 6 位字母或数字");
-                      }
-                    }}
-                    type="password"
-                    name="password"
-                    inputMode="text"
-                    autoComplete="current-password"
-                    maxLength={6}
-                    placeholder="输入 6 位密码"
-                    aria-invalid={passwordTouched && !passwordValid}
-                    aria-describedby="connect-feedback"
-                  />
+                  <div className="connect-password-field">
+                    <input
+                      id="device-password"
+                      ref={passwordInput}
+                      value={password}
+                      onChange={(event) => {
+                        setPassword(
+                          event.target.value.replace(/[^A-Za-z0-9]/g, "").slice(0, 6),
+                        );
+                        setPasswordTouched(false);
+                        setLocalError("");
+                      }}
+                      onBlur={() => {
+                        if (!password) {
+                          setPasswordTouched(true);
+                          setLocalError("请输入 6 位密码");
+                          return;
+                        }
+                        if (!passwordValid) {
+                          setPasswordTouched(true);
+                          setLocalError("密码为 6 位字母或数字");
+                        }
+                      }}
+                      type={showPassword ? "text" : "password"}
+                      name="password"
+                      inputMode="text"
+                      autoComplete="current-password"
+                      maxLength={6}
+                      placeholder="输入 6 位密码"
+                      aria-invalid={passwordTouched && !passwordValid}
+                      aria-describedby="connect-feedback"
+                    />
+                    <button
+                      type="button"
+                      className="connect-password-toggle"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                      aria-pressed={showPassword}
+                      title={showPassword ? "隐藏密码" : "显示密码"}
+                    >
+                      {showPassword ? (
+                        <EyeOffIcon className="h-4 w-4" />
+                      ) : (
+                        <EyeIcon className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </>
             )}
@@ -571,7 +675,7 @@ export default function ConnectView({
 
             <div className="download-body">
               <div className="download-platforms" role="tablist" aria-label="平台">
-                {DOWNLOAD_PLATFORMS.map((item) => {
+                {platforms.map((item) => {
                   const active = item.key === downloadPlatform;
                   const ready = item.variants.some((variant) => variant.url);
                   return (
@@ -596,7 +700,7 @@ export default function ConnectView({
               </div>
 
               <div className="download-variants">
-                {DOWNLOAD_PLATFORMS.filter(
+                {platforms.filter(
                   (item) => item.key === downloadPlatform,
                 ).map((item) =>
                   item.variants.length === 0 ? (
