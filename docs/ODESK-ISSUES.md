@@ -1,7 +1,7 @@
 # Odesk 问题记录与处理跟踪
 
-> 最后更新：2026-12-18  
-> 基准：`main` 分支，最新提交 `6a723de`，最新发布 `v0.2.0-20261218`  
+> 最后更新：2026-12-19  
+> 基准：`main` 分支，最新发布 `v0.3.0-20261218`  
 > 状态说明：✅ 已修复　🟡 已修复待验证 / 部分解决　🔴 未修复
 
 ## 问题总览
@@ -23,6 +23,9 @@
 | 13 | 2026-12-18 | 本端消息中心全部看不到消息，但家里被控端能看到公告 | 🟢 已定位并修复 | 托管宿主前端（Windows 服务模式）未把公告连接状态同步给 `AnnouncementInbox`，导致永远不发起公告拉取；已补 `SetConnected` 同步（待 CI/真机验证） |
 | 14 | 2026-12-18 | 刚连接能维持 1920×1080，随后很快降到 1696×954；偶发又“稳定”在 1080p30 | 🟡 部分修复 | 已定位：中继带宽受限 + DXGI→GDI 回退 + 静态内容保持造成假稳定。已同步上游最新 MiniRTC ac9fc19（Balanced 改为保分辨率降帧率、修 29fps 探针、NVDEC 尺寸重建等，待 CI/真机验证）；DXGI→GDI/WGC ret=86 仍需本地修 |
 | 15 | 2026-12-18 | 该 AMD 被控机跨网始终直连不通、只能走中继 | 🔴 | 待排查：该机 NAT/CGNAT/双层 NAT、防火墙/360 或 IPv6 缺失 |
+| 16 | 2026-12-19 | 被控机文件传输提示“无法读取远端目录”，浏览器/剪贴板转发失败 | ✅ | 非代码缺陷：Windows 服务模式下 GUI 前端镜像链路异常；完全退出 GUI 托盘并重开后重新 attach 到 SYSTEM 宿主即恢复 |
+| 17 | 2026-12-19 | AMD R5 430 机自动更新失败：安装器报“未能恢复全部 Odesk 文件” | 🟡 | 安装器 `odesk_install_files.exe` 返回 44（RestoreFailed）。本地已加失败日志与更长重试/修复回滚判断，待下次发版验证；该机当前用 `v0.3.0-20261218` 完整安装包覆盖修复安装并给 360 加白名单 |
+| 18 | 2026-12-19 | Web 端“下载 Odesk”被置灰无法下载；密码输入框无法查看已输入内容 | ✅ | Web 改为运行时读取 `version.odesk.online/version.json` 生成下载地址（含 `macos-arm64-portable` 推导），保留构建环境变量兜底；`version.json` 补 CORS；密码框新增小眼睛显隐按钮。已构建并部署到 `https://odesk.online` |
 
 ---
 
@@ -673,6 +676,84 @@
 
 ---
 
+## 16. 文件传输“无法读取远端目录”（已恢复）
+
+**现象**
+
+- 远程控制本机时，打开文件传输提示“无法读取远端目录”，远端目录浏览、剪贴板等由宿主转发的会话数据无响应。
+
+**根因**
+
+- Windows 服务模式下 `odesk_service.exe`(SYSTEM) 启动的 `Odesk.exe --unattended-host` 持有信令与真实 MiniRTC peer；
+- GUI `Odesk.exe` 是受管前端，通过本地命名管道镜像宿主会话；文件浏览/剪贴板/隐私覆盖由宿主 `ForwardUserSessionData` 转发回 GUI；
+- 当 GUI 前端镜像链路（`WithController`/`SendBrowserFrame`）异常时，宿主转发返回 `-1`，表现为目录读取超时。
+
+**现场处理**
+
+- 完全退出 Odesk GUI（托盘退出）后重新打开，使其重新 attach 到 SYSTEM 宿主；用户确认文件传输恢复。
+- 若仍异常，可重启 `OdeskService` 让宿主重新 attach（会中断当前远控连接）。
+
+---
+
+## 17. AMD R5 430 被控机自动更新失败（RestoreFilesFailed）
+
+**现象**
+
+- 用户自己的电脑自动更新正常；AMD R5 430 被控机更新到 `v0.3.0-20261218` 时，NSIS 安装器弹出：
+  “未能恢复全部 Odesk 文件。请用完整安装包重新安装到原目录。 `C:\Program Files (x86)\Odesk`”。
+- 安装器详细日志只到“创建文件夹: C:\Program Files (x86)\Odesk”。
+
+**根因判断**
+
+- 截图对应 NSIS `restore_failed` 分支（退出码 44），即 `odesk_install_files.exe` 在替换文件失败后回滚也失败。
+- 该机存在 360 安全软件（见问题 11），可能在新文件写入/改名瞬间扫描锁定；原实现 Preflight 只重试 3 秒、`MoveFileW` 只重试 1 秒，且失败原因只写 stderr、不落盘，现场无法拿到具体锁定文件与 Win32 错误码。
+- 同时 `Restore()` 中“依赖恢复失败时跳过恢复旧 GUI”的守卫条件写成了 `it + 1 == files.rend()`（逆序第一项），应为 `it == files.begin()`（逆序最后一项 GUI），会导致部分回滚场景提前跳过最后一个依赖文件的恢复。
+
+**修复（本地待发版）**
+
+- [install_files.cpp](../desktop/apps/desktop/src/platform/windows/installer/install_files.cpp)：
+  - 失败日志落盘到 `C:\ProgramData\Odesk\logs\odesk-install.log`（写盘不可用时回退 `%TEMP%`），记录安装根目录、失败操作/文件/Win32 错误码、回滚与最终结果；
+  - `Preflight` 重试窗口 3s→15s，普通移动 1s→5s，回滚移动 10s，覆盖杀毒软件瞬时扫描锁；
+  - 修正 `Restore()` 跳过旧 GUI 的逆序判断条件。
+
+**现场处理（AMD 机当前版本）**
+
+1. 临时退出 360（或关闭其文件防护/核晶），将 `C:\Program Files (x86)\Odesk` 与安装包加入信任白名单；
+2. 下载并运行完整安装包 `odesk-win-x64-v0.3.0-20261218.exe`，保持安装目录 `C:\Program Files (x86)\Odesk` 覆盖修复安装；
+3. 如安装目录残留 `.odesk-update-*` 临时目录，安装成功后确认已清理；
+4. 下次自动更新若仍失败，查看 `C:\ProgramData\Odesk\logs\odesk-install.log` 定位具体文件与 Win32 错误码。
+
+---
+
+## 18. Web 下载被关闭与密码显隐
+
+**现象**
+
+- 连接页顶部“下载 Odesk”按钮置灰，点击后所有平台显示“暂未提供”；
+- 密码输入框无法确认已输入的字符是否正确。
+
+**根因**
+
+- 下载地址原本只在构建时由 `VITE_DOWNLOAD_*` 注入，最近一次部署 `web/dist` 未配置这些变量，bundle 中所有下载 `url` 为空；
+- `version.odesk.online/version.json` 已有最新 `downloads` 清单，但响应缺少 CORS 头，Web 无法跨域读取。
+
+**修复**
+
+- 修改：[ConnectView.tsx](../web/src/ConnectView.tsx)、[icons.tsx](../web/src/icons.tsx)、[styles.css](../web/src/styles.css)
+  - 运行时请求 `https://version.odesk.online/version.json`，用清单中的 `url`/`filename` 生成各平台下载地址；
+  - 清单暂缺 `macos-arm64-portable`，按 `macos-arm64` 的版本号推导 `odesk-macos-arm64-portable-v<version>.zip`；
+  - 构建时 `VITE_DOWNLOAD_*` 保留为清单不可用时的兜底；
+  - 密码输入框右侧增加小眼睛按钮（`aria-label`/`aria-pressed`），可在明文/密文间切换。
+- 服务端：`/etc/nginx/conf.d/odesk-updates.online.conf` 的 `location = /version.json` 增加 `Access-Control-Allow-Origin: *` 并重载 nginx（本地同步 `.runtime/deploy/odesk-updates.online.conf`）。
+- 部署：重新构建并上传 `web/dist` 到 `/opt/odesk/web`（已备份旧目录）。
+
+**验证**
+
+- `npm run build`、`npm run check:wire` 通过；
+- 线上浏览器验证：`下载 Odesk` 可点击，Windows/Linux/macOS 均显示有效下载链接（来自 `version.json`），`macOS 免安装版` URL 可达；密码框小眼睛可切换 `password`/`text`，无控制台错误。
+
+---
+
 ## 上游最新代码能力评估（2026-12-18 晚核对）
 
 核对基线：
@@ -700,6 +781,7 @@
 | 优先级 | 事项 | 状态 |
 |---|---|---|
 | P0 | AMD 主机：360 隔离区恢复文件 + 添加信任白名单 + 临时关闭核晶/驱动防护做 A/B 测试 | 待现场执行 |
+| P0 | AMD 主机自动更新失败：用 `v0.3.0-20261218` 完整安装包覆盖修复安装，下次发版验证安装器日志/重试增强 | 待现场执行 |
 | P0 | Windows 发布包接入正式 Authenticode 签名（含所有内部 exe/dll/helper 与 installer） | 未开始 |
 | P0 | 向 360 提交误报申诉并跟踪结果 | 未开始 |
 | P1 | 用 `v0.2.0-20261218` 回归 Mac 退出异常、Windows 输入、Web 2K/卡顿 | 待验证 |
