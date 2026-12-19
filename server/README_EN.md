@@ -83,7 +83,7 @@ Set **both** `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`, recreate the conta
 
 | Page | Purpose |
 | --- | --- |
-| Overview | Online PC/mobile/Web clients, daily active controllers, active sessions, filtering, and session disconnection |
+| Overview | Online PC/mobile/Web clients, daily active controllers, [direct and relay upgrade rates](docs/ADMIN_EN.md#connection-quality), active sessions, filtering, and session disconnection |
 | Data management | Exact-device queries, JSON summary export, and cleanup with password confirmation |
 | About | Server version, license, and project links |
 
