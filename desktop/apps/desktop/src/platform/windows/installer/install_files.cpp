@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,6 +22,11 @@ namespace fs = std::filesystem;
 // Shared with NSIS. File replacement finishes before service registration.
 constexpr int kInstallFailed = 43;
 constexpr int kRestoreFailed = 44;
+// Antivirus scanners can briefly lock freshly written binaries; retry longer
+// than a plain explorer-style quick retry so updates survive those scans.
+constexpr DWORD kPreflightTimeoutMs = 15000;
+constexpr DWORD kMoveTimeoutMs = 5000;
+constexpr DWORD kRestoreTimeoutMs = 10000;
 
 struct File {
   fs::path source, target, staged, backup;
@@ -33,15 +40,46 @@ bool Retryable(DWORD error) {
          error == ERROR_ACCESS_DENIED;
 }
 
+// Persist installer diagnostics for field failures. The installer runs
+// elevated, so ProgramData is writable even when the invoking user is not.
+void Log(const std::wstring& message) {
+  SYSTEMTIME now{};
+  GetLocalTime(&now);
+  wchar_t stamp[32]{};
+  swprintf_s(stamp, L"%04u-%02u-%02u %02u:%02u:%02u", now.wYear, now.wMonth,
+             now.wDay, now.wHour, now.wMinute, now.wSecond);
+  std::wostringstream line;
+  line << stamp << L" [pid " << GetCurrentProcessId() << L"] " << message << L'\n';
+  const std::wstring text = line.str();
+  std::wcerr << text;
+  std::error_code ec;
+  const fs::path dir = fs::path(L"C:\\ProgramData") / L"Odesk" / L"logs";
+  fs::create_directories(dir, ec);
+  if (!ec) {
+    std::wofstream out(dir / L"odesk-install.log", std::ios::app);
+    if (out) {
+      out << text;
+      return;
+    }
+  }
+  const fs::path temp = fs::temp_directory_path(ec);
+  if (!ec) {
+    std::wofstream out(temp / L"odesk-install.log", std::ios::app);
+    out << text;
+  }
+}
+
 bool Report(const wchar_t* operation, const fs::path& file, DWORD error) {
-  std::wcerr << operation << L" " << file << L" (Win32 " << error << L")\n";
+  std::wostringstream message;
+  message << operation << L" " << file.wstring() << L" (Win32 " << error << L")";
+  Log(message.str());
   return false;
 }
 
 // Check for open handles as well as mapped executables. Windows may allow
 // renaming a running image even though it cannot be opened for writing.
 bool Preflight(std::vector<File>& files) {
-  const auto deadline = GetTickCount64() + 3000;
+  const auto deadline = GetTickCount64() + kPreflightTimeoutMs;
   for (auto& file : files) {
     for (;;) {
       const HANDLE handle = CreateFileW(file.target.c_str(), GENERIC_WRITE | DELETE,
@@ -61,9 +99,10 @@ bool Preflight(std::vector<File>& files) {
   return true;
 }
 
-bool Move(const fs::path& from, const fs::path& to) {
+bool Move(const fs::path& from, const fs::path& to,
+          DWORD timeout_ms = kMoveTimeoutMs) {
   // Never overwrite a file that appeared after preflight.
-  const auto deadline = GetTickCount64() + 1000;
+  const auto deadline = GetTickCount64() + timeout_ms;
   for (;;) {
     if (MoveFileW(from.c_str(), to.c_str())) return true;
     const DWORD error = GetLastError();
@@ -91,20 +130,30 @@ bool Replace(std::vector<File>& files) {
 bool Restore(const std::vector<File>& files) {
   bool restored = true;
   for (const auto& file : files) {
-    if (file.installed && !Move(file.target, file.staged)) restored = false;
+    if (file.installed && !Move(file.target, file.staged, kRestoreTimeoutMs))
+      restored = false;
   }
-  for (auto it = files.rbegin(); it != files.rend(); ++it) {
+  for (size_t index = files.size(); index-- > 0;) {
     // Leave the old GUI in the backup if a dependency could not be restored.
-    if (!restored && it + 1 == files.rend()) break;
-    if (it->saved && !Move(it->backup, it->target)) restored = false;
+    if (!restored && index == 0) {
+      Log(L"Restore skipped GUI because a dependency could not be restored");
+      break;
+    }
+    const auto& file = files[index];
+    if (file.saved && !Move(file.backup, file.target, kRestoreTimeoutMs))
+      restored = false;
   }
   return restored;
 }
 
 int Install(const fs::path& payload, const fs::path& root) {
+  Log(L"Install start: root=" + root.wstring() + L" payload=" + payload.wstring());
   GUID id{};
   wchar_t uuid[40]{};
-  if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, uuid, 40)) return kInstallFailed;
+  if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, uuid, 40)) {
+    Log(L"Cannot create update working directory id");
+    return kInstallFailed;
+  }
   const auto work = root / (std::wstring(L".odesk-update-") + uuid);
   std::vector<File> files;
   for (const auto& entry : fs::recursive_directory_iterator(payload)) {
@@ -129,7 +178,10 @@ int Install(const fs::path& payload, const fs::path& root) {
 
   // NSIS may be running from a different volume. Finish copying all bytes
   // before touching any existing file. Only same-volume renames follow.
-  if (!fs::create_directory(work)) return kInstallFailed;
+  if (!fs::create_directory(work)) {
+    Report(L"Cannot create working directory", work, GetLastError());
+    return kInstallFailed;
+  }
   int result = 0;
   for (const auto& file : files) {
     if (!CopyFileW(file.source.c_str(), file.staged.c_str(), TRUE)) {
@@ -139,7 +191,9 @@ int Install(const fs::path& payload, const fs::path& root) {
     }
   }
   if (!result && (!Preflight(files) || !Replace(files))) {
+    Log(L"Replacement failed, restoring " + std::to_wstring(files.size()) + L" files");
     if (!Restore(files)) {
+      Log(L"Restore failed, recovery files: " + work.wstring());
       std::wcerr << L"Installation recovery files: " << work << L'\n';
       return kRestoreFailed;
     }
@@ -150,6 +204,8 @@ int Install(const fs::path& payload, const fs::path& root) {
     if (result) DeleteFileW(file.staged.c_str());
   }
   if (!RemoveDirectoryW(work.c_str())) Report(L"Cannot clean up", work, GetLastError());
+  Log(L"Install finished: code=" + std::to_wstring(result) +
+      L" files=" + std::to_wstring(files.size()));
   return result;
 }
 }  // namespace
