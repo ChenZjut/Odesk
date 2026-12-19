@@ -1,26 +1,32 @@
 {
   "zh-CN": [
-    "视频管线升级：SVC 分层、每流码率分配、NVENC 13 与 NVDEC 分辨率变化重建，Balanced 模式优先保持清晰度。",
-    "多屏与输入修复：重连恢复记忆分辨率、鼠标按当前显示器边界映射、键盘锁状态同步、显示切换不再阻塞画面呈现。",
-    "隐私屏加固：锁屏、重连与 Modern Standby 后保持物理显示器关闭，补齐隐私模式下的触摸/触控笔与右键/中键点击，并优化 NVIDIA 隔离显示。",
-    "Windows 安装与更新加固：占用中的解锁 DLL 延迟到重启替换，覆盖升级不再重建或丢失桌面快捷方式。",
-    "macOS 与 Linux 兼容改进：支持 macOS 13，修复 Option 快捷键、Caps Lock 输入法、Fn 状态与扩展媒体键，修复 X11 Shift 单字符输入。",
-    "稳定性与体验修复：媒体键静音保持、5.1 声道下混修复、WGC/虚拟显示器边界刷新、诊断导出移出界面线程、按设备记住锁屏偏好、服务空闲扫描降频与版本检查重试。"
+    "视频与串流稳定性：MiniRTC 升级到 08d6339，修复鼠标滚动和桌面编码节奏、编码队列背压、Quick Sync 与 AV1、RTP/RTX/FEC 与拥塞 pacing；新增多出口 ICE 探测，原生 SVC 默认改为按需开启。",
+    "桌面端体验修复：DXGI 光标探测容错、隐私屏光标交接不阻塞界面、显示分辨率回读校验与失败回滚、远程窗口拖动结束后再适配工作区并支持 DPI/暂停 vsync、网络状态面板显示解码帧率。",
+    "输入与剪贴板：修正 macOS 到 Windows 的横向滚动方向、输入法切换时的瞬时 Caps Lock、Windows 原生触控前光标对齐；剪贴板文件增加缓存大小校验与粘贴失败提示；被拒绝的连接密码不再自动重试。",
+    "游戏模式：改用 Ctrl+Alt+Enter 退出（macOS 提示 Control+Option+Return），按平台显示退出提示，捕获鼠标时自动折叠工具栏。",
+    "性能与观感：桌面帧拷贝移出呈现锁、采集按活跃观看端需求调整帧率、macOS 放大画面时优化文字对比度。",
+    "MCP 与工具：MCP 面板支持简体中文、English、Türkçe、日本語、Русский、Tiếng Việt，兼容 DeepSeek Harness 0.3，支持 IPv6 信令地址与更明确的启动失败原因。",
+    "Web 与安装器：Web 连接页下载地址改为读取最新版本清单，并新增密码显隐按钮；Windows 安装器增加文件替换失败日志与更长重试，降低杀毒软件瞬时占用导致更新失败的概率。",
+    "服务端：管理后台新增直连率、初始中继与中继转直连统计。"
   ],
   "zh-Hant": [
-    "影片管線升級：SVC 分層、每流碼率分配、NVENC 13 與 NVDEC 解析度變化重建，Balanced 模式優先保持清晰度。",
-    "多螢幕與輸入修正：重新連線恢復記憶解析度、滑鼠依目前螢幕邊界映射、鍵盤鎖定狀態同步、切換顯示不再阻塞畫面呈現。",
-    "隱私螢幕強化：鎖定、重新連線與 Modern Standby 後保持實體螢幕關閉，補齊隱私模式下的觸控/觸控筆與右鍵/中鍵點擊，並最佳化 NVIDIA 隔離顯示。",
-    "Windows 安裝與更新強化：佔用中的解鎖 DLL 延後到重新啟動替換，覆蓋升級不再重建或遺失桌面捷徑。",
-    "macOS 與 Linux 相容性改進：支援 macOS 13，修正 Option 快速鍵、Caps Lock 輸入法、Fn 狀態與擴充媒體鍵，修正 X11 Shift 單字元輸入。",
-    "穩定性與體驗修正：媒體鍵靜音保持、5.1 聲道混音修正、WGC/虛擬螢幕邊界重新整理、診斷匯出移出介面執行緒、依裝置記住鎖定偏好、服務閒置掃描降頻與版本檢查重試。"
+    "影片與串流穩定性：MiniRTC 升級到 08d6339，修正滑鼠捲動和桌面編碼節奏、編碼佇列背壓、Quick Sync 與 AV1、RTP/RTX/FEC 與壅塞 pacing；新增多出口 ICE 探測，原生 SVC 預設改為按需開啟。",
+    "桌面端體驗修正：DXGI 游標探測容錯、隱私螢幕游標交接不阻塞介面、顯示解析度回讀驗證與失敗回滾、遠端視窗拖曳結束後再適配工作區並支援 DPI/暫停 vsync、網路狀態面板顯示解碼幀率。",
+    "輸入與剪貼簿：修正 macOS 到 Windows 的橫向捲動方向、輸入法切換時的瞬時 Caps Lock、Windows 原生觸控前游標對齊；剪貼簿檔案增加快取大小驗證與貼上失敗提示；被拒絕的連線密碼不再自動重試。",
+    "遊戲模式：改用 Ctrl+Alt+Enter 退出（macOS 提示 Control+Option+Return），依平台顯示退出提示，擷取滑鼠時自動收合工具列。",
+    "效能與觀感：桌面幀拷貝移出呈現鎖、擷取依活躍觀看端需求調整幀率、macOS 放大畫面時最佳化文字對比度。",
+    "MCP 與工具：MCP 面板支援簡體中文、English、Türkçe、日本語、Русский、Tiếng Việt，相容 DeepSeek Harness 0.3，支援 IPv6 信令位址與更明確的啟動失敗原因。",
+    "Web 與安裝器：Web 連線頁下載位址改為讀取最新版本清單，並新增密碼顯示切換按鈕；Windows 安裝器增加檔案替換失敗日誌與更長重試，降低防毒軟體瞬時佔用導致更新失敗的機率。",
+    "服務端：管理後台新增直連率、初始中繼與中繼轉直連統計。"
   ],
   "en-US": [
-    "Video pipeline upgrade: SVC layering, per-stream bitrate allocation, NVENC 13 and NVDEC rebuild on resolution changes, with Balanced mode prioritizing image clarity.",
-    "Multi-monitor and input fixes: restore remembered resolutions on reconnect, map mouse input to current display bounds, synchronize keyboard lock states, and stop display switches from blocking presentation.",
-    "Privacy screen hardening: keep physical displays off after lock, reconnect and Modern Standby, add touch/pen and right/middle-click input in privacy mode, and improve NVIDIA isolated-display handling.",
-    "Windows install and update hardening: defer replacing an in-use unlock DLL until reboot, and preserve desktop shortcuts across updates.",
-    "macOS and Linux compatibility: support macOS 13, fix Option shortcuts, Caps Lock IME input, Fn inheritance and extended/media keys, and fix Shifted single-character input on X11.",
-    "Stability and UX fixes: preserve mute when using media keys, fix 5.1 surround downmixing, refresh WGC/virtual-display bounds, move diagnostics export off the UI thread, remember lock preferences per device, reduce idle service scans and retry transient version checks."
+    "Video and streaming stability: MiniRTC updated to 08d6339 with fixes for mouse scrolling and desktop encoding cadence, encoder queue backpressure, Quick Sync and AV1, RTP/RTX/FEC and congestion pacing; multi-exit ICE probing was added and native SVC is now opt-in.",
+    "Desktop experience fixes: tolerant DXGI cursor probing, non-blocking privacy cursor handoff, display resolution read-back verification with rollback, work-area fitting after remote window drags with DPI and paused vsync, and decoded frame rate in the network status panel.",
+    "Input and clipboard: corrected horizontal scrolling from macOS to Windows, ignored transient Caps Lock changes when switching macOS input sources, aligned the cursor before native Windows touch, verified clipboard file sizes with paste failure notices, and stopped retrying rejected connection passwords.",
+    "Game mode: exit with Ctrl+Alt+Enter (Control+Option+Return on macOS), show the platform-specific exit hint, and collapse the toolbar while the mouse is captured.",
+    "Performance and visuals: desktop frame copies moved outside the presentation lock, capture cadence adapts to active viewer demand, and text contrast is improved when enlarging desktop video on macOS.",
+    "MCP and tools: MCP panels support Simplified Chinese, English, Turkish, Japanese, Russian and Vietnamese, work with DeepSeek Harness 0.3, accept IPv6 signaling addresses and report clearer startup failure reasons.",
+    "Web and installer: the web connect page now loads download links from the latest version manifest and adds a password visibility toggle; the Windows installer persists file replacement diagnostics with longer retries, reducing update failures caused by transient antivirus locks.",
+    "Server: the admin dashboard now reports direct connection and relay-to-direct upgrade statistics."
   ]
 }
