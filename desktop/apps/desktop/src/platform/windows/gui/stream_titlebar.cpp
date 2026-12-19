@@ -4,6 +4,8 @@
  * Copyright (c) 2026 by DI JUNKUN, All Rights Reserved.
  */
 
+#include "stream_titlebar.h"
+
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
