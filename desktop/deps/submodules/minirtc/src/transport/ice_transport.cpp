@@ -31,6 +31,7 @@ namespace {
 
 // Native SDP only. Each direction is independent, so a dav1d-only receiver
 // can accept layered AV1 without requiring a libaom encoder of its own.
+constexpr char kHevcAggregation[] = "a=x-minirtc-h265-ap:1";
 constexpr char kAv1SvcSend[] = "a=x-minirtc-av1-svc-send:L2T2";
 constexpr char kAv1SvcReceive[] = "a=x-minirtc-av1-svc-recv:L2T2";
 
@@ -377,7 +378,8 @@ int IceTransport::SetLocalCapabilities(
     std::vector<int>& video_payload_types,
     std::vector<int>& audio_payload_types,
     StartingBitrates starting_bitrates, bool disable_receiver_padding_probing,
-    bool desktop_realtime_rate_control) {
+    bool desktop_realtime_rate_control, bool experimental_svc) {
+  experimental_svc_ = experimental_svc;
   starting_bitrates_ = starting_bitrates;
   disable_receiver_padding_probing_ = disable_receiver_padding_probing;
   desktop_realtime_rate_control_ = desktop_realtime_rate_control;
@@ -749,6 +751,8 @@ void IceTransport::OnReceiveBuffer(NiceAgent* agent, guint stream_id,
     return;
   }
 
+  // Preserve the ICE delivery time through decryption and FEC processing.
+  const int64_t arrival_us = clock_->CurrentTimeUs();
   int len = static_cast<int>(size);
   uint32_t ssrc = 0;
   const uint8_t* data = reinterpret_cast<const uint8_t*>(buffer);
@@ -794,7 +798,7 @@ void IceTransport::OnReceiveBuffer(NiceAgent* agent, guint stream_id,
   }
 
   if (CheckIsVideoPacket(buffer, size)) {
-    ice_transport_controller_->OnReceiveVideoRtpPacket(buffer, size, ssrc);
+    ice_transport_controller_->OnReceiveVideoRtpPacket(buffer, size, ssrc, arrival_us);
   } else if (CheckIsAudioPacket(buffer, size)) {
     ice_transport_controller_->OnReceiveAudioRtpPacket(buffer, size, ssrc);
   } else if (CheckIsDataPacket(buffer, size)) {
@@ -1323,9 +1327,9 @@ void IceTransport::AppendLocalSenderSsrcAttributes(
 }
 
 void IceTransport::SetLocalAv1SvcCapabilities() {
-  receive_av1_svc_ = on_receive_video_ != nullptr;
+  receive_av1_svc_ = experimental_svc_ && on_receive_video_ != nullptr;
 #if defined(MINIRTC_ENABLE_AOM)
-  send_av1_svc_ = !video_stream_ids_.empty();
+  send_av1_svc_ = experimental_svc_ && !video_stream_ids_.empty();
 #if defined(__ANDROID__)
   // Native ICE also supports AV1 hardware encoding on Android.
   if (send_av1_svc_ && hardware_acceleration_ &&
@@ -1380,6 +1384,7 @@ int IceTransport::AppendLocalCapabilitiesToOffer() {
     if (send_av1_svc_) video_ssrc_lines += std::string(kAv1SvcSend) + "\r\n";
   }
   if (offer_hevc) {
+    video_ssrc_lines += std::string(kHevcAggregation) + "\r\n";
     video_ssrc_lines += BuildVideoTransportAttributes(
         rtp::H265, rtp::H265_RTX, true, true, false);
     if (prefered_video_payload_type_ == rtp::H265)
@@ -1438,6 +1443,10 @@ int IceTransport::AppendLocalCapabilitiesToAnswer() {
   std::string audio_ssrc_lines =
       BuildLocalAbsoluteSendTimeExtmap({audio_abs_send_time_ext_id_,
                                         audio_abs_recv_time_ext_id_});
+  if (negotiated_video_pt_ == rtp::H265 &&
+      SupportsUniqueIceAttribute(GetMediaSection(remote_sdp_, "video"),
+                                 "a=x-minirtc-h265-ap:", kHevcAggregation))
+    video_ssrc_lines += std::string(kHevcAggregation) + "\r\n";
   if (fec_enabled)
     video_ssrc_lines += std::string(kFecSdpAttribute) + "\r\n" +
                         "a=rtpmap:122 x-minirtc-rs/90000\r\n";
@@ -1759,8 +1768,19 @@ std::string IceTransport::GetRemoteCapabilities(const std::string& remote_sdp) {
         receive_av1_svc_ = receive_av1_svc_ &&
             SupportsUniqueIceAttribute(video_section, "a=x-minirtc-av1-svc-send:",
                                        kAv1SvcSend);
-        ice_transport_controller_->SetAv1Svc(send_av1_svc_, receive_av1_svc_);
+      } else {
+        send_av1_svc_ = receive_av1_svc_ = false;
       }
+      // Temporal layers only affect sender-side filtering. Spatial layers
+      // change the AV1 decoder requirements and need explicit negotiation.
+      const auto mode = send_av1_svc_ ? ScalabilityMode::kL2T2
+                      : experimental_svc_ ? ScalabilityMode::kL1T2
+                                          : ScalabilityMode::kL1T1;
+      ice_transport_controller_->SetVideoScalability(mode, receive_av1_svc_);
+      ice_transport_controller_->SetHevcAggregation(
+          negotiated_video_pt_ == rtp::H265 &&
+          SupportsUniqueIceAttribute(video_section, "a=x-minirtc-h265-ap:",
+                                     kHevcAggregation));
       const auto rtx_pt =
           ParseVideoTransportCapabilities(video_section, negotiated_video_pt_).rtx_pt;
       ice_transport_controller_->SetFecEnabled(
@@ -1970,6 +1990,11 @@ int IceTransport::RequestVideoKeyFrame(const std::string& stream_name) {
 
 int IceTransport::UpdateVideoBitrateLimit(int max_bitrate_bps) {
   return ice_transport_controller_ ? ice_transport_controller_->UpdateVideoBitrateLimit(max_bitrate_bps) : -1;
+}
+
+int IceTransport::VideoSourceFrameRateLimit() {
+  return ice_transport_controller_
+             ? ice_transport_controller_->VideoSourceFrameRateLimit() : 0;
 }
 
 int IceTransport::SetVideoLayerLimit(const char* stream_id, int max_spatial_id,

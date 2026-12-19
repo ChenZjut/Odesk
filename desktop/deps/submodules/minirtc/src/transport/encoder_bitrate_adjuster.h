@@ -147,6 +147,50 @@ class EncoderBitrateAdjuster {
     return false;
   }
 
+  // After a sharp cut, FrameDropper can keep discarding inputs long
+  // after the burst has drained. Reserve another delta of the last size
+  // against one second of actual output before letting a real update in.
+  bool CanResumeAfterDelta(int64_t now_ms, int media_bps) const {
+    if (media_bps <= 0 || samples_.empty() || rate_drops_.empty() ||
+        rate_drops_.back().time_ms != last_opportunity_ms_)
+      return false;
+    const auto& last = samples_.back();
+    const auto gap_ms = now_ms - last.time_ms;
+    if (last.keyframe || !last.bytes || gap_ms < 250 ||
+        last_opportunity_ms_ <= last.time_ms || now_ms - last_opportunity_ms_ > 250 ||
+        (!input_times_.empty() && input_times_.back() > last.time_ms))
+      return false;
+    return last.bytes <= static_cast<size_t>(gap_ms * media_bps / 8000) &&
+           OutputBitrate(now_ms) + int64_t(last.bytes) * 8 <= media_bps;
+  }
+
+  // Predict only the next moving-screen delta. A refresh, a sparse update
+  // or an old prediction chain must not block the next capture.
+  size_t RecentDeltaBytes(int64_t now_ms) const {
+    size_t bytes = 0;
+    int count = 0;
+    for (auto it = samples_.rbegin(); it != samples_.rend(); ++it) {
+      const auto age = now_ms - it->time_ms;
+      if (it->keyframe || age < 0 || age > (count ? 300 : 120)) break;
+      bytes += it->bytes;
+      if (++count == 3) return bytes / 3;
+    }
+    return 0;
+  }
+
+  // Do not mix a resize IDR or the previous prediction chain into the
+  // recurring cost of motion. Sparse updates cannot predict scrolling.
+  double MeanDeltaBits(int64_t now_ms) const {
+    double bits = 0;
+    int count = 0;
+    for (auto it = samples_.rbegin(); it != samples_.rend(); ++it) {
+      if (it->keyframe || now_ms - it->time_ms >= 1000) break;
+      bits += double(it->bytes) * 8;
+      ++count;
+    }
+    return count >= 10 ? bits / count : 0;
+  }
+
   // A few changing digits on a 4K screen can cost much less than a moving
   // picture. Only extrapolate from recent deltas in the same prediction chain.
   int DeltaFrameRateForBudget(int64_t now_ms, int media_bps) const {

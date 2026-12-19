@@ -155,6 +155,32 @@ NetworkControlUpdate CongestionControl::OnNetworkAvailability(
   return update;
 }
 
+std::optional<int64_t> CongestionControl::ApplicationLimitedStart() const {
+  if (pacer_limited_) return std::nullopt;
+  return alr_detector_->GetApplicationLimitedRegionStartTime();
+}
+
+void CongestionControl::UpdatePacerDemand(const ProcessInterval& msg) {
+  // Byte counts at the socket cannot distinguish an idle application from
+  // a busy encoder behind a rate cap. Require several consecutive samples
+  // and bridge short drains between frames. Do not count local bytes as
+  // in-flight packets or as delivered capacity.
+  const auto now = msg.at_time;
+  const bool busy = !relay_path_ && wait_for_video_ && msg.pacer_queue &&
+      now >= last_video_send_ && now - last_video_send_ < TimeDelta::Millis(100) &&
+      *msg.pacer_queue >= std::max(DataSize::Bytes(2400),
+          GetPacingRates(now).data_rate() * TimeDelta::Millis(20));
+  if (!busy) {
+    backlog_since_ = Timestamp::MinusInfinity();
+  } else if (!backlog_since_.IsFinite()) {
+    backlog_since_ = now;
+  } else if (now - backlog_since_ >= TimeDelta::Millis(100)) {
+    pacer_limited_until_ = now + TimeDelta::Millis(250);
+  }
+  pacer_limited_ = now < pacer_limited_until_;
+  acknowledged_bitrate_estimator_->SetAlr(ApplicationLimitedStart().has_value());
+}
+
 NetworkControlUpdate CongestionControl::OnProcessInterval(ProcessInterval msg) {
   NetworkControlUpdate update;
   if (msg.data_in_flight) outstanding_data_ = *msg.data_in_flight;
@@ -169,8 +195,9 @@ NetworkControlUpdate CongestionControl::OnProcessInterval(ProcessInterval msg) {
   }
 
   bandwidth_estimation_->UpdateEstimate(msg.at_time);
+  UpdatePacerDemand(msg);
   std::optional<int64_t> start_time_ms =
-      alr_detector_->GetApplicationLimitedRegionStartTime();
+      ApplicationLimitedStart();
   // A static desktop normally updates once a second. Arm a temporary
   // pacing limit only after a missed update. Let fresh video feedback
   // release it sooner than the maximum wait for the first report.
@@ -191,32 +218,54 @@ NetworkControlUpdate CongestionControl::OnProcessInterval(ProcessInterval msg) {
 
   // Publish the current estimate before evaluating periodic ALR probes.
   MaybeTriggerOnNetworkChanged(&update, msg.at_time);
+  const auto recent = loss_tracker_.recent();
   const bool direct_recovery =
       clean_direct_since_.IsFinite() &&
       msg.at_time - clean_direct_since_ >= kDirectRecoveryWindow &&
       msg.at_time >= last_feedback_time_ &&
       msg.at_time - last_feedback_time_ < kDirectFeedbackTimeout &&
       msg.at_time - last_video_send_ < kDirectFeedbackTimeout &&
-      !loss_tracker_.recent().lost && !last_estimated_fraction_loss_ &&
+      !recent.lost && !last_estimated_fraction_loss_ &&
       encoding_rate_ratio_ >= kMinEncodingRateRatio;
-  auto probes = probe_controller_->Process(msg.at_time, direct_recovery);
+  const bool drained_direct =
+      wait_for_video_ && !relay_path_ &&
+      msg.at_time >= last_feedback_time_ &&
+      msg.at_time - last_feedback_time_ < TimeDelta::Millis(100) &&
+      msg.at_time - last_video_send_ < TimeDelta::Millis(150) &&
+      last_wire_rtt_ <= TimeDelta::Millis(40) &&
+      last_wire_rtt_ <= direct_min_rtt_ + kLowQueueDelay &&
+      encoding_rate_ratio_ >= kMinEncodingRateRatio;
+  const bool recheck_loss_limit =
+      drained_direct && recent.packets >= 20 && recent.lost * 20 <= recent.packets &&
+      bandwidth_estimation_->CanRecheckLossLimit();
+  // A full second of uninterrupted low RTT can be elusive on Wi-Fi.
+  // Only an unmeasured startup may use a shorter clean window. Require
+  // fresh, lossless delivery of ordinary video near the current estimate.
+  const bool retry_startup = drained_direct && !start_time_ms &&
+      recent.packets >= 40 && !recent.lost && !last_estimated_fraction_loss_ &&
+      clean_direct_since_.IsFinite() &&
+      msg.at_time - clean_direct_since_ >= TimeDelta::Millis(200) &&
+      acknowledged_bitrate_estimator_->bitrate().value_or(DataRate::Zero()) >=
+          last_loss_based_target_rate_ * 0.8;
+  auto probes = probe_controller_->Process(msg.at_time, direct_recovery,
+                                           recheck_loss_limit, retry_startup);
   update.probe_cluster_configs.insert(update.probe_cluster_configs.end(),
                                       probes.begin(), probes.end());
 
   if (msg.at_time - last_diagnostic_time_ >= TimeDelta::Seconds(1)) {
     last_diagnostic_time_ = msg.at_time;
     const auto ack = acknowledged_bitrate_estimator_->bitrate();
-    const auto loss = loss_tracker_.recent();
     const auto pacing = GetPacingRates(msg.at_time);
     LOG_DEBUG("BWE state: target_bps={} ack_bps={} in_alr={} limited_cause={} "
               "settled_lost={} settled_packets={} pacing_bps={} padding_bps={} "
-              "wire_rtt_ms={}",
+              "wire_rtt_ms={} delta_backlog_bytes={} pacer_limited={}",
               last_loss_based_target_rate_.bps(), ack ? ack->bps() : 0,
               start_time_ms.has_value(),
               last_probe_limited_cause_ ? static_cast<int>(*last_probe_limited_cause_) : -1,
-              loss.lost, loss.packets, pacing.data_rate().bps(),
+              recent.lost, recent.packets, pacing.data_rate().bps(),
               pacing.pad_rate().bps(),
-              last_wire_rtt_.IsFinite() ? last_wire_rtt_.ms() : -1);
+              last_wire_rtt_.IsFinite() ? last_wire_rtt_.ms() : -1,
+              msg.pacer_queue.value_or(DataSize::Zero()).bytes(), pacer_limited_);
     probe_controller_->LogState(msg.at_time);
   }
 
@@ -280,7 +329,7 @@ void CongestionControl::OnSentPacket(size_t bytes_sent, Timestamp at_time,
   }
   alr_detector_->OnBytesSent(bytes_sent, at_time.ms());
   acknowledged_bitrate_estimator_->SetAlr(
-      alr_detector_->GetApplicationLimitedRegionStartTime().has_value());
+      ApplicationLimitedStart().has_value());
 }
 
 void CongestionControl::OnProbeCompleted(int cluster_id, int sent_packets,
@@ -311,6 +360,8 @@ void CongestionControl::OnVideoSendPaused(bool paused, Timestamp /*at_time*/) {
 
 void CongestionControl::ResetDirectFeedback() {
   burst_hold_until_ = Timestamp::MinusInfinity();
+  backlog_since_ = pacer_limited_until_ = Timestamp::MinusInfinity();
+  pacer_limited_ = false;
   alr_queue_until_ = Timestamp::MinusInfinity();
   delivery_limiter_ = {};
   alr_pacing_limit_ = DataRate::PlusInfinity();
@@ -400,7 +451,7 @@ NetworkControlUpdate CongestionControl::OnTransportPacketsFeedback(
     acknowledged_bitrate_estimator_ =
         AcknowledgedBitrateEstimatorInterface::Create();
     acknowledged_bitrate_estimator_->SetAlr(
-        alr_detector_->GetApplicationLimitedRegionStartTime().has_value());
+        ApplicationLimitedStart().has_value());
   }
   const bool feedback_gap = report.feedback_time < last_feedback_time_ ||
       report.feedback_time - last_feedback_time_ >= kDirectFeedbackTimeout;
@@ -437,7 +488,7 @@ NetworkControlUpdate CongestionControl::OnTransportPacketsFeedback(
   probe_controller_->OnTransportFeedback(
       report.feedback_time, bandwidth_estimation_->round_trip_time());
   std::optional<int64_t> alr_start_time =
-      alr_detector_->GetApplicationLimitedRegionStartTime();
+      ApplicationLimitedStart();
 
   if (previously_in_alr_ && !alr_start_time.has_value()) {
     acknowledged_bitrate_estimator_->SetAlrEndedTime(report.feedback_time);
@@ -476,6 +527,20 @@ NetworkControlUpdate CongestionControl::OnTransportPacketsFeedback(
   }
   if (probe_bitrate && !probe_controller_->IsProbeResultValid(probe_id))
     probe_bitrate.reset();
+  const bool loss_recovery = probe_controller_->IsLossRecoveryProbe(probe_id);
+  // This extra probe tests for headroom only. A partial cluster or an
+  // isolated delayed tail must not cut the estimate of ordinary traffic.
+  if (probe_bitrate && loss_recovery) {
+    const auto loss = loss_tracker_.recent();
+    if (received_fraction < 1.0 || !direct_video || loss.packets < 20 ||
+        loss.lost * 20 > loss.packets ||
+        *probe_bitrate <= bandwidth_estimation_->target_rate() ||
+        min_wire_rtt > TimeDelta::Millis(40) ||
+        min_wire_rtt > direct_min_rtt_ + kDirectRttHeadroom ||
+        !bandwidth_estimation_->CanRecheckLossLimit()) {
+      probe_bitrate.reset();
+    }
+  }
   if (probe_bitrate)
     probe_controller_->OnProbeResult(probe_id, received_fraction);
   if (relay_path_ && relay_config_.probe_settle_ms > 0) {
@@ -533,7 +598,8 @@ NetworkControlUpdate CongestionControl::OnTransportPacketsFeedback(
   // An idle screen can retain a high estimate across a link change. Only
   // distrust that peak when ordinary packets see both queue growth and
   // settled loss. Isolated random losses alone are insufficient.
-  if (queue_growing && wait_for_video_ && alr_start_time &&
+  if (queue_growing && wait_for_video_ &&
+      alr_detector_->GetApplicationLimitedRegionStartTime() &&
       min_wire_rtt > direct_min_rtt_ * 1.4 &&
       recent.packets >= 20 && recent.lost * 50 >= recent.packets) {
     alr_queue_until_ = report.feedback_time + TimeDelta::Millis(500);
@@ -708,8 +774,11 @@ NetworkControlUpdate CongestionControl::OnTransportPacketsFeedback(
       !queue_growing && report.feedback_time >= burst_hold_until_ &&
       loss_tracker_.recent().packets >= 20;
   std::optional<DataRate> validated_probe;
-  if (clean_path && result.probe && received_fraction >= 0.95 &&
-      last_loss_base_state_ == LossBasedState::kIncreasing)
+  if (result.probe &&
+      ((clean_path && received_fraction >= 0.95 &&
+        last_loss_base_state_ == LossBasedState::kIncreasing) ||
+       (loss_recovery && no_pushback && low_delay &&
+        result.delay_detector_state == BandwidthUsage::kBwNormal)))
     validated_probe = result.target_bitrate;
   if (!report.packet_feedbacks.empty() || validated_probe) {
     const bool uncongested = direct_video && no_pushback && min_wire_rtt <= kDirectMaxRtt &&
@@ -786,7 +855,7 @@ void CongestionControl::MaybeTriggerOnNetworkChanged(
        std::max(min_data_rate_, loss_based_target_rate * encoding_rate_ratio_)});
 
   const bool in_alr =
-      alr_detector_->GetApplicationLimitedRegionStartTime().has_value();
+      ApplicationLimitedStart().has_value();
   // A periodic ALR probe has its own send rate. Defer it while ordinary
   // media shows a queue building below the current estimate.
   const auto limited_cause =
@@ -812,18 +881,30 @@ void CongestionControl::MaybeTriggerOnNetworkChanged(
   // allow for a refresh burst and leave the BWE untouched.
   const DataRate old_limit = alr_pacing_limit_;
   alr_pacing_limit_ = DataRate::PlusInfinity();
-  if (hold && in_alr && at_time < alr_queue_until_ && starting_rate_) {
+  // Keep the wire-rate guard even after the local queue disproves ALR.
+  // Recover against fresh delivery only when the network queue has drained.
+  const bool sparse_sends =
+      alr_detector_->GetApplicationLimitedRegionStartTime().has_value();
+  if (hold && sparse_sends && at_time < alr_queue_until_ && starting_rate_) {
     const auto ack = acknowledged_bitrate_estimator_->bitrate();
     if (ack && *ack * 2 < loss_based_target_rate &&
-        loss_based_target_rate > *starting_rate_)
-      alr_pacing_limit_ = std::max(*starting_rate_, *ack * 1.25);
+        loss_based_target_rate > *starting_rate_) {
+      const bool recovering = pacer_limited_ && !IsOverusing() &&
+          at_time >= last_feedback_time_ &&
+          at_time - last_feedback_time_ < TimeDelta::Millis(100) &&
+          direct_min_rtt_.IsFinite() &&
+          last_wire_rtt_ <= direct_min_rtt_ + kLowQueueDelay &&
+          recent.packets >= 20 && recent.lost * 10 < recent.packets &&
+          (!current_data_window_ || outstanding_data_ <= *current_data_window_);
+      alr_pacing_limit_ = std::max(*starting_rate_, *ack * (recovering ? 2.0 : 1.25));
+    }
   }
 
   if (auto resume = VideoResumeLimit(at_time))
     alr_pacing_limit_ = std::min(alr_pacing_limit_, *resume);
   // Sending the first part of a refresh can end ALR. Keep the limit long
   // enough to see feedback from that picture, then retire the sample.
-  if (!relay_path_ && wait_for_video_ && in_alr && last_video_send_.IsFinite() &&
+  if (!relay_path_ && wait_for_video_ && sparse_sends && last_video_send_.IsFinite() &&
       direct_min_rtt_.IsFinite() && last_wire_rtt_.IsFinite() &&
       at_time >= last_feedback_time_ &&
       at_time - last_feedback_time_ < kDirectFeedbackTimeout) {

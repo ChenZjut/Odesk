@@ -44,6 +44,7 @@ class VideoChannelReceive : public MediaChannel {
       std::optional<uint8_t> extension_id) override;
 
   int OnReceiveRtpPacket(const char *data, size_t size) override;
+  int OnVideoPacket(const char *data, size_t size, webrtc::Timestamp arrival);
 
   bool RequestRefreshFrame() {
     return rtp_video_receiver_ && rtp_video_receiver_->RequestRefreshFrame();
@@ -56,6 +57,9 @@ class VideoChannelReceive : public MediaChannel {
 
   /// Returns false while the decode consumer is behind; completed frames stay
   /// queued in that case. Settable before or after Initialize().
+  void NotifyDecoderReady() {
+    if (rtp_video_receiver_) rtp_video_receiver_->NotifyDecoderReady();
+  }
   void SetFrameAdmissionFunc(std::function<bool(bool is_keyframe)> frame_admission);
 
   void OnSenderReport(const SenderReport &sender_report) override {

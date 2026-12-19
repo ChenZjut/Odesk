@@ -48,6 +48,28 @@ constexpr int64_t FrameAssemblyLimitMs(bool keyframe, bool sole_pending) {
   return sole_pending ? 8000 : video_recovery::kKeyframeAssemblyLimitMs;
 }
 
+// Native HEVC negotiates zero DONL. Validate the complete AP before
+// allowing any of its NALs to affect frame boundaries or synchronization.
+template <typename Visit>
+bool VisitHevcAggregation(const uint8_t* data, size_t size, Visit visit) {
+  size_t offset = 2;
+  size_t units = 0;
+  while (offset < size) {
+    if (size - offset < 2) return false;
+    const size_t length = (size_t(data[offset]) << 8) | data[offset + 1];
+    offset += 2;
+    if (length < 3 || length > size - offset) return false;
+    const uint8_t* nal = data + offset;
+    const uint8_t type = (nal[0] >> 1) & 63;
+    if ((nal[0] & 0x80) || !(nal[1] & 7) || type >= 48 ||
+        (units && type == 35)) return false;
+    visit(nal, length, type);
+    ++units;
+    offset += length;
+  }
+  return units >= 2;
+}
+
 bool IsH264KeyFrame(const uint8_t* data, size_t size) {
   if (!data) {
     return false;
@@ -317,7 +339,8 @@ void RtpVideoReceiver::SetFecEnabled(bool enabled) {
         remote_ssrc_.load(), rtx_ssrc_.load(), uint8_t(media_payload_type_));
 }
 
-void RtpVideoReceiver::InsertRtpPacket(RtpPacket& packet) {
+void RtpVideoReceiver::InsertRtpPacket(RtpPacket& packet,
+                                       webrtc::Timestamp arrival) {
   // Count each received RTP packet before RTX restoration or FEC reconstruction.
   if (io_statistics_) {
     io_statistics_->UpdateVideoInboundBytes(static_cast<uint32_t>(packet.Size()));
@@ -357,7 +380,7 @@ void RtpVideoReceiver::InsertRtpPacket(RtpPacket& packet) {
   if (repair || rtx) {
     webrtc::RtpPacketReceived received;
     if (received.Build(packet.Buffer().data(), packet.Size())) {
-      received.set_arrival_time(clock_->CurrentTime());
+      received.set_arrival_time(arrival);
       received.set_payload_type_frequency(kVideoPayloadTypeFrequency);
       received.SetAbsoluteSendTimeExtensionId(abs_send_time_ext_id_);
       feedback_->Report(received);
@@ -366,14 +389,15 @@ void RtpVideoReceiver::InsertRtpPacket(RtpPacket& packet) {
   for (const auto& bytes : recovered) {
     RtpPacket restored;
     if (restored.Build(bytes.data(), static_cast<uint32_t>(bytes.size())))
-      InsertMediaPacket(restored, Source::kFec);
+      InsertMediaPacket(restored, Source::kFec, arrival);
   }
   if (!repair && valid_media)
-    InsertMediaPacket(media, rtx ? Source::kRtx : Source::kOriginal);
+    InsertMediaPacket(media, rtx ? Source::kRtx : Source::kOriginal, arrival);
 }
 
 void RtpVideoReceiver::InsertMediaPacket(RtpPacket& media_packet,
-                                         NackRequester::PacketSource source) {
+                                         NackRequester::PacketSource source,
+                                         webrtc::Timestamp arrival) {
   const bool is_rtx = source == NackRequester::PacketSource::kRtx;
   const bool is_recovered = source != NackRequester::PacketSource::kOriginal;
   const rtp::PAYLOAD_TYPE payload_type = media_packet.PayloadType();
@@ -388,7 +412,7 @@ void RtpVideoReceiver::InsertMediaPacket(RtpPacket& media_packet,
                                  media_packet.Size())) {
     return;
   }
-  rtp_packet_received.set_arrival_time(clock_->CurrentTime());
+  rtp_packet_received.set_arrival_time(arrival);
   // ICE does not expose IP ECN marks. Keep the same Not-ECT default as RTX/FEC.
   rtp_packet_received.set_recovered(is_recovered);
   rtp_packet_received.set_payload_type_frequency(kVideoPayloadTypeFrequency);
@@ -406,7 +430,7 @@ void RtpVideoReceiver::InsertMediaPacket(RtpPacket& media_packet,
 
   if (!is_recovered) {
     std::lock_guard<std::mutex> stats_lock(receiver_stats_mtx_);
-    webrtc::Timestamp now = clock_->CurrentTime();
+    const webrtc::Timestamp now = arrival;
     uint16_t sequence_number = media_packet.SequenceNumber();
     --cumulative_loss_;
     if (!last_receive_time_.has_value()) {
@@ -454,7 +478,7 @@ void RtpVideoReceiver::InsertMediaPacket(RtpPacket& media_packet,
   }
 
   if (io_statistics_ && !is_recovered) {
-    io_statistics_->UpdateVideoPacketLossCount(media_packet.SequenceNumber());
+    io_statistics_->UpdateVideoPacketLossCount(media_packet.SequenceNumber(), media_packet.Ssrc());
   }
 
   if (is_media_payload &&
@@ -547,16 +571,23 @@ void RtpVideoReceiver::ProcessH265RtpPacket(RtpPacket& packet) {
   if (size < 3 || (payload[0] & 0x80) || !(payload[1] & 7)) return;
   const uint8_t type = (payload[0] >> 1) & 63;
   const bool fu = type == 49;
-  if (type >= 48 && !fu) return;
+  if (type > 49) return;
   if (fu &&
       (size < 4 || (payload[2] & 63) >= 48 || (payload[2] & 0xc0) == 0xc0))
     return;
   const uint32_t ts = packet.Timestamp();
   const uint16_t seq = packet.SequenceNumber();
   const uint8_t nal_type = fu ? payload[2] & 63 : type;
-  if (!StoreFrameFragment(incomplete_h265_packets_, packet,
-                          nal_type >= 16 && nal_type <= 21, packet.Marker())) return;
-  if (type == 35) fua_start_sequence_numbers_[ts] = seq;
+  bool starts_frame = type == 35;
+  bool has_irap = nal_type >= 16 && nal_type <= 21;
+  if (type == 48 &&
+      !VisitHevcAggregation(payload, size, [&](const uint8_t*, size_t, uint8_t nal) {
+        starts_frame |= nal == 35;
+        has_irap |= nal >= 16 && nal <= 21;
+      })) return;
+  if (!StoreFrameFragment(incomplete_h265_packets_, packet, has_irap, packet.Marker()))
+    return;
+  if (starts_frame) fua_start_sequence_numbers_[ts] = seq;
   if (packet.Marker()) fua_end_sequence_numbers_[ts] = seq;
 
   uint16_t start, end;
@@ -578,6 +609,16 @@ void RtpVideoReceiver::ProcessH265RtpPacket(RtpPacket& packet) {
     auto& part = incomplete_h265_packets_.at(SequenceNumberAt(start, i));
     const auto* data = part.Payload();
     size_t length = part.PayloadSize();
+    if (((data[0] >> 1) & 63) == 48) {
+      if (open_fu ||
+          !VisitHevcAggregation(data, length,
+              [&](const uint8_t* bytes, size_t n, uint8_t nal) {
+                frame.insert(frame.end(), {0, 0, 0, 1});
+                frame.insert(frame.end(), bytes, bytes + n);
+                keyframe |= nal >= 16 && nal <= 21;
+              })) return;
+      continue;
+    }
     const bool fragment = ((data[0] >> 1) & 63) == 49;
     const uint8_t nal = fragment ? data[2] & 63 : (data[0] >> 1) & 63;
     const bool starts_nal = !fragment || (data[2] & 0x80);
@@ -1289,13 +1330,21 @@ bool RtpVideoReceiver::Process() {
           last_complete_frame_ts_.has_value() &&
           !webrtc::AheadOf(it->first, *last_complete_frame_ts_);
       bool newer_complete_keyframe_available = false;
-      if ((assembling_keyframe || waiting_for_sync ||
-           it->second.recovery_escalated) &&
-          !(it->second.is_complete && it->second.is_keyframe)) {
+      // A complete synchronization point supersedes a broken chain even
+      // before the repair warning. Preserve playable deltas unless decoder
+      // backpressure has already exhausted their latency budget.
+      const bool stale_at_decoder = pending.admission_blocked_since_ms &&
+          frame_age_ms >= recovery_timing.soft_deadline_ms;
+      if (stale_at_decoder ||
+          ((!pending.is_complete || has_blocking_nacks || waiting_for_sync ||
+            pending.recovery_escalated || frame_age_ms > assembly_limit_ms) &&
+           !(pending.is_complete && pending.is_keyframe))) {
         for (auto keyframe_it = std::next(it);
              keyframe_it != pending_frames_.end(); ++keyframe_it) {
           if (keyframe_it->second.is_complete &&
               keyframe_it->second.is_keyframe) {
+            if (nack_ && keyframe_it->second.last_sequence_number)
+              nack_->ClearUpTo(*keyframe_it->second.last_sequence_number);
             newer_complete_keyframe_available = true;
             break;
           }
@@ -1311,6 +1360,7 @@ bool RtpVideoReceiver::Process() {
         awaiting_keyframe_ = true;
         dropped_timestamp = it->first;
         dropped_frame = true;
+        MarkFrameDiscardedLocked(dropped_timestamp);
         pending_frames_.erase(it);
       } else if (it->second.is_complete && awaiting_keyframe_ &&
                  !it->second.is_keyframe) {
@@ -1327,15 +1377,13 @@ bool RtpVideoReceiver::Process() {
                  (it->second.is_keyframe || frame_age_ms <= assembly_limit_ms)) {
         if (frame_admission_ && !frame_admission_(it->second.is_keyframe)) {
           recovery_admission_stalls_.fetch_add(1, std::memory_order_relaxed);
-          // Decoder admission has no readiness callback. Retry only while a
-          // complete frame is actually waiting for decoder capacity.
+          // Completion normally wakes us. Keep a fallback for lost output
+          // callbacks and capacity held by other displays on the shared queue.
           RequestProcess(std::chrono::milliseconds(5));
-          if (!it->second.is_keyframe) break;
-          // A complete IDR can recover a stalled decoder when its output
-          // timeout expires. Start its wait at the first admission refusal.
           auto& since = it->second.admission_blocked_since_ms;
           if (!since) since = now_ms;
-          if (now_ms - *since < video_recovery::kDecodeOutputTimeoutMs) break;
+          if (!it->second.is_keyframe ||
+              now_ms - *since < video_recovery::kDecodeOutputTimeoutMs) break;
           recovery_timed_out = true;
         } else {
           // All packets of this keyframe have been assembled. Earlier losses
@@ -1466,6 +1514,7 @@ bool RtpVideoReceiver::Process() {
                               recovery_request_generation);
       recovery_completed_frames_.fetch_add(1, std::memory_order_relaxed);
       if (on_receive_complete_frame_) {
+        completed_frame->SetKeyFrame(completed_keyframe);
         on_receive_complete_frame_(std::move(completed_frame));
       }
     }

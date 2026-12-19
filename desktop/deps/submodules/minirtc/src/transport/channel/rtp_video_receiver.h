@@ -77,7 +77,10 @@ class RtpVideoReceiver : public ThreadBase {
   virtual ~RtpVideoReceiver();
 
  public:
-  void InsertRtpPacket(RtpPacket& rtp_packet);
+  void InsertRtpPacket(RtpPacket& packet) {
+    InsertRtpPacket(packet, clock_->CurrentTime());
+  }
+  void InsertRtpPacket(RtpPacket& packet, webrtc::Timestamp arrival);
   void SetFecEnabled(bool enabled);
   void SetTransportOverhead(size_t bytes) {
     feedback_->SetTransportOverhead(bytes);
@@ -118,6 +121,7 @@ class RtpVideoReceiver : public ThreadBase {
           on_receive_complete_frame) {
     on_receive_complete_frame_ = on_receive_complete_frame;
   }
+  void NotifyDecoderReady() { RequestProcess(); }
   // Called only for a complete, decodable frame. Recovery and expiry keep
   // running while the consumer is full.
   void SetFrameAdmissionFunc(std::function<bool(bool is_keyframe)> frame_admission) {
@@ -146,7 +150,8 @@ class RtpVideoReceiver : public ThreadBase {
   void RequestKeyFrame();
 
  private:
-  void InsertMediaPacket(RtpPacket& packet, NackRequester::PacketSource source);
+  void InsertMediaPacket(RtpPacket& packet, NackRequester::PacketSource source,
+                         webrtc::Timestamp arrival);
   void ProcessH265RtpPacket(RtpPacket& packet);
   bool CheckIsAv1FrameCompleted(RtpPacketAv1& rtp_packet_av1);
 

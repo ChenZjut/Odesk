@@ -62,7 +62,8 @@ class IceTransport {
                            std::vector<int>& audio_payload_types,
                            StartingBitrates starting_bitrates = {},
                            bool disable_receiver_padding_probing = false,
-                           bool desktop_realtime_rate_control = true);
+                           bool desktop_realtime_rate_control = true,
+                           bool experimental_svc = false);
 
   void SetDirectPolicy(const DirectIcePolicy& policy,
                        std::function<void(MiniRtcDirectError)> error) {
@@ -109,6 +110,7 @@ class IceTransport {
 
   int RequestAllVideoKeyFrames();
   int UpdateVideoBitrateLimit(int max_bitrate_bps);
+  int VideoSourceFrameRateLimit();
   int SetVideoLayerLimit(const char* stream_id, int max_spatial_id,
                          int max_temporal_id);
   int SetVideoSendPaused(bool paused);
@@ -226,6 +228,7 @@ class IceTransport {
 
  private:
   bool hardware_acceleration_ = false;
+  bool experimental_svc_ = false;
   bool send_av1_svc_ = false;
   bool receive_av1_svc_ = false;
   StartingBitrates starting_bitrates_;

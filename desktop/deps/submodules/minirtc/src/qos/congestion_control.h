@@ -59,6 +59,8 @@ class CongestionControl {
   NetworkControlUpdate SetRelayPath(bool relay_path, Timestamp at_time,
                                     bool route_changed = false);
 
+  bool IsPacerLimited() const { return pacer_limited_; }
+
   bool IsOverusing() const {
     return delay_based_bwe_->last_state() == BandwidthUsage::kBwOverusing;
   }
@@ -72,6 +74,8 @@ class CongestionControl {
       TargetRateConstraints new_constraints);
   void UpdatePacketLoss(Timestamp at_time);
   void ResetDirectFeedback();
+  void UpdatePacerDemand(const ProcessInterval& msg);
+  std::optional<int64_t> ApplicationLimitedStart() const;
 
  private:
   const RelayQosConfig relay_config_;
@@ -113,6 +117,9 @@ class CongestionControl {
 
   uint8_t last_estimated_fraction_loss_ = 0;
   Timestamp burst_hold_until_ = Timestamp::MinusInfinity();
+  Timestamp backlog_since_ = Timestamp::MinusInfinity();
+  Timestamp pacer_limited_until_ = Timestamp::MinusInfinity();
+  bool pacer_limited_ = false;
   Timestamp alr_queue_until_ = Timestamp::MinusInfinity();
   DeliveryRateLimiter delivery_limiter_;
   DataRate alr_pacing_limit_ = DataRate::PlusInfinity();

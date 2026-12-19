@@ -112,6 +112,7 @@ class NvidiaVideoEncoder : public MediaCodec {
                   bool allow_layers = true);
   int ReconfigureRate(uint32_t bitrate, uint32_t fps, uint32_t max_delta_qp);
   bool UsesDesktopFrameBudget() const;
+  bool UsesBalancedDesktopHevc() const;
   void UpdateDesktopDetail(const RawFrame& frame, bool key_frame);
   MediaCodecConfig CurrentConfig(unsigned width, unsigned height) const;
   void ReleaseEncoderResources();
@@ -156,6 +157,7 @@ class NvidiaVideoEncoder : public MediaCodec {
   uint32_t admission_fps_ = 60;
   static constexpr uint32_t kMotionDeltaQp = 46;
   uint32_t max_delta_qp_ = kMotionDeltaQp;
+  bool restore_desktop_buffer_ = false;
   int64_t last_input_ms_ = -1;
   std::optional<uint64_t> idle_signature_;
   MediaCodecConfig initial_config_;

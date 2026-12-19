@@ -47,6 +47,7 @@ class VideoChannelSend : public MediaChannel {
   void OnReceiveNack(
       const std::vector<uint16_t>& nack_sequence_numbers) override;
 
+  void OnPacketsAcknowledged(std::vector<webrtc::VideoPacketAck> acks);
   void OnRttUpdate(int64_t rtt_ms) override;
 
   std::vector<std::unique_ptr<RtpPacket>> GeneratePadding(
@@ -61,7 +62,7 @@ class VideoChannelSend : public MediaChannel {
                   std::shared_ptr<PacedSender> packet_sender) override;
   void Initialize(rtp::PAYLOAD_TYPE payload_type,
                   std::shared_ptr<PacedSender> packet_sender,
-                  rtp::PAYLOAD_TYPE rtx_pt);
+                  rtp::PAYLOAD_TYPE rtx_pt, bool hevc_aggregation = false);
   void Destroy() override;
   void SetFecEnabled(bool enabled) override { fec_enabled_ = enabled; }
   void SetFecProtection(const FecProtectionConfig& config) override;

@@ -284,9 +284,9 @@ WebQosController::Budget WebQosController::Update(int64_t now_ms,
   }
   ApplyReceiverLimit(now_ms);
   estimator_.UpdateEstimate(Timestamp::Millis(now_ms));
+  int desired = estimator_.target_rate().bps<int>();
   const double seconds =
       std::clamp((now_ms - last_update_ms_) / 1000.0, 0.0, 1.0);
-  int desired = estimator_.target_rate().bps<int>();
   int restored_bps = 0;
   const bool never_feedback =
       last_remb_ms_ < 0 && last_report_ms_ < 0 && last_telemetry_ms_ < 0;

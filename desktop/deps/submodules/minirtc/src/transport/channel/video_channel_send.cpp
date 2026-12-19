@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include "log.h"
+#include "rtp_packetizer_h265.h"
 #include "rtc_base/network/sent_packet.h"
 #include "video_recovery_timing.h"
 
@@ -114,7 +115,7 @@ void VideoChannelSend::Initialize(rtp::PAYLOAD_TYPE payload_type,
 
 void VideoChannelSend::Initialize(rtp::PAYLOAD_TYPE payload_type,
                                   std::shared_ptr<PacedSender> packet_sender,
-                                  rtp::PAYLOAD_TYPE rtx_pt) {
+                                  rtp::PAYLOAD_TYPE rtx_pt, bool hevc_aggregation) {
   rtx_pt_ = rtx_pt;
   const bool rtx_enabled = rtx_pt != rtp::UNDEFINED;
   paced_sender_ = packet_sender;
@@ -126,9 +127,11 @@ void VideoChannelSend::Initialize(rtp::PAYLOAD_TYPE payload_type,
   fec_state_->rtx_ssrc = rtx_ssrc_;
   paced_sender_->RegisterVideoSsrc(
       ssrc_, rtx_enabled ? rtx_ssrc_ : ssrc_, [state = fec_state_] {
-        if (state->active.load()) state->sender.Reset();
+        if (state->active.load()) state->sender.ResetForKeyframe();
       });
   rtp_packetizer_ = RtpPacketizer::Create(payload_type, ssrc_);
+  if (payload_type == rtp::H265 && hevc_aggregation)
+    static_cast<RtpPacketizerH265*>(rtp_packetizer_.get())->EnableAggregation();
   if (fec_enabled_ && rtx_enabled) rtp_packetizer_->SetMaxPayloadSize(1100);
   padding_packetizer_ = RtpPacketizer::Create(
       payload_type, rtx_enabled ? rtx_ssrc_ : ssrc_);
@@ -171,9 +174,10 @@ void VideoChannelSend::OnSentRtpPacket(
       const auto& stats = fec_state_->sender.Stats();
       LOG_DEBUG(
           "FEC send: channel={} source={} repair={} budget_skips={} "
-          "rejected={} codec_errors={}",
+          "rejected={} codec_errors={} delta_packets_skipped={}",
           channel_name_, stats.source_packets, stats.repair_packets,
-          stats.budget_skips, stats.rejected_packets, stats.codec_errors);
+          stats.budget_skips, stats.rejected_packets, stats.codec_errors,
+          stats.delta_packets_skipped);
       last_fec_stats_ms_ = now_ms;
     }
     EnqueueRepairs(fec_state_, std::move(repairs));
@@ -310,6 +314,14 @@ void VideoChannelSend::OnReceiveNack(
     std::lock_guard<std::mutex> lock(pending_nacks_mtx_);
     nack_task_scheduled_ = false;
   }
+}
+
+void VideoChannelSend::OnPacketsAcknowledged(
+    std::vector<webrtc::VideoPacketAck> acks) {
+  if (!task_queue_history_ || history_shutdown_.load()) return;
+  task_queue_history_->PostTask([this, acks = std::move(acks)] {
+    for (const auto& ack : acks) rtp_packet_history_.CullAcknowledgedPacket(ack);
+  });
 }
 
 void VideoChannelSend::OnRttUpdate(int64_t rtt_ms) {
