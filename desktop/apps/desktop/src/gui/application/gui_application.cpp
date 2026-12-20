@@ -8994,7 +8994,21 @@ KeyboardLayoutMode GuiApplication::CurrentKeyboardLayoutMode() {
     return KeyboardLayoutMode::Physical;
   if (gallery_group_control_id_ != controlled_remote_id_) {
     const auto props = FindRemoteSession(controlled_remote_id_);
-    return props ? props->keyboard_layout_mode_.load() : KeyboardLayoutMode::Physical;
+    if (!props) return KeyboardLayoutMode::Physical;
+    auto mode = props->keyboard_layout_mode_.load();
+#ifdef __APPLE__
+    // The macOS tap consumes typing keys, so a plain layout has no local
+    // composition and its resolved characters must reach the host verbatim.
+    // Otherwise the host IME decides half- and full-width punctuation instead
+    // of the character the user sees on this Mac.
+    if (mode == KeyboardLayoutMode::PhysicalWithText &&
+        !devices_.MacInputMethodActive()) {
+      std::lock_guard version_lock(props->remote_version_mutex_);
+      if (props->remote_platform_ == HostPlatform::Windows)
+        mode = KeyboardLayoutMode::Text;
+    }
+#endif
+    return mode;
   }
   // A group shares one physical key state. Use text only when every
   // recipient can consume the same sequence of commits and shortcuts.

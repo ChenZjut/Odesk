@@ -27,6 +27,7 @@
 | 17 | 2026-12-19 | AMD R5 430 机自动更新失败：安装器报“未能恢复全部 Odesk 文件” | 🟡 | 安装器 `odesk_install_files.exe` 返回 44（RestoreFailed）。本地已加失败日志与更长重试/修复回滚判断，待下次发版验证；该机当前用 `v0.3.0-20261218` 完整安装包覆盖修复安装并给 360 加白名单 |
 | 18 | 2026-12-19 | Web 端“下载 Odesk”被置灰无法下载；密码输入框无法查看已输入内容 | ✅ | Web 改为运行时读取 `version.odesk.online/version.json` 生成下载地址（含 `macos-arm64-portable` 推导），保留构建环境变量兜底；`version.json` 补 CORS；密码框新增小眼睛显隐按钮。已构建并部署到 `https://odesk.online` |
 | 19 | 2026-12-19 | 被控端鼠标滚动页面/列表时明显掉帧 | 🟡 | 已本地对齐上游 v1.7.13-2：MiniRTC `ac9fc19→08d6339`（滚动/桌面编码节奏、队列背压、RTP/RTX/pacing 等 56 提交）+ 桌面帧拷贝移出呈现锁、采集按观看端降载等 14 项修复；待 CI 与真机 T23 回归 |
+| 20 | 2026-12-21 | Mac 控制 Windows 时输入法中文/英文正常，但半角字符（尤其半角标点）无法按本机显示输入 | 🟡 | 根因：v1.7.13-2 对齐时漏了上游 `4bce4044`（#1079）桌面端 4 处 IME 路由改动，本地仍是旧 `ImeFallback` 顺序；且 macOS 控制端在无本地输入法时仍走物理按键，半角由被控端 IME 决定。已补齐 4bce4044，并对 macOS→Windows 无输入法场景改用文本通道 |
 
 ---
 
@@ -774,6 +775,29 @@
 
 ---
 
+## 20. Mac 控制 Windows 时半角字符无法正常输入
+
+**现象**
+
+- macOS 控制端切中文输入法远程操作 Windows：中文、英文都能上屏；
+- 半角字符（尤其是 `, . ; : ? !` 这类半角标点）无法按 Mac 本机看到的字符输入，常被被控端输入法转成全角，或直接不出现。
+
+**根因**
+
+1. 基线漏同步：上游 `4bce4044`（2026-12-16，`refs #1079`，已在 v1.7.13-2 `a3e9a43d` 历史内）桌面端 4 处改动未合入：
+   - [keyboard_layout_mode.h](../desktop/apps/desktop/src/device_controller/keyboard_layout_mode.h)：`Ime` 与 `ImeFallback` 顺序、`TranslatesLayoutKeys` 门槛仍是旧版（`>= ImeFallback`），可打印字符会走文本通道；
+   - [peer_data_callbacks.cpp](../desktop/apps/desktop/src/gui/runtime/peer_data_callbacks.cpp)：Linux 控制端对 Windows 宿主仍设 `ImeFallback`，上游注释明确“把 ? 当文本发会绕过 Windows 输入法”；
+   - [runtime_state.h](../desktop/apps/desktop/src/gui/runtime/runtime_state.h) / [peer_event_handler.cpp](../desktop/apps/desktop/src/gui/runtime/peer_event_handler.cpp)：缺 `NeedsLegacyImeHint()`，移动端提交文本被误关。
+2. macOS 控制端专属：原生事件 tap 会吞掉所有按键，`SendKeyInput`（Slint 文本通道）在 tap 命中时直接返回，因此本机输入法即使处于半角模式也不会产生提交文本；无本地输入法时半角/全角完全由被控端 IME 决定。
+
+**修复（2026-12-21 本地批次，待 CI 与真机 T31 验证）**
+
+- 按上游 `4bce4044` 补齐上述 4 处桌面端改动（移动端不在本次范围）。
+- [gui_application.cpp](../desktop/apps/desktop/src/gui/application/gui_application.cpp) `CurrentKeyboardLayoutMode()`：macOS 控制端在**本地无输入法**且宿主为 Windows 时改用 `Text` 模式，让布局解析出的字符（含半角标点）按原样提交，不再被被控端 IME 改写；本地输入法激活时仍走物理按键，保证远端 IME 组词。
+- 半角仍受被控端 IME 标点模式影响：中文组词过程中 `, . ;` 等是候选翻页/音节分隔键，必须保持按键，需在被控端切换半角/全角。
+
+---
+
 ## 上游最新代码能力评估（2026-12-18 晚核对）
 
 核对基线：
@@ -810,6 +834,7 @@
 | P1 | 排查 AMD 被控机跨网只能中继：检查 CGNAT/双层 NAT、360/防火墙入站、IPv6 与 STUN 样本 | 待现场排查 |
 | P1 | 旧 AMD OpenH264 软件编码低配策略优化 | 待排期 |
 | P1 | 鼠标滚动掉帧：MiniRTC `08d6339` + 桌面帧拷贝/采集降载等 v1.7.13-2 对齐 | 已本地修改，待 CI 与 T23 真机验证 |
+| P1 | Mac 控制 Windows 半角输入：补上游 `4bce4044` 桌面端 4 处 + macOS 无输入法时改文本通道 | 已本地修改，待 CI 与 T31 真机验证 |
 | P2 | 评估拆分 VB-CABLE / usbmmidd 可选驱动包，降低误报面 | 待评估 |
 | P2 | 如产品需要，设计单控制端独占模式 | 待评估 |
 
