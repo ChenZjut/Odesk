@@ -8,7 +8,7 @@
 - 快照不含 `.git`，无法通过 `git describe` 或 reflog 还原历史；上游代码以完整文件快照形式随仓库提交。
 - 公开头文件：`src/api/minirtc.h`。导出函数使用 C linkage，类型和部分内联实现依赖 C++17，调用方需使用 C++ 编译。
 - `xmake.lua` 中的工程版本为 `0.0.1`。
-- 当前快照共 598 个上游文件 + 本说明文件，依赖由 `xmake.lua` 的 `add_requires` 在线拉取并编译，不随仓库提交。
+- 当前快照共 596 个上游文件 + 本说明文件，依赖由 `xmake.lua` 的 `add_requires` 在线拉取并编译，不随仓库提交。
 
 ## 2. 当前上游基线
 
@@ -16,28 +16,28 @@
 
 | 项目 | 值 |
 | --- | --- |
-| commit | `08d63398440b9205fadd826e7a871fc0d2950635`（`08d6339`） |
-| 提交时间 | 2026-12-19 04:26:43 +08:00 |
-| 提交标题 | `[fix] initialize libnice socket address lengths on macOS and iOS, refs #1168` |
-| 上游桌面端引用 | CrossDesk `a3e9a43d`（`v1.7.13-2`，2026-12-19）固定的 `deps/submodules/minirtc` |
+| commit | `c21198257bff6e130f572de8a326f3860ba0b75c`（`c211982`） |
+| 提交时间 | 2026-12-21 |
+| 提交标题 | `[fix] drain async logs before spdlog destroys its console mutex` |
+| 上游桌面端引用 | CrossDesk `0fb3dc99`（`v1.7.13-4`，2026-12-21）固定的 `deps/submodules/minirtc` |
 
-### 2.1 本次同步范围（`ac9fc19..08d6339`）
+### 2.1 本次同步范围（`08d6339..c211982`）
 
-2026-12-19 从 Odesk 原基线 `ac9fc19` 整体同步到 `08d6339`，共 56 个上游提交（92 个文件，+2768/−889）：
+2026-12-21 从 `08d6339` 整体同步到 `c211982`。上游 `dev` 期间重写过历史（`08d6339` 已不是 `dev` 的祖先），因此按整树快照替换，而不是逐提交 cherry-pick；相对旧快照 140 个文件、+9523/−11886（含 `thirdparty/nvcodec/interface/nvEncodeAPI.h` 的大段重排）。
 
 | 类别 | 代表提交 | 主要价值 |
 | --- | --- | --- |
-| 滚动/桌面画质与自适应 | `c338afd`、`e3a4f1d`、`fb5e5c5`、`2069b80`、`5c65f16`、`0642e18`、`f37bebd`、`e16a23f`、`7a41def`、`34ccc04`、`6968914`、`155af58`、`793c852`、`986b237`、`593d3b7`、`33d7d65`、`d7fa98f`、`d801ded`、`e045dd3`、`20e63cb` | 修复滚动暂停后反复降分辨率/细节丢失、HEVC 桌面画质与刷新预算、分辨率升降级抖动，滚动场景优先保留清晰度与节奏 |
-| 桌面编码队列/采集背压 | `0e051ca`、`d1f0281`、`4c4f465`、`df04fc2`、`5b126cd`、`ed047a5`、`adf11e4` | 优先实时采集帧、向采集源上报持续帧率上限、限制队列与 resize 重试，减少积压和掉帧 |
-| 编码器/Quick Sync/AV1 | `fd1a704`、`4709f6c`、`48c15a0`、`04ca205`、`190e022`、`5710876`、`e41bbb5`、`07d3e60`、`1aab865` | 稳定 Windows 编码器选择与 Quick Sync HEVC 帧节奏、修 QP 缓存；AV1 适配/恢复 |
-| RTP/RTX/FEC/拥塞与 pacing | `18a64a2`、`c3e1e1d`、`5a7e8b4`、`5950a51`、`8860f09`、`12ad145`、`13e67f7`、`1b33414`、`32cd5c7`、`a929fdf`、`64ce6f4`、`9c725ba` | 修重复/乱序 RTP 污染拥塞反馈、及时回收 ACK 包与冗余 RTX、按 paced 吞吐约束队列，降低突发丢包后的恢复抖动 |
-| ICE/其他 | `e33282e`、`08d6339`、`d094b6e`、`5808ede`、`bff6e8a`、`bc45e3a`、`ed047a5` | 多出口 ICE 探测、macOS/iOS libnice 地址长度修复；原生 SVC 改为 opt-in 实验默认（`MiniRtcSetExperimentalSvc`）；HEVC 小 NAL 聚合协商 |
+| 桌面画质与分辨率韧性 | `09cbb31`、`579f5fc`、`2c7fa5e`、`32932ff`、`85adf37`、`727cd89`、`b325fa4`、`4b76144`、`e6e6df3`、`d74ac81` | AV1 启动期容忍单次延迟、静止桌面需反复队列延迟才降分辨率、空闲桌面细节精修（HEVC/硬件/软件编码）、按像素预算保持偶数尺寸、SVT-AV1 码率变更合并避免多余关键帧 |
+| 帧恢复与关键帧 | `0ac9ec9`、`88448a3`、`ea7f6a5`、`3e322fa`、`4402a4a`、`ccf2d0b` | 关键帧分片保真与不完整关键帧识别、失败参考链隔离、解码能力恢复时唤醒投递、窄带/慢速链路保护桌面与 Web 首帧 |
+| RTP/RTX/FEC/pacing 与拥塞反馈 | `1afe411`、`f06cd9a`、`cdf30a5`、`454e72f`、`5c7a77f`、`ecb3a39`、`03a2a50`、`91bbd87`、`73ddcea`、`b800f5f`、`3da5f1c`、`0c325b1`、`b35bca9`、`3cc12c3`、`48aa7ff`、`03ae993` | 按原始发送截止时间限制重传、回退编码协商独立 RTX PT、WAN 点对点 pacing 突发限制 5ms、路由变化清零 pacing 债务、RTP 乱序/重复不污染反馈、按 SSRC 统计丢包、ACK 后回收视频包 |
+| 文件传输与音频节奏 | `fb5f5ec`、`fff60cb`、`9f407cf`、`89f60f2`、`b120b74`、`238c7ea`、`60cf395` | 并发 KCP 传输共享连接预算、按 GCC 余量与媒体队列压力分配文件带宽、空闲传输探测、Opus 冗余协商与自适应播放延迟 |
+| ICE/DTLS/编码器 | `58458d1`、`c329261`、`3423b06`、`04753d9`、`42cfb14`、`fce1ffb`、`b7161b3`、`b5aa4f2`、`53e2039` | ICE 失败原因上报（`MiniRtcSetIceFailureCallback`）、多出口探测与 Apple 地址长度、DTLS 备用中继重试与 SRTP 就绪等待、WMF 编码器恢复、Quick Sync HEVC 隔离与 QP/码率稳定、NVDEC 尺寸重建、FEC 块选择 |
 
 关键行为变化：
 
-- **滚动/桌面自适应**：修复滚动暂停后反复降分辨率、静止/低节奏桌面细节回退、HEVC 分辨率升降级反复试探；Balanced 桌面对滚动突发的码率和帧节奏更稳。
-- **接口增量**：`minirtc.h` 新增 `MiniRtcGetVideoSourceFrameRateLimit`（桌面端用于按活跃观看端上报采集帧率上限）与 `MiniRtcSetExperimentalSvc`（原生 SVC 默认关闭，显式开启才启用）；既有 API、数据通道与信令协议保持兼容。
-- **本地 HEVC 补丁已合并上游**：上游改为在构造 `ResolutionAdapter` 时直接传入协商的 `VideoCodecType`（原生 `video_codec_type_`、Web track `type`），原 `SetHevc(bool)` 及每帧调用补丁不再需要。
+- **接口下线**：`MiniRtcGetVideoSourceFrameRateLimit`、`MiniRtcSetExperimentalSvc`、`MiniRtcSetVideoLayerLimit` 在 `dev` 重写后已移除；桌面端随上游改为不再按观看端反压采集帧率，原生 SVC 回到默认关闭。同步前请用 `grep MiniRtc` 核对调用点。
+- **接口新增**：`MiniRtcSetIceFailureCallback`（ICE 失败原因上报）随本快照进入 `src/api/signaling.h`，桌面端将在连接健壮性批次接入。
+- **起始码率常量下线**：`MiniRtcDefaultStartBitrateBps` 不再导出，桌面端改用自己的直连 2.5 Mbps / 中继 1.5 Mbps 默认值。
 - **NVENC 驱动要求**：仍需支持 NVENC SDK 13.0 的驱动（Windows/Linux 约 570+），旧驱动回退 WMF/OpenH264。
 
 ### 2.2 历史基线
@@ -46,11 +46,12 @@
 - 2026-12-10：对齐 CrossDesk v1.7.9-1，更新到 `7455218`（568 文件）。
 - 2026-12-18 早：对齐 CrossDesk v1.7.13 系列，更新到 `ba4208a`，保留本地补丁。
 - 2026-12-18 晚：对齐 CrossDesk `395be82c` 的 MiniRTC 指针，更新到 `ac9fc19`（SVC/时间分层、每流码率分配、Balanced 保分辨率降帧率、NVDEC 尺寸重建、NVENC 13）。
-- 2026-12-19：对齐 CrossDesk `a3e9a43d`（`v1.7.13-2`）的 MiniRTC 指针，更新到 `08d6339`（当前）。
+- 2026-12-19：对齐 CrossDesk `a3e9a43d`（`v1.7.13-2`）的 MiniRTC 指针，更新到 `08d6339`。
+- 2026-12-21：对齐 CrossDesk `0fb3dc99`（`v1.7.13-4`）的 MiniRTC 指针，更新到 `c211982`（当前）。
 
 ## 3. 本地补丁（必须保留）
 
-同步上游后，本地相对 `08d6339` 仅保留以下 4 个源码/构建补丁和本说明文件（原 HEVC `SetHevc` 两处补丁已由上游合并）：
+同步上游后，本地相对 `c211982` 仅保留以下 4 个源码/构建补丁和本说明文件：
 
 | 文件 | 补丁内容 | 原因 |
 | --- | --- | --- |
@@ -63,8 +64,8 @@
 复核方法：
 
 ```sh
-git -C .work/minirtc archive 08d6339 | tar -xf - -C /tmp/minirtc-08d6339
-# 逐文件比较 /tmp/minirtc-08d6339 与 desktop/deps/submodules/minirtc；
+git -C .work/minirtc archive c211982 | tar -xf - -C /tmp/minirtc-c211982
+# 逐文件比较 /tmp/minirtc-c211982 与 desktop/deps/submodules/minirtc；
 # 除上表 5 个补丁文件和 UPSTREAM.md 外应完全一致
 ```
 
@@ -72,7 +73,7 @@ git -C .work/minirtc archive 08d6339 | tar -xf - -C /tmp/minirtc-08d6339
 
 以下内容保持兼容，不修改既有语义：
 
-- `minirtc.h` 中已有导出函数签名、枚举值、结构体布局和回调语义；本次新增 `MiniRtcGetVideoSourceFrameRateLimit`、`MiniRtcSetExperimentalSvc` 为纯增量接口（既有 `MiniRtcSetVideoLayerLimit` 保留）。
+- `minirtc.h` 中已有导出函数签名、枚举值、结构体布局和回调语义保持不变；`MiniRtcSetIceFailureCallback` 为纯增量接口。`MiniRtcGetVideoSourceFrameRateLimit`、`MiniRtcSetExperimentalSvc`、`MiniRtcSetVideoLayerLimit` 已随上游 `dev` 下线，桌面端不再调用。
 - 数据通道协议名：`crossdesk-control-v1`、`crossdesk-input-v1`、`crossdesk-file-v1`、`crossdesk-qos-v1`。
 - 信令消息字段与错误码；新增视频分层/码率分配通过能力协商向后兼容。
 - 文件传输与剪贴板帧格式（小端头、魔数、分块大小）。
@@ -99,7 +100,7 @@ git -C .work/minirtc archive 08d6339 | tar -xf - -C /tmp/minirtc-08d6339
 
 - `desktop/xmake.lua` 在桌面平台启用 `set_policy("package.requires_lock", true)`，锁定结果在 `desktop/xmake-requires.lock`。
 - 依赖通过在线包源解析；内部镜像通过 `desktop/scripts/xmake-mirror.lua`（proxy PAC）在拉取阶段重写 GitHub URL，未设置镜像变量时保持直连。
-- 本次 `08d6339` 不新增 xmake 包版本要求（`xmake.lua` 无上游改动）；新增的本地 optics/bitrate/temporal 代码会自动被现有 `xmake.lua` 的 `src/qos`、`src/media/**` 通配规则收录，无需修改 Odesk 构建清单。
+- 本次 `c211982` 不新增 xmake 包版本要求；新增的 optics/bitrate/temporal 代码会自动被现有 `xmake.lua` 的 `src/qos`、`src/media/**` 通配规则收录，无需修改 Odesk 构建清单。
 - 升级依赖时必须显式更新锁文件，否则 CI 会因锁定校验失败拦住静默漂移。
 
 ## 7. 平台与回归重点
@@ -112,7 +113,7 @@ git -C .work/minirtc archive 08d6339 | tar -xf - -C /tmp/minirtc-08d6339
 | Windows AMD/Intel | 老 AMD OpenH264 软件编码、GDI/DXGI 采集、Quick Sync HEVC 帧节奏与 QP 修复、WMF/QSV 初始化和分辨率重建；滚动场景 |
 | Web | HEVC 2K 画质、H.264 Web 回退、QoS 宽限、SVC/分层协商后旧 Web 兼容 |
 | macOS/Linux | VideoToolbox / NVENC / OpenH264、AV1 SVT-AV1、原生 SVC 默认关闭行为、libnice 地址长度修复 |
-| 多流/多控制端 | 每流码率分配、按活跃观看端上报采集帧率上限（`MiniRtcGetVideoSourceFrameRateLimit`）、多显示器独立流、同时观看/控制时带宽分配 |
+| 多流/多控制端 | 每流码率分配、多显示器独立流、同时观看/控制时带宽分配 |
 | 协议兼容 | 新桌面端 ↔ 旧桌面端（v0.1.0/v0.2.0）/Web 会话互通、首帧、切换分辨率、断线重连 |
 
 ## 8. 变更记录
@@ -128,3 +129,4 @@ git -C .work/minirtc archive 08d6339 | tar -xf - -C /tmp/minirtc-08d6339
 | 2026-12-18 早 | 对齐 CrossDesk v1.7.13：基线更新到 `ba4208a`，保留本地保护补丁 |
 | 2026-12-18 晚 | 对齐 CrossDesk `395be82c`：基线整体更新到 `ac9fc19`；纳入 SVC/时间分层、每流码率分配、Balanced 保分辨率降帧率、NVDEC 尺寸重建、NVENC 13；保留 7 个本地补丁（HEVC ResolutionAdapter、Web QoS、pacing 零码率、ICE pacer 零配置、`MINIRTC_SHARED`） |
 | 2026-12-19 | 对齐 CrossDesk `a3e9a43d`（v1.7.13-2）：基线整体更新到 `08d6339`（56 提交，92 文件）；纳入滚动/桌面画质与节奏修复、桌面编码队列背压、Quick Sync/AV1、RTP/RTX/FEC/pacing、多出口 ICE 探测与 libnice 地址长度修复；原生 SVC 改为 opt-in；本地 HEVC `SetHevc` 两处补丁已由上游按协商 codec 构造 adapter 取代并移除，保留 5 个本地补丁（Web QoS、pacing 零码率、ICE pacer 零配置、`MINIRTC_SHARED`、本说明） |
+| 2026-12-21 | 对齐 CrossDesk `0fb3dc99`（v1.7.13-4）：基线整体更新到 `c211982`（上游 `dev` 重写历史，按整树快照替换；140 文件，+9523/−11886）；纳入桌面画质韧性（静止桌面降分辨率门限、空闲细节精修、AV1 启动容忍）、关键帧/参考链恢复、RTP/RTX/pacing 与拥塞反馈修正、文件传输带宽分配、Opus 自适应播放延迟；`MiniRtcGetVideoSourceFrameRateLimit` 等 3 个接口下线，`MiniRtcSetIceFailureCallback` 新增；保留同样 5 个本地补丁 |

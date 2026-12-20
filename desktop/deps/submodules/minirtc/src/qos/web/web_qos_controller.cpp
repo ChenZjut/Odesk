@@ -9,7 +9,6 @@ namespace minirtc {
 namespace {
 constexpr int kMinNetworkBps = 64000;
 constexpr int kFallbackBps = 500000;
-constexpr int kRecoveryProbeBps = 1000000;
 // Keep a recently working rate through brief page visibility changes, then
 // decay gradually instead of collapsing straight to the startup fallback.
 constexpr int64_t kFeedbackStaleMs = 15000;
@@ -34,27 +33,10 @@ void WebQosController::Start(int64_t now_ms) {
   send_window_ms_ = now_ms;
   sent_bytes_ = 0;
   application_limited_ = false;
-  stale_feedback_ = false;
-  pre_stale_bps_ = 0;
 }
 
 void WebQosController::OnPacketSent(size_t bytes) {
   sent_bytes_ += bytes;
-}
-
-void WebQosController::OnKeyFrameBlocked(int64_t now_ms) {
-  // With every IDR rejected locally there are no new RTP loss samples. A stale
-  // loss fraction must not lock the pacer at its minimum forever. Allow a
-  // bounded recovery frame. This is a probe, not a new bandwidth estimate.
-  if (last_packet_feedback_ms_ >= 0 &&
-      now_ms - last_packet_feedback_ms_ < 3000) return;
-  if (last_recovery_probe_ms_ >= 0 &&
-      now_ms - last_recovery_probe_ms_ < 8000) return;
-  if (budget_.network_bps >= kRecoveryProbeBps) return;
-  last_recovery_probe_ms_ = now_ms;
-  recovery_probe_until_ms_ = now_ms + 3000;
-  estimator_.SetSendBitrate(DataRate::BitsPerSec(kRecoveryProbeBps),
-                            Timestamp::Millis(now_ms));
 }
 
 void WebQosController::OnReceiverEstimate(int bitrate_bps, int64_t now_ms) {
@@ -103,7 +85,6 @@ void WebQosController::UpdateNetworkFeedback(int64_t lost, int64_t expected,
                                              int rtt_ms, int64_t now_ms) {
   last_feedback_ms_ = now_ms;
   if (expected > 0 && expected <= 1000000) {
-    last_packet_feedback_ms_ = now_ms;
     lost = std::clamp<int64_t>(lost, 0, expected);
     budget_.loss_ratio = static_cast<double>(lost) / expected;
     if (budget_.loss_ratio > 0.02) {
@@ -132,7 +113,6 @@ void WebQosController::ResetProbe() {
   healthy_since_ms_ = -1;
   probe_floor_bps_ = 0;
   acknowledged_bps_ = 0;
-  recovery_probe_until_ms_ = -1;
 }
 
 void WebQosController::BackOff(double factor, int64_t now_ms) {
@@ -162,7 +142,6 @@ bool WebQosController::OnTelemetry(int64_t lost, int64_t expected, int rtt_ms,
   if (last_report_ms_ < 0 || now_ms - last_report_ms_ > 2500)
     UpdateNetworkFeedback(lost, expected, rtt_ms, now_ms);
   last_feedback_ms_ = now_ms;
-  if (expected > 0) last_packet_feedback_ms_ = now_ms;
   // Even when RR owns loss estimation, fresh browser loss must stop a probe.
   if (expected > 0 && lost > expected * 0.02) {
     ResetProbe();
@@ -201,8 +180,7 @@ bool WebQosController::OnTelemetry(int64_t lost, int64_t expected, int rtt_ms,
                        now_ms - last_decode_progress_ms_ < 1500 &&
                        lost <= expected * 0.02 && budget_.loss_ratio <= 0.02 &&
                        (min_rtt_ms_ == 0 || budget_.rtt_ms <= min_rtt_ms_ + 50);
-  if (healthy && (application_limited_ || now_ms < recovery_probe_until_ms_) &&
-      expected > 0 &&
+  if (healthy && application_limited_ && expected > 0 &&
       (last_loss_ms_ < 0 || now_ms - last_loss_ms_ >= 3000) &&
       (last_backoff_ms_ < 0 || now_ms - last_backoff_ms_ >= 3000))
     probe_floor_bps_ = std::max(probe_floor_bps_, budget_.network_bps);
@@ -232,7 +210,8 @@ bool WebQosController::OnTelemetry(int64_t lost, int64_t expected, int rtt_ms,
 }
 
 WebQosController::Budget WebQosController::Update(int64_t now_ms,
-                                                  int queue_ms) {
+                                                  int queue_ms,
+                                                  bool pacing_keyframe) {
   if (now_ms - send_window_ms_ >= 1000) {
     const auto sent_bps = sent_bytes_ * 8000 / (now_ms - send_window_ms_);
     application_limited_ = sent_bps < budget_.network_bps * 0.65 && queue_ms < 50;
@@ -252,12 +231,12 @@ WebQosController::Budget WebQosController::Update(int64_t now_ms,
   }
   // Local encoder overshoot needs fewer/smaller frames, not a lower network
   // drain rate. Reducing both would reinforce the backlog and trap low rates.
-  if (queue_ms <= 150)
+  // A keyframe occupies the pacer while capture is held back. Let it
+  // drain without attributing the same burst to repeated decoder overload.
+  if (pacing_keyframe || queue_ms <= 150)
     queue_pressure_since_ms_ = -1;
   else if (queue_pressure_since_ms_ < 0)
     queue_pressure_since_ms_ = now_ms;
-  // Short keyframe bursts are expected and already bounded by frame deadlines.
-  // Only sustained local backlog should lower the spatial budget.
   if (queue_pressure_since_ms_ >= 0 &&
       now_ms - queue_pressure_since_ms_ >= 1000 &&
       (last_pressure_ms_ < 0 || now_ms - last_pressure_ms_ >= 1000)) {
@@ -287,7 +266,6 @@ WebQosController::Budget WebQosController::Update(int64_t now_ms,
   int desired = estimator_.target_rate().bps<int>();
   const double seconds =
       std::clamp((now_ms - last_update_ms_) / 1000.0, 0.0, 1.0);
-  int restored_bps = 0;
   const bool never_feedback =
       last_remb_ms_ < 0 && last_report_ms_ < 0 && last_telemetry_ms_ < 0;
   if (never_feedback && now_ms - started_ms_ > 2000) {
@@ -308,26 +286,18 @@ WebQosController::Budget WebQosController::Update(int64_t now_ms,
         budget_.loss_ratio <= 0.02 &&
         (min_rtt_ms_ == 0 || budget_.rtt_ms <= min_rtt_ms_ + 50);
     if (fresh_healthy && pre_stale_bps_ > budget_.network_bps) {
-      restored_bps = std::min(pre_stale_bps_, max_network_bps_);
-      estimator_.SetSendBitrate(DataRate::BitsPerSec(restored_bps),
+      estimator_.SetSendBitrate(DataRate::BitsPerSec(pre_stale_bps_),
                                 Timestamp::Millis(now_ms));
+      desired = std::max(desired, pre_stale_bps_);
     }
     pre_stale_bps_ = 0;
-    recovery_probe_until_ms_ =
-        std::max(recovery_probe_until_ms_, now_ms + 2000);
   }
-  const bool recovery_probe = now_ms < recovery_probe_until_ms_;
-  if (recovery_probe) desired = std::max(desired, kRecoveryProbeBps);
   // Apply decreases immediately; never jump to a large REMB during startup.
   const int increase =
       static_cast<int>((budget_.network_bps * 0.15 + 10000) * seconds);
   budget_.network_bps =
       std::clamp(std::min(desired, budget_.network_bps + increase),
                  kMinNetworkBps, max_network_bps_);
-  if (restored_bps > budget_.network_bps)
-    budget_.network_bps = restored_bps;
-  if (recovery_probe)
-    budget_.network_bps = std::max(budget_.network_bps, kRecoveryProbeBps);
   // Ten-millisecond Opus packets include substantial per-packet overhead.
   // Bound audio too on very weak links so it cannot starve screen updates.
   budget_.audio_bps = std::min(96000, budget_.network_bps * 2 / 5);

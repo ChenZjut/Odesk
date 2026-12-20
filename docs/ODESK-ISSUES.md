@@ -28,6 +28,7 @@
 | 18 | 2026-12-19 | Web 端“下载 Odesk”被置灰无法下载；密码输入框无法查看已输入内容 | ✅ | Web 改为运行时读取 `version.odesk.online/version.json` 生成下载地址（含 `macos-arm64-portable` 推导），保留构建环境变量兜底；`version.json` 补 CORS；密码框新增小眼睛显隐按钮。已构建并部署到 `https://odesk.online` |
 | 19 | 2026-12-19 | 被控端鼠标滚动页面/列表时明显掉帧 | 🟡 | 已本地对齐上游 v1.7.13-2：MiniRTC `ac9fc19→08d6339`（滚动/桌面编码节奏、队列背压、RTP/RTX/pacing 等 56 提交）+ 桌面帧拷贝移出呈现锁、采集按观看端降载等 14 项修复；待 CI 与真机 T23 回归 |
 | 20 | 2026-12-21 | Mac 控制 Windows 时输入法中文/英文正常，但半角字符（尤其半角标点）无法按本机显示输入 | 🟡 | 根因：v1.7.13-2 对齐时漏了上游 `4bce4044`（#1079）桌面端 4 处 IME 路由改动，本地仍是旧 `ImeFallback` 顺序；且 macOS 控制端在无本地输入法时仍走物理按键，半角由被控端 IME 决定。已补齐 4bce4044，并对 macOS→Windows 无输入法场景改用文本通道 |
+| 21 | 2026-12-21 | 画面持续很糊（608×342、1fps、75kbps），且手动画质偏好被移除 | 🟡 | MiniRTC 同步到 v1.7.13-4 固定版本 `c211982`（静止桌面降分辨率门限、空闲细节精修、关键帧恢复等）；恢复三档画面偏好与按设备记忆；起始码率改为直连 2.5 Mbps / 中继 1.5 Mbps；默认降级策略改 `MaintainResolution` |
 
 ---
 
@@ -798,6 +799,37 @@
 
 ---
 
+## 21. 画面很糊 / 画质偏好被移除
+
+**现象**
+
+- Mac 控制 Windows 时画面明显发糊（截图读数：直连、0% 丢包、75 kbps、1 fps、608×342、551 ms 视频延迟、Quick Sync H.264），分辨率与码率长期停在低位；
+- 1.7.13 系列曾把三档手动画质偏好（帧率优先 / 画质优先 / 平衡）统一改成“自动平衡”，用户无法按设备选择，且不记得上次选择。
+
+**根因**
+
+1. 视频码率地板偏高：`v0.3.1-20261219` 之前 MiniRTC 的静止桌面降分辨率门槛偏松，一次编码抖动就降到短边 342（< 540）；
+2. 起始码率过低：本地仍沿用 `MiniRtcDefaultStartBitrateBps`（300 kbps），上游 v1.7.13-4 已改为直连 2.5 Mbps / 中继 1.5 Mbps；
+3. 偏好在 1.7.13 系列被移除（本地 `bebde03` 跟随），协议里 `preference` 固定为 2，无法记忆用户选择。
+
+**修复（2026-12-21 本地批次，待 CI 与真机验证）**
+
+- MiniRTC 快照 `08d6339` → `c211982`（v1.7.13-4 固定版本）：静止桌面需反复队列延迟才降分辨率、空闲桌面细节精修（HEVC/硬件/软件编码）、AV1 启动期容忍单次延迟、按像素预算保持偶数尺寸、窄带保护桌面首帧等，详见 [UPSTREAM.md](../desktop/deps/submodules/minirtc/UPSTREAM.md)。
+- 桌面端恢复手动画质偏好（对齐上游 `103f2500` 桌面部分）：
+  - [preview_subscription.h](../desktop/libs/wire/include/preview_subscription.h) 重新携带 `preference`（0 帧率优先 / 1 画质优先 / 2 平衡），稀疏预览（fps 1/8）自动按画质优先；
+  - [stream_window.slint](../desktop/apps/desktop/src/gui/ui/stream_window.slint) 画面菜单新增“画面偏好”一行；
+  - [remote_display_settings_store.cpp](../desktop/apps/desktop/src/gui/features/settings/remote_display_settings_store.cpp) 按设备记忆选择；
+  - 宿主按请求的偏好调用 `MiniRtcUpdateVideoSettings`，不再一律 Balanced；默认策略改为 `MaintainResolution`（保分辨率）；
+- 起始码率默认值改为直连 2.5 Mbps / 中继 1.5 Mbps（[config_center.h](../desktop/apps/desktop/src/config_center/config_center.h)）。
+- 移除上游已下线的 `MiniRtcGetVideoSourceFrameRateLimit` 采集帧率反压逻辑。
+
+**后续验证**
+
+- 被控端/控制端均为新版本时，画面菜单可选择三档偏好并重连后保留；
+- 复现原截图场景（Mac → Windows，Quick Sync H.264）确认短边不再掉到 540 以下、码率随内容恢复。
+
+---
+
 ## 上游最新代码能力评估（2026-12-18 晚核对）
 
 核对基线：
@@ -835,6 +867,7 @@
 | P1 | 旧 AMD OpenH264 软件编码低配策略优化 | 待排期 |
 | P1 | 鼠标滚动掉帧：MiniRTC `08d6339` + 桌面帧拷贝/采集降载等 v1.7.13-2 对齐 | 已本地修改，待 CI 与 T23 真机验证 |
 | P1 | Mac 控制 Windows 半角输入：补上游 `4bce4044` 桌面端 4 处 + macOS 无输入法时改文本通道 | 已本地修改，待 CI 与 T31 真机验证 |
+| P1 | 画面很糊：MiniRTC 同步 `c211982` + 恢复三档画面偏好 + 起始码率 2.5/1.5 Mbps | 已本地修改，待 CI 与 T32 真机验证 |
 | P2 | 评估拆分 VB-CABLE / usbmmidd 可选驱动包，降低误报面 | 待评估 |
 | P2 | 如产品需要，设计单控制端独占模式 | 待评估 |
 
