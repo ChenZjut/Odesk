@@ -1,35 +1,20 @@
 {
   "zh-CN": [
-    "视频与串流：MiniRTC 升级到 v1.7.13-4，恢复手动选择画质与码率，预览默认按“保持分辨率”编码，并修正编码队列与拥塞 pacing。",
-    "连接稳定性：直连会话异常中断后可自动恢复（含手动重试），采集长时间无帧后自动重建，避免画面永久黑屏。",
-    "输入：恢复输入法按键路由、修复 macOS 半角文本提交并保留死键（dead keys），滚轮步长增加上限校验，接收端记住上次使用的麦克风。",
-    "文件传输：限制并发接收数量，超出上限时明确回报拒绝原因，文件窗口显示失败说明。",
-    "更新：下载中断后支持断点续传并保留已下载进度；更新日志与版本信息面板背景统一为纯白。",
-    "Linux：新增 X11 登录界面远程访问支持，已信任设备可直接连接登录界面；修复 XWayland 下的渲染恢复问题。",
-    "Windows：完善隐私屏在锁屏与 UAC 提权场景的处理，支持标题栏单指拖动，远端显示名变化后刷新鼠标映射。",
-    "本地化：补齐桌面端缺失的界面翻译项，避免部分文案显示为空白。",
-    "服务端：管理后台的连接质量统计按控制端类型拆分，可区分直连率与中继拆分。"
+    "连接：修复升级到 0.4.0 后一直显示“未连接服务器”的问题。服务器证书只包含域名时，使用 IP 地址连接不再被判定为证书不匹配，后台服务可正常重连。",
+    "界面：补齐设置页“主题”行、最近连接“主控/被控”切换、关于页诊断按钮等缺失文案，不再出现空白或只有白底的条目。",
+    "本地化：恢复 0.4.0 中丢失的 89 条界面文案与 18 个命名项，临时密码、自动解锁、游戏模式等对话框的提示文字同步恢复。",
+    "兼容：已经临时改用域名连接的用户可以继续使用，也可以改回原来的 IP 地址，两种方式均可正常连接。"
   ],
   "zh-Hant": [
-    "影片與串流：MiniRTC 升級到 v1.7.13-4，恢復手動選擇畫質與碼率，預覽預設以「保持解析度」編碼，並修正編碼佇列與壅塞 pacing。",
-    "連線穩定性：直連工作階段異常中斷後可自動恢復（含手動重試），擷取長時間無畫格後自動重建，避免畫面永久黑屏。",
-    "輸入：恢復輸入法按鍵路由、修正 macOS 半角文字送出並保留死鍵（dead keys），滑鼠滾輪步長增加上限驗證，接收端記住上次使用的麥克風。",
-    "檔案傳輸：限制同時接收數量，超過上限時明確回報拒絕原因，檔案視窗顯示失敗說明。",
-    "更新：下載中斷後支援續傳並保留已下載進度；更新日誌與版本資訊面板背景統一為純白。",
-    "Linux：新增 X11 登入畫面遠端存取支援，已信任裝置可直接連線登入畫面；修正 XWayland 下的呈現恢復問題。",
-    "Windows：完善隱私螢幕在鎖定與 UAC 提權情境的處理，支援標題列單指拖曳，遠端顯示名稱變更後重新整理滑鼠對應。",
-    "在地化：補齊桌面端缺少的介面翻譯項目，避免部分文案顯示為空白。",
-    "服務端：管理後台的連線品質統計依控制端類型拆分，可區分直連率與中繼拆分。"
+    "連線：修正升級到 0.4.0 後一直顯示「未連線伺服器」的問題。伺服器憑證只包含網域時，使用 IP 位址連線不再被判為憑證不符，背景服務可正常重新連線。",
+    "介面：補齊設定頁「主題」列、最近連線「主控/被控」切換、關於頁診斷按鈕等缺少文案，不再出現空白或只有白底的項目。",
+    "在地化：還原 0.4.0 中遺失的 89 條介面文案與 18 個命名項目，臨時密碼、自動解鎖、遊戲模式等對話框的提示文字同步還原。",
+    "相容：已暫時改用網域連線的使用者可以繼續使用，也可以改回原本的 IP 位址，兩種方式皆可正常連線。"
   ],
   "en-US": [
-    "Video and streaming: MiniRTC updated to v1.7.13-4, manual quality and bitrate preferences restored, previews now encode with maintain-resolution, and encoder queue and congestion pacing were corrected.",
-    "Connection stability: interrupted direct sessions recover automatically, including manual retries, and capture rebuilds after long frame stalls instead of leaving a permanent black screen.",
-    "Input: restored IME key routing, fixed macOS half-width text commits while keeping dead keys, bounded wheel steps, and the receiver now remembers the last microphone.",
-    "File transfer: the number of concurrent incoming transfers is limited, over-limit requests report a clear rejection reason, and the file window shows failure details.",
-    "Updates: interrupted downloads resume with the bytes already received, and the release notes and version panels now use a plain white background.",
-    "Linux: remote access to the X11 login screen is supported, so trusted devices can connect before anyone logs in, and XWayland rendering recovery is fixed.",
-    "Windows: privacy screen behavior is corrected for lock and UAC elevation, title bar dragging works with a single finger, and the mouse mapping refreshes when the remote display name changes.",
-    "Localization: missing desktop translation keys were restored so no label renders blank.",
-    "Server: admin connection-quality statistics are broken down by controller type, separating direct rate from relay-to-direct upgrades."
+    "Connection: fixed the permanent \"not connected to server\" state after upgrading to 0.4.0. When the server certificate only names a domain, connecting by IP address is no longer rejected as a certificate mismatch, so the background host reconnects normally.",
+    "Interface: restored the missing Theme row, the incoming/outgoing switch in Recent Connections, and the diagnostics rows in About, so no panel renders as blank white space.",
+    "Localization: recovered 89 interface strings and 18 named entries lost in 0.4.0, including the temporary password, automatic unlock, and game mode dialogs.",
+    "Compatibility: anyone who switched to the domain name temporarily can keep using it, and switching back to the original IP address also works."
   ]
 }
