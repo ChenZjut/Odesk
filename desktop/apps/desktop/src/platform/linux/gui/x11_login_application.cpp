@@ -57,7 +57,6 @@ int GuiApplication::ServeX11LoginProfile() {
     std::string error;
     if (lease.TryAcquire(platform::InstanceRole::kClient, error) !=
         platform::InstanceResult::kAcquired) return EX_TEMPFAIL;
-    device_cli_only_ = true;
     path_manager_ = std::make_unique<PathManager>("Odesk");
     const auto cache = path_manager_->GetCachePath();
     cache_path_ = PathToUtf8(cache);
@@ -67,10 +66,10 @@ int GuiApplication::ServeX11LoginProfile() {
                                                    ConfigCenter::LoadMode::ReadOnly);
     if (!platform::InstalledLoginAutostart() || !IdConnectionsAllowed() ||
         !config_center_->GetProxySettings().credential.empty() ||
-        !settings_.LoadDeviceStatus() || settings_.HasPendingPasswordChange())
+        !InitializeSettings())
       return EX_CONFIG;
     const auto identity = settings_.ActiveIdentity();
-    if (!ServerIdentities::Valid(identity)) return EX_CONFIG;
+    if (identity.empty()) return EX_CONFIG;
     auto trusted = nlohmann::json::array();
     if (config_center_->IsTrustedDevicesOnly()) {
       InitializeTrustedDevices(path_manager_->GetConfigPath() / "trusted-devices");
@@ -139,14 +138,13 @@ int GuiApplication::RunX11Login(const X11Greeter& greeter) {
     } else {
       config_center_ = std::make_unique<ConfigCenter>(config, ConfigCenter::LoadMode::ReadOnly);
       if (!IdConnectionsAllowed() || config_center_->IsEnablePrivacyScreen() ||
-          config_center_->IsLockOnDisconnect() || !settings_.LoadDeviceStatus() ||
-          !ServerIdentities::Valid(settings_.ActiveIdentity()) ||
-          settings_.HasPendingPasswordChange()) {
+          config_center_->IsLockOnDisconnect() || !InitializeSettings() ||
+          settings_.ActiveIdentity().empty()) {
         LOG_ERROR("X11 login host requires a provisioned ID and confirmed password");
         return EX_CONFIG;
       }
       InitializeTrustedDevices(path_manager_->GetConfigPath() / "trusted-devices");
-      if (!trusted_devices_ || !InitializeSettings()) return EX_CONFIG;
+      if (!trusted_devices_) return EX_CONFIG;
     }
   } catch (const std::exception&) {
     if (std::getenv("ODESK_X11_SHARED")) {
@@ -162,9 +160,8 @@ int GuiApplication::RunX11Login(const X11Greeter& greeter) {
   auto next_attempt = std::chrono::steady_clock::now();
   while (ready && greeter.Active()) {
     HandleSessionCleanup();
-    TickDeviceCli();
     const auto now = std::chrono::steady_clock::now();
-    if (!HasRegistration() && now >= next_attempt) {
+    if (!peer_ && now >= next_attempt) {
       next_attempt = now + 3s;
       if (CreateConnectionPeer() != 0) CloseConnectionPeer();
     }
