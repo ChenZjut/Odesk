@@ -906,6 +906,28 @@
 
 ---
 
+## 25. 上游 v1.7.13-4 其余桌面端修复（更新恢复、日志阻塞、隐私屏/UAC、Linux X11 登录界面）
+
+**背景**：批次 1～4 之外的桌面端上游提交，按「合并全部桌面端剩余项」一次性对齐。
+
+**移植内容（待 CI 三端构建验证）**
+
+- `3b998a73`：[rd_log.cpp](../desktop/apps/desktop/src/log/rd_log.cpp) Windows 改用 `msvc_sink`，控制台暂停时不再持有 spdlog 全局锁阻塞 GUI 与连接回调。
+- `a30566df`：并发接收文件传输上限（`file_transfer_core.h` 新增 `kIncomingLimitFailure` 与 `kFileIncomingLimitAck=0x03`，超限时以专用 ACK 拒绝而不是静默失败），`file_transfer_manager`/`file_browser_window`/通知 UI 与 `gui_application` 增加“接收端已达并发上限”提示；新增中英等 12 语言条目。
+- `16ca077e`：更新下载中断后保留已下载进度并进入“等待自动重试”，新增“正在校验更新…/正在下载更新…”状态（`package_download.cpp`/`update_controller.*`/`update_core.h`/`main_window.slint`/`ui_localization.h`），`updater_core` 增加 `private_file` 依赖。
+- Windows 隐私屏与输入（`a9f77a01`、`39a7e294`、`465fd68c`、`96c3a79d`）：UAC 切换后保持显示隔离并恢复采集映射；隐私模式保留原生触控右键；全屏退出后继续隔离虚拟屏；解锁后缩短隐私屏切换延迟（`privacy_display_off.*`、`privacy_backend_win.cpp`、`privacy_input_guard.cpp`、`touch_mouse_promotion.h`、`screen_capturer_win.*`）。
+- 触控与鼠标（`d1e65949`、`a63a3b9d`）：单指拖动标题栏时把后续帧标记为 `interrupted_caption`，显式鼠标命令接管按键；显示名变化时刷新 Windows 鼠标映射。
+- `a203893c`：Linux X11 登录界面远程控制。新增 `x11_greeter.{h,cpp}`、`gui/x11_login_application.cpp`，`autostart.cpp` 增加 `InstalledLoginAutostart`/`SupportsX11LoginAutostart`/`SetX11LoginAutostart`，新增 `--x11-login`、`--x11-login-eligible`、`--x11-login-profile` 入口与 systemd `odesk-x11-login@`/`odesk-x11-profile@`、`odesk-x11-autostart`/`odesk-x11-login` 脚本、`prerm` 清理；受控端在登录界面阶段改为 X11 采集与固定分辨率。
+- `cfdacd9e`：Slint 1.19.1 新增 `1.19.1-x11-window-state.patch`（winit X11 `_NET_WM_STATE` 变化通知），XWayland 窗口恢复后恢复视频渲染；`xmake.lua` 增加 `x11_window_state` 配置。
+
+**说明**：上游 `USER_GUIDE`/`USER_GUIDE_EN` 的 X11 登录界面章节因本地文档结构不同未整段合并，仅同步 `HEADLESS` 的指引；移动端提交（`cd51e2e9`、`e925c9c3`、`85e2dd38`）按约定未移植。
+
+**后续验证**
+
+- 真机 T36：Linux 受控端开启/关闭 X11 登录界面远控并验证登录后重连；Windows 受控端 UAC、隐私屏、全屏退出与解锁流程；更新下载中断后能续传并显示重试进度；多端并发发送文件时接收端给出上限提示。
+
+---
+
 ## 上游最新代码能力评估（2026-12-18 晚核对）
 
 核对基线：
@@ -947,6 +969,7 @@
 | P1 | 连接健壮性：直连 ICE consent 过期自动恢复 + 无响应 5/15 秒判定 + DXGI stall 恢复 | 已本地修改，待 CI 与 T33 真机验证 |
 | P1 | 桌面输入与共享记忆：macOS 死键/物理键、滚轮步进上限、麦克风按设备记忆 | 已本地修改，待 CI 与 T34 真机验证 |
 | P2 | 管理后台连接质量按控制端类型（PC/移动端/Web）分页统计 | 已本地修改，待 CI 与线上验证 |
+| P2 | 上游其余桌面端修复：更新续传、日志不阻塞、Windows 隐私屏/UAC、Linux X11 登录界面、Slint X11 窗口状态补丁 | 已本地修改，待 CI 与 T36 验证 |
 | P2 | 评估拆分 VB-CABLE / usbmmidd 可选驱动包，降低误报面 | 待评估 |
 | P2 | 如产品需要，设计单控制端独占模式 | 待评估 |
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Odesk X11 login profile requests
+StopWhenUnneeded=yes
+
+[Socket]
+ListenSequentialPacket=/run/odesk-x11-profile.sock
+SocketMode=0600
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes

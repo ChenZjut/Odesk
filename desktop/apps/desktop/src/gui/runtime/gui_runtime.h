@@ -53,6 +53,10 @@ namespace odesk::unlock { struct HostExchange; }
 
 namespace odesk {
 
+#if defined(__linux__) && !defined(__OHOS__)
+class X11Greeter;
+#endif
+
 // Shared GUI runtime. It owns subsystem controllers and cross-cutting session
 // state, but no window lifecycle, UI view, or transport callback methods.
 class GuiRuntime : protected gui_detail::GuiState {
@@ -344,6 +348,9 @@ class GuiRuntime : protected gui_detail::GuiState {
   PrivacyController privacy_;
   // Set before initializing callbacks; immutable for the process lifetime.
   bool unattended_host_ = false;
+#if defined(__linux__) && !defined(__OHOS__)
+  const X11Greeter* greeter_ = nullptr;
+#endif
   bool managed_host_frontend_ = false;
   static HostPlatform ClientPlatform();
   nlohmann::json BuildHostInformation(bool advertise_trust = false,

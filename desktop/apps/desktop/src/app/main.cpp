@@ -46,11 +46,14 @@
 #endif
 
 #ifdef __linux__
+#include <unistd.h>
+
 #include "SimpleIni.h"
 #include "platform/linux/headless/headless_console.h"
 #include "platform/linux/headless/headless_session.h"
 #include "platform/linux/privacy/privacy_guard.h"
 #include "platform/linux/runtime_daemon.h"
+#include "platform/linux/x11_greeter.h"
 #endif
 
 #ifdef __APPLE__
@@ -340,6 +343,21 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 }
 
 int main(int argc, char* argv[]) {
+#ifdef __linux__
+  const bool login_host = HasArgument(argc, argv, "--x11-login");
+  if (login_host && argc != 2) return 2;
+  if (argc == 2 && std::strcmp(argv[1], "--x11-login-eligible") == 0) {
+    odesk::PathManager paths("Odesk");
+    std::error_code error;
+    return getuid() && odesk::platform::InstalledLoginAutostart() &&
+        std::filesystem::is_regular_file(paths.GetCachePath() / "config.ini", error) ? 0 : 1;
+  }
+  if (argc == 2 && std::strcmp(argv[1], "--x11-login-profile") == 0) {
+    if (!odesk::X11Greeter::AuthorizedPeer(STDIN_FILENO)) return 1;
+    odesk::Render render;
+    return render.ServeX11LoginProfile();
+  }
+#endif
 #ifdef _WIN32
   if (argc > 1 && std::strcmp(argv[1], "--windows-privacy-display-guard") == 0) {
     odesk::PathManager paths("Odesk");
@@ -499,6 +517,12 @@ int main(int argc, char* argv[]) {
   }
 #endif
 
+#ifdef __linux__
+  // Wait before taking the per-user lease so the administrator can provision
+  // the login identity with the ordinary device CLI while a desktop is active.
+  odesk::X11Greeter greeter;
+  if (login_host && !greeter.Wait()) return 1;
+#endif
   using odesk::platform::InstanceResult;
 #if ODESK_HAS_UPDATER
   // Installer CLI commands above stay available during maintenance. Ordinary
@@ -526,6 +550,10 @@ int main(int argc, char* argv[]) {
     return ExitForExistingInstance(result, !child && !login_launch);
 
 #ifdef __linux__
+  if (login_host) {
+    odesk::Render render;
+    return render.RunX11Login(greeter);
+  }
   const int exit_code = odesk::RunWithLinuxDisplay(
       argc, argv, [&] { return RunApplication(argc, argv, login_launch); }, [&] {
         odesk::PathManager paths("Odesk");

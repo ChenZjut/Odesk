@@ -80,6 +80,12 @@ DESKTOP_DIR="$DEB_DIR/usr/share/applications"
 
 install -d "$DEBIAN_DIR" "$BIN_DIR" "$PRIVATE_DIR" "$DESKTOP_DIR"
 install -m 0755 "$SCRIPT_DIR/autostart_postinst.sh" "$DEBIAN_DIR/postinst"
+install -m 0755 "$SCRIPT_DIR/x11_login_prerm.sh" "$DEBIAN_DIR/prerm"
+install -Dm 0755 "$SCRIPT_DIR/odesk-x11-login" "$DEB_DIR/usr/sbin/odesk-x11-login"
+install -m 0755 "$SCRIPT_DIR/odesk-x11-autostart" "$PRIVATE_DIR/"
+for unit in odesk-x11-login@.service odesk-x11-profile.socket odesk-x11-profile@.service; do
+    install -Dm 0644 "$SCRIPT_DIR/$unit" "$DEB_DIR/usr/lib/systemd/system/$unit"
+done
 install -m 0755 "$BUILD_BINARY" "$PRIVATE_DIR/odesk-bin"
 install -m 0755 "$(dirname "$BUILD_BINARY")/odesk_updater" "$PRIVATE_DIR/odesk_updater"
 

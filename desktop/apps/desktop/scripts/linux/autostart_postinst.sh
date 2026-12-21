@@ -1,4 +1,12 @@
 #!/bin/sh
+# Never create a new autostart preference during installation.
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    if [ -n "${2:-}" ]; then
+        systemctl try-restart 'odesk-x11-login@*.service'
+    fi
+fi
+
 # dpkg supplies the previous version for upgrades. User startup entries must
 # be written as their owners, including when apt runs without a desktop login.
 [ "$1" = configure ] && [ -n "${2:-}" ] || exit 0
@@ -10,4 +18,8 @@ while IFS=: read -r account _ uid _ _ user_dir _; do
         /usr/bin/odesk --autostart-migrate ||
         echo "Odesk will retry startup migration on the next launch for $account." >&2
 done < /etc/passwd
+if [ -d /run/systemd/system ]; then
+    /usr/lib/odesk/odesk-x11-autostart migrate ||
+        echo "Could not migrate Odesk X11 autostart. Check the autostart setting." >&2
+fi
 exit 0

@@ -111,6 +111,7 @@
 #include <X11/extensions/Xrandr.h>
 #include <unistd.h>
 
+#include "platform/autostart_backend.h"
 #include "platform/linux/gui/cuda_graphics.h"
 #include "platform/linux/gui/tray/linux_tray.h"
 #include "platform/linux/gui/wayland_activation.h"
@@ -694,6 +695,16 @@ std::string PlatformVersion(HostPlatform platform, const std::string& version) {
 
 std::string FormatResolution(int width, int height) {
   return std::to_string(width) + " × " + std::to_string(height);
+}
+
+std::string FormatCountdown(long long seconds) {
+  char time[32];
+  if (seconds >= 3600)
+    std::snprintf(time, sizeof(time), "%lld:%02lld:%02lld", seconds / 3600, seconds / 60 % 60,
+                  seconds % 60);
+  else
+    std::snprintf(time, sizeof(time), "%02lld:%02lld", seconds / 60, seconds % 60);
+  return time;
 }
 
 std::string FormatBitrate(uint32_t bits_per_second) {
@@ -2107,7 +2118,7 @@ void GuiApplication::InitializeUi() {
     wayland_display_guard.emplace("WAYLAND_DISPLAY");
     wayland_socket_guard.emplace("WAYLAND_SOCKET");
   }
-  // Match odesk.desktop even when the Debian launcher runs crossdesk-bin.
+  // Match odesk.desktop even when the Debian launcher runs odesk-bin.
   // Set this before creating any windows so X11 and Wayland share the same id.
   slint::set_xdg_app_id("odesk");
 #endif
@@ -4386,24 +4397,29 @@ void GuiApplication::PollUpdateCheck() {
     const int progress = updater_->progress();
     auto download_state = ui::UpdateDownloadState::Idle;
     std::string status;
-    if (updater_->downloading_in_background() ||
-        (updater_->installing_when_idle() && updater_->state() == updater::Controller::State::Downloading)) {
+    if (updater_->verifying()) {
+      download_state = ui::UpdateDownloadState::Verifying;
+      status = localization::update_verifying[language];
+    } else if (updater_->state() == updater::Controller::State::Downloading && progress < 100) {
       download_state = ui::UpdateDownloadState::Downloading;
-      status = localization::update_downloading[language] + " " + std::to_string(progress) + "%";
+      const bool background = updater_->downloading_in_background() || updater_->installing_when_idle();
+      status = (background ? localization::update_downloading[language]
+                           : localization::update_downloading_manual[language]) +
+               " " + std::to_string(progress) + "%";
     } else if (updater_->busy()) {
       status = localization::update_preparing[language];
-      if (updater_->state() == updater::Controller::State::Downloading)
-        status += " " + std::to_string(progress) + "%";
     } else if (updater_->state() == updater::Controller::State::Downloaded && can_install) {
       // Receiving 100% of the bytes is not sufficient. The worker must have
       // verified and published the package before offering installation.
       download_state = ui::UpdateDownloadState::Downloaded;
       status = localization::update_downloaded[language];
       if (scheduled) status += " " + localization::auto_install_updates_hint[language];
+    } else if (retrying) {
+      download_state = ui::UpdateDownloadState::WaitingToRetry;
+      status = std::to_string(progress) + "% · " + localization::update_download_retry[language] +
+               " " + FormatCountdown(updater_->retry_remaining().count());
     } else if (scheduled) {
       status = localization::auto_install_updates_hint[language];
-    } else if (retrying) {
-      status = localization::update_download_retry[language] + "\n" + updater_->error();
     } else if (failed) {
       status = (can_install ? localization::update_install_failed[language]
                             : localization::update_install_failed_manual[language]) +
@@ -4416,7 +4432,7 @@ void GuiApplication::PollUpdateCheck() {
       main->set_update_download_state(download_state);
       main->set_update_install_available(can_install);
       main->set_update_install_busy(updater_->busy());
-      main->set_update_install_failed(failed || retrying);
+      main->set_update_install_failed(failed);
       main->set_update_install_status(UiText(status));
     }
   }
@@ -4789,12 +4805,7 @@ void GuiApplication::SyncTemporaryPassword() {
         status.replace(placeholder, 3, std::to_string(invite.remaining_uses));
     }
     main->set_invite_status(UiText(status));
-    char time[24];
-    if (seconds >= 3600)
-      std::snprintf(time, sizeof(time), "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
-    else
-      std::snprintf(time, sizeof(time), "%02d:%02d", seconds / 60, seconds % 60);
-    main->set_invite_countdown(UiText(time));
+    main->set_invite_countdown(UiText(FormatCountdown(seconds)));
   }
 }
 
@@ -5075,6 +5086,14 @@ void GuiApplication::UpdateLocalization() {
     main->set_service_autostart_hint(UiText(localization::Literal(available
         ? "开机后无需登录即可连接；登录后继续使用同一 ID、密码和完整功能。建议为无人值守设备开启“连接断开后锁屏”。"
         : "开机自启需要安装版 Release；便携版和 Debug 不支持无人值守服务。", language)));
+  }
+#elif defined(__linux__) && !defined(__OHOS__)
+  if (platform::SupportsX11LoginAutostart()) {
+    for (const auto& main : {ui_->main, ui_->wall}) {
+      main->set_service_autostart_platform(true);
+      main->set_service_autostart_hint(UiText(localization::Literal(
+          "开启后可用本机 ID 和连接密码远控 X11 登录界面。登录后请用同一 ID 重新连接。", language)));
+    }
   }
 #endif
   about::SetInstalledReleaseNotes(ui_->main, locale);
@@ -7721,6 +7740,7 @@ void GuiApplication::SyncFileTransferNotifications() {
   ids.clear();
   uint64_t bytes = 0, total = 0, rate = 0;
   size_t active = 0, failed = 0, cancelled = 0, done_files = 0, file_count = 0;
+  bool receiver_at_limit = false;
   ui_->transfer_details_peer.clear();
   std::erase_if(ui_->transfer_notifications, [&](const auto& item) {
     const auto& notification = item.second;
@@ -7745,6 +7765,7 @@ void GuiApplication::SyncFileTransferNotifications() {
       }
     }
     ids.push_back(id);
+    receiver_at_limit |= info.receiver_at_limit;
     failed += info.batch ? std::max(size_t(info.status == Status::Failed), info.batch->failed)
                          : size_t(info.status == Status::Failed);
     cancelled += info.batch ? info.batch->cancelled : size_t(info.status == Status::Cancelled);
@@ -7830,6 +7851,9 @@ void GuiApplication::SyncFileTransferNotifications() {
   entry.speed = UiText(FormatTransferRate(static_cast<uint32_t>(std::min<uint64_t>(rate, UINT32_MAX))));
   entry.size = UiText(FormatFileSize(bytes) + " / " + FormatFileSize(total));
   component->set_entry(entry);
+  component->set_failure_reason(receiver_at_limit
+      ? UiText(localization::file_receive_limit_reached[localization_language_index_])
+      : slint::SharedString{});
   auto device = ids.size() == 1 ? first.remote_id : ui_->transfer_details_peer;
   if (!device.empty()) {
     const auto name = SessionDisplayName(device);
