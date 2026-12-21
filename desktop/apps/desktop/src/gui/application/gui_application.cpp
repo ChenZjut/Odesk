@@ -2179,7 +2179,25 @@ void GuiApplication::InitializeUi() {
   }
   ui_->main->set_lan_mode(config_center_->GetConnectionMode() ==
                           ConfigCenter::CONNECTION_MODE::DIRECT_IP);
-#if _WIN32
+#if defined(__APPLE__)
+  keyboard_.MonitorMacDeadKeys([this](bool held) {
+    if (!ui_ || exit_ || ui_->releasing_input || controlled_remote_id_.empty() ||
+        (keyboard_capturer_is_started_ && !keyboard_capturer_uses_window_events_) ||
+        privacy_.Snapshot().input_blocked) return false;
+    if (!ui_->gallery_control_id.empty()) {
+      const auto props = FindRemoteSession(controlled_remote_id_);
+      if (!props || props->closing_ || props->view_only_ ||
+          props->connection_status_ != MiniRtcConnectionStatus::MiniRtcConnectionConnected)
+        return false;
+    } else {
+      auto* view = FindStreamView(controlled_remote_id_);
+      const int slot = ui_->input_display;
+      if (!view || (slot >= 0 && !view->display_windows.contains(slot)) ||
+          !AcceptStreamInput(*view, slot) || !UpdateStreamKeyboardCapture(*view)) return false;
+    }
+    return held || !TranslatesLayoutKeys(CurrentKeyboardLayoutMode());
+  });
+#elif _WIN32
   ui_->session_end.Start();
   ui_->window_shortcut.SetLockKeyHandler(
       [this](HWND target, int key, bool down, bool repeat) {
@@ -6964,11 +6982,17 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   }
   stream->set_game_cursor_x(game_cursor_x);
   stream->set_audio_enabled(props->audio_capture_button_pressed_);
+#ifndef __OHOS__
+  const bool microphone_available = status == MiniRtcConnectionConnected && props->microphone_supported_;
+  stream->set_microphone_visible(microphone_available);
+  // Consume the restore once, even if another window already owns the microphone.
+  if (visible && microphone_available && props->microphone_restore_pending_ &&
+      props->microphone_restore_pending_.exchange(false) && !props->wall_managed_ &&
+      !props->view_only_ && !microphone_target_ && microphone_capture_.CanRestore())
+    ToggleMicrophone(props);
+#endif
   using MicUi = RemoteSession::MicrophoneUi;
   const auto mic = props->microphone_ui_;
-#ifndef __OHOS__
-  stream->set_microphone_visible(status == MiniRtcConnectionConnected && props->microphone_supported_);
-#endif
   stream->set_microphone_active(mic == MicUi::sending);
   stream->set_microphone_pending(mic == MicUi::waiting);
   stream->set_microphone_error(mic == MicUi::busy || mic == MicUi::remote_error ||
@@ -8593,6 +8617,7 @@ void GuiApplication::SetSessionViewOnly(const std::shared_ptr<RemoteSession>& se
   if (controlled_remote_id_ == session->remote_id_ || !gallery_group_control_id_.empty())
     ReleaseControl();
   if (view_only) {
+    session->microphone_restore_pending_ = false;
     if (microphone_target_ == session) StopMicrophone();
     session->clipboard_focused_ = false;
     session->legacy_display_input_.DiscardPending();

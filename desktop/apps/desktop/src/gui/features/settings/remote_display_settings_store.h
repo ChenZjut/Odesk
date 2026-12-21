@@ -19,6 +19,7 @@ namespace odesk {
 struct ToolbarPreferences {
   bool privacy_screen = false;
   bool audio = true;
+  bool microphone = false;
   bool fullscreen = false;
   bool lock_remote = false;
 };

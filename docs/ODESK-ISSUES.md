@@ -862,6 +862,30 @@
 
 ---
 
+## 23. macOS 窗口输入丢物理键/死键、滚轮单次步进过大、麦克风共享不记忆（v1.7.13-4 桌面输入与共享记忆）
+
+**现象**
+
+- macOS 控制端在原生采集不可用时回落到窗口事件，Option 组合键、死键（`´`、`¨`、`^`）与外部输入工具产生的字符会丢失或发成错误的物理键位；
+- 单次远程滚轮动作可携带任意步进，Linux/X11 被控端会按步进成对发出按键，极端值造成事件风暴与卡顿；
+- 麦克风“共享中”状态不按设备记忆，每次重连都要手动打开；局域网被控端只记录证书指纹用于已认证会话，导致基于指纹的设备标识不稳定。
+
+**修复（2026-12-21 本地批次 3，待 CI 与真机验证）**
+
+- macOS 窗口输入（对齐 `e32da96c`）：
+  - [keyboard_controller.*](../desktop/apps/desktop/src/gui/features/input/keyboard_controller.cpp) 把 `MacWindowOptionKey` 改为 `MacWindowTypingKey`，新增 `ForwardWindowKey` 供死键监听复用；
+  - [mac_window_keyboard.mm](../desktop/apps/desktop/src/platform/macos/gui/runtime/mac_window_keyboard.mm) 新增 `MonitorMacDeadKeys`：Slint 丢弃空文本的死键事件时，按物理键转发给被控端，由被控端 IME 组合；同时排除自身注入事件与外部输入工具的伪按键；
+  - [gui_application.cpp](../desktop/apps/desktop/src/gui/application/gui_application.cpp) 在 `InitializeUi` 注册该监听，仅在受控会话、可接收输入且布局模式需要翻译物理键时启用。
+- 滚轮步进上限（对齐 `8dc4eb7d`）：[remote_action.h](../desktop/libs/wire/include/remote_action.h) 新增 `kMaxWheelSteps`（1200）与 `ValidWheelSteps`，在 JSON 序列化/反序列化、控制器 `Pointer`、Windows/Linux 输入分发入口统一校验，超限动作直接丢弃。
+- 麦克风共享按设备记忆（对齐 `c01e4173` 桌面部分）：[remote_display_settings_store.*](../desktop/apps/desktop/src/gui/features/settings/remote_display_settings_store.h) 的 `ToolbarPreferences` 增加 `microphone` 并持久化；`ResetRemoteServiceStatus` 在交互式会话按设备恢复待恢复标记，[gui_application.cpp](../desktop/apps/desktop/src/gui/application/gui_application.cpp) 在窗口可见且麦克风可用时自动重开，`ToggleMicrophone`/`TickMicrophone` 在真正开始/停止发送时写回偏好，只读模式清除待恢复；
+  - [lan_transport.cpp](../desktop/apps/desktop/src/network/lan/lan_transport.cpp) 在证书校验通过后即记录对端指纹，使局域网设备标识（麦克风偏好键）稳定。
+
+**后续验证**
+
+- 真机 T34：macOS 分别用 ABC 与中文输入法输入 `´`+`e`、Option 组合与外部输入工具文本；Windows 被控端单次滚轮快速滚动不卡顿；重新连接后麦克风自动恢复共享，只读/预览会话不自动开启。
+
+---
+
 ## 上游最新代码能力评估（2026-12-18 晚核对）
 
 核对基线：
@@ -901,6 +925,7 @@
 | P1 | Mac 控制 Windows 半角输入：补上游 `4bce4044` 桌面端 4 处 + macOS 无输入法时改文本通道 | 已本地修改，待 CI 与 T31 真机验证 |
 | P1 | 画面很糊：MiniRTC 同步 `c211982` + 恢复三档画面偏好 + 起始码率 2.5/1.5 Mbps | 已本地修改，待 CI 与 T32 真机验证 |
 | P1 | 连接健壮性：直连 ICE consent 过期自动恢复 + 无响应 5/15 秒判定 + DXGI stall 恢复 | 已本地修改，待 CI 与 T33 真机验证 |
+| P1 | 桌面输入与共享记忆：macOS 死键/物理键、滚轮步进上限、麦克风按设备记忆 | 已本地修改，待 CI 与 T34 真机验证 |
 | P2 | 评估拆分 VB-CABLE / usbmmidd 可选驱动包，降低误报面 | 待评估 |
 | P2 | 如产品需要，设计单控制端独占模式 | 待评估 |
 
