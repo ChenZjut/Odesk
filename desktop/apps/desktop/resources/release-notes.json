@@ -1,32 +1,35 @@
 {
   "zh-CN": [
-    "视频与串流稳定性：MiniRTC 升级到 08d6339，修复鼠标滚动和桌面编码节奏、编码队列背压、Quick Sync 与 AV1、RTP/RTX/FEC 与拥塞 pacing；新增多出口 ICE 探测，原生 SVC 默认改为按需开启。",
-    "桌面端体验修复：DXGI 光标探测容错、隐私屏光标交接不阻塞界面、显示分辨率回读校验与失败回滚、远程窗口拖动结束后再适配工作区并支持 DPI/暂停 vsync、网络状态面板显示解码帧率。",
-    "输入与剪贴板：修正 macOS 到 Windows 的横向滚动方向、输入法切换时的瞬时 Caps Lock、Windows 原生触控前光标对齐；剪贴板文件增加缓存大小校验与粘贴失败提示；被拒绝的连接密码不再自动重试。",
-    "游戏模式：改用 Ctrl+Alt+Enter 退出（macOS 提示 Control+Option+Return），按平台显示退出提示，捕获鼠标时自动折叠工具栏。",
-    "性能与观感：桌面帧拷贝移出呈现锁、采集按活跃观看端需求调整帧率、macOS 放大画面时优化文字对比度。",
-    "MCP 与工具：MCP 面板支持简体中文、English、Türkçe、日本語、Русский、Tiếng Việt，兼容 DeepSeek Harness 0.3，支持 IPv6 信令地址与更明确的启动失败原因。",
-    "Web 与安装器：Web 连接页下载地址改为读取最新版本清单，并新增密码显隐按钮；Windows 安装器增加文件替换失败日志与更长重试，降低杀毒软件瞬时占用导致更新失败的概率。",
-    "服务端：管理后台新增直连率、初始中继与中继转直连统计。"
+    "视频与串流：MiniRTC 升级到 v1.7.13-4，恢复手动选择画质与码率，预览默认按“保持分辨率”编码，并修正编码队列与拥塞 pacing。",
+    "连接稳定性：直连会话异常中断后可自动恢复（含手动重试），采集长时间无帧后自动重建，避免画面永久黑屏。",
+    "输入：恢复输入法按键路由、修复 macOS 半角文本提交并保留死键（dead keys），滚轮步长增加上限校验，接收端记住上次使用的麦克风。",
+    "文件传输：限制并发接收数量，超出上限时明确回报拒绝原因，文件窗口显示失败说明。",
+    "更新：下载中断后支持断点续传并保留已下载进度；更新日志与版本信息面板背景统一为纯白。",
+    "Linux：新增 X11 登录界面远程访问支持，已信任设备可直接连接登录界面；修复 XWayland 下的渲染恢复问题。",
+    "Windows：完善隐私屏在锁屏与 UAC 提权场景的处理，支持标题栏单指拖动，远端显示名变化后刷新鼠标映射。",
+    "本地化：补齐桌面端缺失的界面翻译项，避免部分文案显示为空白。",
+    "服务端：管理后台的连接质量统计按控制端类型拆分，可区分直连率与中继拆分。"
   ],
   "zh-Hant": [
-    "影片與串流穩定性：MiniRTC 升級到 08d6339，修正滑鼠捲動和桌面編碼節奏、編碼佇列背壓、Quick Sync 與 AV1、RTP/RTX/FEC 與壅塞 pacing；新增多出口 ICE 探測，原生 SVC 預設改為按需開啟。",
-    "桌面端體驗修正：DXGI 游標探測容錯、隱私螢幕游標交接不阻塞介面、顯示解析度回讀驗證與失敗回滾、遠端視窗拖曳結束後再適配工作區並支援 DPI/暫停 vsync、網路狀態面板顯示解碼幀率。",
-    "輸入與剪貼簿：修正 macOS 到 Windows 的橫向捲動方向、輸入法切換時的瞬時 Caps Lock、Windows 原生觸控前游標對齊；剪貼簿檔案增加快取大小驗證與貼上失敗提示；被拒絕的連線密碼不再自動重試。",
-    "遊戲模式：改用 Ctrl+Alt+Enter 退出（macOS 提示 Control+Option+Return），依平台顯示退出提示，擷取滑鼠時自動收合工具列。",
-    "效能與觀感：桌面幀拷貝移出呈現鎖、擷取依活躍觀看端需求調整幀率、macOS 放大畫面時最佳化文字對比度。",
-    "MCP 與工具：MCP 面板支援簡體中文、English、Türkçe、日本語、Русский、Tiếng Việt，相容 DeepSeek Harness 0.3，支援 IPv6 信令位址與更明確的啟動失敗原因。",
-    "Web 與安裝器：Web 連線頁下載位址改為讀取最新版本清單，並新增密碼顯示切換按鈕；Windows 安裝器增加檔案替換失敗日誌與更長重試，降低防毒軟體瞬時佔用導致更新失敗的機率。",
-    "服務端：管理後台新增直連率、初始中繼與中繼轉直連統計。"
+    "影片與串流：MiniRTC 升級到 v1.7.13-4，恢復手動選擇畫質與碼率，預覽預設以「保持解析度」編碼，並修正編碼佇列與壅塞 pacing。",
+    "連線穩定性：直連工作階段異常中斷後可自動恢復（含手動重試），擷取長時間無畫格後自動重建，避免畫面永久黑屏。",
+    "輸入：恢復輸入法按鍵路由、修正 macOS 半角文字送出並保留死鍵（dead keys），滑鼠滾輪步長增加上限驗證，接收端記住上次使用的麥克風。",
+    "檔案傳輸：限制同時接收數量，超過上限時明確回報拒絕原因，檔案視窗顯示失敗說明。",
+    "更新：下載中斷後支援續傳並保留已下載進度；更新日誌與版本資訊面板背景統一為純白。",
+    "Linux：新增 X11 登入畫面遠端存取支援，已信任裝置可直接連線登入畫面；修正 XWayland 下的呈現恢復問題。",
+    "Windows：完善隱私螢幕在鎖定與 UAC 提權情境的處理，支援標題列單指拖曳，遠端顯示名稱變更後重新整理滑鼠對應。",
+    "在地化：補齊桌面端缺少的介面翻譯項目，避免部分文案顯示為空白。",
+    "服務端：管理後台的連線品質統計依控制端類型拆分，可區分直連率與中繼拆分。"
   ],
   "en-US": [
-    "Video and streaming stability: MiniRTC updated to 08d6339 with fixes for mouse scrolling and desktop encoding cadence, encoder queue backpressure, Quick Sync and AV1, RTP/RTX/FEC and congestion pacing; multi-exit ICE probing was added and native SVC is now opt-in.",
-    "Desktop experience fixes: tolerant DXGI cursor probing, non-blocking privacy cursor handoff, display resolution read-back verification with rollback, work-area fitting after remote window drags with DPI and paused vsync, and decoded frame rate in the network status panel.",
-    "Input and clipboard: corrected horizontal scrolling from macOS to Windows, ignored transient Caps Lock changes when switching macOS input sources, aligned the cursor before native Windows touch, verified clipboard file sizes with paste failure notices, and stopped retrying rejected connection passwords.",
-    "Game mode: exit with Ctrl+Alt+Enter (Control+Option+Return on macOS), show the platform-specific exit hint, and collapse the toolbar while the mouse is captured.",
-    "Performance and visuals: desktop frame copies moved outside the presentation lock, capture cadence adapts to active viewer demand, and text contrast is improved when enlarging desktop video on macOS.",
-    "MCP and tools: MCP panels support Simplified Chinese, English, Turkish, Japanese, Russian and Vietnamese, work with DeepSeek Harness 0.3, accept IPv6 signaling addresses and report clearer startup failure reasons.",
-    "Web and installer: the web connect page now loads download links from the latest version manifest and adds a password visibility toggle; the Windows installer persists file replacement diagnostics with longer retries, reducing update failures caused by transient antivirus locks.",
-    "Server: the admin dashboard now reports direct connection and relay-to-direct upgrade statistics."
+    "Video and streaming: MiniRTC updated to v1.7.13-4, manual quality and bitrate preferences restored, previews now encode with maintain-resolution, and encoder queue and congestion pacing were corrected.",
+    "Connection stability: interrupted direct sessions recover automatically, including manual retries, and capture rebuilds after long frame stalls instead of leaving a permanent black screen.",
+    "Input: restored IME key routing, fixed macOS half-width text commits while keeping dead keys, bounded wheel steps, and the receiver now remembers the last microphone.",
+    "File transfer: the number of concurrent incoming transfers is limited, over-limit requests report a clear rejection reason, and the file window shows failure details.",
+    "Updates: interrupted downloads resume with the bytes already received, and the release notes and version panels now use a plain white background.",
+    "Linux: remote access to the X11 login screen is supported, so trusted devices can connect before anyone logs in, and XWayland rendering recovery is fixed.",
+    "Windows: privacy screen behavior is corrected for lock and UAC elevation, title bar dragging works with a single finger, and the mouse mapping refreshes when the remote display name changes.",
+    "Localization: missing desktop translation keys were restored so no label renders blank.",
+    "Server: admin connection-quality statistics are broken down by controller type, separating direct rate from relay-to-direct upgrades."
   ]
 }

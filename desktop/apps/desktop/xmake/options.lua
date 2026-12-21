@@ -5,7 +5,7 @@ function setup_options_and_dependencies(enable_dependencies)
     option_end()
 
     option("ODESK_VERSION")
-        set_default("0.3.1")
+        set_default("0.4.0")
         set_showmenu(true)
         set_description("Set ODESK_VERSION for build")
     option_end()

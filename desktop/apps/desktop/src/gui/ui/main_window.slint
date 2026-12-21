@@ -4383,7 +4383,7 @@ export component MainWindow inherits Window {
                     }
                     if root.update-available: FlatSurface {
                         height: update-summary.preferred-height + 24px;
-                        background: WorkbenchStyle.field-surface;
+                        background: WorkbenchStyle.surface;
                         border-radius: UiRadius.control;
                         outline-color: UiSurface.edge;
                         update-summary := VerticalLayout {
@@ -4551,7 +4551,7 @@ export component MainWindow inherits Window {
                         vertical-alignment: center;
                     }
                     FlatSurface {
-                        background: WorkbenchStyle.field-surface;
+                        background: WorkbenchStyle.surface;
                         outline-color: UiSurface.edge;
                         border-radius: UiRadius.control;
                         // Inset the viewport so text and the scrollbar stay clear
