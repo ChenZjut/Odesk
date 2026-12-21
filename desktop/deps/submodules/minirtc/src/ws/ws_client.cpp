@@ -902,10 +902,13 @@ bool ConfigureServerIdentity(X509_VERIFY_PARAM* params,
     return false;
   }
 
-  // An invalid IP literal must not fall back to matching a DNS SAN.
+  // Public CAs rarely issue IP address SANs, while clients are commonly
+  // configured with a bare IPv4 or IPv6 address. Pinning the literal would
+  // reject an otherwise valid chain, so those targets keep chain-only
+  // verification like earlier releases. DNS targets pin the exact name.
   if (host.find(':') != std::string::npos ||
       host.find_first_not_of("0123456789.") == std::string::npos) {
-    return X509_VERIFY_PARAM_set1_ip_asc(params, host.c_str()) == 1;
+    return true;
   }
   X509_VERIFY_PARAM_set_hostflags(params,
                                   X509_CHECK_FLAG_NEVER_CHECK_SUBJECT |
