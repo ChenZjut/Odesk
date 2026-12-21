@@ -886,6 +886,26 @@
 
 ---
 
+## 24. 管理后台无法按控制端类型查看连接质量（server `e803f84`）
+
+**现象**
+
+- 后台“运行概览”里的直连率、中继转直连率只给出所有控制端混合的汇总，无法判断 PC、移动端、Web 各自的表现；
+- 无法定位“是某一类客户端直连差，还是整体网络差”，也没有单独的分类采集起点与历史数据。
+
+**修复（2026-12-21 本地批次 4，待 CI 与线上验证）**
+
+- 统计存储按控制端分类（`server/src/device_db_manager/session_routes.*`）：每日计数由单一 `Counts` 改为 `map<kind, Counts>`，新增 `CountsByKind`、`Day::Increment`（同时累计 `all` 与 `pc`/`mobile`/`web`）；`History` 增加 `by_kind_started_at`。
+- 采集与落盘（`daily_controller_activity.cpp`）：加入会话时通过 `RETURNING kind` 取回控制端分类（重复加入也能拿到），新增 `daily_connection_stats_by_kind` 表与同样的 90 天保留策略，写入/恢复/清理按分类处理；旧汇总表保留为 `all`。
+- 分类口径：`web-*` 归 Web；原生客户端按设备 ID（去 `C-` 前缀）识别，iOS/Android 归移动端，其余归 PC；平台未上报时沿用日活记录中的最近分类，无记录归 PC；CLI 与升级前历史只计入“全部”，分类统计自升级后开始采集。
+- 接口与页面：`GetConnectionStats()` 在 `stats.connection_stats` 中保留汇总并新增 `by_kind.pc/mobile/web`（各自带 `started_at`）；新增 `/admin/connection-quality` 页面（`index.html`/`admin.js`/`admin.css`/`admin-theme.css`），支持「全部 / PC / 移动端 / Web」切换与今日/昨日/近 7 天；`admin_controller.cpp` 注册该页面路径；`docs/ADMIN.md`、`docs/ADMIN_EN.md`、两份 README 的页面表同步更新。
+
+**后续验证**
+
+- 线上用 PC、移动端与 Web 各加入一次远控，确认 `/admin/connection-quality` 三类数据分别增长且 `all` 等于三者之和；重启服务后分类数据仍可恢复；API `stats.connection_stats.by_kind` 字段完整。
+
+---
+
 ## 上游最新代码能力评估（2026-12-18 晚核对）
 
 核对基线：
@@ -926,6 +946,7 @@
 | P1 | 画面很糊：MiniRTC 同步 `c211982` + 恢复三档画面偏好 + 起始码率 2.5/1.5 Mbps | 已本地修改，待 CI 与 T32 真机验证 |
 | P1 | 连接健壮性：直连 ICE consent 过期自动恢复 + 无响应 5/15 秒判定 + DXGI stall 恢复 | 已本地修改，待 CI 与 T33 真机验证 |
 | P1 | 桌面输入与共享记忆：macOS 死键/物理键、滚轮步进上限、麦克风按设备记忆 | 已本地修改，待 CI 与 T34 真机验证 |
+| P2 | 管理后台连接质量按控制端类型（PC/移动端/Web）分页统计 | 已本地修改，待 CI 与线上验证 |
 | P2 | 评估拆分 VB-CABLE / usbmmidd 可选驱动包，降低误报面 | 待评估 |
 | P2 | 如产品需要，设计单控制端独占模式 | 待评估 |
 
