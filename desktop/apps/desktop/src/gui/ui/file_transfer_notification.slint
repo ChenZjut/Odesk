@@ -103,7 +103,7 @@ export component FileTransferNotification inherits Window {
         }
         if root.failure-reason != "": Text {
             x: 16px; y: 98px; width: parent.width - 32px; height: 30px;
-            text: root.failure-reason; color: UiTheme.failure-text;
+            text: root.failure-reason; color: UiSurface.error;
             font-size: ImGuiFontStyle.body; vertical-alignment: center;
             wrap: word-wrap; overflow: elide;
         }
