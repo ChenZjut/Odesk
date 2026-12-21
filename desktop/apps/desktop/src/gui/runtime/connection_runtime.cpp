@@ -990,7 +990,7 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
   const auto stale = FindRemoteSession(remote_id);
   if (background && stale && stale->recovery_from_) return -1;
   if (mode.recovery_from && (!stale || stale->recovery_from_ != mode.recovery_from ||
-      exit_ || server_switching_ || !stale->stream_window_open_ || stale->wall_managed_ ||
+      exit_ || !stale->stream_window_open_ || stale->wall_managed_ ||
       stale->remote_close_pending_ || stale->remote_trust_rejected_)) return -1;
   if (background) {
     // A wall request can create the shared peer while a foreground request

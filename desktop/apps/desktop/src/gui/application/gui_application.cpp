@@ -6184,7 +6184,7 @@ void GuiApplication::SyncStreamRecovery(StreamView& view) {
   if (!timed_out && !props->recovery_from_ && props->direct_retry_ == Retry::Idle) return;
   const auto retry = props->direct_retry_.exchange(Retry::Idle);
   const bool manual = std::exchange(view.retry_requested, false);
-  if (exit_ || server_switching_ || !IdConnectionsAllowed() || !props->stream_window_open_ ||
+  if (exit_ || !IdConnectionsAllowed() || !props->stream_window_open_ ||
       props->lan_session_ || props->wall_managed_ || props->remote_close_pending_ ||
       props->remote_trust_rejected_ || FindRemoteSession(id) != props) return;
 
