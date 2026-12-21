@@ -9394,6 +9394,48 @@
       "tr": "Bu cihaza zaten bağlanılıyor. Lütfen bekleyin",
       "he": "כבר מתבצע חיבור למכשיר הזה"
     },
+    "网络连接中断，正在重新连接…": {
+      "zh-Hans": "网络连接中断，正在重新连接…",
+      "en": "Connection lost. Reconnecting…",
+      "ru": "Соединение прервано. Повторное подключение…",
+      "zh-Hant": "網路連線中斷，正在重新連線…",
+      "ja": "接続が切れました。再接続しています…",
+      "ko": "연결이 끊어졌습니다. 다시 연결하는 중…",
+      "de": "Verbindung unterbrochen. Verbindung wird wiederhergestellt…",
+      "fr": "Connexion interrompue. Reconnexion en cours…",
+      "es": "Conexión perdida. Reconectando…",
+      "pt-BR": "Conexão perdida. Reconectando…",
+      "tr": "Bağlantı kesildi. Yeniden bağlanılıyor…",
+      "he": "החיבור נותק. מתחבר מחדש…"
+    },
+    "正在等待远端设备响应…": {
+      "zh-Hans": "正在等待远端设备响应…",
+      "en": "Waiting for the remote device to respond…",
+      "ru": "Ожидание ответа удалённого устройства…",
+      "zh-Hant": "正在等候遠端裝置回應…",
+      "ja": "リモートデバイスからの応答を待っています…",
+      "ko": "원격 기기의 응답을 기다리는 중…",
+      "de": "Warten auf eine Antwort des entfernten Geräts…",
+      "fr": "En attente d’une réponse de l’appareil distant…",
+      "es": "Esperando la respuesta del dispositivo remoto…",
+      "pt-BR": "Aguardando a resposta do dispositivo remoto…",
+      "tr": "Uzak cihazın yanıtı bekleniyor…",
+      "he": "ממתינים לתגובה מהמכשיר המרוחק…"
+    },
+    "等待远端画面超时，请重新连接。": {
+      "zh-Hans": "等待远端画面超时，请重新连接。",
+      "en": "Timed out waiting for the remote screen. Please reconnect.",
+      "ru": "Истекло время ожидания удалённого экрана. Подключитесь снова.",
+      "zh-Hant": "等待遠端畫面逾時，請重新連線。",
+      "ja": "リモート画面の受信がタイムアウトしました。再接続してください。",
+      "ko": "원격 화면 수신 시간이 초과되었습니다. 다시 연결하세요.",
+      "de": "Zeitüberschreitung beim Warten auf den Remotebildschirm. Bitte erneut verbinden.",
+      "fr": "Délai d’attente de l’écran distant dépassé. Veuillez vous reconnecter.",
+      "es": "Se agotó el tiempo de espera de la pantalla remota. Vuelve a conectarte.",
+      "pt-BR": "Tempo limite de espera pela tela remota esgotado. Reconecte-se.",
+      "tr": "Uzak ekran beklenirken zaman aşımına uğrandı. Lütfen yeniden bağlanın.",
+      "he": "תם הזמן הקצוב להמתנה למסך המרוחק. יש להתחבר מחדש."
+    },
     "该选项由系统或控制端管理，不可在此修改。": {
       "zh-Hans": "该选项由系统或控制端管理，不可在此修改。",
       "en": "This option is managed by the system or controller and is read-only here.",
@@ -15758,7 +15800,10 @@
       "正在获取后台主机状态",
       "后台主机位于其他 Windows 会话",
       "通过 IP 添加",
-      "目标帧率"
+      "目标帧率",
+      "网络连接中断，正在重新连接…",
+      "正在等待远端设备响应…",
+      "等待远端画面超时，请重新连接。"
     ],
     "android": [
       " · 已完成",

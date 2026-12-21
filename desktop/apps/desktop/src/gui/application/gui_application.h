@@ -140,6 +140,9 @@ private:
   void SyncConnectionDialog();
   void SyncPlatformDialogs();
   void SyncStreamWindows();
+  void BindStreamSession(StreamView& view);
+  void BeginStreamRecovery(StreamView& view, bool timed_out);
+  void SyncStreamRecovery(StreamView& view);
   void InitializeStreamWindow(StreamView& view);
   void SetStreamFullscreen(StreamView& view, bool fullscreen);
   void SyncStreamWindow(StreamView& view);

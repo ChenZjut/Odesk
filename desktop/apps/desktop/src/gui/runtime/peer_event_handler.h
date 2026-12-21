@@ -78,6 +78,7 @@ public:
                               void* user_data);
   static void OnConnectionStatus(MiniRtcConnectionStatus status, const char *user_id,
                                  size_t user_id_size, void *user_data);
+  static void OnIceFailure(MiniRtcIceFailure failure, const char* id, size_t size, void* context);
   static void OnNetStatusReport(const char *client_id, size_t client_id_size,
                                 MiniRtcTraversalMode mode,
                                 const MiniRtcNetTrafficStats *net_traffic_stats,
@@ -86,7 +87,8 @@ public:
 
 private:
   static void DispatchConnectionStatus(MiniRtcConnectionStatus status, const char* id,
-                                       size_t size, void* context, int64_t connected_at = 0);
+                                       size_t size, void* context, int64_t connected_at = 0,
+                                       MiniRtcIceFailure failure = MiniRtcIceFailureUnknown);
   std::string HistoryControllerId(const std::string& remote_id) const;
   void RecordIncomingConnection(const std::string& remote_id, int64_t connected_at);
   static void SendClientInfo(MiniRtcPeerPtr* peer, const std::string& client_id);

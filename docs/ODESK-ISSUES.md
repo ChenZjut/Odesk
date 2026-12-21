@@ -830,6 +830,38 @@
 
 ---
 
+## 22. 直连会话中断后不恢复、异常断开时画面长时间停留（v1.7.13-4 连接健壮性）
+
+**现象**
+
+- 直连（P2P）会话运行中对方网络短时中断或 NAT 映射变化后，ICE consent 过期，会话直接结束且只能手动重连；
+- 被控端进程假死/网络静默时，控制端会长时间显示最后一帧旧画面，鼠标键盘仍发往旧会话；
+- Windows 被控端在 GPU 重置（驱动重启 / TDR）、独占全屏切换后，采集或编码卡住，画面黑屏且不自行恢复。
+
+**根因**
+
+1. MiniRTC 会把 ICE 失败原因通过 `MiniRtcSetIceFailureCallback` 单独上报，桌面端未注册该回调，`MiniRtcConnectionFailed` 只有笼统状态，无法区分“直连 consent 过期”与其它失败；
+2. 会话只依赖 MiniRTC 的连接状态，没有“画面是否还在动”的独立判断：MiniRTC 即使静默也每秒上报一次零流量统计，因此旧画面会一直保留；
+3. DXGI 采集在恢复期会为同一帧重复请求关键帧，GPU stall 时读回与切屏持锁等待驱动，导致采集线程卡死、后端无法切换。
+
+**修复（2026-12-21 本地批次 2，待 CI 与真机验证）**
+
+- 直连 ICE consent 过期后恢复会话（对齐 `2f5cbeed`+`b23448d2`）：
+  - [peer_event_handler.cpp](../desktop/apps/desktop/src/gui/runtime/peer_event_handler.cpp) 注册 `OnIceFailure`，把失败原因随状态分发；仅在曾经连接成功且原路径为 P2P 时发布 `DirectRetry`（`ConsentExpired`/`Manual`）；
+  - [remote_session.h](../desktop/apps/desktop/src/gui/runtime/remote_session.h) 新增 `recovery_from_`（原始前台 Join）与 `DirectRetry direct_retry_`，`connection_established_` 改为原子；
+  - [gui_application.cpp](../desktop/apps/desktop/src/gui/application/gui_application.cpp) 新增 `BindStreamSession`/`BeginStreamRecovery`/`SyncStreamRecovery`：清理旧 peer 后按同一 Join 重建会话并继承窗口、显示器、音频与输入模式，恢复期间不显示旧画面、不接收输入；`失败`/`建链超时 45 秒`/`等待画面 15 秒` 分别给出重连按钮；
+  - 自动重连仅在保存了固定密码、非临时密码、窗口可见且有注册连接时进行，同设备 60 秒冷却（`ODESK_DISABLE_AUTO_RECONNECT=1` 可关闭）；局域网与 DeskHub 预览不参与；
+  - [stream_window.slint](../desktop/apps/desktop/src/gui/ui/stream_window.slint) 新增恢复遮罩（提示 + 关闭/重连按钮）。
+- 陈旧帧隐藏与无响应超时（对齐 `7ba10f63`）：新增 [stream_liveness.h](../desktop/apps/desktop/src/gui/runtime/stream_liveness.h)，仅入站字节或有效 RTT（≤2000ms，含 0）算作响应；静默 5 秒隐藏旧画面并重新请求关键帧、提示“正在等待远端设备响应…”，15 秒判定超时并进入恢复流程；等待期间键盘鼠标不再作用于旧画面。
+- DXGI 恢复期关键帧去重（对齐 `0b0686fe`）与 GPU stall 后恢复采集/编码（对齐 `85160a4a`）：读回改为 16ms 总预算（`timed_mutex` + `D3D11_MAP_FLAG_DO_NOT_WAIT`），切屏不再持锁调用驱动，DXGI 后端退休移交给清理线程并由 `CheckCaptureStall` 判断 `RefreshDxgi`/`SwitchBackend`。
+- `64afd5ea`、`a7f3546d` 的慢网/低带宽黑屏修复已包含在 MiniRTC `c211982`（`4402a4aa`），本次未再改子模块。
+
+**后续验证**
+
+- 真机 T33：直连中断 15～20 秒恢复后自动重连并回到原显示器；假死 5 秒提示、15 秒超时；Windows GPU 重置后画面自动恢复且关键帧请求不刷屏。
+
+---
+
 ## 上游最新代码能力评估（2026-12-18 晚核对）
 
 核对基线：
@@ -868,6 +900,7 @@
 | P1 | 鼠标滚动掉帧：MiniRTC `08d6339` + 桌面帧拷贝/采集降载等 v1.7.13-2 对齐 | 已本地修改，待 CI 与 T23 真机验证 |
 | P1 | Mac 控制 Windows 半角输入：补上游 `4bce4044` 桌面端 4 处 + macOS 无输入法时改文本通道 | 已本地修改，待 CI 与 T31 真机验证 |
 | P1 | 画面很糊：MiniRTC 同步 `c211982` + 恢复三档画面偏好 + 起始码率 2.5/1.5 Mbps | 已本地修改，待 CI 与 T32 真机验证 |
+| P1 | 连接健壮性：直连 ICE consent 过期自动恢复 + 无响应 5/15 秒判定 + DXGI stall 恢复 | 已本地修改，待 CI 与 T33 真机验证 |
 | P2 | 评估拆分 VB-CABLE / usbmmidd 可选驱动包，降低误报面 | 待评估 |
 | P2 | 如产品需要，设计单控制端独占模式 | 待评估 |
 

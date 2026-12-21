@@ -41,6 +41,7 @@
 #include "rendering/video_latency.h"
 #include "runtime/net_traffic_stats_cache.h"
 #include "runtime/received_video_stats.h"
+#include "runtime/stream_liveness.h"
 #include "runtime/connection_auth_state.h"
 #include "runtime/unlock_exchange.h"
 #include "runtime/confirmed_video_frame_rate.h"
@@ -112,16 +113,22 @@ struct RemoteSession {
     bool background = false;
     bool view_only = false;
     bool load_saved_password = false;
+    uint64_t recovery_from = 0;  // Original foreground Join, never a credential.
   };
 
   explicit RemoteSession(StartMode mode)
-      : wall_managed_(mode.background),
+      : recovery_from_(mode.recovery_from),
+        wall_managed_(mode.background),
         enable_mouse_control_(!mode.background && !mode.view_only),
         audio_capture_button_pressed_(!mode.background),
         view_only_(mode.view_only),
         control_mouse_(!mode.background && !mode.view_only),
         stream_window_open_(!mode.background) {}
 
+  // UI-owned. Only this Join's replacement may inherit its stream window.
+  uint64_t recovery_from_ = 0;
+  enum class DirectRetry { Idle, Manual, ConsentExpired };
+  std::atomic<DirectRetry> direct_retry_{DirectRetry::Idle};
   std::shared_ptr<Thumbnail> history_store_;
   uint64_t history_generation_ = 0;
   uint64_t history_password_revision_ = 0;
@@ -185,7 +192,7 @@ struct RemoteSession {
   bool exit_ = false;
   bool signal_connected_ = false;
   MiniRtcSignalStatus signal_status_ = MiniRtcSignalStatus::MiniRtcSignalClosed;
-  bool connection_established_ = false;
+  std::atomic<bool> connection_established_{false};
   std::atomic<bool> was_connected_{false};
   // Transport callbacks publish changes; the UI thread persists history.
   std::atomic<bool> recent_connection_dirty_{false};
@@ -328,6 +335,7 @@ struct RemoteSession {
   std::chrono::steady_clock::time_point last_latency_refresh_{};
   std::optional<VideoLatencyStats::Snapshot> video_latency_snapshot_;
   NetTrafficStatsCache net_traffic_stats_;
+  StreamLiveness stream_liveness_;
   ReceivedVideoStats received_video_stats_;
 
   using QueuedFile = FileTransferState::QueuedFile;
