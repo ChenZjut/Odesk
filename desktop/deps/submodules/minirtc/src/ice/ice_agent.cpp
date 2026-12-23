@@ -1992,7 +1992,8 @@ void IceAgent::OnNiceStateChanged(guint stream_id, guint component_id,
     LOG_INFO(
         "ICE READY: punch_advertise={} punch_remote_supported={} "
         "relay_ready_ms={}",
-        CanAdvertiseUdpPunch(), punch_remote_supported_,
+        CanAdvertiseUdpPunch(),
+        punch_remote_supported_.load(std::memory_order_relaxed),
         punch_relay_ready_ms_.load(std::memory_order_relaxed));
   }
   MaybeStartDtls();
