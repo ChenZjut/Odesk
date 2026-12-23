@@ -1848,7 +1848,16 @@ bool IceTransport::NegotiateVideoPayloadType(const std::string& remote_sdp) {
   if (prefer_hevc &&
       std::find(common.begin(), common.end(), rtp::H265) != common.end())
     negotiated_video_pt_ = rtp::H265;
-  LOG_INFO("negotiated video pt [{}]", static_cast<int>(negotiated_video_pt_));
+  // 记录最终选中的编码，并在回落时给出原因：mapped_hevc=false 表示对端未映射 HEVC，
+  // 常见于缺少 HEVC 视频扩展或旧版本对端。
+  const char* negotiated_codec = negotiated_video_pt_ == rtp::H265   ? "H265"
+                                 : negotiated_video_pt_ == rtp::AV1 ? "AV1"
+                                                                    : "H264";
+  LOG_INFO(
+      "negotiated video pt [{}] codec={} hevc_mapped={} "
+      "remote_prefers_hevc={}",
+      static_cast<int>(negotiated_video_pt_), negotiated_codec, mapped_hevc,
+      remote_prefers_hevc);
   return true;
 }
 

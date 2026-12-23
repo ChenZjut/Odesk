@@ -1989,12 +1989,18 @@ void IceAgent::OnNiceStateChanged(guint stream_id, guint component_id,
       punch_original_deadline_ms_ =
           nice_agent_punch_get_deadline(agent_, stream_id_, 1) / 1000;
     // 直连诊断：记录本次 READY 时 UDP 打洞是否可用、对端是否支持、以及到 READY 的耗时。
+    // punch_relay_ready_ms_ 存的是单调时钟绝对毫秒（兼作“已 READY”标志），
+    // 这里换算成相对 gather 起点的耗时，避免误导为“54 小时”。
+    const int64_t ready_at_ms = g_get_monotonic_time() / 1000;
+    const int64_t gather_started_ms = gather_start_ms_.load();
+    const int64_t ready_elapsed_ms =
+        gather_started_ms > 0 ? ready_at_ms - gather_started_ms : 0;
     LOG_INFO(
         "ICE READY: punch_advertise={} punch_remote_supported={} "
-        "relay_ready_ms={}",
+        "ready_elapsed_ms={}",
         CanAdvertiseUdpPunch(),
         punch_remote_supported_.load(std::memory_order_relaxed),
-        punch_relay_ready_ms_.load(std::memory_order_relaxed));
+        ready_elapsed_ms);
   }
   MaybeStartDtls();
   // Late ICE state changes must not revive a failed DTLS connection.

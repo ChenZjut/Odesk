@@ -96,6 +96,16 @@ NetworkControlUpdate CongestionControl::SetRelayPath(bool relay_path,
                                       : starting_bitrates_.direct_bps);
   bandwidth_estimation_->OnRouteChange(
       relay_path ? relay_config_.loss_recovery_max_increase : 1.3);
+  // 中继路径把带宽估计下限抬到 1.2 Mbps：300 kbps 的下限允许码率一路掉到
+  // 画面糊成一片。直连保持 300 kbps，避免影响既有行为。
+  constexpr int kRelayMinBitrateBps = 1200000;
+  constexpr int kDirectMinBitrateBps = 300000;
+  if (initial_constraints_) {
+    bandwidth_estimation_->SetMinMaxBitrate(
+        DataRate::BitsPerSec(relay_path ? kRelayMinBitrateBps
+                                        : kDirectMinBitrateBps),
+        initial_constraints_->max_data_rate);
+  }
   if (relay_path) {
     LOG_INFO("Relay QoS: probe_duration_ms={} probe_delta_ms={} "
              "loss_recovery_max_increase={} probe_settle_ms={} "
