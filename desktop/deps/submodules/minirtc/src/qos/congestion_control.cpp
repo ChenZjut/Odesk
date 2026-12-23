@@ -110,8 +110,9 @@ NetworkControlUpdate CongestionControl::SetRelayPath(bool relay_path,
     // 首个 process tick 才消费这份约束，同步下限，避免中继下限在启动阶段被
     // 直连默认值覆盖。
     initial_constraints_->min_data_rate = min_data_rate_;
-    bandwidth_estimation_->SetMinMaxBitrate(min_data_rate_,
-                                            initial_constraints_->max_data_rate);
+    bandwidth_estimation_->SetMinMaxBitrate(
+        min_data_rate_,
+        initial_constraints_->max_data_rate.value_or(DataRate::PlusInfinity()));
   }
   if (relay_path) {
     LOG_INFO("Relay QoS: min_bps={} probe_duration_ms={} probe_delta_ms={} "
