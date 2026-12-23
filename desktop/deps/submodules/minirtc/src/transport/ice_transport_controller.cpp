@@ -93,6 +93,23 @@ int RelayFrameRateCap() {
   return cap;
 }
 
+// 中继 + 静态桌面：自适应帧率的地板是 30（平衡模式），画面不动也按 30 fps
+// 空转，把中继出口占满。实测 ToDesk 静态只有 5 fps、码率接近 0，这里默认压到
+// 10 fps（间隔 100 ms，鼠标一动基本无迟滞）；MINIRTC_RELAY_STATIC_FPS 可调到
+// 5，或设 0 关闭。
+constexpr int kRelayDefaultStaticFrameRate = 10;
+
+int RelayStaticFrameRate() {
+  static const int fps = [] {
+    const char* value = std::getenv("MINIRTC_RELAY_STATIC_FPS");
+    if (!value || !*value) return kRelayDefaultStaticFrameRate;
+    const int parsed = std::atoi(value);
+    return parsed >= 0 && parsed <= 60 ? parsed
+                                      : kRelayDefaultStaticFrameRate;
+  }();
+  return fps;
+}
+
 }  // namespace
 
 IceTransportController::IceTransportController(
@@ -5041,6 +5058,15 @@ void IceTransportController::UpdateVideoBitrateAllocation() {
       context->admission_frame_rate = resolution_adapter_->FrameRateForBudget(
           media_bps, context->source_width, context->source_height,
           context->admission_frame_rate.value_or(0), delta_fps);
+      // 中继 + 已确认静止：把帧率地板从 30 压到静态上限。静止时不发帧，中继
+      // 出口是空的，一旦有变化立刻恢复；直连和运动场景完全不受影响。
+      const int relay_static_fps = RelayStaticFrameRate();
+      if (relay_static_fps > 0 && context->static_content_candidate &&
+          relay_path_state_.load(std::memory_order_relaxed) == 1) {
+        context->admission_frame_rate = std::min(
+            context->admission_frame_rate.value_or(relay_static_fps),
+            relay_static_fps);
+      }
       // Fixed-resolution streams keep their normal target throughout startup.
       // Use the actual temporary size for rate updates as well as codec init.
       int width = context->target_width.value_or(context->source_width);
