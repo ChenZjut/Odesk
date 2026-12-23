@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+      # TEMP(2026-12-23): 影子包验证用，验证完删除这一行。
+      - chore/net-observability
     tags:
       - "v*"
     paths:
@@ -31,6 +33,11 @@ on:
         default: false
       sign_macos:
         description: "Sign and notarize macOS installers (automatic for v* release tags)."
+        required: false
+        type: boolean
+        default: false
+      windows_only:
+        description: "TEMP: build only Windows x64 and skip Linux/macOS."
         required: false
         type: boolean
         default: false
@@ -115,6 +122,8 @@ jobs:
 
   build-linux:
     name: Build Linux (${{ matrix.arch }})
+    # TEMP(2026-12-23): 影子包只出 Windows，验证完连同上方的分支触发一起回滚。
+    if: ${{ github.ref != 'refs/heads/chore/net-observability' && (github.event_name != 'workflow_dispatch' || !inputs.windows_only) }}
     needs: prepare-version
     runs-on: ${{ matrix.runner }}
     env:
@@ -298,6 +307,8 @@ jobs:
   # macOS
   build-macos:
     name: Build on macOS
+    # TEMP(2026-12-23): 影子包只出 Windows，与 build-linux 同一条件。
+    if: ${{ github.ref != 'refs/heads/chore/net-observability' && (github.event_name != 'workflow_dispatch' || !inputs.windows_only) }}
     needs: prepare-version
     runs-on: ${{ matrix.runner }}
     env:
