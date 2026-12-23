@@ -45,6 +45,11 @@
 #include "updater/update_platform.h"
 #endif
 
+// 便携版目标由 xmake 定义 ODESK_PORTABLE=1；其余目标按安装版处理。
+#ifndef ODESK_PORTABLE
+#define ODESK_PORTABLE 0
+#endif
+
 #ifdef __linux__
 #include <unistd.h>
 
@@ -242,6 +247,41 @@ static bool HasArgument(int argc, char* argv[], const char* argument) {
   }
   return false;
 }
+
+#if defined(_WIN32) && ODESK_PORTABLE
+namespace {
+// 同一台机器上，安装版的宿主服务与便携版各自向信令注册一个设备号，近期连接
+// 列表因此出现两条同名记录（问题 36）。便携版发现安装版宿主服务已注册时给出
+// 一次提示：继续会得到第二个设备号，取消则改用已安装版本。
+// 同机双实例做对比测试时设置 ODESK_ALLOW_MULTI_HOST=1 跳过提示。
+bool InstalledHostServicePresent() {
+  SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  // 查询不到 SCM 时保持原行为，不用权限问题挡住启动。
+  if (!manager) return false;
+  SC_HANDLE service = OpenServiceW(manager, odesk::kOdeskServiceName,
+                                   SERVICE_QUERY_STATUS);
+  const bool present = service != nullptr;
+  if (service) CloseServiceHandle(service);
+  CloseServiceHandle(manager);
+  return present;
+}
+
+bool ConfirmPortableWithInstalledHost() {
+  return MessageBoxW(
+             nullptr,
+             L"本机已安装 Odesk，后台服务已注册。\n\n"
+             L"继续使用便携版会在同一台机器上注册第二个设备号，连接列表会出现"
+             L"两条同名记录。\n\n"
+             L"点“确定”继续使用便携版；点“取消”退出并改用已安装版本。\n\n"
+             L"Odesk is already installed on this machine. Continuing with the "
+             L"portable build registers a second device ID for the same "
+             L"computer. Choose OK to continue anyway, or Cancel to quit and "
+             L"use the installed version.",
+             L"Odesk", MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND) ==
+         IDOK;
+}
+}  // namespace
+#endif
 
 static odesk::platform::InstanceResult AcquireInstance(
     odesk::platform::SingleInstanceGuard& guard,
@@ -548,6 +588,13 @@ int main(int argc, char* argv[]) {
   const auto result = AcquireInstance(client_instance, InstanceRole::kClient);
   if (result != InstanceResult::kAcquired)
     return ExitForExistingInstance(result, !child && !login_launch);
+
+#if defined(_WIN32) && ODESK_PORTABLE
+  // 子进程由已确认过的父进程拉起，不重复弹窗。
+  if (!child && !std::getenv("ODESK_ALLOW_MULTI_HOST") &&
+      InstalledHostServicePresent() && !ConfirmPortableWithInstalledHost())
+    return 1;
+#endif
 
 #ifdef __linux__
   if (login_host) {
