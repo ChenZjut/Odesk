@@ -1988,6 +1988,12 @@ void IceAgent::OnNiceStateChanged(guint stream_id, guint component_id,
         !punch_original_deadline_ms_)
       punch_original_deadline_ms_ =
           nice_agent_punch_get_deadline(agent_, stream_id_, 1) / 1000;
+    // 直连诊断：记录本次 READY 时 UDP 打洞是否可用、对端是否支持、以及到 READY 的耗时。
+    LOG_INFO(
+        "ICE READY: punch_advertise={} punch_remote_supported={} "
+        "relay_ready_ms={}",
+        CanAdvertiseUdpPunch(), punch_remote_supported_,
+        punch_relay_ready_ms_.load(std::memory_order_relaxed));
   }
   MaybeStartDtls();
   // Late ICE state changes must not revive a failed DTLS connection.

@@ -603,6 +603,13 @@ void IceTransport::OnGatheringDone(NiceAgent* agent, guint stream_id,
     } else if (candidate->type == NICE_CANDIDATE_TYPE_RELAYED) {
       ++relay_count;
     }
+    // 逐条记录候选，用于判断 UPnP 映射、虚拟网卡与 IPv6 是否真正参与连接。
+    // base 与 address 不同说明该候选经过了一次地址映射（UPnP 或 NAT）。
+    LOG_INFO("[{}->{}] gathering candidate type={} transport={} address={} base={}",
+             user_id_, remote_user_id_, CandidateTypeName(candidate->type),
+             CandidateTransportName(candidate->transport),
+             CandidateAddress(candidate->addr),
+             CandidateAddress(candidate->base_addr));
   }
   g_slist_free_full(candidates,
                     reinterpret_cast<GDestroyNotify>(nice_candidate_free));
@@ -653,10 +660,17 @@ void IceTransport::OnNewSelectedPair(NiceAgent* agent, guint stream_id,
            CandidateTypeName(remote->type),
            CandidateTransportName(remote->transport));
   const auto relay_protocol = CandidateRelayProtocol(local);
-  LOG_INFO("Selected local TURN transport: {}", relay_protocol);
+  if (relay_protocol == nullptr || relay_protocol[0] == '\0') {
+    LOG_INFO("Selected local TURN transport: n/a (direct path)");
+  } else {
+    LOG_INFO("Selected local TURN transport: {}", relay_protocol);
+  }
   const auto local_address = CandidateAddress(local->addr);
   const auto remote_address = CandidateAddress(remote->addr);
-  LOG_DEBUG("Selected ICE addresses: local={} remote={}", local_address, remote_address);
+  const auto local_base = CandidateAddress(local->base_addr);
+  const auto remote_base = CandidateAddress(remote->base_addr);
+  LOG_INFO("Selected ICE addresses: local={} (base={}) remote={} (base={})",
+           local_address, local_base, remote_address, remote_base);
   char local_ip[NICE_ADDRESS_STRING_LEN] = {};
   char remote_ip[NICE_ADDRESS_STRING_LEN] = {};
   nice_address_to_string(&local->addr, local_ip);
