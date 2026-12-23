@@ -1374,6 +1374,40 @@ fe80::bcbc:aace:e1f5:7ac4%12     ← 链路本地，不可用
 
 ---
 
+## 38. 直连率为 0 的第二个原因：打洞从未武装（2026-12-23）
+
+**证据（`Odesk-diagnostics-20261223-131000`）**：整场会话只有一条
+`ICE STUN sample: sequence=1 samples=1 mapping=insufficient-samples`，
+但日志同时宣告 `punch_advertise=true punch_remote_supported=true`，之后再无任何打洞事件。
+
+**机制**：`MaybeStartPunch()` 的入门条件是 `punch_mapping_updated_`，而它只在
+`OnStunMappingStatic()` 里 `analysis.samples >= 2` 时才置位；`AnalyzeNatMappings()`
+按 STUN 服务器 `ip:port` 去重，所以**必须有两个不同出口的 STUN 服务器**才可能满足。
+服务端默认只签发一个 `stun:<endpoint>`（`server/src/admin/runtime_settings.cpp`），
+于是映射分析永远停在 `insufficient-samples`，打洞代码从未启动。
+
+**结论**：`0 次直连` 是两个原因叠加——① 对称 NAT / CGNAT 让打洞不可行（第 32 节）；
+② 单 STUN 出口让打洞根本不会尝试（本节）。只修 ② 不会让对称 NAT 变直连，但能恢复
+对锥形 NAT 用户的打洞能力，并让日志不再"宣告支持却全程静默"。
+
+**本轮改动**（`desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp`，只加观测）：
+
+- 新增 `LogNatVerdict()`：比较同一本地 socket 的 srflx 端口（对 STUN）与 prflx 端口
+  （对端探包带来的映射），相同判 `endpoint-independent`，不同判 `destination-dependent`
+  （对称 NAT 的直接证据），并打印 `stun_endpoints` / `samples`。结论变化时才打印。
+- `MaybeStartPunch()` 在因映射样本不足而无法武装时补一条一次性
+  `event=not-armed reason=mapping-samples`，不再静默。
+
+**为什么不照搬 RustDesk 的「对称 NAT 1 秒回退」**：RustDesk 是先拨直连、超时再回退，
+所以 `connect_timeout` 取 `MIN=1000 ms`（`src/client.rs:1434` 附近）能直接省时间。
+我们走 libnice，relay 候选与直连候选是并行检查的，relay 会先 READY——13:10 实测
+`gather 13:08:36.15 → ICE READY 13:08:36.537`，共约 380 ms，没有"先等直连"的路径可缩短。
+
+**下一步（服务端，未做）**：在 ICE 配置里增加**第二个不同出口**的 STUN，映射分析与打洞
+才有判定依据；对称 NAT 场景仍只能靠第二节点中继，这条按既定决定暂不做。
+
+---
+
 ## 发布记录：v0.4.1-20261221
 
 - 内容：`ee092fd`（IP 直连 TLS 证书校验修复）+ `24be81d`（本地化文案恢复）+ `f1bd973`（版本号与发布说明）。
@@ -1433,7 +1467,7 @@ fe80::bcbc:aace:e1f5:7ac4%12     ← 链路本地，不可用
 | P1 | 中继与下载站共用 `121.40.139.130` 同一 3.5 Mbps 出口 | 已完成（2026-12-22）：下载迁 OSS + CDN，见第 30 节 |
 | P1 | 中继扩容：当前仍是单节点（杭州，约 3.5 Mbps 共享），评估华东第二节点与 443/QUIC 兜底 | 待排期（12-22 已小调：`max-bps` 3000000 字节/秒 ≈ 24 Mbps/会话、relay 端口 50000–60000，见第 32 节；真正瓶颈是 ECS 出口带宽） |
 | P1 | 文件传输提速：抬高 BulkPacer 地板、传输期计入 `priority_bps` 并降视频档位、补吞吐日志（问题 29/34） | 待实现 |
-| P1 | 直连率：全局 IPv6 候选、虚拟网卡候选过滤、打洞 3–5 秒快速回退（问题 27/32） | 待实现 |
+| P1 | 直连率：全局 IPv6 候选、虚拟网卡候选过滤、打洞 3–5 秒快速回退（问题 27/32）；单 STUN 出口导致打洞从未武装（问题 38） | 已加 NAT 判定与未武装原因日志（问题 38），恢复打洞需服务端补第二个 STUN 出口；回退不适用（relay-first 已 380 ms READY） |
 | P1 | H.265 依赖 Windows「HEVC 视频扩展」：客户端检测缺失时提示，评估 AV1 软编适用性（第 34 节） | 待评估 |
 | P1 | 硬编失败可观测：MF/AMD MF 初始化失败打印 HRESULT 并退避，避免每 10 秒重试打断编码（问题 26/31） | 待实现 |
 | P2 | 评估拆分 VB-CABLE / usbmmidd 可选驱动包，降低误报面 | 待评估 |

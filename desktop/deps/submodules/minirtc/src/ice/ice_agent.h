@@ -257,6 +257,10 @@ class IceAgent {
   int64_t punch_original_deadline_ms_ = 0;
   bool punch_mapping_updated_ = false;
   bool punch_attempted_ = false;
+  // 打洞武装失败的原因只记录一次，避免每个 READY/DTLS 回调重复打印。
+  bool punch_gate_logged_ = false;
+  // 上一次 NAT 判定，仅在结论变化时打印。
+  std::string last_nat_verdict_;
   std::atomic<uint64_t> punch_log_id_{0};
   bool punch_early_control_seen_ = false;
   // Only the owning Nice/DTLS context can export. No keys before fingerprint
@@ -265,6 +269,7 @@ class IceAgent {
   bool CanAdvertiseUdpPunch() const;
 
   punch::Bytes PunchGenerationContext(const std::string& remote_ufrag) const;
+  void LogNatVerdict();
   void MaybeStartPunch();
   void MaybeStartDtls();
   void StopPunch();

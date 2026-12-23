@@ -240,6 +240,8 @@ int IceAgent::CreateIceAgent(nice_cb_state_changed_t on_state_changed,
   punch_negotiated_once_ = false;
   punch_mapping_updated_ = false;
   punch_attempted_ = false;
+  punch_gate_logged_ = false;
+  last_nat_verdict_.clear();
   punch_relay_ready_ms_ = 0;
   punch_original_deadline_ms_ = 0;
   ++punch_epoch_;  // Invalidates all observation/handle work from an earlier
@@ -2138,12 +2140,74 @@ gboolean IceAgent::LateCheckStatic(gpointer data) {
   return G_SOURCE_REMOVE;
 }
 
+void IceAgent::LogNatVerdict() {
+  NiceAgent* agent = agent_.load();
+  if (!agent || destroyed_) return;
+  // 同一个本地 socket 对 STUN 的映射（srflx）与对端探包得到的映射（prflx）
+  // 不同，就是地址依赖映射（对称 NAT）的直接证据：占用端口随目的地变化，
+  // 对端按 srflx 端口打洞必然打空。两者相同则为端点无关映射（锥形 NAT）。
+  size_t stun_endpoints = 0, samples = 0;
+  {
+    std::lock_guard<std::mutex> lock(nat_mutex_);
+    std::set<std::pair<std::string, uint16_t>> endpoints;
+    for (const auto& entry : nat_samples_) {
+      for (const auto& sample : entry.second) {
+        ++samples;
+        if (sample.server_port && !sample.server_ip.empty())
+          endpoints.emplace(sample.server_ip, sample.server_port);
+      }
+    }
+    stun_endpoints = endpoints.size();
+  }
+  int srflx_port = -1, prflx_port = -1;
+  GSList* candidates = nice_agent_get_local_candidates(agent, stream_id_, 1);
+  for (GSList* item = candidates; item; item = item->next) {
+    const auto* candidate = static_cast<NiceCandidate*>(item->data);
+    if (!candidate || candidate->transport != NICE_CANDIDATE_TRANSPORT_UDP)
+      continue;
+    if (candidate->type == NICE_CANDIDATE_TYPE_SERVER_REFLEXIVE &&
+        srflx_port < 0)
+      srflx_port = nice_address_get_port(&candidate->addr);
+    else if (candidate->type == NICE_CANDIDATE_TYPE_PEER_REFLEXIVE &&
+             prflx_port < 0)
+      prflx_port = nice_address_get_port(&candidate->addr);
+  }
+  if (candidates)
+    g_slist_free_full(candidates,
+                      reinterpret_cast<GDestroyNotify>(nice_candidate_free));
+  const char* mapping = "unknown";
+  if (srflx_port > 0 && prflx_port > 0)
+    mapping = srflx_port == prflx_port ? "endpoint-independent"
+                                       : "destination-dependent";
+  const std::string summary = std::string(mapping) + "/" +
+                              std::to_string(stun_endpoints) + "/" +
+                              std::to_string(srflx_port) + "/" +
+                              std::to_string(prflx_port);
+  if (summary == last_nat_verdict_) return;
+  last_nat_verdict_ = summary;
+  LOG_INFO("ICE NAT verdict: mapping={} srflx_port={} prflx_port={} "
+           "stun_endpoints={} samples={}",
+           mapping, srflx_port, prflx_port, stun_endpoints, samples);
+}
+
 void IceAgent::MaybeStartPunch() {
   if (!gcontext_ || !g_main_context_is_owner(gcontext_)) return;
+  LogNatVerdict();
   if (punch_attempted_ || !punch_mapping_updated_ || punch_source_ ||
       !punch_relay_ready_ms_ || !punch_remote_supported_ ||
-      !dtls_peer_verified_ || send_disabled_ || !CanAdvertiseUdpPunch())
+      !dtls_peer_verified_ || send_disabled_ || !CanAdvertiseUdpPunch()) {
+    // 只有一个 STUN 出口时映射样本永远不足，打洞不会武装，此前没有任何日志，
+    // 表现为“宣告支持打洞但全程静默”。这里补记一次原因，便于对照 NAT 判定。
+    if (!punch_gate_logged_ && punch_relay_ready_ms_ && dtls_peer_verified_ &&
+        punch_remote_supported_ && CanAdvertiseUdpPunch() &&
+        !send_disabled_ && !punch_mapping_updated_) {
+      punch_gate_logged_ = true;
+      LOG_INFO("ICE punch session={:016x} event=not-armed "
+               "reason=mapping-samples",
+               punch_log_id_.load());
+    }
     return;
+  }
   if (punch_original_deadline_ms_ &&
       g_get_monotonic_time() / 1000 >= punch_original_deadline_ms_) {
     LOG_DEBUG(
