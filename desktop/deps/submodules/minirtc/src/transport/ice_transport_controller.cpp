@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <future>
 #include <limits>
 #include <memory>
@@ -75,6 +76,21 @@ bool AdaptsDesktopResolution(const MediaCodecConfig& config) {
   return config.video_content_type == MiniRtcVideoContentTypeScreenContent &&
          config.video_degradation_preference !=
              MiniRtcVideoDegradationPreferenceMaintainResolution;
+}
+
+// 中继链路带宽小、RTT 高，60 fps 会把码率摊薄到每帧都糊，抖动也被放大。
+// 默认把中继帧率上限压到 30；MINIRTC_RELAY_MAX_FPS 可覆盖（0 = 不限制），
+// 用于真机 A/B 验证「降帧换清晰度」。
+constexpr int kRelayDefaultFrameRateCap = 30;
+
+int RelayFrameRateCap() {
+  static const int cap = [] {
+    const char* value = std::getenv("MINIRTC_RELAY_MAX_FPS");
+    if (!value || !*value) return kRelayDefaultFrameRateCap;
+    const int fps = std::atoi(value);
+    return fps >= 0 && fps <= 240 ? fps : kRelayDefaultFrameRateCap;
+  }();
+  return cap;
 }
 
 }  // namespace
@@ -944,6 +960,10 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
     const int64_t now_ms = clock_->CurrentTimeMs();
     if (now_ms < startup.guard_until_ms) return 0;
     int admission_fps = context->admission_frame_rate.value_or(media_config_.max_frame_rate);
+    if (RelayFrameRateCap() > 0 &&
+        relay_path_state_.load(std::memory_order_relaxed) == 1) {
+      admission_fps = std::min(admission_fps, RelayFrameRateCap());
+    }
     if (startup.retry) {
       // Do not delay a receiver-requested startup retry at low cadence.
       admission_fps = std::min(media_config_.max_frame_rate, 30);
@@ -2842,6 +2862,10 @@ void IceTransportController::SetRelayPath(bool relay_path, bool host_direct_path
         const auto now = webrtc_clock_->CurrentTime();
         auto update = controller_->SetRelayPath(relay_path, now, true,
                                                 normalized_host_direct);
+        if (relay_path && RelayFrameRateCap() > 0) {
+          LOG_INFO("Relay frame-rate cap active: max_fps={}",
+                   RelayFrameRateCap());
+        }
         PostUpdates(std::move(update),
                     PacerBurstInterval(relay_path, normalized_host_direct));
       });

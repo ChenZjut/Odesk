@@ -3,12 +3,23 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
 
 #include "log.h"
 #include "video_recovery_timing.h"
 
 namespace minirtc {
 namespace {
+
+// 桌面端默认不做队列排空：帧准入负责在队列变长时丢帧，避免 pacer 为了追上
+// 100 ms 队列上限而超过带宽估计发送。中继链路 RTT 高，栈内排队会直接变成
+// 卡顿，因此保留 MINIRTC_PACER_DRAIN=1 作为 A/B 实验开关。
+bool DrainLargeQueuesRequested() {
+  const char* value = std::getenv("MINIRTC_PACER_DRAIN");
+  return value && (std::strcmp(value, "1") == 0 ||
+                   std::strcmp(value, "true") == 0);
+}
 
 webrtc::PacingController::Configuration LowLatencyPacingConfiguration(
     bool bounded_video_queue) {
@@ -20,7 +31,10 @@ webrtc::PacingController::Configuration LowLatencyPacingConfiguration(
   configuration.keyframe_flushing = true;
   // Desktop senders pause frame admission while the queue drains at the GCC
   // pacing rate. The short admission deadline must not accelerate large frames.
-  configuration.drain_large_queues = !bounded_video_queue;
+  configuration.drain_large_queues =
+      !bounded_video_queue || DrainLargeQueuesRequested();
+  LOG_INFO("Pacer queues: drain_large_queues={} bounded_video_queue={}",
+           configuration.drain_large_queues, bounded_video_queue);
   return configuration;
 }
 

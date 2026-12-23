@@ -1,7 +1,7 @@
 # Odesk 问题记录与处理跟踪
 
-> 最后更新：2026-12-19  
-> 基准：`main` 分支，最新发布 `v0.3.0-20261218`  
+> 最后更新：2026-12-21  
+> 基准：`main` 分支，最新发布 `v0.4.1-20261221`  
 > 状态说明：✅ 已修复　🟡 已修复待验证 / 部分解决　🔴 未修复
 
 ## 问题总览
@@ -29,6 +29,15 @@
 | 19 | 2026-12-19 | 被控端鼠标滚动页面/列表时明显掉帧 | 🟡 | 已本地对齐上游 v1.7.13-2：MiniRTC `ac9fc19→08d6339`（滚动/桌面编码节奏、队列背压、RTP/RTX/pacing 等 56 提交）+ 桌面帧拷贝移出呈现锁、采集按观看端降载等 14 项修复；待 CI 与真机 T23 回归 |
 | 20 | 2026-12-21 | Mac 控制 Windows 时输入法中文/英文正常，但半角字符（尤其半角标点）无法按本机显示输入 | 🟡 | 根因：v1.7.13-2 对齐时漏了上游 `4bce4044`（#1079）桌面端 4 处 IME 路由改动，本地仍是旧 `ImeFallback` 顺序；且 macOS 控制端在无本地输入法时仍走物理按键，半角由被控端 IME 决定。已补齐 4bce4044，并对 macOS→Windows 无输入法场景改用文本通道 |
 | 21 | 2026-12-21 | 画面持续很糊（608×342、1fps、75kbps），且手动画质偏好被移除 | 🟡 | MiniRTC 同步到 v1.7.13-4 固定版本 `c211982`（静止桌面降分辨率门限、空闲细节精修、关键帧恢复等）；恢复三档画面偏好与按设备记忆；起始码率改为直连 2.5 Mbps / 中继 1.5 Mbps；默认降级策略改 `MaintainResolution` |
+| 22 | 2026-12-21 | 升级到 0.4.0 后一直显示“未连接服务器”，后台反复重连失败 | ✅ | 根因：服务端 Let's Encrypt 证书只有 DNS SAN，0.4.0 新增的 IP 目标证书校验触发 `err=64`。修复 `ee092fd`，随 `v0.4.1-20261221` 发布 |
+| 23 | 2026-12-21 | 0.4.0 界面大量文案空白（设置页“主题”、最近连接主控/被控、关于页诊断按钮等） | ✅ | 根因：本地化 catalog 被截断，`localization_data.h` 文案数组 293→242 而 UI 引用到 291。修复 `24be81d`，随 `v0.4.1-20261221` 发布 |
+| 24 | 2026-12-21 | Windows 自动升级每次卡满 45 秒，随后提示 `Installation failed or authorization was cancelled (code 1)` | 🔴 | 根因：`WaitForApplicationExit` 等不到无窗口孤儿宿主 `Odesk.exe` 退出；提权安装进程 stderr 被丢弃，只剩退出码。已定位，待修复（见第 28 节） |
+| 25 | 2026-12-21 | 用户反馈清晰度稳不住：画面周期性变糊再变清，文字时清时糊 | 🟡 | 客户机全程 TURN 中继（1–2 Mbps）+ 静态保持每 6 秒抖动 + cursor-free 切换触发 DXGI 看门狗退化为 GDI + 每次从 480x270 起步。详见第 29 节 |
+| 26 | 2026-12-22 | 用户称“中继能稳 1080p30，一动就掉帧”，同时文件传输只有几十 KB/s | 🟡 | 09:35 包：1080p 那段实际是 09:26 的**直连**，纯中继会话只到 960x540；硬编 MF/AMD MF 全失败退 OpenH264；cursor-free 再次掉 GDI；文件传输被 BulkPacer 压到 8 KB/s 量级。详见第 31、34 节 |
+| 27 | 2026-12-22 | 该用户单位网络下始终中继（家里可直连） | 🔴 | 对端 srflx 同一公网 IP 四个端口映射（对称 NAT）+ host 候选只有虚拟网卡 `172.18.68.x` + 本机无全局 IPv6；唯一直连成功是同一局域网。详见第 32 节 |
+| 28 | 2026-12-22 | 静止 1080p30，鼠标一动就掉帧；分辨率仍是 1080p 但画面很糊 | 🔴 | 12:44 包：可用带宽被估到 240 kbps（低于最小 300），同期 ECS eth0 仅 4 KB/s → 中继未被占满；直连也只有 562 kbps，而 ToDesk 同网可正常用 → 怀疑 BWE 低估 + 死保 1080p 策略。详见第 33 节 |
+| 29 | 2026-12-22 | 文件传输吞吐只有几十 KB/s | 🟡 | BulkPacer 把文件当从属流量，视频活跃时只剩 `kMinRate=8192`；与上游 dev 哈希一致，上游没有“文件优先”设计。详见第 34 节 |
+| 30 | 2026-12-23 | 同一台机器出现两个设备号（安装版 + 便携版同时运行） | 🔴 | 单实例互斥未跨安装/便携生效，两个宿主各自注册信令；实测 `980182133`（H.264）与 `44862887`（H.265）均可连接。详见第 36 节 |
 
 ---
 
@@ -928,6 +937,452 @@
 
 ---
 
+## 26. 升级 0.4.0 后一直显示“未连接服务器”（TLS 证书 IP 校验冲突，v0.4.1 修复）
+
+**现象**
+
+- 安装 `v0.4.0-20261221` 后客户端一直显示“未连接服务器”，后台服务反复重连失败；把服务器地址从 `121.40.139.130` 改成 `odesk.online` 就恢复正常。
+
+**根因**
+
+- 服务端证书为 Let's Encrypt 签发（CN=`www.odesk.online`，2026-12-15 签发），SAN 只有域名 `odesk.online` / `www.odesk.online`，**没有 IP SAN**。
+- 0.4.0 随 MiniRTC v1.7.13-4 引入了对 IP 目标的证书身份固定校验：`X509_VERIFY_PARAM_set1_ip_asc()`，而客户端默认用 IP 直连，于是握手报 `IP_ADDRESS_MISMATCH`（OpenSSL `err=64`），信令连接始终建立不起来。
+
+**修复**
+
+- 提交：`ee092fd fix(signaling): keep chain-only TLS verification for IP targets`
+- 修改：[ws_client.cpp](../desktop/deps/submodules/minirtc/src/ws/ws_client.cpp) `ConfigureServerIdentity`
+  - DNS 目标：保留固定主机名的严格校验，证书必须匹配域名；
+  - IP 目标：只做证书链校验，不再要求证书包含 IP SAN，恢复 0.3.x 的兼容行为。
+
+**验证**
+
+- `v0.4.1-20261221` 四端（Windows x64 / macOS arm64 / Linux amd64 / Linux arm64）构建通过并已发布；IP 直连与域名连接两种方式均可正常上线。
+
+**临时绕过（0.4.0 用户）**
+
+- 将客户端服务器地址改为 `odesk.online`（端口仍为 9099），可临时恢复连接；升级到 0.4.1 后 IP 方式恢复可用。
+
+---
+
+## 27. 0.4.0 界面文案大面积空白（本地化表被截断，v0.4.1 修复）
+
+**现象**
+
+- 设置页“主题”整行、最近连接页“主控/被控”切换、关于页诊断按钮等位置只有白底没有文字；临时密码、自动解锁、游戏模式等对话框提示缺失。
+
+**根因**
+
+- `04439ec` 用一份被截断的 catalog 重新生成了 `localization_data.h`：Slint 文案数组条目从 293 条缩水到 242 条，而 UI 引用的下标最高到 291；查表越界/缺失时返回空字符串，于是对应控件只剩白底。
+- 同时 catalog 里 89 条界面文案与 18 个命名项被整段删除。
+
+**修复**
+
+- 提交：`24be81d fix(i18n): restore desktop strings and Slint literal tail`
+- 从 `04439ec^` 将被删条目合并回 [catalog.json](../desktop/localization/catalog.json)，再用 [generate.py](../desktop/localization/generate.py) 重新生成 `localization_data.h`，当前 293 条。
+- 校验：所有 Slint 下标、命名项与代码中 `Literal()` 使用到的键都能查到文案，`generate.py --check` 通过。
+
+**后续注意**
+
+- 以后重新生成本地化表前，先确认 catalog 是完整的（`generate.py --check` 通过），不要用被截断/合并冲突的 catalog 直接生成；增量编译时也要清理旧目标目录，避免链接到旧翻译表副本（见问题记录中的历史经验）。
+
+---
+
+## 28. Windows 自动升级卡满 45 秒后报 `(code 1)`（孤儿宿主进程，待修复）
+
+**现象**
+
+- 本机 0.4.0 自动升级到 0.4.1 时，弹窗提示“更新未完成，可重试或手动安装。Installation failed or authorization was cancelled (code 1)”，并附带任务目录 `C:\ProgramData\Odesk-update-<id>`。
+- 重试多次均在约 45 秒后失败，但下载、签名校验都正常。
+
+**关键证据（2026-12-21）**
+
+| 任务目录 | `commit` | `result.json` | 耗时 |
+|---|---|---|---|
+| `1badc990…` | 18:55:26 | 18:56:12，`code 1` | 46 s |
+| `b993abaf…` | 18:57:43 | 18:58:29，`code 1` | 46 s |
+| `a354a41d…` | 18:59:53 | 19:00:39，`code 1` | 46 s |
+| `f5e64fd2…` | 19:07:05 | 19:07:51，`code 1` | 46 s |
+| `63e8ad9d…`（成功） | 15:34:14 | 15:34:21，`success: true` | 7 s |
+
+- 46 秒正好等于 `WaitForApplicationExit` 的 45 秒上限；历史成功升级（0.2.0/0.3.0/0.3.1/0.4.0）都在 7~9 秒完成。
+- `C:\ProgramData\Odesk\logs\odesk-install.log` 中没有 0.4.1 记录，说明 NSIS 安装器根本没执行到复制文件；`D:\Program Files\Odesk` 下文件时间戳也未变化，安装包 sha256 与签名清单一致。
+- 失败时机器上存在一个 **16:01:10 启动、父进程已消失、没有任何窗口**的 `Odesk.exe`（pid 27780），以及服务托管的后台宿主 `Odesk.exe`。
+
+**失败链路**
+
+1. GUI 下载、验签、写 `request.json`/`ready`，随后写 `commit` 并退出；
+2. 提权安装进程进入 [main.cpp](../desktop/apps/desktop/src/updater/main.cpp) 的 `Install()`，先 `CopyPackage`，再 `WaitForApplicationExit`；
+3. [update_platform.cpp](../desktop/apps/desktop/src/platform/windows/updater/update_platform.cpp) 的 `WaitForApplicationExit` 会先停 `OdeskService`（服务停止时会结束它启动的宿主），然后枚举**所有**镜像路径为 `D:\Program Files\Odesk\Odesk.exe` 的进程，要求全部退出，最多等 45 秒；
+4. 那个无窗口的孤儿 `Odesk.exe` 不属于服务、也不受单实例租约管理，没人结束它，45 秒到点抛异常；
+5. `Install()` 的通用 `catch` 只把结果置为退出码 1，Coordinator 再包装成 `Installation failed or authorization was cancelled (code 1)`；提权进程的 stderr 被丢弃，所以看不到真实异常；
+6. Coordinator 重启应用，界面读取 `result.json` 后展示这句提示。
+
+**为什么以前能成功**：此前几次自动升级时只有一个发起升级的 GUI 进程，退出后就没有 `Odesk.exe` 了，7~9 秒即可完成。
+
+**临时处理**
+
+- 结束那个无窗口的残留 `Odesk.exe` 后再点“重试更新”；若它正在为远端会话做宿主，会中断该会话。
+- 或直接运行完整安装包手动升级（本机已用 `odesk-win-x64-v0.4.1-20261221.exe` 手动完成，注册表 `DisplayVersion` 已为 `v0.4.1-20261221`）；建议随后重启一次，清掉仍在运行的旧映像进程。
+
+**彻底修复方案（待实施）**
+
+1. `WaitForApplicationExit` 超时时返回可区分的结果（不要走通用 catch），并把阻塞进程的 pid、路径写入 job 目录，由 Coordinator 透传到界面，替代笼统的 `code 1`；
+2. 对父进程已消失且无窗口的 `Odesk.exe`（宿主残留），在服务已停止后按 pid 定向结束，再执行安装；服务会在安装结束后由 `RestoreServices()` 重新拉起并重建宿主；
+3. `RunElevated` 目前丢弃提权进程的 stderr，改为捕获并写入 `result.json`，保证以后任何安装失败都能看到真实原因；
+4. 安装阶段仍必须保证没有同路径 `Odesk.exe` 在跑（Windows 无法替换正在运行的 exe），所以修复方向是“诊断 + 定向清理”，不是放宽检查。
+
+**附带发现：下载带宽**
+
+- 从本机访问 `https://download.odesk.online` 实测约 95 KB/s，24 MB 安装包需要数分钟；`odesk.log` 中有多条 `update_controller.cpp:37 Update transfer failed … curl=28 (Timeout was reached)` 的 1 MB 分片超时重试。
+- 服务器负载与 nginx 均无限速配置，瓶颈在阿里云 ECS 出网带宽（与此前记录的约 3.5 Mbps 出口上限一致），需要升级带宽或改用对象存储/CDN。
+
+---
+
+## 29. 清晰度稳不住：中继链路 + 静态保持抖动 + 采集退化（客户机日志分析，待修复）
+
+**现象**
+
+- 客户反馈：远程画面“一会儿清一会儿糊”，文字时清时糊，分辨率明显稳不住；同一台机器用 ToDesk 连接则比较稳定。
+- 样本：客户机导出的诊断包（被控端，`v0.4.1-20261221`，Windows + Intel UHD 770，单显示器 1920x1080，覆盖 2026-12-19 19:54 ～ 12-21 19:18）。
+
+**证据一：全程 TURN 中继，可用带宽只有 1–2 Mbps**
+
+- 每段会话都是 `Selected ICE path: local=relay/udp remote=relay/udp` + `Traversal using relay server`，`Keep relay active while checking direct paths for up to 30000 ms` 之后再没有直连成功。
+- 被控端内网 `192.168.16.51`；控制端（Mac）在家里是直连（`remote=prflx/udp`），**搬到单位后**只上报一个 host 候选 `172.26.25.45`（`candidates=1`，单位内网地址）并全部打洞失败，只能走中继。即“家里直连、单位中继”是单位网络策略/对称 NAT 导致，不是虚拟网卡问题。
+- 对照：12-19 19:53、12-20 15:40、12-21 07:23/07:34 的会话是 `Selected ICE path: local=host/udp remote=prflx/udp`（打洞成功、走直连），那时静态保持目标能达到 `1920x1080`；07:58（到单位后）切到中继，静态保持目标掉到 `494x278`～`960x540`。
+- 中继出口为单台阿里云 ECS（约 3.5 Mbps 共享，见第 28 节带宽实测），实际目标码率在 1.0–4.7 Mbps 之间摆，19:16:49 甚至出现 `target=10000000 bps`，1 秒后崩回 1.99 Mbps。
+
+**证据二：静态内容保持逻辑每 6 秒抖动一次**
+
+19:16–19:18 三分钟内：`Freeze resolution for static content` 7 次，`Leave static-content resolution hold` 96 次，其中 `alr_exit_hysteresis` 41 次、`network_conditions` 55 次，周期约 6 秒；期间编码帧率在 `15 -> 20 -> 30 -> 15 -> 24 -> 15` 反复切换，1080p 在 1.13 Mbps 时被 `Quality frame rate` 压到 15 fps。用户看到的就是“清晰 → 变糊 → 再清晰”的循环。
+
+**证据三：cursor-free 需求把采集强制切到 WGC，WGC 不可用时落到 GDI 且不回升**
+
+- `19:15:41.369 DXGI: requesting cursor-free capture for monitor 0` → 32 ms 后 `advancing from DXGI to the next capture backend` → WGC 初始化失败 `hr=0x80070424`（`ERROR_SERVICE_DOES_NOT_EXIST`）→ `started GDI`，该会话剩余时间一直是 GDI。
+- 精确机制（不是超时误判）：[screen_capturer_dxgi.cpp](../desktop/apps/desktop/src/platform/windows/screen_capturer/screen_capturer_dxgi.cpp) 的 `request_wgc_fallback(cursor=true)` 直接把 `requested_fallback_` 设为 `Wgc`，[screen_capturer_win.cpp](../desktop/apps/desktop/src/platform/windows/screen_capturer/screen_capturer_win.cpp) 里 `fallback_requested` 分支会**立即切换**，不经过 1 s / 2 s / 3 s 的停滞判定；WGC 失败后由 `ApplyDxgiFallback` 顺序退到 GDI，之后没有回到 DXGI 的路径。
+- 同样模式在 08:38、10:00、12:39、15:34 每次复现。
+- GDI 采集 1080p 帧预算更差，探针里出现 `capture_fps=10/19/24`，直接造成 `low_frame_rate` 探针失败：19:15:31 `fps=19 < required 23`、19:16:01 `fps=28 < required 30`。
+
+**证据四：每次会话都从 480x270 起步**
+
+- 24 次 `Desktop startup queued` 全是 `480x270`（一次 `320x180`），`BWE Setting start bitrate to: 300 kbps`；之后按 1.2 倍逐级探针（480x270 → 544x306 → 608x342 → 704x396 → 800x450 → 992x558 → 1024x576），每步约 2 秒，失败回退 6 秒，中继 QoS 的 `failed_probe_backoff_ms=15000`。
+- 探针失败分布：`encode_backlog 3`、`network_pressure 2`、`pacer_rejection 2`、`low_frame_rate 2`、`rate_control 1`、`insufficient_bitrate 1`。
+- 控制端请求 `fps=60`，但采集只有 30 fps、中继也吃不下 60 fps，探针 `required_fps=30` 实测 28 → 必然失败。
+
+**证据五：中继与下载站共用同一台 ECS 的 3.5 Mbps 出口**
+
+- 日志里所有中继端口都在 `121.40.139.130`（`:50001`～`:50027` 等）；`download.odesk.online`、`version.odesk.online` 解析到同一 IP（2026-12-22 核对）。
+- 也就是说安装包下载/版本检查与视频中继抢同一条出网：用户更新、批量下载时中继带宽会被直接挤占，画面同步变糊。之前实测下载只有约 95 KB/s，说明这条出口远没有 3.5 Mbps 的余量。
+- 该出口对 1080p 桌面（静止 0.5–1 Mbps、滚动/视频 2–4 Mbps）基本只能勉强供一路，两路 720p 就会打满。
+
+**为什么中继容量决定“稳不稳”（以及能分/不能分什么）**
+
+- 容量买到的是：就近接入（短链路、低抖动）、带宽余量（BWE 不必反复进退）、负载分摊（单节点不被打满）、故障切换（节点劣化可换路）。
+- 能分流：视频/控制/文件分通道（控制几十 kbps 不该和视频抢）、视频走中继而控制与文件走 443 TCP 兜底、按地域与运营商分节点、会话级配额（如每会话 4 Mbps）。
+- 不能分：单条会话的画质上限永远由端到端最小带宽决定；用户侧接入只有 1 Mbps 时，中继再大也只能稳定在 720p。
+
+**修复清单（按性价比排序）**
+
+1. 采集侧：WGC 初始化失败时把 `requested_fallback_` 复位为 `Auto`，保留 DXGI 内嵌光标而不是钉在 GDI；GDI 运行后定期尝试回到 DXGI；单独排查 WGC `0x80070424`（该机型 WGC 完全不可用）。
+2. 静态保持：加长 `alr_exit_hysteresis` 与 `network_conditions` 的退出判定，freeze/leave 每分钟超过 1 次视为异常；目标码率与帧率的调整加反向抑制（例如 2 s 内不反向变更）。
+3. 起步策略：按上一次会话链路类型与稳定码率给起始层，中继链路不要固定 300 kbps + 480x270；中继上拒绝 60 fps 请求，直接钳到 30 fps。
+4. 连接侧：针对企业网络（对称 NAT、只放行 443、拦截入站 UDP）增加 TCP/443 与 QUIC 兜底、多 STUN 与 NAT 类型探测，打洞失败时尽早结束 30 s 直连等待直接进中继；长期靠多地域 relay 扩容就近接入。
+5. 体验侧：客户端展示“当前直连/中继、实时码率、分辨率”，让用户能自查，减少“莫名变糊”的投诉。
+6. 部署侧（运维，优先级高于扩容）：把中继与下载站拆到不同 ECS/带宽，下载改走对象存储或 CDN；再加华东第二中继节点，观察中继用户画质变化。
+
+**上游 CrossDesk 对照（2026-12-21 核对 `kunkundi/crossdesk` 与 `kunkundi/minirtc`）**
+
+- 已包含在 0.4.1 的上游修复（核对方式：本地文件与上游 `dev` 逐行 diff，仅 `namespace crossdesk` → `odesk`）：
+  - `85160a4a`（12-20）GPU stall 后恢复 Windows 采集与编码 → 本地 `capture_backend_policy.h` 一致；
+  - `0b0686fe`（12-20）DXGI 恢复时避免多余关键帧 → 本地 `AccessLossWindow` 一致；
+  - `3af9ec81`（12-18）容忍 DXGI 光标瞬时变化再切 WGC；
+  - `2343c042` / `126b7e8c`（12-19/20）桌面视频最短边 540px、分辨率与质量下限 → 本地 `desktop_startup.h` 一致；
+  - MiniRTC `c2119825`（12-20）已含 `22b9e114`→`09cbb319`/`579f5fc5`（编码器延迟不再触发下采样、安静桌面需重复队列延迟才降）、`405b759b`/`18172503`（静止桌面细节精修）、`595c62c0`（弱网启动）、`64afd5ea`/`a7f3546d`（低带宽黑屏恢复）、`7d0a301c`（WMF 编码器恢复）等。
+- 未包含：MiniRTC `2dc9de40`（12-21，提高 ICE / 视频 RTCP 线程优先级）与 `ec1effbc`（12-21，虚拟显示器缩放对齐物理显示器）；都与清晰度抖动无关。
+- 上游**尚未修复**、需要我们自己改的三点：
+  1. 起步分辨率：`desktop_startup.h` 用 `bps < 400k → 480x270`，而 BWE 固定 300 kbps 起步，必然从最差档开始；
+  2. 静态保持迟滞：`video_adaptation_policy.h` 的进入 1000 ms / 退出 3000 ms，且 `loss > 2%` 或 `RTT > 150 ms` 立即失去静态候选，中继链路上形成 6 秒一轮的冻结/解除；
+  3. cursor-free → WGC → GDI：WGC 不可用（`0x80070424`）时没有"保留 DXGI 内嵌光标"的回退分支，也没有回到 DXGI 的路径。
+- 结论：不能靠"再同步一次上游"解决，需要本地实现上述三点，并考虑回馈上游 PR（第 2、3 点是通用问题）。
+
+**与 ToDesk 这类成熟产品的差距（基于同一台客户机的表现）**
+
+| 维度 | 成熟产品（ToDesk 等） | 当前 Odesk | 影响 |
+|---|---|---|---|
+| 连接打通 | 多 STUN、UPnP/NAT-PMP、TCP/QUIC 443 兜底，尽量直连；自建多地域 relay 就近接入 | 单一 relay（阿里云杭州，约 3.5 Mbps 共享），该客户直连全部失败 | 带宽天花板 1–2 Mbps，1080p 无法维持 |
+| 码率控制 | 保守阶梯 + 长迟滞，宁可降帧保清晰，避免来回跳 | 300 kbps 起步、1.2 倍探针、6 s 回退、目标码率瞬间 10 Mbps | 画面清晰/模糊周期性切换 |
+| 静态画面 | 静止时稳分辨率、稳定帧率，不反复冻结/解除 | freeze/leave 每 6 秒一轮 | 主观“稳不住”的主要来源 |
+| 采集管线 | DXGI/WGC 成熟，切换不打断采集 | cursor-free 切换 300 ms 空窗即掉 GDI 且不回升 | 帧率与编码预算下降，探针连续失败 |
+| 编码策略 | 内容感知（文字场景保清晰、动态优先帧率），QP 与码率联动更平滑 | 1080p 在 1.1 Mbps 时被压到 15 fps，帧率与分辨率同时抖动 | 文字场景拖影、糊 |
+| 可观测性 | 客户端显示连接质量/线路，支持切换节点 | 仅日志可见 relay/direct，用户无感知 | 问题难自查，投诉集中在“清晰度” |
+
+结论：客户机器上“清晰度稳不住”不是单一 bug，而是**中继带宽受限**叠加**自适应策略振荡**与**采集退化**；其中第 1、2 条（WGC 不可用时的强制回退、静态保持迟滞过短）是我们自己的实现问题，修完能把主观稳定性拉到接近成熟产品，但 1080p 的硬上限仍取决于直连率与中继带宽。
+
+---
+
+## 30. 下载站迁 OSS + CDN：中继与下载彻底分离（2026-12-22 完成）
+
+**背景**：第 29 节证据五确认 `download.odesk.online`、`version.odesk.online` 与视频中继共用 `121.40.139.130` 同一条约 3.5 Mbps 出口，下载和更新会直接挤占中继带宽。
+
+**变更内容**
+
+- OSS：`odesk-downloads-2026`（华东1 杭州，标准存储，**公共读**，已关闭“阻止公共访问”），存放 8 个 `v0.4.1-20261221` 安装包。
+- CDN：`download.odesk.online`，下载加速 / 仅中国内地 / 源站 OSS 域名，状态 `online`，CNAME `download.odesk.online.w.kunlunea.com`。
+- HTTPS：上传现有 Let's Encrypt 证书到 CDN（`odesk-le-20261217`）并开启 https_option。
+- 云解析：`download` 由 A `121.40.139.130` 改为 CNAME 指向 CDN；`version`、`@`、`www` 保持指向 ECS。
+- `version.json` 未改动，客户端下载 URL 与签名不受影响（更新链路只认 `download.odesk.online`，底层改由 CDN 承载）。
+
+**验证结果**
+
+- 8 个资产经 CDN 全部 `HTTP 200`，`Content-Length` 与 `version.json` 一致；`X-Cache` 已出现 `HIT`。
+- 实测 `odesk-win-x64-v0.4.1-20261221.exe`：5.8 MB/s（迁移前约 95 KB/s），sha256 `18b713e8…6a04de` 与 `version.json` 完全一致。
+- Range 请求返回 `206`（客户端分片续传可用）；CDN 回源 OSS 正常。
+- 迁移后 ECS 出网只剩中继与 `version.json`，两者不再互相抢占。
+
+**证书**
+
+- ECS 证书已用 `certbot certonly --webroot -d version.odesk.online --cert-name version.odesk.online --force-renewal` 重建为**单域名**（原 SAN 含 `download`，DNS 切走后 webroot 续期必然失败），新证书 2027-03-22 到期。
+- **CDN 上的证书是手工上传的，2027-03-17 到期，需要在此之前更换**（建议改用阿里云免费证书，或把 certbot 续期结果自动同步到 CDN），否则下载域名会证书告警。
+
+**回滚**：把 `download` 的 CNAME 改回 A `121.40.139.130` 即可，ECS 上 `/var/www/html/downloads` 的 1.1 GB 旧包暂时保留。
+
+**遗留项**
+
+- CDN 缓存规则目前用默认值；若要 `exe/deb/pkg/zip` 30 天缓存，需在 CDN 控制台「缓存配置」手动添加（批处理 API 不支持 `set_cache_expired`/`filetype_based_ttl_set`）。
+- ECS 上 1.1 GB 旧安装包确认稳定后可删除，`download.odesk.online` 的 nginx server 块保留作回滚。
+- 本运维使用的 RAM 用户 AK 在完成后已废弃，不要复用。
+
+---
+
+## 31. 12-22 上午两份诊断包：1080p 是直连、硬编失败、采集退 GDI
+
+诊断包：`.work/logs/Odesk-diagnostics-20261222-093527`（被控机 Radeon R5 430）、`.work/logs/Odesk-diagnostics-20261222-100735`（同一台，B 站视频播放）。
+
+| 结论 | 证据 |
+|---|---|
+| “中继能稳 1080p”其实是直连 | 09:25:51 先 relay，**09:26:38 切成 `local=host/udp remote=host/udp`**，09:26:43 起 `quality=2`、`target=1920x1080`；真正的纯中继会话 09:32:39 起步 960x540，到 09:35:28 结束都没升上去 |
+| 硬件编码器完全不可用 | `Encoder [Media Foundation (H.264, HW)] initialization failed`、`Encoder [AMD Media Foundation (H.264, D3D11)] initialization failed`、`Capture-adapter MFT unavailable` → 退 `OpenH264` 软编 |
+| 采集 2 秒内掉 GDI | `DXGI: requesting cursor-free capture` → `advancing from DXGI` → `WGC failed (ret=86)` → `started GDI`，每段会话复现且不回 DXGI |
+| 视频被 admission 拒帧 | 108 秒 18 次 `Video admission blocked`，`rejected=1~3`/5 秒，`expected_queue_max_ms` 14–300、`oldest_wait_max_ms` 166–211 |
+| B 站视频明显掉帧 | 10:02/10:05 两段均为 relay；MF HW 每 10 秒左右重复初始化失败（10:06:06/15/17），每次打断编码管线 |
+
+待修：cursor-free 失败时保留 DXGI（或延迟停滞看门狗）；MF 硬编失败打印 HRESULT 并退避；中继下按档降分辨率。
+
+## 32. 直连为什么总是失败：对称 NAT + 候选污染 + 无全局 IPv6
+
+| 证据 | 说明 |
+|---|---|
+| 对端 srflx 同一公网 IP 四个端口 | `202.101.187.66:52343 / :54110 / :61021 / :64261` → 每个 STUN 目标换一个映射，典型对称 NAT |
+| 对端 host 候选是虚拟网卡 | `172.18.68.86`（WSL/Docker 网段），公网侧不可达 |
+| 直连对始终不成立 | `background-direct={state=IN_PROGRESS valid=0 nominated=0 retransmit=1 local=host/udp/[192.168.3.12]:50624 remote=srflx/udp/[202.101.187.66]:52343}` |
+| 唯一直连成功是同局域网 | 12-22 09:26 `host↔host`；12-21 单位网络对端只报 `172.26.25.45`，连 srflx 都没有 |
+| 本机无全局 IPv6 | `excluded 1 IPv6 link-local addresses; retained 1 addresses` |
+
+结论：直连失败主要取决于对端 NAT 类型，不是打洞实现本身；对称 NAT 下只能靠 IPv6、UPnP/端口映射或 443/TCP 兜底。提升直连率比升带宽更划算（直连不占 ECS 出口）。
+
+**本轮 coturn 调整（2026-12-22，已完成）**
+
+- `max-bps` `2400000` → `3000000`，`max-port` `50100` → `60000`（`min-port` 保持 50000），备份为 `/etc/turnserver.conf.bak-20261222`
+- **单位更正（2026-12-23）**：coturn 的 `max-bps` 是**字节/秒**，不是 bit/s。`3000000` ≈ 24 Mbps/会话，本来就不是瓶颈；真正的天花板是本机 ECS 约 3.5 Mbps 的公网出口。
+- `ufw allow 50000:60000/udp`（含 v6），阿里云安全组由运维同步放行。
+- 验证：TURN 分配成功，实际 relay 端口 `51183 / 52377 / 52499 / 53596 / 54078` 均落在新范围；960 万字节 0 丢包。
+- 客户端无额外中继硬限速（`congestion_control.cpp` 只调整起始码率与探测节奏），限制来自服务端配置。
+
+**提升直连率的参考改法（2026-12-23 补，对照 RustDesk / Sunshine）**
+
+RustDesk 有一套显式方案可对照：v4 优先、v6 兜底（[rendezvous_mediator.rs:170-L171](../.work/oss/rustdesk/src/rendezvous_mediator.rs#L170-L171)）、NAT 类型检测（[:316](../.work/oss/rustdesk/src/rendezvous_mediator.rs#L316) `test_nat_type`）、UDP punch 与 TCP punch 双路并存（[:139](../.work/oss/rustdesk/src/rendezvous_mediator.rs#L139)、[:591](../.work/oss/rustdesk/src/rendezvous_mediator.rs#L591) `handle_punch_hole`）、`FetchLocalAddr` 取对端局域网地址做同网直连。
+
+我们的差距与改法（按性价比排序）：
+
+| # | 改法 | 现状证据 | 预期效果 |
+|---|---|---|---|
+| 1 | 确认并强制开启 UPnP，并打印映射结果（外部端口 / IGD 型号） | libnice 属性已接：[ice_agent.cpp:427-L432](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L427-L432)，`upnp-timeout=3000ms`，但日志无映射结果 | 家庭宽带只要路由器支持 UPnP，**对称 NAT 也能直连** |
+| 2 | 候选过滤：跳过虚拟网卡 / VPN / Teredo | host 候选出现 `2.0.0.1`、`172.18.68.x`（已确认 `172.18.68.86` 是 ZeroTier 虚拟网卡） | 减少无效 check 与提名耗时，直连更快 |
+| 3 | 全局 IPv6 候选 | `excluded 1 IPv6 link-local; retained 1`，无全局 v6 | 家宽 v6 场景完全绕过 NAT |
+| 4 | 打开 ICE-TCP 候选 | [ice_agent.cpp:373](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L373) 把 `ice-tcp` 设为 FALSE | 只放 TCP 的企业网不必直接落到中继 |
+| 5 | **relay → direct 升级** | 日志 `background_direct` 恒为 `valid=0` | 先中继起画面，后台打洞，通了就切直连，**立省中继带宽** |
+| 6 | NAT 类型检测 + UI 提示 | 无 | 对称 NAT 时直接告诉用户"建议开 UPnP 或用 IPv6"，不再白等 |
+
+补充：上游服务端提交 `e758ebb track direct connections and relay upgrades in the admin dashboard` 说明"中继升级为直连"这个方向已有统计口径，客户端侧缺的是真正生效的后台打洞。
+
+**不推荐**：端口预测（现代 CGNAT 基本无效）、暴力重试（浪费 CPU 与信令）。
+
+**补充证据（2026-12-23，控制端实测）**
+
+| 观测 | 结果 | 含义 |
+|---|---|---|
+| `172.18.68.86` 来源 | 控制端已安装 **ZeroTier One**（适配器 `ZeroTier One [2873fd00f29848c4]`），该地址即其虚拟网卡；`172.26.80.127` 同类 | 候选过滤对象明确：ZeroTier / VPN / WSL 类接口 |
+| 控制端 IPv6 | `Get-NetIPAddress -AddressFamily IPv6` 全部为 `fe80::` 链路本地 + `::1`，**无任何全局 IPv6** | 需要运营商与路由器同时开启，当前环境 IPv6 直连不成立 |
+| ToDesk 延迟 | 同一控制端连同一被控机，窗口顶栏稳定 **14–16 ms** | 远低于跨省中继的典型值 |
+| ToDesk 连接 | TCP 仅连自家节点：`27.155.119.32:443/8081/22362`、`175.27.148.17:443`；**无一条 TCP 连到对端公网 IP**；UDP 本地端点仅 `10.27.1.1:61201`、`172.18.68.86:61200` | 其稳定不依赖 TCP 中转，媒体走 UDP（直连或同城节点）；Windows 侧看不到 UDP 对端，需被控端确认 |
+
+## 33. 低带宽下“死保 1080p”导致一糊到底（12:44 包）
+
+诊断包：`.work/logs/Odesk-diagnostics-20261222-124428`（Intel Quick Sync 机器）。
+
+| 会话 | 路径 | 实测可用带宽 | 1080p 目标码率 |
+|---|---|---|---|
+| 11:24 | 直连 `host↔prflx` | — | 562 kbps |
+| 12:16 | `prflx↔relay` | `Estimated available bandwidth 240 kbps`（低于最小 300） | 128 kbps |
+| 12:35 | `relay↔relay` | start 300 kbps | 171 → 395 kbps |
+
+- 编码器正常（`Quick Sync H.264`），但仍被压：`frame rate: 60 -> 15 fps (target=171667 bps)`、`quality frame rate: 15 fps for 1920x1080 at 179545 bps`。
+- 策略死保分辨率：`Static-content resolution: target=1920x1080 native=1920x1080`，并持续 `Freeze/Leave static-content resolution hold`（`alr_exit_hysteresis` 抖动）。
+- **不是中继被打满**：同期 ECS `sar -n DEV` 的 eth0 出网 12:10–12:20 平均仅 **4.25 KB/s**、12:20–12:30 **1.74 KB/s**，12:50–13:00 才升到 **165 KB/s**。
+- 用户对照：同一网络下 ToDesk 可正常使用 → 端到端至少 1–3 Mbps，说明 240 kbps 更像**我们估算偏低**，而非链路极限。
+- 疑点：每个会话都打 `Pacer queues will not be drained, pushback experiment must be enabled`（`drain_large_queues_` 关闭）；队列不排空会让 delay 分量虚高，delay-based BWE 容易被压到极低。
+
+待做：BWE 分量（delay/loss/acked/队列/RTT）周期日志；低带宽主动降档（<800 kbps → 720p，<400 kbps → 540p）。
+
+## 34. 文件传输只有几十 KB/s：BulkPacer 的“给视频让路”策略
+
+- 机制（[bulk_data_channel.h](../desktop/deps/submodules/minirtc/src/transport/channel/bulk_data_channel.h)）：`rate = spare / (queue_ms>=20 ? 16 : 8)`，`floor = min(available, kMinRate*8 = 64 KB/s)`，`kMinRate = 8192`；`allow_probe` 需 `idle && queue_ms == 0`，视频活跃时永不成立 → 文件只拿到 8 KB/s 量级。
+- 视频占用越高文件越慢：中继 1.5 Mbps 且视频吃满时，文件只能吃地板值，正好对上“只有几十 KB/s”。
+- **与上游对齐**：本地 `bulk_data_channel.h` 与 `kunkundi/minirtc dev` 哈希一致（`ba30a6cfd274`），上游 12-09→12-20 的 6 个提交（含 12-14 `42714ba9` 慢链路保护视频、12-20 `fff60cbf` GCC headroom、`89f60f2b` idle 探测）均已包含；上游**没有**“文件优先”设计，所以对齐最新提交不会让文件变快。
+- app 层落后：`file_transfer_core.h` 缺上游 `a30566df`（并发接收上限/拒绝提示）与 `d2a974ba`（文件请求引导），与吞吐无关。
+- 建议：抬高地板到 512 KB/s–1 MB/s、文件计入 `priority_bps` 且视频同步降档、补每秒吞吐日志；可回馈上游。
+
+**编码能力现状**
+
+- 支持 H.264（WMF/OpenH264）、H.265（WMF/VideoToolbox/NVENC/AMF，无软编）、AV1（SVT-AV1 软编 + WMF/NVENC 硬编）；UI 选项 `["H.264","H.265","AV1"]`，配置默认 `H265`。
+- 日志实际为 `Quick Sync H.264`：H.265 需双方硬件支持，Windows 的 MF HEVC 编码依赖系统「HEVC 视频扩展」，缺失即探测失败并回落 H.264。
+- ToDesk 日志为加密 `.xlog`（`strings` 无明文），无法解析；判断其路径只能看客户端界面提示或官方导出工具。
+
+---
+
+## 35. 直连验证靶机与观测口径（2026-12-23）
+
+**背景**：开发机（本地自用电脑）直连一直正常，说明 ICE 实现本身没有普遍性缺陷；**问题集中在两台远程客户机上**，且这两台都是**被控端**、都不在身边。
+
+**靶机清单**
+
+| 编号 | 机器 | 已知特征 | 对应问题 |
+|---|---|---|---|
+| A | AMD R5 430 被控机 | 否 1080p 靠中继；硬件编码 MF/AMD MF 全失败退 OpenH264；360 曾拦截 `SendInput`；对端 srflx 呈同一公网 IP 四端口映射（对称 NAT 特征）+ host 候选只有虚拟网卡 | 11、15、26、27 |
+| B | Intel Quick Sync 被控机 | 单位网络；中继可用带宽被估到 240 kbps（低于 min 300）；12-22 多份诊断包均走中继 | 28、33 |
+| 对照 | 开发机（本地） | 直连正常 | — |
+
+**结论**：需要改的是"被控端所在网络 + 候选质量"，不是 ICE 框架本身。所有验证都要在这两台机器上做，本地自连不能作为通过标准。
+
+**观测口径（阶段 0 新增日志）**
+
+| 日志 | 判定 |
+|---|---|
+| `gathering candidate ...` | 有无 srflx；多个 srflx 是否同一公网 IP 不同端口（对称 NAT）；host 是否只有虚拟网卡；是否有全局 IPv6 |
+| `Selected local TURN transport: n/a (direct path)` | 直连成功 |
+| `Selected local TURN transport: UDP/TCP/TLS` | 走中继，并给出中继传输类型 |
+| `ICE READY: punch_advertise=… punch_remote_supported=… relay_ready_ms=…` | 打洞是否具备条件、是否为对端不支持 |
+
+**验证方式（不动生产安装）**
+
+1. 先用当前 `v0.4.1` 在 A、B 各导一份诊断包，作为**基线**；
+2. 新构建走"影子包"：portable 包放 `download.odesk.online/labs/`，在 A、B 上另起一份运行，现有安装不动；
+3. 同一对端、同一时段采集，按上表逐条比对；
+4. A 机需注意 360 可能拦截影子包，必要时临时加白名单。
+
+**验收**：A/B 至少一台能出现 `Selected local TURN transport: n/a (direct path)`，或能明确解释"为什么不可能直连"（对称 NAT / 无 UPnP / 无 IPv6）。
+
+**首轮判读（2026-12-23，基于 12-22 三份诊断包）**
+
+| 证据 | 数据 | 含义 |
+|---|---|---|
+| srflx 映射（09:35 包） | `202.101.187.66` 同时映射到 `54110 / 49958 / 61810 / 64940` 等多个端口 | **对称 NAT（NAT4）**：同一公网 IP、每个流一个端口 |
+| 出口 IP 不唯一 | 同机同时出现 `202.101.187.66`、`124.160.88.100`、`58.100.59.52` | 多出口 / CGNAT 池，STUN 学到的端口与实际媒体端口不一致，打洞必失 |
+| host 候选 | `172.18.68.86`、`172.26.80.127`、`2.0.0.1` 等 | 虚拟网卡持续混入候选 |
+| 12:16 出现过 `local=prflx` | `prflx/udp ↔ relay/udp` | 包偶尔能到达对端，说明**打洞窗口偏短**，拉长窗口+多候选重试仍有收益 |
+| 09:26 `host ↔ host` | 双方均在 `192.168.3.x` | 同局域网直连正常，符合预期 |
+
+结论：两台客户机都是**对称 NAT + 多出口**，纯打洞在物理上不可解；唯一能改变结论的变量是**客户机侧路由器是否支持 UPnP、或是否有 IPv6**。这两项都不是纯软件能绕过的。
+
+**被控端 IPv6 实测（2026-12-23，被控机 PowerShell）**
+
+```
+fdfe:dcba:9876::1                ← ULA 私有地址（fd00::/8），公网不可达
+fe80::bcbc:aace:e1f5:7ac4%12     ← 链路本地，不可用
+```
+
+→ 被控端**没有全局 IPv6**，IPv6 直连在当前环境不成立（需向运营商开通 v6 且路由器放行）。同时存在 `fdfe:dcba:9876::` 这类 ULA 地址，说明被控端也装了虚拟组网 / VPN 类软件（与控制端 ZeroTier 情况一致）。
+
+→ 剩余可行路径只有两条：**UPnP 端口映射** 或 **中继**。
+
+**被控端网卡实测（2026-12-23）：发现零信任 VPN 在工作**
+
+| 网卡名 | InterfaceDescription | 状态 | IPv6 |
+|---|---|---|---|
+| `aTrustVNIC` | aTrust Tunnel（深信服） | Disconnected | `fd53:414e:4746:4f52:...`（ULA，字节解码为 `S`+`ANGFOR`） |
+| `以太网` | Intel(R) Ethernet Connection (22) I219-LM | **Up** | 仅 `fe80::` 链路本地 |
+| `本地连接` | Sangfor aTrust VNIC | Disabled | — |
+| `wmsxwda` | **Meta Tunnel** | **Up** | `fdfe:dcba:9876::1`（ULA） |
+
+**结论修正**：对端不是普通家宽/办公网，而是**装了深信服 aTrust 零信任客户端、且 Meta Tunnel 处于 Up 状态**的企业终端。这类客户端会接管路由与 DNS、把出站流量导入隧道，直接导致：
+
+- STUN 看到的出口在多个公网 IP 间跳变（对应 `202.101.187.66` / `124.160.88.100` / `58.100.59.52`）；
+- 映射表现为对称 NAT；
+- UDP 打洞被隧道拦截，host 候选不可达。
+
+**这比"对称 NAT"更根本**：即使路由器支持 UPnP，aTrust 也会绕过；只有 VPN 侧放行或改走 443/TCP 才可能通。
+
+**与 ToDesk 的对比**：ToDesk 控制端 TCP 连接为 `27.155.119.32:443 / 8081 / 22362` 与 `175.27.148.17:443`——**全部走 443/8081**，这正是穿透企业零信任网关的典型设计（其广告也说支持"复杂网络环境"）。我们把 443/TCP 兜底当作"可选项"，在这类客户机上就是"不可用"。
+
+---
+
+## 36. 同机双实例产生两个设备号（2026-12-23）
+
+**现象**：客户机 `CHINAMI-NFPJ1GD` 同时存在两个设备号——`980182133`（安装版，H.264）与 `44862887`（便携版，H.265），两者都能被连接，近期连接列表出现两条同名记录。
+
+**根因**：单实例互斥只在同一安装上下文内生效；安装版宿主服务与便携版 exe 各自启动宿主、各自注册信令，于是产生两个设备号、两份被控记录。
+
+**影响**：用户困惑；同一机器双份占用信令与中继；排障时容易看错对象。
+
+**建议**：① 用全局命名互斥体（`Global\Odesk.Host`）禁止同机双宿主；② 便携版启动时检测已安装实例并提示；③ 信令侧按机器指纹（主机名 + 网卡 MAC 哈希）去重，保留最后在线者。
+
+**附带结论（12-23 13:10 诊断包）**
+
+- 阶段 0 日志已生效：候选包含 `tcp-active` / `tcp-passive` / `prflx`，`Global IPv6: no`。
+- **对称 NAT 铁证**：同一本地端口 `65152` 被分别映射为 `58.100.59.52:3996` 与 `100.82.102.129:65152`（`100.82.x` 属 CGNAT 段），且 `prflx` 出现 `3996/3998/3999` 三个不同端口。
+- `ICE READY: punch_advertise=true punch_remote_supported=true` → 打洞已宣告、对端也支持，最终仍是 `relay↔relay`：失败点在网络映射，不在协议实现。
+- **H.265 硬编生效**：`Media Foundation hardware H.265 encoder: Intel® Hardware H265 Encoder MFT`，参考帧 3，目标 1080p30 @4.33 Mbps；实测中继下 H.265 明显优于 H.264 → 中继会话应默认优先 H.265，H.264 仅兜底。
+- 日志缺陷：`relay_ready_ms=194057340` 为系统绝对时间而非相对耗时，需修正。
+
+---
+
+## 37. 中继画质 R2：R1 下限其实被覆盖 + BWE 分量日志 + 中继帧率上限（2026-12-23）
+
+**关键发现：R1 的 1.2 Mbps 中继下限并未真正生效。**`SetRelayPath()` 里只调了一次 `SendSideBandwidthEstimation::SetMinMaxBitrate()`，但
+`CongestionControl::ResetConstraints()` 会用 `min_data_rate_`（仍是 300 kbps）再次调用
+`SetBitrates()` → `SetMinMaxBitrate()`，把下限写回 300 kbps；路由切换分支里那次调用又包在
+`if (initial_constraints_)` 里，等于从未执行。结果：中继下码率依旧可以掉到 300 kbps。
+
+**本轮改动**（均在 `desktop/deps/submodules/minirtc`）：
+
+1. 下限改为写进约束集：`SetRelayPath()` 先设 `min_target_rate_` 再 `ClampConstraints()`，让
+   `ResetConstraints()` 统一把 1.2 Mbps（中继）/ 300 kbps（直连）下发给带宽估计、延迟模型与探测控制器；
+   启动阶段同步 `initial_constraints_->min_data_rate`，避免首个 process tick 又覆盖回去。
+   日志新增 `min_bps`，可直接确认下限是否生效。
+2. BWE 周期日志从「只有 target/ack」补齐为
+   `target_bps / delay_bps / ack_bps / pushback_bps / min_bps / delay_state / fraction_loss /
+   rtt_ms / limited_cause / enc_ratio`，用来区分「估计掉到下限」「延迟检测 overusing」与「编码器跟不上」。
+3. `drain_large_queues` 增加 A/B 开关 `MINIRTC_PACER_DRAIN=1`：桌面端默认仍不排空（由帧准入丢帧），
+   打开后 pacer 会为了守住 100 ms 队列上限而超过带宽估计发送，用于验证中继高 RTT 下的栈内排队。
+   启动时打印 `Pacer queues: drain_large_queues=...`。
+4. 中继帧率上限默认 30（`MINIRTC_RELAY_MAX_FPS` 可覆盖，`0` = 不限制）：中继出口通常 1–4 Mbps，
+   60 fps 会把每帧码率摊薄并放大抖动。仅钳制捕获准入帧率，编码器与自适应降档逻辑不变。
+
+**仍待真机验证**：中继下限 1.2 Mbps 在真实可用带宽 <1.2 Mbps 时会过发，需看诊断包里的
+`fraction_loss / rtt_ms / pacing_bps` 再决定是否降到 1.0 Mbps。
+
+---
+
+## 发布记录：v0.4.1-20261221
+
+- 内容：`ee092fd`（IP 直连 TLS 证书校验修复）+ `24be81d`（本地化文案恢复）+ `f1bd973`（版本号与发布说明）。
+- 构建：tag `v0.4.1-20261221` 触发的四端签名构建全部成功；产物为 Windows x64（安装版/便携版）、macOS arm64（pkg/zip）、Linux amd64/arm64 deb、虚拟桌面 xfce deb。
+- 渠道：GitHub Release `v0.4.1-20261221`（prerelease）、`latest` tag 与 `latest` Release 已同步到 `f1bd973`；安装包与 `version.json` 已上传下载站，`https://version.odesk.online/version.json` 的 `tagName` 为 `v0.4.1-20261221`；管理后台已发布公告“v0.4.1-20261221 更新公告”（ID 6）。
+- 校验：下载站 8 个 `odesk-*` 文件均返回 200/206，本地下载的资产 sha256 与 GitHub 清单一致。
+
+---
+
 ## 上游最新代码能力评估（2026-12-18 晚核对）
 
 核对基线：
@@ -970,6 +1425,17 @@
 | P1 | 桌面输入与共享记忆：macOS 死键/物理键、滚轮步进上限、麦克风按设备记忆 | 已本地修改，待 CI 与 T34 真机验证 |
 | P2 | 管理后台连接质量按控制端类型（PC/移动端/Web）分页统计 | 已本地修改，待 CI 与线上验证 |
 | P2 | 上游其余桌面端修复：更新续传、日志不阻塞、Windows 隐私屏/UAC、Linux X11 登录界面、Slint X11 窗口状态补丁 | 已本地修改，待 CI 与 T36 验证 |
+| P0 | Windows 自动升级 `code 1`：超时单独返回结果 + 阻塞进程 pid/路径透传 + 提权 stderr 落盘 + 定向清理孤儿宿主 | 已定位，待修复（问题 24/28） |
+| P0 | 清晰度稳不住：cursor-free 切换暂停 DXGI 停滞看门狗 + GDI 后回归 DXGI + 静态保持退出迟滞加长（问题 25/29） | 待修复 |
+| P0 | 中继链路自适应：按链路类型给起始码率/分辨率，relay 拒绝 60 fps 请求，目标码率/帧率加反向抑制 | 已本地修改（中继帧率上限默认 30 + 1.2 Mbps 下限真正生效，问题 37），待 CI 与真机验证 |
+| P0 | BWE 低估排查：周期日志输出 delay/loss/acked/pacer 队列/RTT；核查 `drain_large_queues` 关闭的影响（问题 28/33） | 已本地修改（问题 37：BWE 分量日志 + `MINIRTC_PACER_DRAIN` A/B 开关），待真机验证 |
+| P0 | 低带宽主动降档：<800 kbps 静态保持压 720p，<400 kbps 压 540p；动态同档降级（问题 28/33） | 待实现 |
+| P1 | 中继与下载站共用 `121.40.139.130` 同一 3.5 Mbps 出口 | 已完成（2026-12-22）：下载迁 OSS + CDN，见第 30 节 |
+| P1 | 中继扩容：当前仍是单节点（杭州，约 3.5 Mbps 共享），评估华东第二节点与 443/QUIC 兜底 | 待排期（12-22 已小调：`max-bps` 3000000 字节/秒 ≈ 24 Mbps/会话、relay 端口 50000–60000，见第 32 节；真正瓶颈是 ECS 出口带宽） |
+| P1 | 文件传输提速：抬高 BulkPacer 地板、传输期计入 `priority_bps` 并降视频档位、补吞吐日志（问题 29/34） | 待实现 |
+| P1 | 直连率：全局 IPv6 候选、虚拟网卡候选过滤、打洞 3–5 秒快速回退（问题 27/32） | 待实现 |
+| P1 | H.265 依赖 Windows「HEVC 视频扩展」：客户端检测缺失时提示，评估 AV1 软编适用性（第 34 节） | 待评估 |
+| P1 | 硬编失败可观测：MF/AMD MF 初始化失败打印 HRESULT 并退避，避免每 10 秒重试打断编码（问题 26/31） | 待实现 |
 | P2 | 评估拆分 VB-CABLE / usbmmidd 可选驱动包，降低误报面 | 待评估 |
 | P2 | 如产品需要，设计单控制端独占模式 | 待评估 |
 
@@ -982,3 +1448,19 @@
 - Windows 输入注入：[windows_input_injector.cpp](../desktop/apps/desktop/src/platform/windows/input/windows_input_injector.cpp)
 - 会话助手注入：[session_helper_main.cpp](../desktop/apps/desktop/src/platform/windows/service/session_helper_main.cpp)
 - 静态画面保持策略：[ice_transport_controller.cpp](../desktop/deps/submodules/minirtc/src/transport/ice_transport_controller.cpp)
+- 自动更新主流程：[main.cpp](../desktop/apps/desktop/src/updater/main.cpp)
+- Windows 更新平台层（进程退出等待/服务停止/安装器调用）：[update_platform.cpp](../desktop/apps/desktop/src/platform/windows/updater/update_platform.cpp)
+- 信令 TLS 校验：[ws_client.cpp](../desktop/deps/submodules/minirtc/src/ws/ws_client.cpp)
+- Windows 采集与回退看门狗：[screen_capturer_win.cpp](../desktop/apps/desktop/src/platform/windows/screen_capturer/screen_capturer_win.cpp)
+- 中继 QoS 与码率探测：[congestion_control.cpp](../desktop/deps/submodules/minirtc/src/qos/congestion_control.cpp)
+- 下载/更新站点 nginx 配置：ECS `/etc/nginx/conf.d/odesk-updates.online.conf`（`version.odesk.online` 仍指向 ECS）
+- 下载资源：OSS `odesk-downloads-2026`（华东1 杭州，公共读）+ CDN `download.odesk.online`（CNAME `download.odesk.online.w.kunlunea.com`）
+- CDN 证书：`odesk-le-20261217`（2027-03-17 到期，需提前更新）
+- 12-22 诊断包：`.work/logs/Odesk-diagnostics-20261222-093527/`、`-100735/`、`-124428/`
+- 文件传输 bulk 限速：[bulk_data_channel.h](../desktop/deps/submodules/minirtc/src/transport/channel/bulk_data_channel.h)
+- 编码器工厂：[video_encoder_factory.cpp](../desktop/deps/submodules/minirtc/src/media/video/encode/video_encoder_factory.cpp)
+- 编解码协商（H.265 条件）：[minirtc_connection.cpp](../desktop/deps/submodules/minirtc/src/pc/minirtc_connection.cpp)
+- 中继服务配置：ECS `/etc/turnserver.conf`（`max-bps` / `min-port` / `max-port`，备份 `turnserver.conf.bak-20261222`）
+- 服务器出网核查：`sar -n DEV -s 11:20:00 -e 13:00:00`（ECS）
+- 开源项目技术对比（RustDesk / Sunshine / GoDesk / BilldDesk / CrossDesk）：[ODESK-OSS-COMPARISON.md](./ODESK-OSS-COMPARISON.md)
+- 开源能力逐条对照（现状 / 判断 / 落点）：[ODESK-OSS-PARITY.md](./ODESK-OSS-PARITY.md)

@@ -98,20 +98,27 @@ NetworkControlUpdate CongestionControl::SetRelayPath(bool relay_path,
       relay_path ? relay_config_.loss_recovery_max_increase : 1.3);
   // 中继路径把带宽估计下限抬到 1.2 Mbps：300 kbps 的下限允许码率一路掉到
   // 画面糊成一片。直连保持 300 kbps，避免影响既有行为。
+  // 下限必须写进约束集：ResetConstraints() 会用 min_data_rate_ 重新设置
+  // 带宽估计、延迟模型和探测控制器，只调一次 SetMinMaxBitrate() 会被下一次
+  // 路由重置覆盖。
   constexpr int kRelayMinBitrateBps = 1200000;
   constexpr int kDirectMinBitrateBps = 300000;
+  min_target_rate_ = DataRate::BitsPerSec(relay_path ? kRelayMinBitrateBps
+                                                     : kDirectMinBitrateBps);
+  ClampConstraints();
   if (initial_constraints_) {
-    bandwidth_estimation_->SetMinMaxBitrate(
-        DataRate::BitsPerSec(relay_path ? kRelayMinBitrateBps
-                                        : kDirectMinBitrateBps),
-        initial_constraints_->max_data_rate);
+    // 首个 process tick 才消费这份约束，同步下限，避免中继下限在启动阶段被
+    // 直连默认值覆盖。
+    initial_constraints_->min_data_rate = min_data_rate_;
+    bandwidth_estimation_->SetMinMaxBitrate(min_data_rate_,
+                                            initial_constraints_->max_data_rate);
   }
   if (relay_path) {
-    LOG_INFO("Relay QoS: probe_duration_ms={} probe_delta_ms={} "
+    LOG_INFO("Relay QoS: min_bps={} probe_duration_ms={} probe_delta_ms={} "
              "loss_recovery_max_increase={} probe_settle_ms={} "
              "further_probe_scale={} startup_retries={} startup_window_ms={} "
              "continuation_observation_ms={} failed_probe_backoff_ms={}",
-             relay_config_.probe_duration_ms,
+             min_data_rate_.bps(), relay_config_.probe_duration_ms,
              relay_config_.probe_delta_ms,
              relay_config_.loss_recovery_max_increase,
              relay_config_.probe_settle_ms, relay_config_.further_probe_scale,
@@ -156,8 +163,9 @@ NetworkControlUpdate CongestionControl::SetRelayPath(bool relay_path,
   update.pacer_config = GetPacingRates(at_time);
   LOG_INFO(
       "Congestion-control route reset: path={} host_direct={} "
-      "starting_bitrate_bps={}",
-      relay_path ? "relay" : "direct", host_direct_path_, start.bps());
+      "starting_bitrate_bps={} min_bitrate_bps={}",
+      relay_path ? "relay" : "direct", host_direct_path_, start.bps(),
+      min_data_rate_.bps());
   return update;
 }
 
@@ -212,15 +220,27 @@ NetworkControlUpdate CongestionControl::OnProcessInterval(ProcessInterval msg) {
     const auto ack = acknowledged_bitrate_estimator_->bitrate();
     const auto loss = loss_tracker_.recent();
     const auto pacing = GetPacingRates(msg.at_time);
-    LOG_DEBUG("BWE state: target_bps={} ack_bps={} in_alr={} limited_cause={} "
-              "settled_lost={} settled_packets={} pacing_bps={} padding_bps={} "
-              "feedback={} lan_direct={}",
-              last_loss_based_target_rate_.bps(), ack ? ack->bps() : 0,
+    const auto delay_estimate = delay_based_bwe_->last_estimate();
+    const auto rtt = bandwidth_estimation_->round_trip_time();
+    // 中继画质只靠周期日志判读：把延迟/丢包/确认码率三个分量和目标值分开打印，
+    // 否则无法区分「估计掉到下限」和「编码器跟不上」。
+    LOG_DEBUG("BWE state: target_bps={} delay_bps={} ack_bps={} "
+              "pushback_bps={} min_bps={} delay_state={} fraction_loss={} "
+              "rtt_ms={} in_alr={} limited_cause={} settled_lost={} "
+              "settled_packets={} pacing_bps={} padding_bps={} feedback={} "
+              "lan_direct={} enc_ratio={:.3f}",
+              last_loss_based_target_rate_.bps(),
+              delay_estimate.IsFinite() ? delay_estimate.bps() : -1,
+              ack ? ack->bps() : 0, last_pushback_target_rate_.bps(),
+              bandwidth_estimation_->GetMinBitrate(),
+              static_cast<int>(delay_based_bwe_->last_state()),
+              static_cast<int>(bandwidth_estimation_->fraction_loss()),
+              rtt.IsFinite() ? rtt.ms() : -1,
               start_time_ms.has_value(),
               last_probe_limited_cause_ ? static_cast<int>(*last_probe_limited_cause_) : -1,
               loss.lost, loss.packets, pacing.data_rate().bps(),
               pacing.pad_rate().bps(), first_feedback_received_,
-              lan_low_latency_policy_.active());
+              lan_low_latency_policy_.active(), encoding_rate_ratio_);
     probe_controller_->LogState(msg.at_time);
   }
 
