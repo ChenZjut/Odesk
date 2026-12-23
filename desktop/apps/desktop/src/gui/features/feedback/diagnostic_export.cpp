@@ -13,6 +13,7 @@
 
 #include "common/private_file.h"
 #include "build_identity.h"
+#include "network/lan/lan_identity.h"
 
 namespace odesk::feedback {
 namespace {
@@ -301,6 +302,31 @@ void CollectLogs(LogCollection& logs, std::vector<Entry>& entries) {
 }
 }  // namespace
 
+// 网卡与地址清单：判断是否存在全局 IPv6、是否只有虚拟网卡，
+// 这两项直接决定能否绕过 NAT 直连。
+std::string NetworkInterfacesText() {
+  std::string text = "\nNetwork interfaces:\n";
+  bool global_ipv6 = false;
+  try {
+    const auto interfaces = lan::LocalIpInterfaces(false);
+    for (const auto& interface : interfaces) {
+      text += "  " + interface.address;
+      if (interface.prefix_length) {
+        text += "/" + std::to_string(interface.prefix_length);
+      }
+      text += "\n";
+      const bool is_v6 = interface.address.find(':') != std::string::npos;
+      const bool is_link_local = interface.address.rfind("fe80", 0) == 0;
+      if (is_v6 && !is_link_local) global_ipv6 = true;
+    }
+    if (interfaces.empty()) text += "  (none)\n";
+  } catch (...) {
+    text += "  (unavailable)\n";
+  }
+  text += std::string("Global IPv6: ") + (global_ipv6 ? "yes" : "no") + "\n";
+  return text;
+}
+
 std::string DiagnosticFileName() {
   return "Odesk-diagnostics-" +
          TimeText(std::time(nullptr), "%Y%m%d-%H%M%S") + ".zip";
@@ -327,6 +353,7 @@ ExportResult ExportDiagnostics(const DiagnosticLogDirectories& directories,
       "\nMiniRTC source state: " + identity.minirtc_state +
       "\nPlatform: " + Platform() +
       "\nProcess bits: " + std::to_string(sizeof(void*) * 8) +
+      NetworkInterfacesText() +
       "\nExported UTC: " + TimeText(now, "%Y-%m-%d %H:%M:%S", true) +
       "\n" + logs.coverage +
       "Included log contents are unredacted.\n"
