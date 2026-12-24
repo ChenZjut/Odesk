@@ -577,7 +577,9 @@ jobs:
           $bin | Out-File -FilePath $env:GITHUB_PATH -Append
           "SCCACHE_DIR=D:\sccache" | Out-File -FilePath $env:GITHUB_ENV -Append
           "RUSTC_WRAPPER=sccache" | Out-File -FilePath $env:GITHUB_ENV -Append
-          & "$bin\ccache.exe" --version
+          # 以 ccache.exe 名字运行时走 sccache 的 ccache 兼容模式，不支持 --version，
+          # 版本检查必须用原名的 sccache.exe。
+          & $exe.FullName --version
 
       - name: Restore xmake and sccache caches
         id: build-cache
