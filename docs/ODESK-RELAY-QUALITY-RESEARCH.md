@@ -310,9 +310,11 @@ Freeze resolution for static content × 16 / Leave static-content × 8（播视�
 2. `static_content_candidate` 连续保持 3 秒以上才生效，避免 1 秒内反复进出。
 
 **同时放宽中继目标上限**：默认 2.6 Mbps → 6.5 Mbps（适配 10 Mbps 出口，
-pacer 1.2 倍峰值约 7.8 Mbps，给关键帧突发留余量）。3 Mbps 出口的部署用
-`MINIRTC_RELAY_MAX_BPS=2600000` 覆盖。（注：该环境变量在 12-24 实测未进入进程，
-仍打印 `max_bps=2600000`，故改为调整默认值，不再依赖环境变量。）
+pacer 1.2 倍峰值约 7.8 Mbps，给关键帧突发留余量）。（注：该环境变量在 12-24 实测
+未进入进程，仍打印 `max_bps=2600000`，故当时改为调整默认值，不再依赖环境变量。）
+**12-24 晚出口回退 3 Mbps 后，默认值已改回 2.6 Mbps**（`bitrate_limits.h` 的
+`kRelayDefaultTargetBitrateBps`）；10 Mbps 出口的部署用
+`MINIRTC_RELAY_MAX_BPS=6500000` 覆盖。
 
 验收：6 分钟内 `Using capture-adapter encoder` ≤ 2 次；帧率回到 25–30；
 `target_bps` 能随内容升到 2 Mbps 以上。
@@ -356,8 +358,10 @@ pacer 1.2 倍峰值约 7.8 Mbps，给关键帧突发留余量）。3 Mbps 出口
 | 重新克隆 `.work/oss/minirtc` | 待办 | 上游对比用 |
 | 方案 A（中继压目标 + pacer 突发） | **已实现并验证** | 见 §10 |
 | coturn `max-bps` 放开 | **已完成** | 12-24 改为 `0`（不限），备份 `turnserver.conf.bak-20261224` |
-| 带宽扩容 | **已完成（临时 10 Mbps）** | 见 §10 结论：值得保留 |
-| 中继编码目标上限 | **6.5 Mbps** | `RelayTargetBitrateCap()`，pacer 1.2 倍 |
+| 带宽扩容 | **10 Mbps 为临时，12-24 晚已回退 3 Mbps** | 见 §11 |
+| 中继编码目标上限 | **2.6 Mbps（3 Mbps 出口）** | `kRelayDefaultTargetBitrateBps`；10 Mbps 用 `MINIRTC_RELAY_MAX_BPS=6500000` |
+| 重连后保留中继带宽估计 | **已实现** | 按对端缓存上次中继目标码率（TTL 45 分钟）+ 中继→中继重建沿用当前估计，见 §11 |
+| 中继路径采集帧率钳制 | **已实现** | 控制器走中继时采集目标帧率 ≤ 30 fps，见 §11 |
 | R4 中继静态降帧 | **已默认关闭** | ALR 判据自锁，见 §10 |
 | 第二节点 / 443 兜底 | 暂不做 | 用户已决定本轮不做 |
 | 双实例抢占 transmission（ISSUES 41） | **已修复待验证** | 便携版按运行状态三选处置（`a6d78cd`），随 0.4.2 发布 |
@@ -388,6 +392,30 @@ pacer 1.2 倍峰值约 7.8 Mbps，给关键帧突发留余量）。3 Mbps 出口
 2. **R4 从设计上就是错的**——`static_content_candidate` 源自 ALR，无法区分「画面静止」与「带宽未用满」，低码率必然自锁 10 fps。RustDesk 的做法（`static_refresh.rs`）是「无新帧时重复编码最后一帧、N 次后停」，**从不降低有新帧时的帧率**；DXGI 静态本就不产帧，我们根本不需要静态降帧。
 3. **峰值 12 Mbps 超过 10 Mbps 出口**——超出部分在网关丢弃，若要收紧可降目标上限或 pacer 倍数。
 4. **剩余问题不在画质链路**——周期性掉帧来自双实例抢占（ISSUES 第 41 节），与 QoS 无关。
+
+## 11. 2026-12-24 晚回退 3 Mbps 的最优方案与改动
+
+10 Mbps 实测只换来「更稳」，且 17:27–17:47 日志显示 20 分钟内整场重建 7 次，
+每次 BWE 都从下限 1.2 Mbps 重爬；10 Mbps 出口下 1080p 仍需 3.19 Mbps 才有 24 fps。
+出口回退 3 Mbps 后按出口比例重新定标（目标上限 0.65×、下限 0.4×、起步 0.5×）：
+
+| 项 | 值 | 说明 |
+|---|---|---|
+| 中继目标上限 | **2.6 Mbps** | `bitrate_limits.h` 的 `kRelayDefaultTargetBitrateBps`，`ice_transport_controller.cpp` 的 `RelayTargetBitrateCap()` 消费；`MINIRTC_RELAY_MAX_BPS` 可覆盖 |
+| 中继下限 | 1.2 Mbps | `kRelayMinBitrateBps`，保持（0.4×出口），不抬高以免挤占音频/FEC |
+| 中继起步 | 1.5 Mbps | 配置默认；重连命中缓存时用缓存值（clamp 到 [1.2M, 上限]） |
+| pacer 倍数 | 1.2 | 峰值 1.2 × 2.6 = 3.12 Mbps，维持原 3 Mbps 时代验证过的组合 |
+| 采集帧率 | ≤ 30 fps（仅中继） | `SessionDeviceManager::UpdateInteractions`：控制器走中继时采集目标帧率钳到 30，与编码上限一致，避免 60 fps 采样后一半帧被准入丢弃 |
+| 重连保留带宽估计 | 已实现 | ① 会话销毁时缓存该对端最近一次中继目标码率（TTL 45 分钟），下次建连作 `starting_bitrates_.relay_bps`；② 同一会话内中继→中继选路重建沿用当前估计，不退回起步值（对齐 WebRTC ICE restart 保留 BWE） |
+
+明确不做：把编码器媒体码率硬 clamp 到 1.2 Mbps（会超出传输预算约 22%，加重
+`Video admission blocked`）；抬高中继下限。
+
+预期：2.6 Mbps 传输预算扣除音频/控制/FEC/RTX/CWND 回压后媒体码率约 2.1–2.3 Mbps，
+对应 1080p 20–24 fps；核心收益是不再越过 3 Mbps 触发网关丢包，BWE 不再跌回下限，
+且重连后无需 30–60 秒重爬。验证：日志 `Relay caps active: max_fps=30 max_bps=2600000`、
+`Relay QoS: min_bps=1200000`，重连首行出现 `Relay start bitrate restored`，BWE 稳定在
+2.0–2.6 Mbps、无 854k 档。回滚：设置 `MINIRTC_RELAY_MAX_BPS=6500000` 重启即可生效。
 
 ## 9. 复现命令
 

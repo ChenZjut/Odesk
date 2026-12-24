@@ -1,6 +1,7 @@
 #ifndef _CONGESTION_CONTROL_H_
 #define _CONGESTION_CONTROL_H_
 
+#include <atomic>
 #include <cstddef>
 #include <deque>
 #include <memory>
@@ -68,6 +69,12 @@ class CongestionControl {
   void MaybeTriggerOnNetworkChanged(NetworkControlUpdate* update,
                                     Timestamp at_time);
 
+  // 最近一次中继路径的目标码率估计（bps）；非中继或尚无估计时为 0。
+  // 供会话层在本连接结束时缓存，作为该对端下次中继连接的起步码率。
+  int LastRelayTargetBps() const {
+    return last_relay_target_bps_.load(std::memory_order_relaxed);
+  }
+
  private:
   void ClampConstraints();
   std::vector<ProbeClusterConfig> ResetConstraints(
@@ -124,6 +131,8 @@ class CongestionControl {
   bool last_reported_in_alr_ = false;
   bool relay_path_ = false;
   bool host_direct_path_ = false;
+  // 可在任意线程读取（会话销毁时回写缓存），只在拥塞控制线程写入。
+  std::atomic<int> last_relay_target_bps_{0};
   LanLowLatencyPolicy lan_low_latency_policy_;
   std::optional<BandwidthLimitedCause> last_probe_limited_cause_;
   bool first_feedback_received_ = false;

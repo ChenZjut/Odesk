@@ -314,6 +314,15 @@ std::vector<std::string> GuiRuntime::ConnectedControllers(uint64_t* newest_epoch
   }
   return ids;
 }
+bool GuiRuntime::AnyConnectedControllerOnRelay(
+    const std::vector<std::string>& controllers) {
+  std::shared_lock lock(connection_status_mutex_);
+  for (const auto& id : controllers) {
+    const auto it = controller_relay_paths_.find(id);
+    if (it != controller_relay_paths_.end() && it->second) return true;
+  }
+  return false;
+}
 void GuiRuntime::BeginShutdown() {
   if (stopping_) return;
   stopping_ = true;

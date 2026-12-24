@@ -973,8 +973,12 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress,
     }
   }
 #endif
-  const int capture_rate =
+  int capture_rate =
       owner_.preview_subscriptions_.CaptureFrameRate(controllers);
+  // 中继路径编码上限 30 fps（minirtc kRelayDefaultFrameRateCap），采集侧按同一
+  // 上限钳制，避免按 60 fps 采样后一半帧在编码准入处被丢弃。
+  if (owner_.AnyConnectedControllerOnRelay(controllers))
+    capture_rate = std::min(capture_rate, 30);
   // Decide on the device thread from the current controllers. Never hold
   // the connection lock across Stop(): the last frame callback also takes it.
 #ifdef __APPLE__

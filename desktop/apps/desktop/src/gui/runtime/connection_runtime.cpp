@@ -348,6 +348,7 @@ void GuiRuntime::HandleServerControllerDisconnected(
     connection_status_.erase(remote_id);
     controller_connection_epochs_.erase(remote_id);
     controller_displays_.erase(remote_id);
+    controller_relay_paths_.erase(remote_id);
     cursor_image_controllers_.erase(remote_id);
     incoming_controllers_changed_ = true;
     preview_subscriptions_.Remove(remote_id);

@@ -1645,8 +1645,8 @@ RTT，不是 P2P 延时。它「稳」来自三点：① 443 穿透深信服/企
 
 **带宽与 QoS 配置（本次发版口径）**
 
-- 出口带宽上限 10 Mbps，中继目标码率上限 6.5 Mbps（`ice_transport_controller.cpp` 的 `RelayTargetBitrateCap()`），pacer 中继系数 1.2，coturn `max-bps=0` 放开。
-- 若后续回退到 3 Mbps 出口，必须把中继上限改回 2.6 Mbps，否则持续超限丢包。
+- 发版当时出口带宽为临时 10 Mbps，中继目标码率上限 6.5 Mbps（`ice_transport_controller.cpp` 的 `RelayTargetBitrateCap()`），pacer 中继系数 1.2，coturn `max-bps=0` 放开。
+- 12-24 晚出口回退 3 Mbps：中继上限默认改回 **2.6 Mbps**（`bitrate_limits.h` 的 `kRelayDefaultTargetBitrateBps`，10 Mbps 部署可用 `MINIRTC_RELAY_MAX_BPS=6500000` 覆盖），下限 1.2 Mbps、起步 1.5 Mbps、pacer 1.2 倍不变；同时新增重连保留中继带宽估计（按对端缓存上次目标码率，TTL 45 分钟；中继→中继选路重建沿用当前估计）与中继路径采集帧率钳制到 30 fps，详见 `docs/ODESK-RELAY-QUALITY-RESEARCH.md` §11。
 
 **发版过程暴露的两个环境问题**
 

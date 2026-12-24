@@ -92,14 +92,26 @@ NetworkControlUpdate CongestionControl::SetRelayPath(bool relay_path,
       host_direct_path_ == normalized_host_direct && !route_changed) {
     return update;
   }
+  const bool was_relay_path = relay_path_;
+  const int previous_relay_target_bps =
+      last_relay_target_bps_.load(std::memory_order_relaxed);
   relay_path_ = relay_path;
   host_direct_path_ = normalized_host_direct;
   ResetDirectFeedback();
   lan_low_latency_policy_.Reset();
   probe_controller_->SetRelayPath(relay_path);
-  const DataRate start =
+  DataRate start =
       DataRate::BitsPerSec(relay_path ? starting_bitrates_.relay_bps
                                       : starting_bitrates_.direct_bps);
+  if (relay_path && was_relay_path && previous_relay_target_bps > 0) {
+    // 中继→中继的路径重建（如 ICE 重新选路）沿用当前估计，不退回起步值，
+    // 与 WebRTC 在 ICE restart 时保留 BWE 的做法一致。
+    start = DataRate::BitsPerSec(previous_relay_target_bps);
+  }
+  if (!relay_path) {
+    // 离开中继路径后不再保留中继估计，避免直连状态被当作中继起步值缓存。
+    last_relay_target_bps_.store(0, std::memory_order_relaxed);
+  }
   bandwidth_estimation_->OnRouteChange(
       relay_path ? relay_config_.loss_recovery_max_increase : 1.3);
   // 中继路径把带宽估计下限抬到 1.2 Mbps：300 kbps 的下限允许码率一路掉到
@@ -107,7 +119,6 @@ NetworkControlUpdate CongestionControl::SetRelayPath(bool relay_path,
   // 下限必须写进约束集：ResetConstraints() 会用 min_data_rate_ 重新设置
   // 带宽估计、延迟模型和探测控制器，只调一次 SetMinMaxBitrate() 会被下一次
   // 路由重置覆盖。
-  constexpr int kRelayMinBitrateBps = 1200000;
   constexpr int kDirectMinBitrateBps = 300000;
   min_target_rate_ = DataRate::BitsPerSec(relay_path ? kRelayMinBitrateBps
                                                      : kDirectMinBitrateBps);
@@ -602,6 +613,11 @@ void CongestionControl::MaybeTriggerOnNetworkChanged(
   uint8_t fraction_loss = bandwidth_estimation_->fraction_loss();
   TimeDelta round_trip_time = bandwidth_estimation_->round_trip_time();
   DataRate loss_based_target_rate = bandwidth_estimation_->target_rate();
+  last_relay_target_bps_.store(
+      relay_path_ && loss_based_target_rate.IsFinite()
+          ? static_cast<int>(loss_based_target_rate.bps())
+          : 0,
+      std::memory_order_relaxed);
   LossBasedState loss_based_state = bandwidth_estimation_->loss_based_state();
   // Apply WebRTC's congestion-window pushback to the encoder only. Pacing,
   // probing and ALR continue to use the network estimate, so a slow encoder

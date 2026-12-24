@@ -717,6 +717,8 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         runtime->cursor_image_controllers_.erase(remote_id);
         runtime->controller_displays_.erase(remote_id);
       }
+      if (status != MiniRtcConnectionConnected)
+        runtime->controller_relay_paths_.erase(remote_id);
       runtime->connection_status_[remote_id] = status;
       runtime->incoming_controllers_changed_ = true;
       if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected)
@@ -810,6 +812,13 @@ void PeerEventHandler::OnNetStatusReport(
   }
 
   std::string remote_id = handler->ConnectionKey(user_id, user_id_size);
+  {
+    // 记录该控制器当前是否走中继，供采集侧按中继帧率上限钳制（见
+    // SessionDeviceManager::UpdateInteractions）。
+    std::unique_lock lock(runtime->connection_status_mutex_);
+    runtime->controller_relay_paths_[remote_id] =
+        mode == MiniRtcTraversalMode::MiniRtcTraversalRelay;
+  }
   auto props = runtime->FindRemoteSession(remote_id);
   if (!handler->viewer_target_.empty() &&
       (!props || props->closing_ || props->peer_events_.get() != handler)) return;

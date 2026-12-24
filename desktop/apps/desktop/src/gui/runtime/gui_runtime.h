@@ -85,6 +85,8 @@ class GuiRuntime : protected gui_detail::GuiState {
                          const char* label);
   std::shared_ptr<PeerEventHandler> ControllerEvents(const std::string& id);
   std::vector<std::string> ConnectedControllers(uint64_t* newest_epoch = nullptr);
+  bool AnyConnectedControllerOnRelay(
+      const std::vector<std::string>& controllers);
   std::unique_ptr<lan::SessionManager> lan_;
   std::string lan_error_, lan_expected_key_;
   bool lan_saved_password_ = false;

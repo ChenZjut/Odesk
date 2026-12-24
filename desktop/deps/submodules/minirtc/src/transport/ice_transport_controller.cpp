@@ -8,11 +8,14 @@
 #include <cstdlib>
 #include <future>
 #include <limits>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <tuple>
 #include <vector>
 
+#include "bitrate_limits.h"
 #include "bulk_data_channel.h"
 #include "data_channel_send.h"
 #include "native_video_frame.h"
@@ -114,11 +117,8 @@ int RelayStaticFrameRate() {
 
 // 中继出口是固定带宽。公网网关对超出部分直接丢弃，而不是排队：目标高于出口
 // 时，接收端只看到丢包、看不到拥塞，带宽估计反而被压到下限。
-// 默认值按 10 Mbps 出口设置（pacer 1.2 倍 → 峰值约 7.8 Mbps，给关键帧突发
-// 留出余量）；3 Mbps 出口的部署用 MINIRTC_RELAY_MAX_BPS=2600000 覆盖，
-// 设 0 表示不限制。
-constexpr int kRelayDefaultTargetBitrateBps = 6500000;
-
+// 默认值按 3 Mbps 出口设置（见 bitrate_limits.h）；10 Mbps 出口的部署用
+// MINIRTC_RELAY_MAX_BPS=6500000 覆盖，设 0 表示不限制。
 int RelayTargetBitrateCap() {
   static const int cap = [] {
     const char* value = std::getenv("MINIRTC_RELAY_MAX_BPS");
@@ -128,6 +128,40 @@ int RelayTargetBitrateCap() {
                                                 : kRelayDefaultTargetBitrateBps;
   }();
   return cap;
+}
+
+// 重连沿用上次中继稳定目标码率：每次重新建连都会新建控制器，带宽估计重置回
+// 起步值（1.2–1.5 Mbps），3 Mbps 出口下要几十秒才爬回 2.6 Mbps。按对端设备
+// 缓存上次目标码率作起步值（TTL 45 分钟），仍只作为起步估计，后续由丢包/延迟
+// 反馈修正，并受当前中继下限与上限约束。
+constexpr int64_t kRelayBitrateCacheTtlMs = 45 * 60 * 1000;
+struct RelayBitrateCacheEntry {
+  int bps = 0;
+  int64_t saved_at_ms = 0;
+};
+std::mutex relay_bitrate_cache_mutex;
+std::map<std::string, RelayBitrateCacheEntry> relay_bitrate_cache;
+
+int CachedRelayStartBitrate(const std::string& remote_id, int64_t now_ms) {
+  if (remote_id.empty()) return 0;
+  std::lock_guard<std::mutex> lock(relay_bitrate_cache_mutex);
+  auto it = relay_bitrate_cache.find(remote_id);
+  if (it == relay_bitrate_cache.end()) return 0;
+  if (now_ms - it->second.saved_at_ms > kRelayBitrateCacheTtlMs) {
+    relay_bitrate_cache.erase(it);
+    return 0;
+  }
+  const int cap = RelayTargetBitrateCap();
+  const int max_bps = std::max(cap > 0 ? cap : kDefaultMaxNetworkBitrateBps,
+                               kRelayMinBitrateBps);
+  return std::clamp(it->second.bps, kRelayMinBitrateBps, max_bps);
+}
+
+void StoreRelayStartBitrate(const std::string& remote_id, int bps,
+                            int64_t now_ms) {
+  if (remote_id.empty() || bps <= 0) return;
+  std::lock_guard<std::mutex> lock(relay_bitrate_cache_mutex);
+  relay_bitrate_cache[remote_id] = {bps, now_ms};
 }
 
 }  // namespace
@@ -186,6 +220,16 @@ IceTransportController::~IceTransportController() {
   }
   if (task_queue_trans_fb_) {
     task_queue_trans_fb_->Stop();
+  }
+
+  if (controller_ && clock_) {
+    const int last_relay_target_bps = controller_->LastRelayTargetBps();
+    if (last_relay_target_bps > 0) {
+      StoreRelayStartBitrate(remote_user_id_, last_relay_target_bps,
+                             clock_->CurrentTimeMs());
+      LOG_INFO("Relay start bitrate cached: remote={} last_bps={}",
+               remote_user_id_, last_relay_target_bps);
+    }
   }
 
   user_data_ = nullptr;
@@ -251,6 +295,13 @@ void IceTransportController::Create(bool offer_peer, std::string remote_user_id,
   task_queue_trans_fb_ =
       std::make_shared<TaskQueueLockFree>("transport feedback adapter");
 
+  if (const int cached_relay_bps =
+          CachedRelayStartBitrate(remote_user_id_, clock_->CurrentTimeMs());
+      cached_relay_bps > 0) {
+    starting_bitrates_.relay_bps = cached_relay_bps;
+    LOG_INFO("Relay start bitrate restored: remote={} start_bps={}",
+             remote_user_id_, cached_relay_bps);
+  }
   controller_ = std::make_unique<CongestionControl>(
       starting_bitrates_, disable_receiver_padding_probing_, RelayQosConfig::FromEnvironment(),
       media_config_.video_content_type == MiniRtcVideoContentTypeScreenContent

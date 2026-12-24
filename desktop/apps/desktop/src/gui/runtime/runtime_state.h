@@ -241,6 +241,8 @@ struct ConnectionState {
     }
   };
   std::unordered_map<std::string, ControllerDisplays> controller_displays_;
+  // 每个控制器最近一次上报的是否走中继；受 connection_status_mutex_ 保护。
+  std::unordered_map<std::string, bool> controller_relay_paths_;
   std::unordered_set<std::string> cursor_image_controllers_;
   struct ControllerHost {
     std::string name;

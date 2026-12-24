@@ -15,6 +15,12 @@ inline constexpr int kDefaultMaxEncoderBitrateBps = 30'000'000;
 inline constexpr int kMaxScreenNetworkBitrateBps = 125'000'000;
 inline constexpr int kMaxScreenEncoderBitrateBps = 150'000'000;
 inline constexpr int kMaxEncoderOvershootPercent = 50;
+// 中继出口固定带宽：公网网关对超限部分直接丢弃。默认按 3 Mbps 出口设置目标
+// 上限（约 0.65 倍，pacer 1.2 倍峰值约 3.1 Mbps）；10 Mbps 出口的部署用
+// MINIRTC_RELAY_MAX_BPS 覆盖，设 0 表示不限制。
+inline constexpr int kRelayDefaultTargetBitrateBps = 2'600'000;
+// 中继路径带宽估计下限：300 kbps 的下限允许码率一路掉到画面糊成一片。
+inline constexpr int kRelayMinBitrateBps = 1'200'000;
 
 struct StartingBitrates {
   int direct_bps = 2'500'000;
