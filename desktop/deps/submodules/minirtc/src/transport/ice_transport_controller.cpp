@@ -112,9 +112,10 @@ int RelayStaticFrameRate() {
 
 // 中继出口是固定带宽。公网网关对超出部分直接丢弃，而不是排队：目标高于出口
 // 时，接收端只看到丢包、看不到拥塞，带宽估计反而被压到下限。
-// 默认值按 8 Mbps 出口留出余量（pacer 1.2 倍 → 峰值约 6.6 Mbps）；3 Mbps
-// 出口的部署用 MINIRTC_RELAY_MAX_BPS=2600000 覆盖，设 0 表示不限制。
-constexpr int kRelayDefaultTargetBitrateBps = 5500000;
+// 默认值按 10 Mbps 出口设置（pacer 1.2 倍 → 峰值约 7.8 Mbps，给关键帧突发
+// 留出余量）；3 Mbps 出口的部署用 MINIRTC_RELAY_MAX_BPS=2600000 覆盖，
+// 设 0 表示不限制。
+constexpr int kRelayDefaultTargetBitrateBps = 6500000;
 
 int RelayTargetBitrateCap() {
   static const int cap = [] {
