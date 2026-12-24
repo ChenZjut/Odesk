@@ -22,6 +22,12 @@ constexpr TimeDelta kDirectMaxRtt = TimeDelta::Millis(100);
 // overshoots from the encoder.
 constexpr float kDefaultPaceMultiplier = 2.5f;
 
+// 中继出口是固定带宽（实测阿里云 3 Mbps），超出部分在公网网关被直接丢弃。
+// 2.5 倍突发会把 1.2 Mbps 的下限目标瞬间顶到 3 Mbps 限速线上，持续触发丢弃，
+// 带宽估计因此跌到下限再也升不上去。中继路径改用 1.2 倍，配合 2.6 Mbps 的
+// 目标上限，峰值约 3.1 Mbps，基本落在出口以内；宁可让队列短暂排队，也不要丢包。
+constexpr float kRelayPaceMultiplier = 1.2f;
+
 }  // namespace
 
 BandwidthLimitedCause GetBandwidthLimitedCause(LossBasedState loss_based_state,
@@ -719,8 +725,11 @@ PacerConfig CongestionControl::GetPacingRates(Timestamp at_time) const {
   // estimator still reacts to the larger bursts, and the admission guard above
   // still bounds the queue when the path is genuinely saturated.
   const bool lan_direct_active = lan_low_latency_policy_.active();
+  // 中继路径压低突发倍数：固定带宽出口对瞬时超限的包是直接丢弃，不是排队。
+  const float pace_multiplier =
+      relay_path_ ? kRelayPaceMultiplier : kDefaultPaceMultiplier;
   const DataRate pacing_rate = LanLowLatencyPolicy::ComputePacingRate(
-      last_loss_based_target_rate_, kDefaultPaceMultiplier, lan_direct_active);
+      last_loss_based_target_rate_, pace_multiplier, lan_direct_active);
   const DataRate padding_rate =
       last_loss_base_state_ == LossBasedState::kIncreaseUsingPadding
           ? last_pushback_target_rate_

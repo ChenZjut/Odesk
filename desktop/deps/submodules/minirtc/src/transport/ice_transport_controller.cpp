@@ -110,6 +110,23 @@ int RelayStaticFrameRate() {
   return fps;
 }
 
+// 中继出口是固定带宽（实测阿里云 3 Mbps，按固定带宽计费）。公网网关对超出
+// 部分直接丢弃，而不是排队：目标高于出口时，接收端只看到丢包、看不到拥塞，
+// 带宽估计反而被压到下限。中继路径把目标压到出口以内，留约 7% 给协议开销。
+// MINIRTC_RELAY_MAX_BPS 可覆盖（0 = 不限制）。
+constexpr int kRelayDefaultTargetBitrateBps = 2600000;
+
+int RelayTargetBitrateCap() {
+  static const int cap = [] {
+    const char* value = std::getenv("MINIRTC_RELAY_MAX_BPS");
+    if (!value || !*value) return kRelayDefaultTargetBitrateBps;
+    const int parsed = std::atoi(value);
+    return parsed >= 0 && parsed <= 100'000'000 ? parsed
+                                                : kRelayDefaultTargetBitrateBps;
+  }();
+  return cap;
+}
+
 }  // namespace
 
 IceTransportController::IceTransportController(
@@ -2879,9 +2896,9 @@ void IceTransportController::SetRelayPath(bool relay_path, bool host_direct_path
         const auto now = webrtc_clock_->CurrentTime();
         auto update = controller_->SetRelayPath(relay_path, now, true,
                                                 normalized_host_direct);
-        if (relay_path && RelayFrameRateCap() > 0) {
-          LOG_INFO("Relay frame-rate cap active: max_fps={}",
-                   RelayFrameRateCap());
+        if (relay_path) {
+          LOG_INFO("Relay caps active: max_fps={} max_bps={}",
+                   RelayFrameRateCap(), RelayTargetBitrateCap());
         }
         PostUpdates(std::move(update),
                     PacerBurstInterval(relay_path, normalized_host_direct));
@@ -5042,7 +5059,14 @@ void IceTransportController::UpdateVideoBitrateAllocation() {
         continue;
       }
 
-      const int media_bps = static_cast<int>(context->fec_protection.media_bitrate_bps);
+      int media_bps = static_cast<int>(context->fec_protection.media_bitrate_bps);
+      // 中继出口固定带宽：目标超过出口的部分会在公网网关被丢弃，接收端只看到
+      // 丢包，带宽估计因此跌到下限。把中继目标压在出口以内，直连不受影响。
+      const int relay_bps_cap = RelayTargetBitrateCap();
+      if (relay_bps_cap > 0 &&
+          relay_path_state_.load(std::memory_order_relaxed) == 1) {
+        media_bps = std::min(media_bps, relay_bps_cap);
+      }
       int delta_fps = 0;
       if (media_config_.video_content_type == MiniRtcVideoContentTypeScreenContent &&
           media_config_.video_degradation_preference ==
