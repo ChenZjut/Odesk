@@ -250,35 +250,56 @@ static bool HasArgument(int argc, char* argv[], const char* argument) {
 
 #if defined(_WIN32) && ODESK_PORTABLE
 namespace {
-// 同一台机器上，安装版的宿主服务与便携版各自向信令注册一个设备号，近期连接
-// 列表因此出现两条同名记录（问题 36）。便携版发现安装版宿主服务已注册时给出
-// 一次提示：继续会得到第二个设备号，取消则改用已安装版本。
-// 同机双实例做对比测试时设置 ODESK_ALLOW_MULTI_HOST=1 跳过提示。
-bool InstalledHostServicePresent() {
+// 安装版宿主服务与便携版各自向信令注册一个设备号：近期连接列表出现两条同名
+// 记录（问题 30），且两个宿主反复抢占同一路 transmission，被服务端顶掉后表现
+// 为每 2–3 分钟掉帧重连（问题 31）。便携版启动时若安装版宿主正在运行，必须由
+// 用户明确处置，不能只提示一次就放进双实例。
+// 同机双实例做对比测试时设置 ODESK_ALLOW_MULTI_HOST=1 跳过本次处置。
+bool InstalledHostServiceRunning() {
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
   // 查询不到 SCM 时保持原行为，不用权限问题挡住启动。
   if (!manager) return false;
   SC_HANDLE service = OpenServiceW(manager, odesk::kOdeskServiceName,
                                    SERVICE_QUERY_STATUS);
-  const bool present = service != nullptr;
-  if (service) CloseServiceHandle(service);
+  if (!service) {
+    CloseServiceHandle(manager);
+    return false;
+  }
+  SERVICE_STATUS status{};
+  const bool running = QueryServiceStatus(service, &status) != FALSE &&
+                       status.dwCurrentState != SERVICE_STOPPED &&
+                       status.dwCurrentState != SERVICE_STOP_PENDING;
+  CloseServiceHandle(service);
   CloseServiceHandle(manager);
-  return present;
+  return running;
 }
 
-bool ConfirmPortableWithInstalledHost() {
-  return MessageBoxW(
-             nullptr,
-             L"本机已安装 Odesk，后台服务已注册。\n\n"
-             L"继续使用便携版会在同一台机器上注册第二个设备号，连接列表会出现"
-             L"两条同名记录。\n\n"
-             L"点“确定”继续使用便携版；点“取消”退出并改用已安装版本。\n\n"
-             L"Odesk is already installed on this machine. Continuing with the "
-             L"portable build registers a second device ID for the same "
-             L"computer. Choose OK to continue anyway, or Cancel to quit and "
-             L"use the installed version.",
-             L"Odesk", MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND) ==
-         IDOK;
+// 返回 true 继续启动便携版，false 退出。
+bool ResolveInstalledHostConflict() {
+  const int choice = MessageBoxW(
+      nullptr,
+      L"本机安装版的 Odesk 宿主服务正在运行。\n\n"
+      L"两个宿主会在同一台机器上注册两个设备号，并反复抢占同一条远程连接，"
+      L"表现为每 2–3 分钟掉帧、画面重连。\n\n"
+      L"“是”：先停止安装版宿主服务，再用便携版运行（推荐）\n"
+      L"“否”：两个版本同时运行，仅用于对比测试\n"
+      L"“取消”：退出，改用已安装版本\n\n"
+      L"The installed Odesk service is running. Yes = stop it and run the "
+      L"portable build; No = run both (testing only); Cancel = quit and use "
+      L"the installed version.",
+      L"Odesk", MB_YESNOCANCEL | MB_ICONWARNING | MB_SETFOREGROUND);
+  if (choice == IDYES) {
+    if (odesk::StopOdeskService()) return true;
+    MessageBoxW(
+        nullptr,
+        L"无法停止安装版宿主服务，通常是权限不足。\n\n"
+        L"请右键以管理员身份运行便携版，或改用已安装版本。\n\n"
+        L"Could not stop the installed service. Run the portable build as "
+        L"administrator, or use the installed version.",
+        L"Odesk", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+    return false;
+  }
+  return choice == IDNO;
 }
 }  // namespace
 #endif
@@ -590,9 +611,9 @@ int main(int argc, char* argv[]) {
     return ExitForExistingInstance(result, !child && !login_launch);
 
 #if defined(_WIN32) && ODESK_PORTABLE
-  // 子进程由已确认过的父进程拉起，不重复弹窗。
+  // 子进程由已确认过的父进程拉起，不重复处置。
   if (!child && !std::getenv("ODESK_ALLOW_MULTI_HOST") &&
-      InstalledHostServicePresent() && !ConfirmPortableWithInstalledHost())
+      InstalledHostServiceRunning() && !ResolveInstalledHostConflict())
     return 1;
 #endif
 
