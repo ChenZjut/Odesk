@@ -1,23 +1,17 @@
 {
   "zh-CN": [
-    "中继画质：修复远程画面卡在 10 fps、音画不同步的问题。中继下不再默认把静止画面压到 10 帧，帧率与音画同步恢复正常。",
-    "中继带宽：编码目标上限按 10 Mbps 出口重新标定为 6.5 Mbps，发送突发收紧到 1.2 倍，减少公网网关丢包造成的画质回落。",
-    "编码器：修复硬件编码器切换退避失效。硬编失败后不再每几秒重建一次编码器并强制关键帧；60 秒内切换超过 3 次会锁定默认编码器 5 分钟，消除周期性码率尖峰与丢包。",
-    "双实例冲突：便携版启动时若检测到安装版后台服务正在运行，会提供三个选项——先停止安装版服务再用便携版、两个版本同时运行（仅对比测试）、退出改用已安装版本，避免同一台机器注册两个设备号、远程连接被反复抢占而每 2–3 分钟掉帧重连。",
-    "诊断：中继切换日志补充帧率与码率上限，NAT 判定和打洞未启动的原因可以直接查看。"
+    "中继带宽：出口回退到 3 Mbps 后，中继编码目标上限调整为 2.6 Mbps，发送突发保持 1.2 倍，避免超出出口在公网网关被丢弃后带宽估计跌到最低码率。",
+    "重连画质：中继连接重建后沿用该对端上次稳定的带宽估计作为起步码率（缓存 45 分钟）；同一会话内中继路径重建也沿用当前估计，不再退回 1.2 Mbps 重新爬升。",
+    "采集帧率：中继会话的采集目标帧率与编码上限一致钳制到 30 fps，减少无效采样与编码准入丢帧。"
   ],
   "zh-Hant": [
-    "中繼畫質：修正遠端畫面卡在 10 fps、影音不同步的問題。中繼下不再預設把靜止畫面壓到 10 格，影格率與影音同步恢復正常。",
-    "中繼頻寬：編碼目標上限依 10 Mbps 出口重新標定為 6.5 Mbps，傳送突發收緊到 1.2 倍，減少公網閘道丟包造成的畫質回落。",
-    "編碼器：修正硬體編碼器切換退避失效。硬編失敗後不再每隔幾秒重建一次編碼器並強制關鍵影格；60 秒內切換超過 3 次會鎖定預設編碼器 5 分鐘，消除週期性碼率尖峰與丟包。",
-    "雙實例衝突：可攜版啟動時若偵測到安裝版背景服務正在執行，會提供三個選項——先停止安裝版服務再用可攜版、兩個版本同時執行（僅對比測試）、結束並改用已安裝版本，避免同一台機器註冊兩個裝置號、遠端連線被反覆搶佔而每 2–3 分鐘掉格重連。",
-    "診斷：中繼切換日誌補上影格率與碼率上限，NAT 判定與打洞未啟動的原因可直接查看。"
+    "中繼頻寬：出口回退到 3 Mbps 後，中繼編碼目標上限調整為 2.6 Mbps，傳送突發維持 1.2 倍，避免超出出口在公網閘道被丟棄後頻寬估計跌到最低碼率。",
+    "重連畫質：中繼連線重建後沿用該對端上次穩定的頻寬估計作為起步碼率（快取 45 分鐘）；同一工作階段內中繼路徑重建也沿用目前估計，不再退回 1.2 Mbps 重新爬升。",
+    "擷取影格率：中繼工作階段的擷取目標影格率與編碼上限一致限制在 30 fps，減少無效取樣與編碼准入掉格。"
   ],
   "en-US": [
-    "Relay quality: fixed the remote desktop freezing at 10 fps with audio and video out of sync. Relay sessions no longer drop static screens to 10 fps by default, and frame rate and audio/video sync recover normally.",
-    "Relay bandwidth: the encoder target cap is re-tuned for a 10 Mbps uplink at 6.5 Mbps, and the send burst is tightened to 1.2x to avoid drops at the public gateway that pulled quality back down.",
-    "Encoder: fixed the broken backoff when switching hardware encoders. A failing hardware encoder no longer rebuilds every few seconds and forces keyframes; more than three switches in 60 seconds locks the default encoder for five minutes, removing the periodic bitrate spikes and packet loss.",
-    "Dual-instance conflict: when the portable build finds the installed background service running, it now offers three choices: stop the installed service and continue, run both (testing only), or quit and use the installed version. This avoids registering two device IDs on one machine and the connection being taken over every 2-3 minutes, which caused repeated stutter and reconnects.",
-    "Diagnostics: relay switch logs now include the frame rate and bitrate caps, and the NAT verdict plus the reason punching was not armed is visible directly."
+    "Relay bandwidth: with the uplink back at 3 Mbps, the relay encoder target cap is set to 2.6 Mbps while the send burst stays at 1.2x, so traffic is not dropped at the public gateway and the bandwidth estimate no longer collapses to the minimum bitrate.",
+    "Reconnect quality: when a relay connection is rebuilt, it starts from the peer's last stable bandwidth estimate (cached for 45 minutes); relay-to-relay route changes within a session also keep the current estimate instead of restarting from 1.2 Mbps.",
+    "Capture frame rate: relay sessions now cap the capture target frame rate at 30 fps to match the encoder limit, avoiding wasted sampling and dropped frames at encoder admission."
   ]
 }
