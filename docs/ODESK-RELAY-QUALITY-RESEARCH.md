@@ -271,6 +271,53 @@ by the instant upper bound"*——**上游取向是"有丢包就压上限"，与
 
 若仍不够，走方案 B：带宽升到 8 Mbps 后可放开 4.33 Mbps 目标。
 
+### 5.6 编码器抖动与 R4 自锁（2026-12-24，已实现）
+
+扩容到 8 Mbps 后实测仍未改善，诊断包 `20261224-094416` 给出两个叠加缺陷：
+
+**缺陷 1：编码器切换的退避失效**
+
+```
+09:38:11 / 09:38:24 / 09:38:30 / 09:38:36 / 09:39:54 / 09:43:05
+Using capture-adapter encoder [Quick Sync (H.265)]      ← 6 分钟内 8 次重建
+```
+
+`SelectSource` 在切回默认编码器时先 `observed_device_.Reset()` 再调用
+`RestoreDefault()`，而后者内部的 `ScheduleCaptureRetry()` 依赖 `observed_device_`
+判断适配器类型——设备已被清空，函数直接 return，10→60 秒的指数退避从未生效。
+结果编码器每 6–13 秒重建一次，每次 `ForceIdr()`，形成周期性码率尖峰与丢包。
+
+修复（`windows_capture_encoder.cpp`）：
+
+1. 调换顺序：先 `RestoreDefault()`，再 `observed_device_.Reset()`；
+2. 增加抖动保护：60 秒内切换超过 3 次即锁定默认编码器 5 分钟并打印 `WARN`。
+
+**缺陷 2：R4 把 ALR 误判为「画面静止」，形成 10 fps 自锁**
+
+```
+target_bps ≈ 854544 ~ 1299337
+Quick Sync H.265 quality frame rate: 15 fps for 1920x1080 at 1000000 bps
+Quick Sync H.265 quality frame rate: 24 fps for  960x540 at  854544 bps
+Freeze resolution for static content × 16 / Leave static-content × 8（播视频期间）
+```
+
+`static_content_candidate = static_alr || idle_detail`，其中 `static_alr` 来自带宽
+估计的应用受限状态。低码率 → ALR 常驻 → 判为静止 → R4 把帧率压到 10 → 流量更小
+→ 更 ALR，闭环锁死，永远回不到 30 fps。
+
+修复（`ice_transport_controller.cpp`）加两道门槛：
+
+1. 码率充足（`media_bps >= 1.5 Mbps`）才允许压帧——低码率说明是带宽问题而非内容静止；
+2. `static_content_candidate` 连续保持 3 秒以上才生效，避免 1 秒内反复进出。
+
+**同时放宽中继目标上限**：默认 2.6 Mbps → 5.5 Mbps（适配 8 Mbps 出口，
+pacer 1.2 倍峰值约 6.6 Mbps）。3 Mbps 出口的部署用 `MINIRTC_RELAY_MAX_BPS=2600000`
+覆盖。（注：该环境变量在 12-24 实测未进入进程，仍打印 `max_bps=2600000`，
+故改为调整默认值，不再依赖环境变量。）
+
+验收：6 分钟内 `Using capture-adapter encoder` ≤ 2 次；帧率回到 25–30；
+`target_bps` 能随内容升到 2 Mbps 以上。
+
 ## 6. 参考资料与出处
 
 本机可验证：

@@ -110,11 +110,11 @@ int RelayStaticFrameRate() {
   return fps;
 }
 
-// 中继出口是固定带宽（实测阿里云 3 Mbps，按固定带宽计费）。公网网关对超出
-// 部分直接丢弃，而不是排队：目标高于出口时，接收端只看到丢包、看不到拥塞，
-// 带宽估计反而被压到下限。中继路径把目标压到出口以内，留约 7% 给协议开销。
-// MINIRTC_RELAY_MAX_BPS 可覆盖（0 = 不限制）。
-constexpr int kRelayDefaultTargetBitrateBps = 2600000;
+// 中继出口是固定带宽。公网网关对超出部分直接丢弃，而不是排队：目标高于出口
+// 时，接收端只看到丢包、看不到拥塞，带宽估计反而被压到下限。
+// 默认值按 8 Mbps 出口留出余量（pacer 1.2 倍 → 峰值约 6.6 Mbps）；3 Mbps
+// 出口的部署用 MINIRTC_RELAY_MAX_BPS=2600000 覆盖，设 0 表示不限制。
+constexpr int kRelayDefaultTargetBitrateBps = 5500000;
 
 int RelayTargetBitrateCap() {
   static const int cap = [] {
@@ -5082,10 +5082,22 @@ void IceTransportController::UpdateVideoBitrateAllocation() {
       context->admission_frame_rate = resolution_adapter_->FrameRateForBudget(
           media_bps, context->source_width, context->source_height,
           context->admission_frame_rate.value_or(0), delta_fps);
-      // 中继 + 已确认静止：把帧率地板从 30 压到静态上限。静止时不发帧，中继
-      // 出口是空的，一旦有变化立刻恢复；直连和运动场景完全不受影响。
+      // 中继 + 已确认静止：把帧率地板从 30 压到静态上限。两道门槛缺一不可：
+      // 1) 码率充足（>= 1.5 Mbps）：低码率时 BWE 会进入应用受限（ALR）状态，
+      //    若把 ALR 误判成「画面静止」再压一档帧率，会形成 10 fps 自锁——
+      //    帧率越低流量越小、越被判为静止，永远回不到 30；
+      // 2) 静止状态连续保持 3 秒：避免网络抖动造成的 1 秒内反复进出。
+      constexpr int kRelayStaticMinTargetBps = 1500000;
+      constexpr int64_t kRelayStaticMinHoldMs = 3000;
       const int relay_static_fps = RelayStaticFrameRate();
+      const int64_t static_hold_ms =
+          context->static_content_candidate_initialized &&
+                  context->static_content_candidate
+              ? now_ms - context->static_content_candidate_since_ms
+              : 0;
       if (relay_static_fps > 0 && context->static_content_candidate &&
+          static_hold_ms >= kRelayStaticMinHoldMs &&
+          media_bps >= kRelayStaticMinTargetBps &&
           relay_path_state_.load(std::memory_order_relaxed) == 1) {
         context->admission_frame_rate = std::min(
             context->admission_frame_rate.value_or(relay_static_fps),

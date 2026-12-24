@@ -10,6 +10,7 @@
 #include <future>
 #include <thread>
 #include <type_traits>
+#include <vector>
 
 #include "d3d11_capture_feedback.h"
 #include "wmf_video_encoder.h"
@@ -270,7 +271,25 @@ class WindowsCaptureEncoder final : public MediaCodec {
   void ScheduleCaptureRetry() {
     if (!observed_device_ || observed_vendor_ != kIntelAdapterVendorId ||
         !IsDesktopH26x(config_)) return;
-    retry_capture_after_ = Clock::now() + capture_backoff_;
+    const auto now = Clock::now();
+    // 抖动保护：60 秒内切换超过阈值说明捕获路径在两种编码器之间震荡。
+    // 每次切换都会强制 IDR，造成周期性码率尖峰与丢包；此时锁定默认编码器
+    // 5 分钟，宁可少一点性能也要保证画面稳定。
+    capture_switch_times_.push_back(now);
+    while (!capture_switch_times_.empty() &&
+           now - capture_switch_times_.front() > std::chrono::seconds(60)) {
+      capture_switch_times_.erase(capture_switch_times_.begin());
+    }
+    if (capture_switch_times_.size() > kCaptureSwitchLimitPerMinute &&
+        capture_lockout_until_ < now + std::chrono::minutes(5)) {
+      capture_lockout_until_ = now + std::chrono::minutes(5);
+      LOG_WARN(
+          "Capture-adapter switched {} times within 60s; locking to the "
+          "default encoder for 5 minutes",
+          capture_switch_times_.size());
+    }
+    retry_capture_after_ =
+        std::max(now + capture_backoff_, capture_lockout_until_);
     capture_backoff_ = std::min(capture_backoff_ * 2, std::chrono::seconds(60));
   }
 
@@ -360,8 +379,11 @@ class WindowsCaptureEncoder final : public MediaCodec {
           Clock::now() - last_texture_ >= std::chrono::seconds(1)) {
         LOG_INFO("No D3D11 NV12 capture texture for one second; restoring the default {} encoder",
                  VideoCodecMime(codec_));
-        observed_device_.Reset();
+        // RestoreDefault() 内部调用 ScheduleCaptureRetry() 设置指数退避，
+        // 而它依赖 observed_device_ 判断适配器类型。必须先调用再清空设备，
+        // 否则退避永远不生效，编码器会在几秒内反复切换、每次都强制 IDR。
         RestoreDefault(w, h);
+        observed_device_.Reset();
       }
       return;
     }
@@ -460,6 +482,11 @@ class WindowsCaptureEncoder final : public MediaCodec {
   Clock::time_point last_texture_{}, retry_default_after_{};
   Clock::time_point retry_capture_after_{};
   std::chrono::seconds capture_backoff_{10};
+  // 记录切换到默认编码器的时刻，用于识别 Quick Sync 与默认编码器之间的
+  // 震荡；每次切换都会强制 IDR，必须限制频率。
+  std::vector<Clock::time_point> capture_switch_times_;
+  Clock::time_point capture_lockout_until_{};
+  static constexpr size_t kCaptureSwitchLimitPerMinute = 3;
   std::future<void> retiring_;
   std::future<std::shared_ptr<MediaCodec>> probe_;
   uint64_t source_generation_ = 0, probe_generation_ = 0;
