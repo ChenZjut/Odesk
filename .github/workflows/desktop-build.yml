@@ -167,7 +167,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            autoconf automake binutils bison build-essential ca-certificates curl \
+            autoconf automake binutils bison build-essential ca-certificates ccache curl \
             dbus dpkg-dev file flex gettext gcc-10 g++-10 git \
             libasound2-dev libdbus-1-dev libdrm-dev libegl1-mesa-dev libffi-dev \
             libfontconfig1-dev libfribidi-dev libfreetype6-dev \
@@ -224,9 +224,28 @@ jobs:
           ln -sf "$(command -v xmake)" /usr/local/bin/xmake
           xmake --version | grep -F "v3.1.1"
 
+      # 编译缓存：xmake 依赖包 + ccache 对象。key 只用配置指纹，避免每次 run
+      # 都生成新缓存；restore-keys 让 lock 变化时也能吃到上一版的大部分命中。
+      - name: Restore build caches
+        id: build-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.xmake/packages
+            ~/.ccache
+          key: linux-${{ matrix.arch }}-build-${{ hashFiles('desktop/xmake-requires.lock', 'desktop/xmake.lua') }}
+          restore-keys: |
+            linux-${{ matrix.arch }}-build-
+
       - name: Build Odesk
         shell: bash
         run: |
+          # 失败也要保留编译结果，下一次重跑直接命中 ccache。
+          export CCACHE_DIR="$HOME/.ccache"
+          export CCACHE_MAXSIZE=8G
+          export CCACHE_COMPRESS=1
+          export CCACHE_NOHASHDIR=1
+          export RUSTC_WRAPPER=ccache
           # Verbose 模式会为每个源文件打印完整编译命令行，几万行足以超过
           # GitHub 单步日志 4MB 上限，错误会被截断掉。这里把全部输出写文件，
           # 只在失败时回显末尾 200 行，保证错误一定出现在这一步的最后一屏。
@@ -234,7 +253,7 @@ jobs:
           build_odesk() {
             xmake repo -u
             xmake f -vD -c -m release --ODESK_VERSION=${LEGAL_VERSION} --USE_CUDA=false \
-              --USE_WAYLAND=true --USE_DRM=true --MINIRTC_SHARED=true \
+              --USE_WAYLAND=true --USE_DRM=true --MINIRTC_SHARED=true --ccache=y \
               --cc=gcc-10 --cxx=g++-10 -y
             xmake b odesk
           }
@@ -255,6 +274,16 @@ jobs:
           test -n "$(find build -name 'libminirtc.so*' -print -quit)" || {
             echo "::warning::MiniRTC shared library not found; assuming a static link"
           }
+
+      # 构建失败时也保存缓存，避免下次重跑又从零编译。
+      - name: Save build caches
+        if: always() && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.xmake/packages
+            ~/.ccache
+          key: linux-${{ matrix.arch }}-build-${{ hashFiles('desktop/xmake-requires.lock', 'desktop/xmake.lua') }}
 
       - name: Package
         shell: bash
@@ -351,12 +380,22 @@ jobs:
           xcodebuild -version
           xcrun --sdk macosx --show-sdk-version
 
-      - name: Cache xmake dependencies
-        uses: actions/cache@v5
+      - name: Install ccache
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew list ccache >/dev/null 2>&1 || brew install ccache
+          ccache --version | head -1
+
+      - name: Restore build caches
+        id: build-cache
+        uses: actions/cache/restore@v5
         with:
-          path: ~/.xmake/packages
-          key: "${{ runner.os }}-xmake-deps-${{ matrix.cache-key }}-${{ github.run_id }}"
+          path: |
+            ~/.xmake/packages
+            ~/.ccache
+          key: "${{ runner.os }}-${{ matrix.cache-key }}-build-${{ hashFiles('desktop/xmake-requires.lock', 'desktop/xmake.lua') }}"
           restore-keys: |
+            ${{ runner.os }}-${{ matrix.cache-key }}-build-
             ${{ runner.os }}-xmake-deps-${{ matrix.cache-key }}-
 
       - name: Initialize submodules
@@ -373,12 +412,17 @@ jobs:
       - name: Build Odesk
         shell: bash
         run: |
+          export CCACHE_DIR="$HOME/.ccache"
+          export CCACHE_MAXSIZE=8G
+          export CCACHE_COMPRESS=1
+          export CCACHE_NOHASHDIR=1
+          export RUSTC_WRAPPER=ccache
           # 输出只写文件：verbose 日志会超过 GitHub 单步 4MB 上限并被截断，
           # 错误因此永远看不到。失败时只回显末尾 200 行。
           LOG="${RUNNER_TEMP}/odesk-macos-build.log"
           build_odesk() {
             xmake repo -u
-            xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --ODESK_VERSION=${VERSION_NUM} --USE_CUDA=false --MINIRTC_SHARED=true -vyD
+            xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --ODESK_VERSION=${VERSION_NUM} --USE_CUDA=false --MINIRTC_SHARED=true --ccache=y -vyD
             xmake b odesk
           }
           if build_odesk >>"${LOG}" 2>&1; then
@@ -400,6 +444,15 @@ jobs:
           test -n "$(find build -name 'libminirtc*.dylib' -print -quit)" || {
             echo "::warning::MiniRTC dylib not found; assuming a static link"
           }
+
+      - name: Save build caches
+        if: always() && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.xmake/packages
+            ~/.ccache
+          key: "${{ runner.os }}-${{ matrix.cache-key }}-build-${{ hashFiles('desktop/xmake-requires.lock', 'desktop/xmake.lua') }}"
 
       - name: Import Developer ID certificates and notarization credentials
         id: macos_signing
@@ -503,12 +556,36 @@ jobs:
       VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
       XMAKE_GLOBALDIR: D:\xmake_global
     steps:
-      - name: Cache xmake dependencies
-        uses: actions/cache@v5
+      # sccache 支持 MSVC：把 sccache.exe 复制成 ccache.exe，xmake 的 --ccache=y
+      # 就会走它。key 去掉 run_id，锁文件不变即可命中缓存。
+      - name: Install sccache (ccache shim)
+        shell: pwsh
+        run: |
+          $ver = "v0.10.0"
+          $zip = "${env:RUNNER_TEMP}\sccache.zip"
+          $url = "https://github.com/mozilla/sccache/releases/download/$ver/sccache-$ver-x86_64-pc-windows-msvc.zip"
+          curl.exe -fsSL --retry 3 -o $zip $url
+          Expand-Archive -Path $zip -DestinationPath "${env:RUNNER_TEMP}\sccache-dist" -Force
+          $exe = Get-ChildItem "${env:RUNNER_TEMP}\sccache-dist" -Recurse -Filter sccache.exe | Select-Object -First 1
+          if (-not $exe) { throw "sccache.exe not found in $url" }
+          $bin = "${env:RUNNER_TEMP}\sccache-bin"
+          New-Item -ItemType Directory -Force -Path $bin | Out-Null
+          Copy-Item $exe.FullName "$bin\ccache.exe" -Force
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append
+          "SCCACHE_DIR=D:\sccache" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "RUSTC_WRAPPER=sccache" | Out-File -FilePath $env:GITHUB_ENV -Append
+          & "$bin\ccache.exe" --version
+
+      - name: Restore xmake and sccache caches
+        id: build-cache
+        uses: actions/cache/restore@v5
         with:
-          path: D:\xmake_global\.xmake\packages
-          key: "${{ runner.os }}-xmake-deps-intel-${{ github.run_id }}"
+          path: |
+            D:\xmake_global\.xmake\packages
+            D:\sccache
+          key: "${{ runner.os }}-intel-build-${{ hashFiles('desktop/xmake-requires.lock', 'desktop/xmake.lua') }}"
           restore-keys: |
+            ${{ runner.os }}-intel-build-
             ${{ runner.os }}-xmake-deps-intel-
 
       - name: Checkout code
@@ -573,7 +650,7 @@ jobs:
 
       - name: Build Odesk
         run: |
-          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --MINIRTC_SHARED=true -y
+          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --MINIRTC_SHARED=true --ccache=y -y
           xmake b -vy odesk
           # MiniRTC 在 Windows 上以静态库链接，没有独立 DLL 属正常结果，
           # 这里只提示位置，安装包仍按 release 目录下的 *.dll 收集。
@@ -634,12 +711,21 @@ jobs:
 
       - name: Build Portable Odesk
         run: |
-          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --ODESK_PORTABLE=true --MINIRTC_SHARED=true -y
+          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --ODESK_PORTABLE=true --MINIRTC_SHARED=true --ccache=y -y
           xmake b -vy odesk
           # 免安装版同样是静态链接 MiniRTC，缺 DLL 不是错误。
           if (-not (Get-ChildItem build -Recurse -Filter minirtc*.dll -ErrorAction SilentlyContinue)) {
             Write-Host "MiniRTC is linked statically; no minirtc.dll in the portable build output."
           }
+
+      - name: Save build caches
+        if: always() && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            D:\xmake_global\.xmake\packages
+            D:\sccache
+          key: "${{ runner.os }}-intel-build-${{ hashFiles('desktop/xmake-requires.lock', 'desktop/xmake.lua') }}"
 
       - name: Package Portable
         shell: pwsh
