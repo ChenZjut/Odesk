@@ -93,11 +93,13 @@ int RelayFrameRateCap() {
   return cap;
 }
 
-// 中继 + 静态桌面：自适应帧率的地板是 30（平衡模式），画面不动也按 30 fps
-// 空转，把中继出口占满。实测 ToDesk 静态只有 5 fps、码率接近 0，这里默认压到
-// 10 fps（间隔 100 ms，鼠标一动基本无迟滞）；MINIRTC_RELAY_STATIC_FPS 可调到
-// 5，或设 0 关闭。
-constexpr int kRelayDefaultStaticFrameRate = 10;
+// 中继 + 静态桌面降帧：默认关闭。
+// 判据 static_content_candidate 来自 ALR（应用受限），它无法区分「画面真的不动」
+// 和「带宽没用满」。一旦码率偏低就判静态并按 10 fps 发送，帧率低又让码率更低，
+// 形成 10 fps 自锁；同时高码率预算摊到 10 帧上，单帧可达数百 KB，发送耗时造成
+// 视频延迟累积、音画不同步。收益（静态省几十 Kbps）远小于代价，故默认关闭。
+// 需要时用 MINIRTC_RELAY_STATIC_FPS 显式开启（如 10）。
+constexpr int kRelayDefaultStaticFrameRate = 0;
 
 int RelayStaticFrameRate() {
   static const int fps = [] {
