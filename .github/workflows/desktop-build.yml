@@ -556,6 +556,9 @@ jobs:
       VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
       XMAKE_GLOBALDIR: D:\xmake_global
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
       # sccache 支持 MSVC：把 sccache.exe 复制成 ccache.exe，xmake 的 --ccache=y
       # 就会走它。key 去掉 run_id，锁文件不变即可命中缓存。
       - name: Install sccache (ccache shim)
@@ -587,9 +590,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-intel-build-
             ${{ runner.os }}-xmake-deps-intel-
-
-      - name: Checkout code
-        uses: actions/checkout@v5
 
       - name: Initialize submodules
         run: git submodule update --init --recursive
