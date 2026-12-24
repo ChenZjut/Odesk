@@ -38,6 +38,8 @@
 | 28 | 2026-12-22 | 静止 1080p30，鼠标一动就掉帧；分辨率仍是 1080p 但画面很糊 | 🔴 | 12:44 包：可用带宽被估到 240 kbps（低于最小 300），同期 ECS eth0 仅 4 KB/s → 中继未被占满；直连也只有 562 kbps，而 ToDesk 同网可正常用 → 怀疑 BWE 低估 + 死保 1080p 策略。详见第 33 节 |
 | 29 | 2026-12-22 | 文件传输吞吐只有几十 KB/s | 🟡 | BulkPacer 把文件当从属流量，视频活跃时只剩 `kMinRate=8192`；与上游 dev 哈希一致，上游没有“文件优先”设计。详见第 34 节 |
 | 30 | 2026-12-23 | 同一台机器出现两个设备号（安装版 + 便携版同时运行） | 🟡 | 单实例互斥未跨安装/便携生效，两个宿主各自注册信令；实测 `980182133`（H.264）与 `44862887`（H.265）均可连接。便携版已加「本机有安装版宿主」提示（第 36 节），待 CI 与真机验证 |
+| 31 | 2026-12-24 | 中继画质修好后，画面每 2.5–3 分钟周期性糊一下再恢复 | 🔴 | 根因与问题 30 同源：安装版服务与便携版宿主并存，两个 device_id 抢同一 transmission，服务端顶掉旧连接（`code=1006 stream truncated`），ICE/DTLS 整场重建、BWE 从 1 Mbps 重爬。仅在「提示」层面处理过，未阻止双实例。详见第 41 节 |
+| 32 | 2026-12-24 | 远程剪贴板复制不成功 | 🟡 | 新增反馈，尚未复现定位。与问题 16（服务模式 GUI 镜像链路异常）可能同源，需先确认宿主是否由 SYSTEM 服务托管。详见第 42 节 |
 
 ---
 
@@ -1550,3 +1552,77 @@ RTT，不是 P2P 延时。它「稳」来自三点：① 443 穿透深信服/企
 - 服务器出网核查：`sar -n DEV -s 11:20:00 -e 13:00:00`（ECS）
 - 开源项目技术对比（RustDesk / Sunshine / GoDesk / BilldDesk / CrossDesk）：[ODESK-OSS-COMPARISON.md](./ODESK-OSS-COMPARISON.md)
 - 开源能力逐条对照（现状 / 判断 / 落点）：[ODESK-OSS-PARITY.md](./ODESK-OSS-PARITY.md)
+
+---
+
+## 41. 画面每 2.5–3 分钟周期性变糊：双实例抢占 transmission（2026-12-24）
+
+**现象**
+
+中继画质修复（R1–R4、编码器退避、带宽 10 Mbps）之后，1080p30 / 4.3–4.9 Mbps 已经能稳定跑到，但画面每 2.5–3 分钟会短暂掉到 15 fps / 1 Mbps / 960×540，几秒后自行爬回。
+
+**证据链**
+
+被控端日志（12-24 12:09–12:15）：
+
+```
+12:09:45.632  Traversal using relay server
+12:12:16.025  Using per-connection ICE configuration, endpoints [3]
+12:12:16.266  Remote user joined transmission      ← 对端重新加入
+12:12:16.266  Nice agent init ...                  ← ICE agent 整场重建
+12:12:16.298  Sending offer
+12:12:16.304  ICE state change: gathering
+12:12:42.185  Ice closed / Retire peer connection  ← 旧连接 26 秒后才关
+12:15:07.512  （同样的流程再来一次）
+```
+
+主控端日志：WebSocket 每 60–80 秒 `Reconnecting WebSocket...`，且始终停在 `attempt=6 base_seconds=60`。
+
+服务端日志（`journalctl -u odesk-server`）：
+
+```
+12:19:52  connection [337|C-472102709] closed code=1006 error=[stream truncated]
+12:20:00  connection [338|C-472102709] closed code=1006 error=[stream truncated]   ← 只活 6 秒
+12:20:50  Bind host  [C-472102709] to transmission [C-472102709]
+12:21:16  Bind guest [C-472102709] to transmission [694492911]
+```
+
+同时存在两个 host：`C-913893987` 与 `C-472102709`，都在反复 `disconnected, releasing transmission`；`preopen_failures_total=99`。
+
+**根因**
+
+- 同一台被控机上同时跑着**安装版宿主服务**（SCM 托管）与**便携版宿主**，两者各注册一个 device_id，都绑定到同一台被控机的 transmission。
+- 服务端按 device_id 唯一，新连接会把旧连接顶掉；被顶掉的一方收到的是无 close 帧的 TCP 截断，即 `code=1006 stream truncated`。
+- 信令断开后对端重新 join，触发**整场 ICE/DTLS 重建**，BWE 从起始 1–1.5 Mbps 重爬，于是出现周期性掉帧。
+- 任务管理器杀掉进程无效：安装版服务由 SCM 的失败恢复策略自动拉起；便携版启动时 [main.cpp:139-156](../desktop/apps/desktop/src/app/main.cpp#L139-L156) 的 `TryStartManagedWindowsService()` 也会主动拉起同目录服务。
+
+**当前处理（不足）**
+
+[main.cpp:251-284](../desktop/apps/desktop/src/app/main.cpp#L251-L284) 只在便携版启动时弹一次提示，点「确定」仍会双实例并存，等于没有解决。
+
+**待实现**
+
+便携版启动时查询 `OdeskService` 的**运行状态**（不只是注册），提供三选：停止安装版服务并用便携版 / 继续双实例（`ODESK_ALLOW_MULTI_HOST=1`）/ 退出；停止失败时提示需要管理员权限。
+
+**为什么之前没暴露**
+
+12-23 的诊断包里已有两次 `ICE READY`（`ready_elapsed_ms=431 / 1179`），说明周期性重建是既有行为；此前画质本来就差，这个掉帧被掩盖，画质修好后才显现。
+
+---
+
+## 42. 远程剪贴板复制不成功（2026-12-24，待复现）
+
+**现象**
+
+远程会话中复制内容到对端不成功（用户新增反馈）。
+
+**已知相关信息**
+
+- 问题 16（第 695 行附近）记录过同类表象：被控机文件传输提示「无法读取远端目录」、剪贴板转发失败，当时定位为**服务模式 GUI 前端镜像链路异常**——GUI `Odesk.exe` 是受管前端，文件浏览/剪贴板/隐私覆盖由宿主 `ForwardUserSessionData` 转发，GUI 完全退出重开重新 attach 到 SYSTEM 宿主后恢复。
+- 新增环境中被控机同时存在安装版服务与便携版宿主（问题 30/31），**剪贴板转发链路可能被双实例打断**——这与第 41 节的抢占问题高度相关，应优先在单实例环境下复现，再判断是否为独立缺陷。
+
+**下一步**
+
+1. 在只保留单实例的被控机上复现；
+2. 若仍失败，抓宿主 `ForwardUserSessionData` 的日志与本地命名管道状态；
+3. 区分「复制不到对端」与「能复制但粘贴为空」两种路径。
