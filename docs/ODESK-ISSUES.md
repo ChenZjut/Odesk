@@ -40,6 +40,8 @@
 | 30 | 2026-12-23 | 同一台机器出现两个设备号（安装版 + 便携版同时运行） | 🟡 | 单实例互斥未跨安装/便携生效，两个宿主各自注册信令；实测 `980182133`（H.264）与 `44862887`（H.265）均可连接。便携版启动改为按运行状态三选处置（停安装版服务 / 双实例 / 退出，见第 41 节），待 CI 与真机验证 |
 | 31 | 2026-12-24 | 中继画质修好后，画面每 2.5–3 分钟周期性糊一下再恢复 | 🟡 | 根因与问题 30 同源：安装版服务与便携版宿主并存，两个 device_id 抢同一 transmission，服务端顶掉旧连接（`code=1006 stream truncated`），ICE/DTLS 整场重建、BWE 从 1 Mbps 重爬。便携版启动改为按运行状态三选处置（停服务 / 双实例 / 退出），待 CI 与真机验证。详见第 41 节 |
 | 32 | 2026-12-24 | 远程剪贴板复制不成功 | 🟡 | 新增反馈，尚未复现定位。与问题 16（服务模式 GUI 镜像链路异常）可能同源，需先确认宿主是否由 SYSTEM 服务托管。详见第 42 节 |
+| 33 | 2026-12-24 | `download.odesk.online` HTTPS 报证书主机名不匹配 | ✅ | 该域 nginx 复用了只含 `version.odesk.online` 的 Let's Encrypt 证书；已 `certbot --expand` 加入 `download.odesk.online` 并 reload，两个域名 SAN 均生效 |
+| 34 | 2026-12-24 | CI 四平台编译失败：libnice 归档校验值不匹配 | ✅ | GitLab archive 接口同一 URL 会返回不同字节（两轮报错互为反向）。改用官方发布包 `nice.freedesktop.org/releases/libnice-0.1.24.tar.gz` 固定 sha256，20 个补丁按 xmake 实际调用方式验证全过。见 `2bf7199` |
 
 ---
 
@@ -1632,3 +1634,27 @@ RTT，不是 P2P 延时。它「稳」来自三点：① 443 穿透深信服/企
 1. 在只保留单实例的被控机上复现；
 2. 若仍失败，抓宿主 `ForwardUserSessionData` 的日志与本地命名管道状态；
 3. 区分「复制不到对端」与「能复制但粘贴为空」两种路径。
+
+## 43. v0.4.2-20261224 发版与下载链路验证（2026-12-24）
+
+**版本与产物**
+
+- tag `v0.4.2-20261224`，commit `2bf7199`；桌面版本 0.4.2。
+- CI run `51535006411`：Windows x64、Linux amd64/arm64、macOS arm64 全绿，`Publish Release` 成功，GitHub Release 14 个资产。
+- 8 个安装包（Win 安装/便携、macOS pkg/便携、Linux amd64/arm64、两个 XFCE 虚拟桌面包）已同步到 ECS `/var/www/html/downloads`、OSS 桶 `odesk-downloads-2026`，并刷新 CDN；逐个回验 `https://download.odesk.online/...` 返回 200 且长度与清单一致。
+
+**带宽与 QoS 配置（本次发版口径）**
+
+- 出口带宽上限 10 Mbps，中继目标码率上限 6.5 Mbps（`ice_transport_controller.cpp` 的 `RelayTargetBitrateCap()`），pacer 中继系数 1.2，coturn `max-bps=0` 放开。
+- 若后续回退到 3 Mbps 出口，必须把中继上限改回 2.6 Mbps，否则持续超限丢包。
+
+**发版过程暴露的两个环境问题**
+
+1. `download.odesk.online` 的证书此前只覆盖 `version.odesk.online`，HTTPS 下载必然主机名不匹配（问题 33），已修复。
+2. `download.odesk.online` 走阿里云 CDN，源站是 OSS 而不是 ECS；只把包放到服务器目录不会生效，必须上传 OSS 并刷新 CDN（`RefreshTaskId 34104214363`）。
+
+**清单与公告**
+
+- `version.json` 已用 `.runtime/update` 的 Ed25519 私钥签名并上传 `version.odesk.online`，`latest_version = 0.4.2-20261224`，旧版备份为 `version.json.bak-20261224`。
+- 管理后台公告已发布（id 7，`v0.4.2-20261224 更新公告`）。
+- GitHub `latest` tag 已移动到 `2bf7199`，`latest` Release 只保留说明并指向 `download.odesk.online`，旧 0.4.1 资产已从 latest 清掉以免误下（版本化 Release 仍保留）。
