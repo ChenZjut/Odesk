@@ -5,7 +5,10 @@ package("libnice")
     set_license("LGPL-2.1-or-later")
 
     add_urls("https://gitlab.freedesktop.org/libnice/libnice/-/archive/$(version)/libnice-$(version).tar.gz")
-    add_versions("0.1.24", "1da5ac13ed5d4e175e0d2d46ad3748c6635244f8f3eb2b8e31578ef59aa2ddce")
+    -- GitLab 在 2026-12-24 重新生成了 archive（压缩/元数据变化），同一个 URL 的
+    -- sha256 从 1da5ac13… 变为 8ef1cb3c…。逐个验证过 20 个 patch 仍可干净应用，
+    -- 源码内容未变，只更新校验值。若再次失配，先核对源码再改这里。
+    add_versions("0.1.24", "8ef1cb3cf92e53a7924f65cfd6ac0ad661e5b6635f9a431559eb756396ae6bee")
     add_patches("0.1.24", path.join(os.scriptdir(), "patches", "relay_upgrade_0.1.24.patch"),
         "81c7acc267a044fd6d0053f0c4d0bbdc414d1032b0e51e072a7e93e8bf85bc7a")
     add_patches("0.1.24", path.join(os.scriptdir(), "patches", "turn_close_receive_0.1.24.patch"),
