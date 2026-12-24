@@ -4,11 +4,12 @@ package("libnice")
     set_description("libnice is an implementation of the IETF's Interactive Connectivity Establishment (ICE) standard")
     set_license("LGPL-2.1-or-later")
 
-    add_urls("https://gitlab.freedesktop.org/libnice/libnice/-/archive/$(version)/libnice-$(version).tar.gz")
-    -- GitLab 在 2026-12-24 重新生成了 archive（压缩/元数据变化），同一个 URL 的
-    -- sha256 从 1da5ac13… 变为 8ef1cb3c…。逐个验证过 20 个 patch 仍可干净应用，
-    -- 源码内容未变，只更新校验值。若再次失配，先核对源码再改这里。
-    add_versions("0.1.24", "8ef1cb3cf92e53a7924f65cfd6ac0ad661e5b6635f9a431559eb756396ae6bee")
+    -- 不用 GitLab 的 archive 接口：2026-12-24 起同一个 URL 会在两种字节之间摆动
+    -- （1da5ac13… / 8ef1cb3c…，压缩与元数据不同，源码内容一致），校验值必然抖动。
+    -- 改用上游正式发布包，发布文件不可变，校验值长期有效。
+    -- 两份归档都逐个验证过 20 个 patch 可干净应用，切换不影响源码内容。
+    add_urls("https://nice.freedesktop.org/releases/libnice-$(version).tar.gz")
+    add_versions("0.1.24", "cfb5e8e778534f2f5b3c6f4958a1eb057c6b95c537c0f100817a537cf5d64fcc")
     add_patches("0.1.24", path.join(os.scriptdir(), "patches", "relay_upgrade_0.1.24.patch"),
         "81c7acc267a044fd6d0053f0c4d0bbdc414d1032b0e51e072a7e93e8bf85bc7a")
     add_patches("0.1.24", path.join(os.scriptdir(), "patches", "turn_close_receive_0.1.24.patch"),
