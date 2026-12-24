@@ -23,7 +23,7 @@
 
 ## 1. 分支与已落地改动
 
-分支：`chore/net-observability`（本地已提交并推送，**未合并 main**）。
+分支：`chore/net-observability`（2026-12-24 fast-forward 合并进 `main`，随 0.4.2 发布）。
 
 | 提交 | 内容 |
 |---|---|
@@ -38,15 +38,14 @@
 | `a3b7e0f` | **临时 CI 改动**：分支 push 触发构建且只编译 Windows |
 | `fb994e6` | 修复 `SetMinMaxBitrate` 传入 `optional<DataRate>` 的编译错误 |
 
-### 1.1 待回滚项（重要）
+### 1.1 已回滚项
 
-`a3b7e0f` 是影子包验证用的**临时改动**，合并 main 前必须回滚三处：
+`a3b7e0f` 是影子包验证用的**临时改动**，合并 main 前已在 `fc974ec` 全部回滚：
 
-1. `.github/workflows/desktop-build.yml` 中 `push.branches` 的 `chore/net-observability`
-2. `build-linux` 任务的 `if:` 条件
-3. `build-macos` 任务的 `if:` 条件
-
-（`workflow_dispatch` 新增的 `windows_only` 输入可保留，默认 false 无副作用。）
+1. `.github/workflows/desktop-build.yml` 中 `push.branches` 的 `chore/net-observability`（已删）
+2. `build-linux` 任务的 `if:` 条件（已删）
+3. `build-macos` 任务的 `if:` 条件（已删）
+4. `workflow_dispatch` 的 `windows_only` 输入（一并删除，避免后续误用）
 
 ### 1.2 关键修正记录
 
@@ -353,7 +352,7 @@ pacer 1.2 倍峰值约 7.8 Mbps，给关键帧突发留余量）。3 Mbps 出口
 | 关键帧恢复改造（§5.1） | 暂缓 | 编码器退避修好后关键帧频率已降，优先级下降 |
 | 丢包归因（§5.2） | **可不做** | R4 关闭后 UDP 零丢包、BWE 能爬到上限，「随机丢包误导 BWE」前提已不成立 |
 | 编码统一（§5.3） | 待实施 | 安装版起手 H.264 / 便携版 H.265，属配置分裂 |
-| 回滚临时 CI 改动（§1.1） | 待办 | 合并 main 前必做 |
+| 回滚临时 CI 改动（§1.1） | **已完成** | `fc974ec`，随 0.4.2 进 main |
 | 重新克隆 `.work/oss/minirtc` | 待办 | 上游对比用 |
 | 方案 A（中继压目标 + pacer 突发） | **已实现并验证** | 见 §10 |
 | coturn `max-bps` 放开 | **已完成** | 12-24 改为 `0`（不限），备份 `turnserver.conf.bak-20261224` |
@@ -361,7 +360,7 @@ pacer 1.2 倍峰值约 7.8 Mbps，给关键帧突发留余量）。3 Mbps 出口
 | 中继编码目标上限 | **6.5 Mbps** | `RelayTargetBitrateCap()`，pacer 1.2 倍 |
 | R4 中继静态降帧 | **已默认关闭** | ALR 判据自锁，见 §10 |
 | 第二节点 / 443 兜底 | 暂不做 | 用户已决定本轮不做 |
-| 双实例抢占 transmission（ISSUES 41） | **待修复** | 本轮唯一未闭环项，影响周期性掉帧 |
+| 双实例抢占 transmission（ISSUES 41） | **已修复待验证** | 便携版按运行状态三选处置（`a6d78cd`），随 0.4.2 发布 |
 
 ## 10. 2026-12-24 真机验证结论
 
