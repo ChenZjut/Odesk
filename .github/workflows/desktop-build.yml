@@ -559,38 +559,16 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
-      # sccache 支持 MSVC：把 sccache.exe 复制成 ccache.exe，xmake 的 --ccache=y
-      # 就会走它。key 去掉 run_id，锁文件不变即可命中缓存。
-      - name: Install sccache (ccache shim)
-        shell: pwsh
-        run: |
-          $ver = "v0.10.0"
-          $zip = "${env:RUNNER_TEMP}\sccache.zip"
-          $url = "https://github.com/mozilla/sccache/releases/download/$ver/sccache-$ver-x86_64-pc-windows-msvc.zip"
-          curl.exe -fsSL --retry 3 -o $zip $url
-          Expand-Archive -Path $zip -DestinationPath "${env:RUNNER_TEMP}\sccache-dist" -Force
-          $exe = Get-ChildItem "${env:RUNNER_TEMP}\sccache-dist" -Recurse -Filter sccache.exe | Select-Object -First 1
-          if (-not $exe) { throw "sccache.exe not found in $url" }
-          $bin = "${env:RUNNER_TEMP}\sccache-bin"
-          New-Item -ItemType Directory -Force -Path $bin | Out-Null
-          Copy-Item $exe.FullName "$bin\ccache.exe" -Force
-          $bin | Out-File -FilePath $env:GITHUB_PATH -Append
-          "SCCACHE_DIR=D:\sccache" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "RUSTC_WRAPPER=sccache" | Out-File -FilePath $env:GITHUB_ENV -Append
-          # 以 ccache.exe 名字运行时走 sccache 的 ccache 兼容模式，不支持 --version，
-          # 版本检查必须用原名的 sccache.exe。
-          & $exe.FullName --version
-
-      - name: Restore xmake and sccache caches
+      # xmake 的 ccache 包装只覆盖 gcc/clang 工具链，MSVC 不会走 ccache；
+      # 在 PATH 里放 ccache 反而会让 meson 构建依赖（openh264）误判并失败。
+      # Windows 只缓存 xmake 依赖包，key 去掉 run_id 才能跨 run 命中。
+      - name: Restore xmake dependency cache
         id: build-cache
         uses: actions/cache/restore@v5
         with:
-          path: |
-            D:\xmake_global\.xmake\packages
-            D:\sccache
-          key: "${{ runner.os }}-intel-build-${{ hashFiles('desktop/xmake-requires.lock', 'desktop/xmake.lua') }}"
+          path: D:\xmake_global\.xmake\packages
+          key: "${{ runner.os }}-xmake-deps-intel-${{ hashFiles('desktop/xmake-requires.lock', 'desktop/xmake.lua') }}"
           restore-keys: |
-            ${{ runner.os }}-intel-build-
             ${{ runner.os }}-xmake-deps-intel-
 
       - name: Initialize submodules
@@ -652,7 +630,7 @@ jobs:
 
       - name: Build Odesk
         run: |
-          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --MINIRTC_SHARED=true --ccache=y -y
+          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --MINIRTC_SHARED=true -y
           xmake b -vy odesk
           # MiniRTC 在 Windows 上以静态库链接，没有独立 DLL 属正常结果，
           # 这里只提示位置，安装包仍按 release 目录下的 *.dll 收集。
@@ -713,21 +691,19 @@ jobs:
 
       - name: Build Portable Odesk
         run: |
-          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --ODESK_PORTABLE=true --MINIRTC_SHARED=true --ccache=y -y
+          xmake f --ODESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --ODESK_PORTABLE=true --MINIRTC_SHARED=true -y
           xmake b -vy odesk
           # 免安装版同样是静态链接 MiniRTC，缺 DLL 不是错误。
           if (-not (Get-ChildItem build -Recurse -Filter minirtc*.dll -ErrorAction SilentlyContinue)) {
             Write-Host "MiniRTC is linked statically; no minirtc.dll in the portable build output."
           }
 
-      - name: Save build caches
+      - name: Save xmake dependency cache
         if: always() && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
-          path: |
-            D:\xmake_global\.xmake\packages
-            D:\sccache
-          key: "${{ runner.os }}-intel-build-${{ hashFiles('desktop/xmake-requires.lock', 'desktop/xmake.lua') }}"
+          path: D:\xmake_global\.xmake\packages
+          key: "${{ runner.os }}-xmake-deps-intel-${{ hashFiles('desktop/xmake-requires.lock', 'desktop/xmake.lua') }}"
 
       - name: Package Portable
         shell: pwsh
