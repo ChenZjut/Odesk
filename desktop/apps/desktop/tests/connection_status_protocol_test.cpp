@@ -100,7 +100,9 @@ int main() {
   ok &= ExpectContains("main_window.slint", main_window,
                        "in property <bool> connection-dialog-open: false;");
   ok &= ExpectContains("main_window.slint", main_window,
-                       "text: root.prompt-status-text;");
+                       "text: root.gallery-mode && root.lan-open");
+  ok &= ExpectContains("main_window.slint", main_window,
+                       R"(? root.lan-prompt-endpoint + "\n" + root.prompt-status-text : root.prompt-status-text;)");
   ok &= ExpectContains("gui_application.cpp", gui_application,
                        "case MiniRtcConnectionStatus::MiniRtcConnectionRemoteUnavailable:");
   ok &= ExpectContains("gui_application.cpp", gui_application,
@@ -126,7 +128,7 @@ int main() {
     ok = false;
   }
   ok &= ExpectContains("peer_event_handler.cpp", peer_event_handler_cpp,
-                       "props->connection_status_.store(status);");
+                       "const auto previous_status = props->connection_status_.exchange(status);");
   ok &= ExpectContains("peer_event_handler.cpp", peer_event_handler_cpp,
                        "case MiniRtcConnectionStatus::MiniRtcConnectionFailed:");
   ok &= ExpectContains("connection_runtime.cpp", connection_runtime_cpp,

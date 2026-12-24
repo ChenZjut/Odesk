@@ -55,7 +55,7 @@ xmake b odesk
 
 ## 镜像发布与维护
 
-工具链标签记录实际构建环境；应用构建所用镜像以 [构建工作流](../../.github/workflows/build.yml) 为准。切换标签前应确认 amd64 与 arm64 变体均可用。
+工具链标签记录实际构建环境；应用构建所用镜像以 [构建工作流](../../../.github/workflows/desktop-build.yml) 为准。切换标签前应确认 amd64 与 arm64 变体均可用。
 
 
 

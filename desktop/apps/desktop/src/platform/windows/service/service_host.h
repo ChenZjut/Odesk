@@ -227,7 +227,8 @@ bool RepairOdeskService(const std::wstring& binary_path);
 bool UninstallOdeskService();
 bool StartOdeskService();
 bool StartAndWaitForOdeskService();
-bool StopOdeskService(DWORD timeout_ms = 20000);
+// A nonzero PID limits a confirmed interactive stop to that service process.
+bool StopOdeskService(DWORD timeout_ms = 20000, DWORD expected_pid = 0);
 std::string QueryOdeskService(const std::string& command,
                                   DWORD timeout_ms = 1000);
 std::string SendOdeskSecureDesktopKeyInput(int key_code, bool is_down,

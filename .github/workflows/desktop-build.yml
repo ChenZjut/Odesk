@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - "ci/real-device-*"
     tags:
       - "v*"
     paths:
@@ -71,6 +72,10 @@ jobs:
           PATCH_NUMBER: ${{ inputs.patch || '0' }}
         run: |
           VERSION_REF="${GITHUB_REF##*/}"
+          # Make a test build recognizable without moving any production tag.
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/ci/real-device-* ]]; then
+            PATCH_NUMBER="$GITHUB_RUN_NUMBER"
+          fi
           if [[ "${GITHUB_REF}" == refs/heads/* ]]; then
             VERSION_REF="${ODESK_DESKTOP_VERSION:-$(python3 scripts/version.py show desktop --field version)}"
             if [[ ! "${VERSION_REF}" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]]; then
@@ -711,6 +716,8 @@ jobs:
           $buildDir = "${{ github.workspace }}\desktop\build\windows\x64\release"
           $portableDir = "${{ github.workspace }}\portable"
           New-Item -ItemType Directory -Force -Path $portableDir
+          $verifyAudio = "${{ github.workspace }}\desktop\apps\desktop\scripts\windows\verify_vb_cable.ps1"
+          & $verifyAudio -Directory $buildDir -Stage
 
           $portableFiles = @(
             @("odesk.exe", "Odesk.exe"),
@@ -747,7 +754,9 @@ jobs:
             }
           }
 
-          Compress-Archive -Path "$portableDir\*" -DestinationPath "${{ github.workspace }}\odesk-win-x64-portable-${{ env.VERSION_NUM }}.zip"
+          $portableArchive = "${{ github.workspace }}\odesk-win-x64-portable-${{ env.VERSION_NUM }}.zip"
+          Compress-Archive -Path "$portableDir\*" -DestinationPath $portableArchive
+          & $verifyAudio -Directory $portableDir -PortableArchive $portableArchive
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6

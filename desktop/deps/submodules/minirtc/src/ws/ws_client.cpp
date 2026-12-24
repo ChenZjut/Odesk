@@ -734,12 +734,11 @@ void WsClient::RestartPingThread(websocketpp::connection_hdl hdl) {
   {
     std::lock_guard<std::mutex> lock(ping_mtx_);
     pending_ping_payload_.clear();
-    server_heartbeat_seconds_ = 0;
     verify_requested_ = false;
     resume_probe_deadline_ = Clock::time_point::max();
     connection_opened_at_ = last_server_activity_ = Clock::now();
     next_heartbeat_report_ = connection_opened_at_ + std::chrono::seconds(60);
-    connection_stable_ = false;
+    heartbeat_policy_.Open(connection_opened_at_);
     last_pong_rtt_ms_ = 0;
   }
   running_ = true;
@@ -753,8 +752,10 @@ void WsClient::RestartPingThread(websocketpp::connection_hdl hdl) {
 void WsClient::UseServerHeartbeat(int seconds) {
   if (seconds != 20 && seconds != 60) return;
   std::lock_guard lock(ping_mtx_);
-  server_heartbeat_seconds_ = seconds;
   last_server_activity_ = Clock::now();
+  heartbeat_policy_.Negotiated(seconds, last_server_activity_);
+  LOG_INFO("Signaling heartbeat: server_s={} idle_probe_s={}",
+           seconds, heartbeat_policy_.ClientIdleSeconds());
   cond_var_.notify_all();
 }
 
@@ -808,14 +809,14 @@ void WsClient::PingLoop(websocketpp::connection_hdl hdl, asio::ip::tcp::endpoint
 #endif
   std::unique_lock lock(ping_mtx_);
   while (running_) {
-    // A missing server probe can mean a silently lost mobile route. Send a
-    // single client probe only after the negotiated interval plus loop slack.
-    auto deadline = server_heartbeat_seconds_
-        ? last_server_activity_ + std::chrono::seconds(server_heartbeat_seconds_ + 12)
+    // Normally wait for a server probe plus loop slack. After a long idle
+    // failure, probe earlier on the replacement transport.
+    auto deadline = heartbeat_policy_.ServerProbes()
+        ? last_server_activity_ + std::chrono::seconds(heartbeat_policy_.ClientIdleSeconds())
         : next_ping;
     if (!verify_requested_ && Clock::now() < deadline) {
 #if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
-      if (server_heartbeat_seconds_ && peer.port()) {
+      if (heartbeat_policy_.ServerProbes() && peer.port()) {
         if (Clock::now() >= next_route_check) {
           const auto wall = std::chrono::system_clock::now();
           const auto current = source_address();
@@ -883,6 +884,8 @@ void WsClient::PingLoop(websocketpp::connection_hdl hdl, asio::ip::tcp::endpoint
   }
   pending_ping_payload_.clear();
   const bool connection_lost = running_.exchange(false);
+  if (connection_lost && !shutdown_)
+    heartbeat_policy_.LostIdleConnection(Clock::now(), last_server_activity_);
   lock.unlock();
   if (connection_lost && !shutdown_) AsyncReConnect();
 }
@@ -1018,9 +1021,9 @@ void WsClient::OnOpen(client* c, websocketpp::connection_hdl hdl) {
     std::lock_guard lock(transport_mutex_);
     connection_handle_ = hdl;
   }
-  SetStatus(WsOpened);
   tls_failure_count_ = 0;
   RestartPingThread(hdl);
+  SetStatus(WsOpened);
 }
 
 void WsClient::OnFail(client* c, websocketpp::connection_hdl hdl) {
@@ -1128,23 +1131,46 @@ void WsClient::OnClose(client* c, websocketpp::connection_hdl hdl) {
       close_code == websocketpp::close::status::service_restart ||
       (close_code == websocketpp::close::status::going_away &&
        con->get_remote_close_reason() == "Server shutdown");
-  LOG_WARN("Signaling transport closed: code={}", static_cast<int>(close_code));
-  StopPingLoop();
+  {
+    std::lock_guard lock(ping_mtx_);
+    const auto current = GetTransport();
+    if (c != current.endpoint.get() || hdl.owner_before(current.handle) ||
+        current.handle.owner_before(hdl)) return;
+    const auto now = Clock::now();
+    const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(
+        now - last_server_activity_).count();
+    if (running_ && !shutdown_ && !server_restart &&
+        close_code != websocketpp::close::status::normal)
+      heartbeat_policy_.LostIdleConnection(now, last_server_activity_);
+    LOG_WARN("Signaling transport closed: code={} local_code={} error={} uptime_ms={} idle_ms={} "
+             "heartbeat_s={} pending_ping={} last_rtt_ms={} attempt={}",
+             static_cast<int>(close_code), con ? static_cast<int>(con->get_local_close_code()) : 0,
+             con ? con->get_ec().value() : 0,
+             std::chrono::duration_cast<std::chrono::milliseconds>(
+                 now - connection_opened_at_).count(),
+             idle, heartbeat_policy_.Interval(), !pending_ping_payload_.empty(),
+             last_pong_rtt_ms_, reconnect_attempts_.load());
+    running_ = false;
+    cond_var_.notify_all();
+  }
   if (server_restart || ws_status_ != WsReconnecting) {
     ScheduleReconnect(server_restart ? ReconnectRequest::ServerRestart
                                      : ReconnectRequest::Automatic);
   }
 }
 
+void WsClient::RecordActivityLocked(Clock::time_point now, bool heartbeat) {
+  last_server_activity_ = now;
+  if (running_ && heartbeat_policy_.RecordActivity(now, heartbeat) &&
+      reconnect_attempts_.exchange(0) > 0)
+    LOG_INFO("Signaling connection stable; reconnect backoff reset");
+}
+
 bool WsClient::OnPing(websocketpp::connection_hdl hdl, std::string) {
   std::lock_guard lock(ping_mtx_);
   auto transport = GetTransport();
   if (hdl.owner_before(transport.handle) || transport.handle.owner_before(hdl)) return false;
-  last_server_activity_ = Clock::now();
-  if (!connection_stable_ && last_server_activity_ - connection_opened_at_ >= std::chrono::seconds(60)) {
-    connection_stable_ = true;
-    reconnect_attempts_ = 0;
-  }
+  RecordActivityLocked(Clock::now(), true);
   cond_var_.notify_all();
   return true;
 }
@@ -1158,16 +1184,10 @@ bool WsClient::OnPong(websocketpp::connection_hdl hdl, std::string msg) {
     return true;
   }
   const auto now = Clock::now();
-  last_server_activity_ = now;
+  RecordActivityLocked(now, true);
   last_pong_rtt_ms_ = std::chrono::duration_cast<std::chrono::milliseconds>(
                           now - ping_queued_at_)
                           .count();
-  if (!connection_stable_ &&
-      now - connection_opened_at_ >= std::chrono::seconds(60)) {
-    connection_stable_ = true;
-    reconnect_attempts_ = 0;
-    LOG_INFO("Signaling connection stable; reconnect backoff reset");
-  }
   if (now >= next_heartbeat_report_ || last_pong_rtt_ms_ >= 5000) {
     const auto queue_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                               ping_dispatched_at_ - ping_queued_at_)
@@ -1191,7 +1211,7 @@ void WsClient::OnMessage(websocketpp::connection_hdl hdl, client::message_ptr ms
     std::lock_guard lock(ping_mtx_);
     const auto transport = GetTransport();
     if (hdl.owner_before(transport.handle) || transport.handle.owner_before(hdl)) return;
-    last_server_activity_ = Clock::now();
+    RecordActivityLocked(Clock::now(), false);
     cond_var_.notify_all();
   }
   if (!on_receive_msg_ || shutdown_) return;

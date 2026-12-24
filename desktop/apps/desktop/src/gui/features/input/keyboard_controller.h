@@ -45,6 +45,7 @@ public:
   void SetMacRelayTarget(const std::string& target_id);
   bool MacRelayActive() const { return mac_relay_active_; }
   void MonitorMacDeadKeys(std::function<bool(bool held)> can_forward);
+  void StopMacDeadKeyMonitor() { dead_key_monitor_.reset(); }
 #endif
   // Native capture and window key events are drained on the UI thread.
   void SendCapturedEvent(const CapturedKeyboardQueue::Event& event);
@@ -66,11 +67,13 @@ public:
   void ReleaseInferredWindowShift();
   bool HasPressedKeys();
   bool IsKeyPressed(int key_code);
+  bool AltPressed() { return IsKeyPressed(0x12) || IsKeyPressed(0xA4) || IsKeyPressed(0xA5); }
   bool HasWindowPress(int key_code);
   void SendText(const std::string& text, const std::string& relay_target = {});
   void FlushPendingPaste();
   bool DeferPointerForPaste(const RemoteAction& action, float wheel_delta, bool precise);
   void ForceReleasePressedKeys();
+  bool ReleasingPressedKeys() const { return releasing_pressed_keys_; }
   void RecoverCapturedState(const CapturedKeyboardQueue::Batch& batch);
   void SendHeartbeat(bool force, KeyboardLocks locks = {});
   InputOutcome ApplyRemoteEvent(const std::string &remote_id,
@@ -134,6 +137,7 @@ private:
   uint64_t paste_generation_ = 0;
   uint64_t paste_sequence_ = 0;
   int suppressed_paste_key_ = 0;
+  bool releasing_pressed_keys_ = false;
   void TrackPressedKey(int key_code, bool is_down, uint32_t scan_code,
                        bool extended, bool preserve_metadata);
   InputOutcome InjectRemoteText(const std::string& text);

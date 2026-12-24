@@ -10,9 +10,11 @@
 #include <future>
 #include <thread>
 #include <type_traits>
-#include <vector>
 
+#include "capture_retry_policy.h"
 #include "d3d11_capture_feedback.h"
+#include "openh264_encoder.h"
+#include "video_frame_rate.h"
 #include "wmf_video_encoder.h"
 
 namespace minirtc {
@@ -61,8 +63,7 @@ class WindowsCaptureEncoder final : public MediaCodec {
     using_capture_adapter_ = false;
     using_amf_ = false;
     retry_default_after_ = {};
-    retry_capture_after_ = {};
-    capture_backoff_ = std::chrono::seconds(10);
+    capture_retry_ = {};
     config_ = config;
     input_fps_ = config.max_frame_rate;
     Publish(std::move(initial));
@@ -140,6 +141,20 @@ class WindowsCaptureEncoder final : public MediaCodec {
     return active ? active->SetTargetFrameRate(fps) : -1;
   }
   std::function<void()> PrepareFrameRateLimitUpdate(int fps) override {
+    // A ceiling-only change must not recreate the Windows selector, lose
+    // the adapter cooldown and synchronously open a failed MFT again.
+    if (!using_capture_adapter_ && codec_ == VideoCodecType::H264 &&
+        IsDesktopH26x(config_) && fps > 0 && fps <= kMaxVideoFrameRate) {
+      auto active = Active();
+      if (dynamic_cast<OpenH264Encoder*>(active.get()) && active->SupportsInputFrameRateUpdates()) {
+        return [this, active, fps] {
+          config_.max_frame_rate = fps;
+          input_fps_ = std::min(input_fps_, fps);
+          if (active->SetTargetFrameRate(fps) != 0)
+            LOG_WARN("OpenH264 kept its previous rate-control limit; admission fps={}", fps);
+        };
+      }
+    }
     if (!using_capture_adapter_ || using_amf_ || fps <= 0 || fps > 240 ||
         !IsDesktopH26x(config_) || observed_vendor_ != kIntelAdapterVendorId)
       return {};
@@ -158,6 +173,10 @@ class WindowsCaptureEncoder final : public MediaCodec {
   bool SupportsInputFrameRateUpdates() const override {
     auto active = Active();
     return active && active->SupportsInputFrameRateUpdates();
+  }
+  bool PrefersAdmissionFrameRate() const override {
+    auto active = Active();
+    return active && active->PrefersAdmissionFrameRate();
   }
   bool SupportsDetailRepeat() const override {
     auto active = Active();
@@ -230,8 +249,14 @@ class WindowsCaptureEncoder final : public MediaCodec {
          retiring_.wait_for(std::chrono::milliseconds(200)) != std::future_status::ready))
       return {};
     auto pending = StartCodecTask(std::move(open));
-    if (pending.wait_for(std::chrono::milliseconds(1500)) == std::future_status::ready)
-      return pending.get();
+    if (pending.wait_for(std::chrono::milliseconds(1500)) == std::future_status::ready) {
+      try {
+        return pending.get();
+      } catch (...) {
+        LOG_WARN("Windows {} hardware encoder open failed", VideoCodecMime(codec_));
+        return {};
+      }
+    }
     // Do not accumulate opens on a hung adapter or destroy a late result
     // on the encode queue. The session can continue with software AVC.
     LOG_WARN("Windows {} encoder open stalled for 1500 ms", VideoCodecMime(codec_));
@@ -269,33 +294,19 @@ class WindowsCaptureEncoder final : public MediaCodec {
   }
 
   void ScheduleCaptureRetry() {
-    if (!observed_device_ || observed_vendor_ != kIntelAdapterVendorId ||
-        !IsDesktopH26x(config_)) return;
+    const bool amd_avc = observed_vendor_ == kAmdAdapterVendorId &&
+                         codec_ == VideoCodecType::H264;
+    if (!observed_device_ || !IsDesktopH26x(config_) ||
+        (!amd_avc && observed_vendor_ != kIntelAdapterVendorId)) return;
     const auto now = Clock::now();
-    // 抖动保护：60 秒内切换超过阈值说明捕获路径在两种编码器之间震荡。
-    // 每次切换都会强制 IDR，造成周期性码率尖峰与丢包；此时锁定默认编码器
-    // 5 分钟，宁可少一点性能也要保证画面稳定。
-    capture_switch_times_.push_back(now);
-    while (!capture_switch_times_.empty() &&
-           now - capture_switch_times_.front() > std::chrono::seconds(60)) {
-      capture_switch_times_.erase(capture_switch_times_.begin());
-    }
-    if (capture_switch_times_.size() > kCaptureSwitchLimitPerMinute &&
-        capture_lockout_until_ < now + std::chrono::minutes(5)) {
-      capture_lockout_until_ = now + std::chrono::minutes(5);
-      LOG_WARN(
-          "Capture-adapter switched {} times within 60s; locking to the "
-          "default encoder for 5 minutes",
-          capture_switch_times_.size());
-    }
-    retry_capture_after_ =
-        std::max(now + capture_backoff_, capture_lockout_until_);
-    capture_backoff_ = std::min(capture_backoff_ * 2, std::chrono::seconds(60));
+    capture_retry_.Failed(now);
+    LOG_INFO("Capture-adapter {} {} fallback, next background probe in {} s",
+             amd_avc ? "AMD" : "Intel", VideoCodecMime(codec_),
+             capture_retry_.DelaySeconds(now));
   }
 
   void RetryCaptureAdapter(const RawFrame& raw, int w, int h) {
-    if (retry_capture_after_ == Clock::time_point{} || Clock::now() < retry_capture_after_)
-      return;
+    if (!capture_retry_.Ready(Clock::now())) return;
     if (!probe_.valid()) {
       auto config = config_;
       config.init_width = w;
@@ -303,6 +314,7 @@ class WindowsCaptureEncoder final : public MediaCodec {
       probe_generation_ = source_generation_;
       probe_size_ = {w, h};
       probe_fps_ = config.max_frame_rate;
+      probe_started_ = Clock::now();
       // Opening an MFT does not prove it can produce output. Keep the
       // fallback live while validating one retained capture off the queue.
       probe_ = StartCodecTask(
@@ -324,7 +336,7 @@ class WindowsCaptureEncoder final : public MediaCodec {
               return 0;
             });
             if (result || !key) {
-              LOG_WARN("Quick Sync probe produced no usable keyframe");
+              LOG_WARN("Capture-adapter WMF probe produced no usable keyframe");
               return {};
             }
             return candidate;
@@ -332,14 +344,20 @@ class WindowsCaptureEncoder final : public MediaCodec {
       return;
     }
     if (probe_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-    auto candidate = probe_.get();
+    std::shared_ptr<MediaCodec> candidate;
+    try {
+      candidate = probe_.get();
+    } catch (...) {
+      LOG_WARN("Capture-adapter background probe failed");
+    }
     if (probe_generation_ != source_generation_) {
       Retire(std::move(candidate));
       return;
     }
     // The probe picture was never sent. Start a new prediction chain on
     // the current capture after applying the latest network allocation.
-    if (probe_size_ != std::make_pair(w, h) || probe_fps_ != config_.max_frame_rate ||
+    if (Clock::now() - probe_started_ > std::chrono::seconds(6) ||
+        probe_size_ != std::make_pair(w, h) || probe_fps_ != config_.max_frame_rate ||
         !candidate || candidate->SetTargetBitrate(config_.init_bitrate) != 0 ||
         candidate->ForceIdr() != 0) {
       Retire(std::move(candidate));
@@ -368,8 +386,9 @@ class WindowsCaptureEncoder final : public MediaCodec {
     // A display change during an asynchronous open invalidates that MFT.
     // Release it even if the new adapter never needs a retry.
     if (probe_.valid() && probe_generation_ != source_generation_ && !CleanupPending() &&
-        probe_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-      Retire(probe_.get());
+        probe_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      try { Retire(probe_.get()); } catch (...) { LOG_WARN("Expired WMF probe failed"); }
+    }
     const auto* frame = raw.NativeFrame();
     if (w < 2 || h < 2) return;
     if (!frame || frame->type != MiniRtcNativeVideoFrameD3D11Nv12) {
@@ -384,6 +403,7 @@ class WindowsCaptureEncoder final : public MediaCodec {
         // 否则退避永远不生效，编码器会在几秒内反复切换、每次都强制 IDR。
         RestoreDefault(w, h);
         observed_device_.Reset();
+        ++source_generation_;
       }
       return;
     }
@@ -399,11 +419,17 @@ class WindowsCaptureEncoder final : public MediaCodec {
     }
     observed_device_ = device;
     ++source_generation_;
-    retry_capture_after_ = {};
-    capture_backoff_ = std::chrono::seconds(10);
-    observed_vendor_ = D3D11AdapterVendorId(device.Get());
+    LUID luid{};
+    observed_vendor_ = D3D11AdapterVendorId(device.Get(), &luid);
+    const uint64_t id = (uint64_t(static_cast<uint32_t>(luid.HighPart)) << 32) | luid.LowPart;
+    capture_retry_.Select(id, observed_vendor_ == kAmdAdapterVendorId);
     if (!UsesCaptureAdapterMft(observed_vendor_)) {
       if (using_capture_adapter_) RestoreDefault(w, h);
+      return;
+    }
+    if (!using_capture_adapter_ && capture_retry_.pending()) {
+      if (auto feedback = D3D11CaptureFeedback::Find(device.Get())) feedback->RequestCpuFrames();
+      RetryCaptureAdapter(raw, w, h);
       return;
     }
     if (ActivateCaptureAdapter(device.Get(), w, h, true)) return;
@@ -439,7 +465,7 @@ class WindowsCaptureEncoder final : public MediaCodec {
     Publish(std::move(candidate));
     using_capture_adapter_ = true;
     using_amf_ = is_amf;
-    retry_capture_after_ = {};
+    capture_retry_.Adopted(Clock::now());
   }
 
   bool RestoreDefault(int w, int h, bool stalled = false) {
@@ -480,13 +506,8 @@ class WindowsCaptureEncoder final : public MediaCodec {
   bool using_amf_ = false;
   using Clock = std::chrono::steady_clock;
   Clock::time_point last_texture_{}, retry_default_after_{};
-  Clock::time_point retry_capture_after_{};
-  std::chrono::seconds capture_backoff_{10};
-  // 记录切换到默认编码器的时刻，用于识别 Quick Sync 与默认编码器之间的
-  // 震荡；每次切换都会强制 IDR，必须限制频率。
-  std::vector<Clock::time_point> capture_switch_times_;
-  Clock::time_point capture_lockout_until_{};
-  static constexpr size_t kCaptureSwitchLimitPerMinute = 3;
+  wmf::CaptureRetryPolicy capture_retry_;
+  Clock::time_point probe_started_{};
   std::future<void> retiring_;
   std::future<std::shared_ptr<MediaCodec>> probe_;
   uint64_t source_generation_ = 0, probe_generation_ = 0;

@@ -10,13 +10,13 @@
 
 在已安装 **Docker Engine 和 Compose 插件**的 Linux 服务器上操作，先确认 `docker compose version` 可用。Compose 使用主机网络；`INTERNAL_IP` 必须是宿主机实际可绑定的地址。
 
-准备带 systemd、Python 3.8+、Docker Engine 和 Compose 的 Linux amd64／arm64 宿主机。从[发布页](https://github.com/kunkundi/odesk-server/releases)下载 `odesk-compose.zip`，解压到仅受信任的宿主机管理员可写的部署目录。全新安装时执行以下命令。
+新建源码部署时，使用同一版本的 [compose.yaml](../compose.yaml) 和 [.env.example](../.env.example)。在仅受信任管理员可写的 `server/` 目录执行下列命令。
 
 ```bash
-cp env.example .env
+cp .env.example .env
 ```
 
-Release 附件中的 `env.example` 已固定对应镜像 tag。源码仓库中的文件名是 [`.env.example`](../.env.example)，其镜像值为 `latest`；使用它时请自行选择固定发布 tag。后续 Compose 命令都在配置目录执行。
+启动前将 `ODESK_IMAGE` 固定为对应镜像，也可[自行构建](#build)。[发布工作流](../../.github/workflows/server-build.yml) 使用 `server-v*` 标签，单独发布 `compose.yaml` 和 `env.example`。使用发布附件时改为 `cp env.example .env` 并保留其中固定的镜像，在配套配置目录执行 Compose。
 
 ### 2. 编辑 `.env`
 
@@ -61,10 +61,12 @@ openssl rand -hex 32
 保存 `.env` 后执行：
 
 ```bash
-sudo python3 install-linux.py compose
+sudo docker compose config -q
+sudo docker compose pull
+sudo docker compose up -d --no-build
 ```
 
-这条命令启动 Compose 服务，并将宿主机升级程序设为开机启动。登录管理后台后，在「关于 → 版本升级」中检查版本并确认安装。
+上面使用已发布的镜像。本地镜像按[源码构建](#build)流程启动，跳过拉取镜像。此 Compose 流程不代装宿主机升级服务。
 
 使用与镜像同版本的 `compose.yaml`。Compose 先运行一次性任务 `odesk-init`，准备数据和日志目录、生成或复用证书，并检查证书与私钥是否匹配。任务成功退出后，`odesk_server` 和 `odesk_coturn` 才会启动。信令服务首次运行时创建数据库。运行期间无需 Docker 定时检查证书文件。
 
@@ -84,7 +86,13 @@ sudo python3 install-linux.py compose
 
 ### 会话 ICE 节点
 
-默认根据 `COTURN_PUBLIC_HOST`（为空时用 `EXTERNAL_IP`）和 `COTURN_PORT` 下发 STUN、UDP / TCP TURN 节点。需要自定义完整列表时，在 `.env` 设置 `ODESK_ICE_SERVERS`；它会**替代默认列表**，不是追加。示例：
+默认根据 `COTURN_PUBLIC_HOST`（为空时用 `EXTERNAL_IP`）和 `COTURN_PORT` 下发 STUN、UDP / TCP TURN 节点。单节点无需增加配置。
+
+**工作区可选中继预算**　配套新版信令服务通过 Compose 读取 `ODESK_RELAY_POOL_BPS`。默认 `0` 关闭，多宿主共用 3 Mbps TURN 出口时可试 `2200000` bit/s，有效范围 300000～20000000。仅向协商 `relay_budget_version=1` 的客户端发送建议，无法限制安装包下载及其他业务流量。
+
+有独立公网 IP 的可信 STUN 服务时，可在 `.env` 追加 `ODESK_EXTRA_STUN_URLS='["stun:stun2.example.net:3478"]'`，将示例域名换成实际地址。客户端会向该服务发送绑定请求，对方可见客户端公网地址。该项只接受 JSON 字符串数组中的 `stun:` 地址。连同默认地址去重后最多 8 个，非法值会导致配置加载失败。保留原 TURN 配置。修改后重新创建信令容器并新建会话，清空该项可恢复默认。
+
+管理端保存的 ICE 列表优先于部署默认值。需要自定义完整部署列表时，在 `.env` 设置 `ODESK_ICE_SERVERS`，它会替代默认列表并忽略 `ODESK_EXTRA_STUN_URLS`。
 
 ```dotenv
 ODESK_ICE_SERVERS='[{"urls":["stun:203.0.113.10:3478"]},{"urls":["turn:203.0.113.10:3478?transport=udp","turn:203.0.113.10:3478?transport=tcp"]}]'
@@ -157,8 +165,8 @@ sudo security add-trusted-cert -d -r trustRoot \
 
 桌面端使用**系统信任库**，此弹窗没有证书文件选择器。切换服务器后重新核对设备 ID；当前桌面端自动启用 SRTP，可与浏览器互通。
 
-- **Web：** 在主脚本加载前设置 `window.ODESK_CONFIG.signalingUrl`，详见 [Web 部署指南](https://github.com/kunkundi/odesk-web-client/blob/HEAD/docs/DEPLOYMENT.md#configuration)。浏览器同样需要信任 WSS 证书，会话 ICE 节点由服务端下发。
-- **原生移动端：** 在应用的服务器设置中填写同一信令主机与端口。证书处理受平台影响，建议使用系统受信任 CA 签发的证书，尤其是 Android；具体见 [iOS](https://github.com/kunkundi/odesk/tree/HEAD/apps/ios) 和 [Android](https://github.com/kunkundi/odesk/tree/HEAD/apps/android) 应用说明。
+- **Web** 在 HTTPS 页面默认连接同源 `/ws`，可按[浏览器配置](../../web/README.md)指定信令地址，浏览器需信任服务证书。
+- **其他客户端** 也需连接同一信令主机和端口，按平台检查证书信任。
 
 <a id="stats"></a>
 
@@ -201,8 +209,8 @@ CI 在 **Ubuntu 22.04、amd64 / arm64** 上构建。安装 Git、C++17 编译工
 sudo apt-get update
 sudo apt-get install -y ca-certificates git curl unzip build-essential
 
-git clone https://github.com/kunkundi/odesk-server.git
-cd odesk-server
+git clone https://github.com/ChenZjut/Odesk.git
+cd Odesk/server
 xmake f -c -m release -y
 xmake b -vy odesk_server
 ```
@@ -223,7 +231,7 @@ python3 tests/credential_server_integration.py \
 
 ### 构建自己的运行镜像
 
-Dockerfile **只打包已编译的 Linux 二进制**。先在与目标镜像架构相同的 Ubuntu 22.04 环境完成 Release 编译，再在仓库根目录执行：
+Dockerfile **只打包已编译的 Linux 二进制**。先在与目标镜像架构相同的 Ubuntu 22.04 环境完成 Release 编译，再在 `server/` 目录执行：
 
 ```bash
 # amd64；arm64 将 x86_64 替换为 arm64
@@ -231,7 +239,7 @@ install -Dm755 build/linux/x86_64/release/odesk_server dist/odesk_server
 sudo docker build -f docker/dockerfile -t odesk-server:local .
 ```
 
-在仓库根目录将 `.env.example` 复制为 `.env`，按部署章节填写配置，并将 `ODESK_IMAGE` 设为 `odesk-server:local`。然后执行：
+在 `server/` 目录将 `.env.example` 复制为 `.env`，按部署章节填写配置，并将 `ODESK_IMAGE` 设为 `odesk-server:local`。然后执行：
 
 ```bash
 sudo docker compose config -q
@@ -243,4 +251,4 @@ sudo docker compose up -d --no-build
 
 ### CI 测试镜像
 
-默认分支成功构建后发布多架构 `odesk/odesk-server:test`，该 tag 随后续构建变化。测试环境可在 `.env` 中设置 `ODESK_IMAGE=odesk/odesk-server:test`，再执行部署章节的拉取与启动命令。正式部署使用固定发布 tag。发布产物与镜像流程见 [CI 工作流](../.github/workflows/build.yml)。
+配置 Docker Hub 凭据后，[服务端工作流](../../.github/workflows/server-build.yml) 可以在默认分支发布多架构 `<DOCKERHUB_USERNAME>/odesk-server:test`。构建成功不代表镜像已经发布。正式部署需核实镜像来源并固定匹配版本。

@@ -8,6 +8,7 @@
 #define _WS_CLIENT_H_
 
 #include "../common/network_proxy.h"
+#include "heartbeat_policy.h"
 
 #include <atomic>
 #include <chrono>
@@ -147,6 +148,7 @@ class WsClient : public std::enable_shared_from_this<WsClient> {
   void StopThreads();
 
   void StopPingLoop();
+  void RecordActivityLocked(Clock::time_point now, bool heartbeat);
   void RestartPingThread(websocketpp::connection_hdl hdl);
 
   void PingLoop(websocketpp::connection_hdl hdl, asio::ip::tcp::endpoint peer);
@@ -212,7 +214,7 @@ class WsClient : public std::enable_shared_from_this<WsClient> {
 
   std::atomic<bool> heartbeat_started_{false};
   unsigned int ping_interval_seconds_ = 3;
-  int server_heartbeat_seconds_ = 0;
+  HeartbeatPolicy heartbeat_policy_;
   bool verify_requested_ = false;
   Clock::time_point resume_probe_deadline_ = Clock::time_point::max();
   Clock::time_point last_server_activity_{};
@@ -223,7 +225,7 @@ class WsClient : public std::enable_shared_from_this<WsClient> {
       ping_dispatched_at_{};
   Clock::time_point next_heartbeat_report_{};
   int64_t last_pong_rtt_ms_ = 0;
-  bool ping_send_failed_ = false, connection_stable_ = false;
+  bool ping_send_failed_ = false;
 
   std::atomic<WsStatus> ws_status_{WsStatus::WsClosed};
   std::atomic<bool> shutdown_{false};

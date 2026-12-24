@@ -224,6 +224,10 @@ int ScreenCapturerWgc::Start(bool show_cursor) {
     return 0;
   }
 
+  if (ret == ERROR_SERVICE_DOES_NOT_EXIST) {
+    LOG_WARN("WGC: capture service missing; skipping session rebuild");
+    return ret;
+  }
   LOG_WARN("WGC: start failed, rebuilding sessions");
   ret = RebuildSessions(monitor_index_);
   if (ret != 0) {
@@ -256,6 +260,8 @@ int ScreenCapturerWgc::StartSessions(bool show_cursor) {
       if (ret != 0) {
         LOG_ERROR("Session {} start failed, ret={}", i, ret);
         last_error = ret;
+        // Stop() below also closes any secondary sessions opened earlier.
+        if (i == active_monitor) break;
         continue;
       }
 

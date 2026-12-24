@@ -492,8 +492,14 @@ Function PrepareBundledDrivers
 FunctionEnd
 
 Function .onInstSuccess
-    ; Odesk updaters require zero after a successful app upgrade.
-    ${If} $UpdateMode = 0
+    ; Finish writing the installed version even if the service needs repair.
+    ${If} $UpdateMode = 1
+        ${If} $InstallFailureCode = 42
+            SetErrorLevel 42
+        ${Else}
+            SetErrorLevel 0
+        ${EndIf}
+    ${Else}
         IfSilent 0 +2
         SetErrorLevel $DriverSetupResult
     ${EndIf}
@@ -547,25 +553,37 @@ Function StopInstalledService
 
 stop_with_sc:
     DetailPrint "$(StopService) (SCM)"
+    ClearErrors
     ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
+    IfErrors 0 +2
+        StrCpy $0 1
     ${If} $0 != 0
     ${AndIf} $0 != 1060
     ${AndIf} $0 != 1062
-        MessageBox MB_ICONSTOP|MB_OK "$(StopFailed)$\r$\n$(MUI_TEXT_ABORT_TITLE)"
+        StrCpy $InstallFailureCode 46
+        MessageBox MB_ICONSTOP|MB_OK "$(StopFailed)$\r$\n$(MUI_TEXT_ABORT_TITLE)" /SD IDOK
         Abort
     ${EndIf}
     Sleep 1500
 FunctionEnd
 
 Function RegisterInstalledService
+    ; Files are in place. Report a partial outcome without a hidden /S prompt.
+    StrCpy $InstallFailureCode 42
     IfFileExists "$INSTDIR\Odesk.exe" 0 missing_service_binary
     IfFileExists "$INSTDIR\odesk_service.exe" 0 missing_service_binary
     IfFileExists "$INSTDIR\odesk_session_helper.exe" 0 missing_service_binary
 
     DetailPrint "$(RegisterService)"
+    ClearErrors
     ExecWait '"$INSTDIR\odesk_service.exe" --install' $0
+    IfErrors 0 +2
+        StrCpy $0 1
     ${If} $0 != 0
-        MessageBox MB_ICONSTOP|MB_OK "$(RegistrationFailed)$\r$\n$LOCALAPPDATA\Odesk\logs\odesk-service-cli.log$\r$\n$(MUI_TEXT_ABORT_TITLE)"
+        MessageBox MB_ICONSTOP|MB_OK "$(RegistrationFailed)$\r$\n$LOCALAPPDATA\Odesk\logs\odesk-service-cli.log$\r$\n$(MUI_TEXT_ABORT_TITLE)" /SD IDOK
+        ${If} $UpdateMode = 1
+            Return
+        ${EndIf}
         Abort
     ${EndIf}
 
@@ -575,17 +593,26 @@ Function RegisterInstalledService
     ReadRegDWORD $1 HKLM "Software\Odesk\Unattended" "Enabled"
     SetRegView 32
     ${If} $1 = 1
+        ClearErrors
         ExecWait '"$INSTDIR\odesk_service.exe" --start' $0
+        IfErrors 0 +2
+            StrCpy $0 1
         ${If} $0 != 0
-            MessageBox MB_ICONEXCLAMATION|MB_OK "$(RestartUnattendedFailed)"
+            MessageBox MB_ICONEXCLAMATION|MB_OK "$(RestartUnattendedFailed)" /SD IDOK
+            ${If} $UpdateMode = 1
+                Return
+            ${EndIf}
         ${EndIf}
     ${EndIf}
+    StrCpy $InstallFailureCode ""
     DetailPrint "$(ServiceRegistered)"
 
     Return
 
 missing_service_binary:
-    MessageBox MB_ICONSTOP|MB_OK "$(NoServiceFiles)$\r$\n$(MUI_TEXT_ABORT_TITLE)"
+    ; The file set cannot be assumed runnable even though replacement ended.
+    StrCpy $InstallFailureCode 49
+    MessageBox MB_ICONSTOP|MB_OK "$(NoServiceFiles)$\r$\n$(MUI_TEXT_ABORT_TITLE)" /SD IDOK
     Abort
 FunctionEnd
 

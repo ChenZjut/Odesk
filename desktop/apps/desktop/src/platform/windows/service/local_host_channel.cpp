@@ -97,39 +97,61 @@ bool LocalHostChannel::Read(HANDLE pipe, HANDLE event, void* data, DWORD size) {
   return completed == size;
 }
 
-bool LocalHostChannel::Send(const nlohmann::json& message) {
-  if (!connected_) return false;
+bool LocalHostChannel::AcceptFrontend() {
+  std::lock_guard lock(mutex_);
+  if (!server_ || !connected_ || !attachment_seen_) return false;
+  ready_ = true;
+  return true;
+}
+bool LocalHostChannel::Send(const nlohmann::json& message, uint64_t expected_generation) {
+  const auto generation = generation_.load();
+  if (expected_generation && expected_generation != generation) return false;
+  const bool hello = !server_ && message.contains("op") && message.at("op") == "hello";
+  if (!connected_ || (!hello && !ready_)) return false;
   auto bytes = nlohmann::json::to_cbor(message);
   if (bytes.empty() || bytes.size() > kMaxPacket) return false;
   const uint32_t size = static_cast<uint32_t>(bytes.size());
   bytes.insert(bytes.begin(), sizeof(size), 0);
   std::memcpy(bytes.data(), &size, sizeof(size));
   std::lock_guard lock(mutex_);
-  if (!connected_ || outgoing_bytes_ + bytes.size() > kMaxQueue) return false;
+  if (!connected_ || !attachment_seen_ || generation != generation_ ||
+      outgoing_bytes_ + bytes.size() > kMaxQueue) return false;
   outgoing_bytes_ += bytes.size();
   outgoing_.push_back(std::move(bytes));
+  if (hello) ready_ = true;
   return true;
 }
-void LocalHostChannel::Reconnect() {
+void LocalHostChannel::Reconnect(uint64_t expected_generation) {
   std::lock_guard lock(mutex_);
+  if (expected_generation && expected_generation != generation_) return;
+  ready_ = false;
   connected_ = false;
+  if (attachment_seen_) {
+    incoming_.clear();
+    incoming_bytes_ = 0;
+  }
 }
-std::vector<nlohmann::json> LocalHostChannel::Receive() {
+std::vector<nlohmann::json> LocalHostChannel::Receive(uint64_t& generation) {
   std::lock_guard lock(mutex_);
+  generation = generation_.load();
   std::vector<nlohmann::json> result;
   result.swap(incoming_);
+  attachment_seen_ = connected_.load();
   incoming_bytes_ = 0;
   return result;
 }
 bool LocalHostChannel::QueueIncoming(nlohmann::json message, size_t size) {
   std::lock_guard lock(mutex_);
-  if (incoming_bytes_ + size > kMaxQueue) return false;
+  if (!connected_ || incoming_bytes_ + size > kMaxQueue) return false;
   incoming_bytes_ += size;
   incoming_.push_back(std::move(message));
   return true;
 }
 void LocalHostChannel::SetConnected(bool connected) {
   std::lock_guard lock(mutex_);
+  ready_ = false;
+  attachment_seen_ = false;
+  ++generation_;
   connected_ = connected;
   outgoing_.clear();
   outgoing_bytes_ = 0;

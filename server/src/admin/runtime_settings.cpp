@@ -74,24 +74,23 @@ RuntimeSettings::RuntimeSettings(DeviceDBManager& db, const RetentionPolicy& ret
     sources_[f.key] = configured ? "environment" : "builtin";
   }
   const auto raw = Env("ODESK_ICE_SERVERS");
-  auto servers = Json::array();
+  const auto extra_stun = Env("ODESK_EXTRA_STUN_URLS");
+  std::string endpoint;
   auto host = Env("COTURN_PUBLIC_HOST");
   if (host.empty()) host = Env("EXTERNAL_IP");
   default_turn_secret_ = Env("COTURN_AUTH_SECRET");
-  if (!raw.empty()) {
-    servers = Json::parse(raw, nullptr, false);
-  } else if (!host.empty()) {
+  if (raw.empty() && !host.empty()) {
     if (host.find(':') != std::string::npos && host.front() != '[') host = "[" + host + "]";
     bool configured;
-    const auto endpoint = host + ":" + std::to_string(ReadNumber("COTURN_PORT", 3478, 1, 65535, configured));
-    servers.push_back({{"urls", {"stun:" + endpoint}}});
-    if (!default_turn_secret_.empty())
-      servers.push_back({{"urls", {"turn:" + endpoint + "?transport=udp", "turn:" + endpoint + "?transport=tcp"}}});
+    endpoint = host + ":" + std::to_string(ReadNumber("COTURN_PORT", 3478, 1, 65535, configured));
   }
+  const auto servers = IceServerConfigIssuer::DeploymentServers(
+      raw, endpoint, !default_turn_secret_.empty(), extra_stun);
   deployment_ice_ = std::make_shared<IceServerConfigIssuer>(servers, default_turn_secret_,
                                                             defaults_.at("turn_ttl_seconds").get<int>());
   defaults_["ice_servers"] = deployment_ice_->PublicServers();
-  sources_["ice_servers"] = !raw.empty() || !host.empty() ? "environment" : "builtin";
+  sources_["ice_servers"] = !raw.empty() || !host.empty() || !extra_stun.empty()
+      ? "environment" : "builtin";
   current_ = Build(db.ReadRuntimeOverrides());
 }
 

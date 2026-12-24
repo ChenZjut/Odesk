@@ -110,10 +110,66 @@ WebMediaHandler::WebMediaHandler(int max_network_bps) : qos_(NowMs(), max_networ
 }
 WebMediaHandler::~WebMediaHandler() { Stop(); }
 
+void WebMediaHandler::SetRelayPath(bool relay) {
+  if (!RelayNetworkBudgetBps()) return;
+  std::lock_guard lock(mutex_);
+  if (stopped_) return;
+  relay_ = relay;
+  RefreshRelayLocked(NowMs());
+}
+
+void WebMediaHandler::RefreshRelayLocked(int64_t now) {
+  if (!relay_ && !share_bps_) return;
+  const int pool = relay_ ? RelayNetworkBudgetBps() : 0;
+  const bool sending = (last_activity_ms_ >= 0 && now - last_activity_ms_ < 2500) ||
+      now < upload_until_ms_ || now < download_until_ms_ || queued_bytes_ > 0;
+  const int share = relay_share_.Update(pool, sending);
+  if (share == share_bps_) return;
+  share_bps_ = share;
+  if (!share) file_debt_bytes_ = 0;
+  const int previous = budget_.network_bps;
+  budget_ = qos_.SetRelayPath(relay_, now, share);
+  LOG_INFO("Web relay share: pool_bps={} share_bps={}", pool, share);
+  if (budget_.network_bps < previous) {
+    tokens_ = std::min(tokens_, 2400.0);
+    repair_tokens_ = std::min(repair_tokens_, 1500.0);
+  }
+}
+
+void WebMediaHandler::ReportUpload(bool active) {
+  std::lock_guard lock(mutex_);
+  if (stopped_) return;
+  const auto now = NowMs();
+  upload_until_ms_ = active ? now + 2500 : 0;
+  RefreshRelayLocked(now);
+}
+
+int WebMediaHandler::FileReserveLocked(int64_t now) const {
+  if (!share_bps_ || (now >= upload_until_ms_ && now >= download_until_ms_)) return 0;
+  const bool pressure = budget_.feedback_age_ms >= 1500 || budget_.loss_ratio > 0.02 ||
+      QueueDelayLocked(now) >= 20;
+  return std::min(budget_.network_bps / 8, (pressure ? 8 : 32) * 1024 * 8);
+}
+
+bool WebMediaHandler::AdmitFile(size_t bytes, size_t buffered) {
+  std::lock_guard lock(mutex_);
+  if (stopped_ || !relay_) return true;
+  const auto now = NowMs();
+  download_until_ms_ = now + 2500;
+  RefreshRelayLocked(now);
+  if (!share_bps_) return true;
+  if (buffered > 8192 || file_debt_bytes_ > 0) return false;
+  // Charge one reliable message at a time. Never sleep on a callback thread
+  // or queue an additional copy in the media handler.
+  file_debt_bytes_ = bytes + 64;
+  return true;
+}
+
 void WebMediaHandler::Stop() {
   {
     std::lock_guard lock(mutex_);
     stopped_ = true;
+    relay_share_.Update(0, false);
   }
   wake_.notify_all();
   if (worker_.joinable()) worker_.join();
@@ -170,6 +226,8 @@ bool WebMediaHandler::CanEncode(uint32_t ssrc, bool force_keyframe) {
     qos_.Start(now);
     media_started_ = true;
   }
+  last_activity_ms_ = now;
+  RefreshRelayLocked(now);
   auto& stream = it->second;
   stream.active_ms = now;
   // Hold new captures until this stream's keyframe has left the pacer.
@@ -191,6 +249,7 @@ bool WebMediaHandler::AdmitAudio(size_t payload_size) {
   std::lock_guard lock(mutex_);
   const size_t cost = payload_size + 12 + kPacketOverhead;
   if (stopped_ || audio_tokens_ < cost) return false;
+  last_activity_ms_ = NowMs();
   audio_tokens_ -= cost;
   // Audio is sent immediately; debit the aggregate pacer instead of adding
   // delay to speech. Video repays at most one audio packet of token debt.
@@ -218,11 +277,15 @@ bool WebMediaHandler::TakeKeyFrameRequest(uint32_t ssrc) {
 WebQosController::Budget WebMediaHandler::Budget(uint32_t ssrc) {
   std::lock_guard lock(mutex_);
   auto budget = budget_;
+  const auto now = NowMs();
+  const int reserve = FileReserveLocked(now);
+  budget.relay_share_bps = share_bps_;
+  budget.file_bps = now < upload_until_ms_ ? reserve / (now < download_until_ms_ ? 2 : 1) : 0;
+  budget.video_bps = std::max(16000, budget.video_bps - reserve);
   if (ssrc) {
-    const auto now = NowMs();
     int active = 0;
     for (const auto& [id, state] : streams_)
-      if (state.active_ms >= 0 && now - state.active_ms < 1000) ++active;
+      if (state.active_ms >= 0 && now - state.active_ms < 2500) ++active;
     budget.video_bps = std::max(16000, budget.video_bps / std::max(1, active));
     const auto it = streams_.find(ssrc);
     if (it != streams_.end()) {
@@ -499,13 +562,20 @@ void WebMediaHandler::Run() {
     wake_.wait_for(lock, std::chrono::milliseconds(5));
     if (stopped_) break;
     const auto now = NowMs();
+    RefreshRelayLocked(now);
     const int delay = QueueDelayLocked(now);
     const bool pacing_keyframe =
         !priority_packets_.empty() && !priority_packets_.back().repair;
     if (media_started_) budget_ = qos_.Update(now, delay, pacing_keyframe);
     const double elapsed = std::clamp<int64_t>(now - previous, 0, 50) / 1000.0;
     previous = now;
-    const double bytes_per_second = budget_.network_bps / 8.0;
+    const int reserve = FileReserveLocked(now);
+    const double bytes_per_second = (budget_.network_bps - reserve) / 8.0;
+    if (file_debt_bytes_ > 0) {
+      const double download_bps = reserve / (now < upload_until_ms_ ? 2.0 : 1.0);
+      file_debt_bytes_ = now >= download_until_ms_ ? 0.0 :
+          std::max(0.0, file_debt_bytes_ - download_bps / 8.0 * elapsed);
+    }
     audio_tokens_ =
         std::min(1200.0, audio_tokens_ + budget_.audio_bps / 8.0 * elapsed);
     // At most 10 ms of credit (or two MTU-sized packets), even after idle.

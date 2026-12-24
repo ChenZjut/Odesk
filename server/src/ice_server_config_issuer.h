@@ -18,6 +18,8 @@
 
 class IceServerConfigIssuer {
  public:
+  static nlohmann::json DeploymentServers(const std::string& override_json,
+      const std::string& coturn_endpoint, bool with_turn, const std::string& extra_stun_json);
   IceServerConfigIssuer(const nlohmann::json& servers,
                         const std::string& default_secret,
                         uint32_t ttl_seconds,

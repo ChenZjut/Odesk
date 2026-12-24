@@ -38,6 +38,11 @@ inline uint32_t Read32(const char* data) {
          (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
 }
 
+inline bool IsHello(const char* data, size_t size) {
+  return data && size == kHeaderBytes && Read32(data) == kHello &&
+         !Read32(data + 4) && Read32(data + 8) == kVersion && !Read32(data + 12);
+}
+
 inline void Write32(char* data, uint32_t value) {
   for (int i = 0; i < 4; ++i) data[i] = char(value >> (8 * i));
 }

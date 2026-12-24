@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -86,6 +87,32 @@ class SessionRoutes {
                            ? session.host_route : session.guest_route;
     if (route == Route::Unknown) return "unknown";
     return route == Route::Direct ? "direct" : "relay";
+  }
+
+  struct RelayLoad {
+    int sessions = 0;
+    std::set<std::string> participants;
+    int Share(int pool_bps) const {
+      if (!sessions || pool_bps <= 0) return 0;
+      const int share = pool_bps / sessions;
+      return share < 64000 ? 64000 : share;
+    }
+  };
+
+  // Both endpoints report a route. Count the session once using the same
+  // host-first rule as Get(). No history, SQL query or extra timer needed.
+  RelayLoad CurrentRelays() const {
+    RelayLoad load;
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& [key, session] : sessions_) {
+      const auto route = session.host_route != Route::Unknown
+                             ? session.host_route : session.guest_route;
+      if (route != Route::Relay) continue;
+      ++load.sessions;
+      load.participants.insert(session.host);
+      load.participants.insert(key.second);
+    }
+    return load;
   }
 
   struct History {

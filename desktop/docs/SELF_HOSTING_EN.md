@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [中文](SELF_HOSTING.md)
 
-Signaling and TURN deployment are maintained in [Odesk Server](https://github.com/ZUFE-EMC/Odesk). Use matching server configuration files from the same release. This guide focuses on deployment entry points and the current client UI.
+This repository includes [Odesk Server](../../server/README_EN.md) for signaling and TURN. Keep deployment files and the server image at matching versions.
 
 Using the public Odesk service does not require deploying a server. Continue here if you want both devices to use your own service. Update the server before upgrading to clients that require device identity authentication, then configure both ends with the same server address and port.
 
@@ -10,13 +10,13 @@ Using the public Odesk service does not require deploying a server. Continue her
 
 These steps target a Linux server with Docker Engine and the Compose plugin installed. Confirm that `docker compose version` works. The current Compose deployment uses host networking and runs signaling and Coturn separately.
 
-Follow the [server deployment guide](https://github.com/ZUFE-EMC/Odesk#运行服务). Download `compose.yaml` and `env.example` from its [Releases](https://github.com/ZUFE-EMC/Odesk/releases) into one directory and run there:
+The [server guide](../../server/docs/DEPLOYMENT_EN.md) covers source and release deployments. If a `server-v*` release is available, use its `compose.yaml` and `env.example` together. For a new source checkout, run the following from `server/` and pin the matching `ODESK_IMAGE` before starting.
 
 ```bash
-cp env.example .env
+cp .env.example .env
 ```
 
-Edit `.env` in a text editor and complete these values before starting the services. The repository also provides an [environment example](https://github.com/ZUFE-EMC/Odesk/blob/admin-dashboard/.env.example).
+Edit `.env` in a text editor and complete these values before starting the services. The repository also provides an [environment example](../../server/.env.example).
 
 | Variable | Value |
 | --- | --- |
@@ -29,14 +29,14 @@ Edit `.env` in a text editor and complete these values before starting the servi
 | `COTURN_STATELESS_NONCE_SECRET` | A separately generated, persistent nonce secret |
 | `ODESK_DATA_DIR` / `ODESK_LOG_DIR` | Persistent data, certificate, and log locations |
 
-Generate each secret separately with `openssl rand -hex 32`. Allow signaling TCP, relay TCP/UDP, and the selected media UDP range through the firewall and cloud security group. Mounts and networking are defined in the [official Compose file](https://github.com/ZUFE-EMC/Odesk/blob/admin-dashboard/compose.yaml).
+Generate each secret separately with `openssl rand -hex 32`. Allow signaling TCP, relay TCP/UDP, and the selected media UDP range through the firewall and cloud security group. Mounts and networking are defined in the [official Compose file](../../server/compose.yaml).
 
 After saving the configuration, validate it and start the services:
 
 ```bash
 sudo docker compose config -q
 sudo docker compose pull
-sudo docker compose up -d
+sudo docker compose up -d --no-build
 sudo docker compose ps
 ```
 
@@ -60,7 +60,7 @@ Recheck the device ID after changing servers. Device identities belong to their 
 
 The signaling certificate must cover the configured hostname/IP and be trusted by the client OS. For a public CA certificate, configure the server's certificate chain as instructed by the server project. For a self-signed deployment, trust the root certificate belonging to your own server.
 
-The default certificate generator includes only `EXTERNAL_IP` in the certificate's subject alternative name. Use that IP in the client, or supply a certificate covering your custom domain. The startup script reuses existing certificates across image upgrades and IP changes in `.env`. If iOS rejects a 3650-day server certificate from the old generator, replace it and trust the new root on each device. [Server certificate replacement steps](https://github.com/ZUFE-EMC/Odesk/blob/HEAD/docs/DEPLOYMENT_EN.md#certificate-rotation)
+The default certificate generator includes only `EXTERNAL_IP` in the certificate's subject alternative name. Use that IP in the client, or supply a certificate covering your custom domain. The startup script reuses existing certificates across image upgrades and IP changes in `.env`. If iOS rejects a 3650-day server certificate from the old generator, replace it and trust the new root on each device. [Server certificate replacement steps](../../server/docs/DEPLOYMENT_EN.md#certificate-rotation)
 
 Default certificates are stored in the data directory's `certs/` folder. Copy your server's `api.odesk.online_root.crt` to the client and run the relevant command. Do not trust a root certificate from an unknown source.
 
@@ -88,7 +88,7 @@ Reopen the client afterwards. Self-signed certificates still support encryption;
 
 ## 4. Web and iOS
 
-- **Web:** configure your signaling endpoint following the [Web Client project](https://github.com/ZUFE-EMC/Odesk). The browser must trust its certificate; do not disable TLS verification to work around certificate errors.
+- **Web:** configure your signaling endpoint following the [Web Client project](../../web/README.md). The browser must trust its certificate; do not disable TLS verification to work around certificate errors.
 - **iOS:** enter the signaling host, signaling port, and STUN/TURN port under **Settings → Server**, then apply. After manually installing the root certificate profile, open **Settings → General → About → Certificate Trust Settings** on the device and enable full trust for that root.
 
 ## Troubleshooting order
@@ -98,4 +98,4 @@ Reopen the client afterwards. Self-signed certificates still support encryption;
 - **P2P failed:** check the relay setting, Coturn status, relay/media ports, and compatibility between client and server versions.
 - **Environment changes ignored:** run `sudo docker compose up -d` from the configuration directory. Restarting existing containers alone does not apply changed environment variables.
 
-See the [server maintenance documentation](https://github.com/ZUFE-EMC/Odesk) for logs, backups, and migration.
+See the [server maintenance documentation](../../server/docs/OPERATIONS_EN.md) for logs, backups, and migration.

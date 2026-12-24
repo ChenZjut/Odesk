@@ -25,6 +25,7 @@
 #include "platform/windows/gui/runtime/vb_cable_setup.h"
 #include "platform/windows/runtime_daemon.h"
 #include "platform/windows/service/autostart_control.h"
+#include "platform/windows/service/portable_host_policy.h"
 #include "platform/windows/virtual_display/usbmmidd_virtual_display.h"
 #include "service_host.h"
 #include "service_lifetime.h"
@@ -146,6 +147,13 @@ void TryStartManagedWindowsService() {
     return;
   }
 
+#if ODESK_PORTABLE
+  // A sibling input helper is fine. Do not restart a machine host that the
+  // portable launch just stopped, even when its registration points here.
+  bool unattended = false;
+  if (!odesk::QueryUnattendedEnabled(unattended) || unattended ||
+      odesk::SharedHostIdentity::GuiPresent()) return;
+#endif
   if (odesk::SupportsServiceAutostart() && odesk::IsUnattendedEnabled() &&
       !odesk::IsSharedIdentityServiceConfigured()) {
     if (!odesk::RepairOdeskService(service_path.wstring()))
@@ -250,56 +258,110 @@ static bool HasArgument(int argc, char* argv[], const char* argument) {
 
 #if defined(_WIN32) && ODESK_PORTABLE
 namespace {
-// 安装版宿主服务与便携版各自向信令注册一个设备号：近期连接列表出现两条同名
-// 记录（问题 30），且两个宿主反复抢占同一路 transmission，被服务端顶掉后表现
-// 为每 2–3 分钟掉帧重连（问题 31）。便携版启动时若安装版宿主正在运行，必须由
-// 用户明确处置，不能只提示一次就放进双实例。
-// 同机双实例做对比测试时设置 ODESK_ALLOW_MULTI_HOST=1 跳过本次处置。
-bool InstalledHostServiceRunning() {
+using odesk::portable_host::Decision;
+using odesk::portable_host::Service;
+
+struct ServiceSnapshot {
+  Service state = Service::unknown;
+  DWORD pid = 0;
+};
+
+ServiceSnapshot InspectHostService() {
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-  // 查询不到 SCM 时保持原行为，不用权限问题挡住启动。
-  if (!manager) return false;
-  SC_HANDLE service = OpenServiceW(manager, odesk::kOdeskServiceName,
-                                   SERVICE_QUERY_STATUS);
-  if (!service) {
-    CloseServiceHandle(manager);
-    return false;
-  }
-  SERVICE_STATUS status{};
-  const bool running = QueryServiceStatus(service, &status) != FALSE &&
-                       status.dwCurrentState != SERVICE_STOPPED &&
-                       status.dwCurrentState != SERVICE_STOP_PENDING;
-  CloseServiceHandle(service);
+  if (!manager) return {};
+  SC_HANDLE service = OpenServiceW(manager, odesk::kOdeskServiceName, SERVICE_QUERY_STATUS);
+  const auto error = service ? ERROR_SUCCESS : GetLastError();
   CloseServiceHandle(manager);
-  return running;
+  if (!service) return {error == ERROR_SERVICE_DOES_NOT_EXIST ? Service::missing : Service::unknown};
+  SERVICE_STATUS_PROCESS status{};
+  DWORD needed = 0;
+  const bool queried = QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
+      reinterpret_cast<LPBYTE>(&status), sizeof(status), &needed) != FALSE;
+  CloseServiceHandle(service);
+  if (!queried) return {};
+  if (status.dwCurrentState == SERVICE_STOPPED) return {Service::stopped};
+  if (status.dwCurrentState == SERVICE_STOP_PENDING) return {Service::stopping};
+
+  // The portable input helper uses the same service name. It does not
+  // independently register a device when machine hosting is disabled.
+  bool sibling = false, unattended = false;
+  odesk::QueryOdeskServiceRegistration(GetSiblingServiceExecutablePath().wstring(),
+                                       nullptr, nullptr, &sibling);
+  if (sibling && odesk::QueryUnattendedEnabled(unattended) && !unattended &&
+      !odesk::SharedHostIdentity::GuiPresent()) return {Service::helper};
+  return {Service::active, status.dwProcessId};
 }
 
-// 返回 true 继续启动便携版，false 退出。
-bool ResolveInstalledHostConflict() {
-  const int choice = MessageBoxW(
-      nullptr,
-      L"本机安装版的 Odesk 宿主服务正在运行。\n\n"
-      L"两个宿主会在同一台机器上注册两个设备号，并反复抢占同一条远程连接，"
-      L"表现为每 2–3 分钟掉帧、画面重连。\n\n"
-      L"“是”：先停止安装版宿主服务，再用便携版运行（推荐）\n"
-      L"“否”：两个版本同时运行，仅用于对比测试\n"
-      L"“取消”：退出，改用已安装版本\n\n"
-      L"The installed Odesk service is running. Yes = stop it and run the "
-      L"portable build; No = run both (testing only); Cancel = quit and use "
-      L"the installed version.",
-      L"Odesk", MB_YESNOCANCEL | MB_ICONWARNING | MB_SETFOREGROUND);
-  if (choice == IDYES) {
-    if (odesk::StopOdeskService()) return true;
-    MessageBoxW(
-        nullptr,
-        L"无法停止安装版宿主服务，通常是权限不足。\n\n"
-        L"请右键以管理员身份运行便携版，或改用已安装版本。\n\n"
-        L"Could not stop the installed service. Run the portable build as "
-        L"administrator, or use the installed version.",
-        L"Odesk", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+ServiceSnapshot WaitForHostStop() {
+  auto snapshot = InspectHostService();
+  const auto until = GetTickCount64() + 5000;
+  while (snapshot.state == Service::stopping && GetTickCount64() < until) {
+    Sleep(100);
+    snapshot = InspectHostService();
+  }
+  return snapshot;
+}
+
+bool StopConfirmedHost(DWORD pid) {
+  odesk::platform::SingleInstanceGuard command;
+  std::string error;
+  if (command.TryAcquire(odesk::platform::InstanceRole::kServiceCli, error) !=
+      odesk::platform::InstanceResult::kAcquired) return false;
+  const auto current = WaitForHostStop();
+  if (current.state == Service::stopped || current.state == Service::missing) return true;
+  // A different service may have started while the confirmation was open.
+  if (current.state != Service::active || !pid || current.pid != pid) return false;
+  if (!odesk::StopOdeskService(20000, pid)) return false;
+  const auto after = InspectHostService().state;
+  return after == Service::stopped || after == Service::missing;
+}
+
+bool ResolveInstalledHostConflict(bool interactive, std::shared_ptr<void>& reservation) {
+  const bool coexist = odesk::portable_host::AllowMultiple(std::getenv("ODESK_ALLOW_MULTI_HOST"));
+  odesk::portable_host::watch_service = false;
+  if (coexist) return true;
+  const auto snapshot = WaitForHostStop();
+  const auto decision = odesk::portable_host::Decide(snapshot.state, interactive);
+  if (decision == Decision::exit) return false;
+  if (decision == Decision::wait || decision == Decision::warn) {
+    if (interactive)
+      MessageBoxW(nullptr,
+          L"无法确认 Odesk 服务已经停止。请稍后重试，或使用安装版。\n\n"
+          L"Cannot confirm the Odesk service has stopped. Retry later or use the installed version.",
+          L"Odesk", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
     return false;
   }
-  return choice == IDNO;
+  if (decision == Decision::ask) {
+    const int choice = MessageBoxW(nullptr,
+        L"本机的 Odesk 服务正在运行。继续启动便携版可能产生两个设备号。\n\n"
+        L"“是”  停止服务并启动便携版，这会中断服务上的远程会话。\n"
+        L"“否”  允许本次同时运行，仅用于对比测试。\n"
+        L"“取消”  退出便携版，保留现有服务。\n\n"
+        L"Yes stops the service and disconnects its sessions. No runs both for testing. "
+        L"Cancel keeps the service and exits the portable app.",
+        L"Odesk", MB_YESNOCANCEL | MB_DEFBUTTON3 | MB_ICONWARNING | MB_SETFOREGROUND);
+    if (choice == IDNO) return true;
+    if (choice != IDYES) return false;
+    if (!StopConfirmedHost(snapshot.pid)) {
+      MessageBoxW(nullptr,
+          L"服务状态已变化或无法停止。请检查管理员权限，或改用安装版。\n\n"
+          L"The service changed or could not be stopped. Check administrator access.",
+          L"Odesk", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+      return false;
+    }
+  }
+  if (snapshot.state != Service::missing && snapshot.state != Service::helper &&
+      odesk::IsAdministratorProcess() && odesk::SharedHostIdentity::Configured()) {
+    reservation = odesk::SharedHostIdentity::ReservePortableHost();
+    if (!reservation && interactive)
+      MessageBoxW(nullptr,
+          L"无法独占宿主，便携版已取消启动。\n\nCould not reserve exclusive host ownership.",
+          L"Odesk", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+    if (!reservation) return false;
+  }
+  odesk::portable_host::watch_service =
+      odesk::portable_host::NeedsServiceWatch(!!reservation, coexist);
+  return true;
 }
 }  // namespace
 #endif
@@ -611,10 +673,10 @@ int main(int argc, char* argv[]) {
     return ExitForExistingInstance(result, !child && !login_launch);
 
 #if defined(_WIN32) && ODESK_PORTABLE
-  // 子进程由已确认过的父进程拉起，不重复处置。
-  if (!child && !std::getenv("ODESK_ALLOW_MULTI_HOST") &&
-      InstalledHostServiceRunning() && !ResolveInstalledHostConflict())
-    return 1;
+  std::shared_ptr<void> portable_reservation;
+  const bool interactive = !login_launch && !child;
+  if (!ResolveInstalledHostConflict(interactive, portable_reservation))
+    return interactive ? 1 : 0;
 #endif
 
 #ifdef __linux__

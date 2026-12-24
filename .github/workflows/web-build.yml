@@ -1,0 +1,38 @@
+name: Build Odesk Web
+on:
+  push:
+    branches: [main, "ci/real-device-*"]
+    paths:
+      - "web/**"
+      - "desktop/libs/wire/**"
+      - ".github/workflows/web-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v6
+        with:
+          name: odesk-web-${{ github.sha }}
+          path: web/dist
+          if-no-files-found: error

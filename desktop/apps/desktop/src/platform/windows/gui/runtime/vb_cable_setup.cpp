@@ -142,8 +142,15 @@ DWORD RunSetup(bool request_elevation) {
   const auto directory = platform::GetExecutableDirectory();
   const auto archive = directory / L"VBCABLE_Driver_Pack46.zip";
   std::error_code error;
-  if (directory.empty() || !std::filesystem::is_regular_file(archive, error))
+  if (directory.empty() || !std::filesystem::is_regular_file(archive, error)) {
+    LOG_WARN("VB-CABLE archive missing next to Odesk.exe; extract the complete Windows package");
     return ERROR_FILE_NOT_FOUND;
+  }
+  const auto bytes = std::filesystem::file_size(archive, error);
+  if (error || !bytes) {
+    LOG_WARN("VB-CABLE archive unreadable or empty");
+    return ERROR_INVALID_DATA;
+  }
 
   // The elevated command comes from our executable. Only the ZIP is external.
   // Encode the path as data, including quotes or Unicode in portable paths.
@@ -151,7 +158,10 @@ DWORD RunSetup(bool request_elevation) {
   const auto size = resource ? SizeofResource(nullptr, resource) : 0;
   const char* script = resource ? static_cast<const char*>(LockResource(LoadResource(nullptr, resource))) : nullptr;
   const auto encoded_path = Base64(archive.wstring());
-  if (!script || !size || encoded_path.empty()) return ERROR_INVALID_DATA;
+  if (!script || !size || encoded_path.empty()) {
+    LOG_WARN("VB-CABLE installer resource missing or archive path invalid");
+    return ERROR_INVALID_DATA;
+  }
   std::wstring command = L"$archive=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" +
                          encoded_path + L"'))\n";
   command.append(script, script + size);  // The embedded PowerShell source is ASCII.
@@ -178,6 +188,8 @@ DWORD RunSetup(bool request_elevation) {
   if (WaitForSingleObject(launch.hProcess, 120000) == WAIT_OBJECT_0)
     GetExitCodeProcess(launch.hProcess, &result);
   CloseHandle(launch.hProcess);
+  if (result == ERROR_INVALID_DATA)
+    LOG_WARN("VB-CABLE setup rejected the archive; verify the bundled driver version");
   FinishPlaybackSetup(before, result);
   return result;
 }

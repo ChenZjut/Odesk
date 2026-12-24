@@ -195,6 +195,10 @@ void PlatformKeyboardCapturer::ForwardKey(CGKeyCode native, KeyboardKey key,
     }
   }
   if (down) {
+    if (layout_mode_.load() == KeyboardLayoutMode::MacImePunctuation) {
+      ime_punctuation_.PhysicalDown(key.key_code,
+          flags & (kCGEventFlagMaskControl | kCGEventFlagMaskCommand | kCGEventFlagMaskAlternate));
+    }
     // Posted shortcuts can carry Command/Ctrl only on the letter itself.
     // Hold their modifiers until the associated key(s) have been released.
     const auto sides = ModifierSides(flags);
@@ -228,9 +232,11 @@ bool PlatformKeyboardCapturer::CaptureLayoutText(CGKeyCode key, CGEventRef event
   if (held != presses_.end() && !owns_text) return false;
   const auto flags = CGEventGetFlags(event);
   const auto mode = layout_mode_.load();
-  const bool translate = TranslatesLayoutKeys(mode);
+  const bool punctuation = mode == KeyboardLayoutMode::MacImePunctuation;
+  if (!punctuation) ime_punctuation_ = {};
+  const bool translate = TranslatesLayoutKeys(mode) || punctuation;
   const bool check_commit = key == kVK_ANSI_A && mode != KeyboardLayoutMode::Physical;
-  if (!translate) dead_key_state_ = 0;
+  if (!translate || punctuation) dead_key_state_ = 0;
   if ((!translate && !check_commit) || !on_text_ ||
       (flags & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl |
                 kCGEventFlagMaskSecondaryFn | kCGEventFlagMaskNumericPad))) {
@@ -280,6 +286,11 @@ bool PlatformKeyboardCapturer::CaptureLayoutText(CGKeyCode key, CGEventRef event
   }
   if (posted.empty()) {
     if (!translate || status != noErr || (!count && !dead)) return owns_text;
+    if (punctuation && ((flags & kCGEventFlagMaskAlternate) || dead || count != 1 ||
+                        !ime_punctuation_.Commit(layout_chars[0]))) {
+      dead_key_state_ = 0;
+      return owns_text;
+    }
     dead_key_state_ = dead;
   } else {
     dead_key_state_ = 0;
@@ -302,6 +313,7 @@ bool PlatformKeyboardCapturer::CaptureLayoutText(CGKeyCode key, CGEventRef event
     utf8.resize(bytes);
     if (utf8.find('\0') != std::string::npos) return owns_text;
     if (forwarded_modifier_sides_) SyncModifiers(ModifierSides(flags));
+    ime_punctuation_ = {};
     on_text_(std::move(utf8));
   }
   presses_.insert_or_assign(key, KeyPress{{}, CGEventGetTimestamp(event)});
@@ -510,6 +522,7 @@ void PlatformKeyboardCapturer::ReleaseCapturedKeys(CGEventFlags flags, CGEventTi
       g_on_key_action(key.key_code, false, key.scan_code, key.extended, g_user_ptr);
   }
   presses_.clear();
+  ime_punctuation_ = {};
   if (forwarded_modifier_sides_) SyncModifiers(0);
   dead_key_state_ = 0;
   fullscreen_shortcut_ = {};
@@ -638,6 +651,7 @@ int PlatformKeyboardCapturer::Unhook() {
   caps_lock_deadline_.reset();
   last_local_event_ = 0;
   presses_.clear();
+  ime_punctuation_ = {};
   forwarded_modifier_sides_ = 0;
   if (text_layout_) CFRelease(text_layout_);
   text_layout_ = nullptr;

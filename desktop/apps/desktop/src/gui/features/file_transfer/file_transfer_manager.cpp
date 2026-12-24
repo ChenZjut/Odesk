@@ -10,6 +10,7 @@
 #include "drop_directory.h"
 #include "rd_log.h"
 #include "runtime/gui_runtime.h"
+#include "runtime/privacy_session_policy.h"
 
 namespace odesk {
 
@@ -166,6 +167,12 @@ void FileTransferManager::ProcessQueue(std::shared_ptr<RemoteSession> props) {
       events = owner_.ControllerEvents(file.remote_id);
       peer = events ? events->DirectPeer() : nullptr;
     }
+    file_transfer::Options options{false, false, 0, true};
+    // SCTP sends complete messages. Keep a single paced Web write small
+    // enough for control traffic to interleave on a constrained relay.
+    if (PrivacySessionPolicy::IsWebController(file.remote_id) &&
+        owner_.AnyConnectedControllerOnRelay({file.remote_id}))
+      options.chunk_bytes = 4096;
     auto session = std::make_shared<file_transfer::Session>(
         [this, peer, events, file, props](const char*, const char* data, size_t size) {
           if (!peer || !events || (props && (props->closing_ || props->view_only_)) ||
@@ -176,7 +183,7 @@ void FileTransferManager::ProcessQueue(std::shared_ptr<RemoteSession> props) {
           const int result = PeerSendReliableDataFrameToPeer(
               peer, data, size, file.file_label.c_str(), wire_id.data(), wire_id.size());
           return result == MiniRtcSendWouldBlock ? file_transfer::kRetryLater : result;
-        }, file_transfer::Session::Progress{}, file_transfer::Options{false, false, 0, true});
+        }, file_transfer::Session::Progress{}, options);
     state.file_sent_bytes_ = 0; state.file_total_bytes_ = 0; state.file_send_rate_bps_ = 0;
     state.current_file_id_ = id;
     const auto started_at = std::chrono::steady_clock::now();

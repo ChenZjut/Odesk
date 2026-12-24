@@ -3,10 +3,12 @@
 #include <glib.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <charconv>
 #include <cstdlib>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -32,6 +34,11 @@ namespace {
 constexpr int64_t kPunchTriggerDelayMs = 250;
 constexpr guint kBackupTurnDelayMs = 150;
 constexpr guint kHistoryCheckpointDelayMs = 2000;
+
+std::string NatSampleKey(const NiceCandidate& candidate, const char* base) {
+  return std::to_string(candidate.stream_id) + "/" + std::to_string(candidate.component_id) +
+         "/" + base + ":" + std::to_string(nice_address_get_port(&candidate.base_addr));
+}
 
 bool SameDirectPath(const NiceDirectPath& a, const NiceDirectPath& b) {
   return a.remote_type == b.remote_type && nice_address_equal(&a.base, &b.base) &&
@@ -236,6 +243,7 @@ int IceAgent::CreateIceAgent(nice_cb_state_changed_t on_state_changed,
   punch_retry_supported_ = false;
   punch_stable_pair_supported_ = false;
   late_check_supported_ = false;
+  independent_recheck_ = false;
   late_check_slot_ = 0;
   punch_negotiated_once_ = false;
   punch_mapping_updated_ = false;
@@ -410,13 +418,17 @@ int IceAgent::CreateIceAgent(nice_cb_state_changed_t on_state_changed,
                          this);
         LOG_DEBUG("ICE same-socket STUN endpoints [{}]", endpoints);
       } else {
-        const auto& endpoint = stun_endpoints.front();
+        // Legacy libnice can use only one endpoint per gather. Rotate on
+        // subsequent connections instead of pinning every retry to index 0.
+        static std::atomic<unsigned> legacy_next{0};
+        const auto index = stun_endpoints.size() == 1 ? 0 :
+            legacy_next.fetch_add(1, std::memory_order_relaxed) % stun_endpoints.size();
+        const auto& endpoint = stun_endpoints[index];
         g_object_set(agent, "stun-server", endpoint.host.c_str(),
                      "stun-server-port", static_cast<guint>(endpoint.port),
                      nullptr);
-        LOG_WARN(
-            "libnice lacks multi-STUN support; using first endpoint; rebuild "
-            "dependencies");
+        LOG_WARN("libnice lacks multi-STUN support; using endpoint {}/{}",
+                 index + 1, stun_endpoints.size());
       }
     }
     g_object_set(agent, "controlling-mode", controlling_, nullptr);
@@ -782,6 +794,8 @@ std::string IceAgent::GenerateLocalSdp() {
       g_object_class_find_property(G_OBJECT_GET_CLASS(agent_.load()),
                                    "relay-upgrade-timeout") != nullptr) {
     local_sdp_ += std::string(kRelayUpgradeAttribute) + "\r\n";
+    if (CanRecheckDirect())
+      local_sdp_ += std::string(kDirectRecheckAttribute) + "\r\n";
     if (g_object_class_find_property(G_OBJECT_GET_CLASS(agent_.load()),
                                      "stun-servers") != nullptr) {
       local_sdp_ += std::string(kP2pEnhancementAttribute) + "\r\n";
@@ -797,6 +811,21 @@ std::string IceAgent::GenerateLocalSdp() {
       local_sdp_ += std::string(kLateCheckAttribute) + "\r\n";
   }
   return local_sdp_;
+}
+
+bool IceAgent::CanRecheckDirect() const {
+  static const bool enabled = [] {
+    if (const char* value = std::getenv("MINIRTC_ICE_DIRECT_RECHECK"))
+      return std::string_view(value) == "1";
+#if defined(MINIRTC_DEFAULT_DIRECT_RECHECK) && MINIRTC_DEFAULT_DIRECT_RECHECK
+    return true;
+#else
+    return false;
+#endif
+  }();
+  return enabled && LateChecksEnabled() && enable_srtp_ && !direct_policy_.enabled() &&
+         !use_reliable_ice_ && !ice_config_.proxy && n_components_ == 1 &&
+         turn_mode_ == MiniRtcTurnAutoUdpTcp;
 }
 
 bool IceAgent::CanAdvertiseUdpPunch() const {
@@ -916,8 +945,11 @@ int IceAgent::SetRemoteSdp(const std::string& remote_sdp) {
       punch_remote_supported_ && SupportsUdpPunchRetry(remote_sdp);
   punch_stable_pair_supported_ =
       punch_retry_supported_ && SupportsUdpPunchStablePair(remote_sdp);
-  late_check_supported_ = punch_remote_supported_ && !ice_config_.proxy &&
-                          LateChecksEnabled() && SupportsLateCheck(remote_sdp);
+  independent_recheck_ = upgrade && CanRecheckDirect() && !fingerprints->fingerprint.empty() &&
+                         SupportsDirectRecheck(remote_sdp);
+  late_check_supported_ = independent_recheck_.load() ||
+      (punch_remote_supported_ && !ice_config_.proxy && LateChecksEnabled() &&
+       SupportsLateCheck(remote_sdp));
   LOG_DEBUG(
       "ICE punch session={:016x} event=negotiated sdp_role={} "
       "upgrade_window_ms={} peer_upgrade={} forced_relay={} reliable={} "
@@ -939,6 +971,7 @@ int IceAgent::SetRemoteSdp(const std::string& remote_sdp) {
     punch_retry_supported_ = false;
     punch_stable_pair_supported_ = false;
     late_check_supported_ = false;
+    independent_recheck_ = false;
     LOG_ERROR("Failed to parse remote SDP");
     return -1;
   }
@@ -996,10 +1029,7 @@ void IceAgent::OnStunMappingStatic(NiceAgent*, NiceCandidate* sample,
   char base[NICE_ADDRESS_STRING_LEN] = {}, mapped[NICE_ADDRESS_STRING_LEN] = {};
   nice_address_to_string(&sample->base_addr, base);
   nice_address_to_string(&sample->addr, mapped);
-  const std::string key =
-      std::to_string(sample->stream_id) + "/" +
-      std::to_string(sample->component_id) + "/" + base + ":" +
-      std::to_string(nice_address_get_port(&sample->base_addr));
+  const auto key = NatSampleKey(*sample, base);
   NatMappingAnalysis analysis;
   const auto now = g_get_monotonic_time() / 1000;
   {
@@ -1999,10 +2029,10 @@ void IceAgent::OnNiceStateChanged(guint stream_id, guint component_id,
         gather_started_ms > 0 ? ready_at_ms - gather_started_ms : 0;
     LOG_INFO(
         "ICE READY: punch_advertise={} punch_remote_supported={} "
-        "ready_elapsed_ms={}",
+        "ready_elapsed_ms={} direct_recheck={} late_check={}",
         CanAdvertiseUdpPunch(),
         punch_remote_supported_.load(std::memory_order_relaxed),
-        ready_elapsed_ms);
+        ready_elapsed_ms, independent_recheck_.load(), late_check_supported_.load());
   }
   MaybeStartDtls();
   // Late ICE state changes must not revive a failed DTLS connection.
@@ -2097,7 +2127,7 @@ void IceAgent::ScheduleLateCheck() {
     return;
   // Both peers have the same ordered ICE generation. Spread different
   // sessions out without any synchronization traffic over TURN or signaling.
-  const int64_t offset = late_check_slot_ == 0 ? 60000 : 180000;
+  const int64_t offset = DirectRecheckDelayMs(independent_recheck_.load(), late_check_slot_);
   const int64_t jitter = punch_log_id_.load() % 5001;
   late_check_source_ = g_timeout_source_new(0);
   g_source_set_ready_time(late_check_source_,
@@ -2130,8 +2160,8 @@ gboolean IceAgent::LateCheckStatic(gpointer data) {
       PunchProcessBudget::Shared().ReserveDirectCheck(session, now / 1000)) {
     const auto pairs =
         nice_agent_recheck_direct(self->agent_, self->stream_id_, 1, slot > 1);
-    LOG_DEBUG("ICE late check session={:016x} slot={} pairs={}",
-              session, slot, pairs);
+    LOG_INFO("ICE late check session={:016x} slot={} pairs={} independent={}",
+             session, slot, pairs, self->independent_recheck_.load());
   } else {
     LOG_DEBUG("ICE late check session={:016x} slot={} skipped=late-or-busy",
               session, slot);
@@ -2143,51 +2173,62 @@ gboolean IceAgent::LateCheckStatic(gpointer data) {
 void IceAgent::LogNatVerdict() {
   NiceAgent* agent = agent_.load();
   if (!agent || destroyed_) return;
-  // 同一个本地 socket 对 STUN 的映射（srflx）与对端探包得到的映射（prflx）
-  // 不同，就是地址依赖映射（对称 NAT）的直接证据：占用端口随目的地变化，
-  // 对端按 srflx 端口打洞必然打空。两者相同则为端点无关映射（锥形 NAT）。
-  size_t stun_endpoints = 0, samples = 0;
+  // Compare observed UDP mappings on the same socket only. The first
+  // srflx and prflx in the candidate list may belong to different NICs.
+  size_t stun_endpoints = 0, samples = 0, max_stun_ips = 0;
+  int srflx_port = -1, prflx_port = -1;
+  bool changed = false;
+  GSList* candidates = nice_agent_get_local_candidates(agent, stream_id_, 1);
   {
     std::lock_guard<std::mutex> lock(nat_mutex_);
     std::set<std::pair<std::string, uint16_t>> endpoints;
     for (const auto& entry : nat_samples_) {
+      std::set<std::string> ips;
       for (const auto& sample : entry.second) {
         ++samples;
-        if (sample.server_port && !sample.server_ip.empty())
+        if (sample.server_port && !sample.server_ip.empty()) {
           endpoints.emplace(sample.server_ip, sample.server_port);
+          ips.insert(sample.server_ip);
+        }
       }
+      max_stun_ips = (std::max)(max_stun_ips, ips.size());
     }
     stun_endpoints = endpoints.size();
-  }
-  int srflx_port = -1, prflx_port = -1;
-  GSList* candidates = nice_agent_get_local_candidates(agent, stream_id_, 1);
-  for (GSList* item = candidates; item; item = item->next) {
-    const auto* candidate = static_cast<NiceCandidate*>(item->data);
-    if (!candidate || candidate->transport != NICE_CANDIDATE_TRANSPORT_UDP)
-      continue;
-    if (candidate->type == NICE_CANDIDATE_TYPE_SERVER_REFLEXIVE &&
-        srflx_port < 0)
-      srflx_port = nice_address_get_port(&candidate->addr);
-    else if (candidate->type == NICE_CANDIDATE_TYPE_PEER_REFLEXIVE &&
-             prflx_port < 0)
-      prflx_port = nice_address_get_port(&candidate->addr);
+    for (GSList* item = candidates; item && !changed; item = item->next) {
+      const auto* candidate = static_cast<NiceCandidate*>(item->data);
+      if (!candidate || candidate->transport != NICE_CANDIDATE_TRANSPORT_UDP ||
+          candidate->type != NICE_CANDIDATE_TYPE_PEER_REFLEXIVE ||
+          !nice_address_is_valid(&candidate->addr) ||
+          !nice_address_is_valid(&candidate->base_addr)) continue;
+      char base[NICE_ADDRESS_STRING_LEN] = {}, mapped[NICE_ADDRESS_STRING_LEN] = {};
+      nice_address_to_string(&candidate->base_addr, base);
+      const auto found = nat_samples_.find(NatSampleKey(*candidate, base));
+      if (found == nat_samples_.end()) continue;
+      nice_address_to_string(&candidate->addr, mapped);
+      for (const auto& sample : found->second) {
+        srflx_port = sample.mapped_port;
+        prflx_port = nice_address_get_port(&candidate->addr);
+        changed = sample.mapped_ip != mapped || srflx_port != prflx_port;
+        if (changed) break;
+      }
+    }
   }
   if (candidates)
     g_slist_free_full(candidates,
                       reinterpret_cast<GDestroyNotify>(nice_candidate_free));
   const char* mapping = "unknown";
   if (srflx_port > 0 && prflx_port > 0)
-    mapping = srflx_port == prflx_port ? "endpoint-independent"
-                                       : "destination-dependent";
+    mapping = changed ? "observed-different" : "observed-same";
   const std::string summary = std::string(mapping) + "/" +
                               std::to_string(stun_endpoints) + "/" +
+                              std::to_string(max_stun_ips) + "/" +
                               std::to_string(srflx_port) + "/" +
                               std::to_string(prflx_port);
   if (summary == last_nat_verdict_) return;
   last_nat_verdict_ = summary;
   LOG_INFO("ICE NAT verdict: mapping={} srflx_port={} prflx_port={} "
-           "stun_endpoints={} samples={}",
-           mapping, srflx_port, prflx_port, stun_endpoints, samples);
+           "stun_endpoints={} samples={} max_stun_ips_per_socket={}",
+           mapping, srflx_port, prflx_port, stun_endpoints, samples, max_stun_ips);
 }
 
 void IceAgent::MaybeStartPunch() {

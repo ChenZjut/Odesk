@@ -85,7 +85,7 @@ The UDP range includes both endpoints. Publish each UDP port under the same numb
 2. Open the [Web Client](https://console.odesk.online/), enter the **Remote Device ID** and **Password**, and click **Connect**.
 3. Use the page's display, mouse-mode, and keyboard controls during the session. Phone and tablet browsers can also connect.
 
-For self-hosting, connect both sides to the same service. Browser deployment is documented in [Odesk Web Client](https://github.com/ZUFE-EMC/Odesk).
+For self-hosting, connect both sides to the same service. Browser deployment is documented in [Odesk Web Client](../../web/README.md).
 
 <p align="center">
   <img src="images/web-client.png" width="800" alt="Web client connection page (Chinese)" />
@@ -366,8 +366,8 @@ If **Remote Windows service unavailable** appears, check installation and servic
 Host your own signaling and TURN services, then enter their connection details under **☰ → Settings → General → Self-Hosted Config**. Enable the same server configuration on both the controller and host.
 
 - [Self-hosting guide](SELF_HOSTING_EN.md): current Compose deployment, client settings, certificate trust, and troubleshooting.
-- [Odesk Server](https://github.com/ZUFE-EMC/Odesk): server source and release configuration.
-- [Odesk Web Client](https://github.com/ZUFE-EMC/Odesk): browser source and deployment instructions.
+- [Odesk Server](../../server/README_EN.md): server source and release configuration.
+- [Odesk Web Client](../../web/README.md): browser source and deployment instructions.
 
 <p align="center">
   <img src="images/desktop-self-hosted-en.png" width="720" alt="Self-hosted server settings" />

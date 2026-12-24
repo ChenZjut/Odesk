@@ -257,6 +257,23 @@ std::filesystem::path SharedHostIdentity::LanDirectory() {
   return directory;
 }
 
+std::shared_ptr<void> SharedHostIdentity::ReservePortableHost() {
+  if (!IsAdministratorProcess() || !Configured()) return {};
+  HANDLE handle = Lock(L"identity-owner.lock");
+  if (handle == INVALID_HANDLE_VALUE) return {};
+  return {handle, [](HANDLE owned) { CloseHandle(owned); }};
+}
+
+bool SharedHostIdentity::NetworkOwnerBusy() {
+  const auto root = UnattendedDataPath();
+  HANDLE handle = unattended_detail::OpenPrivateMachineFile(
+      root, root / L"identity-owner.lock", GENERIC_READ,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING);
+  if (handle == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_SHARING_VIOLATION;
+  CloseHandle(handle);
+  return false;
+}
+
 std::shared_ptr<void> SharedHostIdentity::ClaimLanListeners() {
   HANDLE handle = Lock(L"lan-listeners.lock");
   if (handle == INVALID_HANDLE_VALUE) return {};

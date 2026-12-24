@@ -39,10 +39,27 @@ class BulkPacer {
   int64_t Allocate(int64_t target_bps, int64_t audio_bps, int64_t control_bps,
                    int64_t video_bps, bool idle, int64_t queue_ms,
                    bool pressure, size_t overhead,
-                   Clock::time_point now = Clock::now()) {
-    const bool pause = queue_ms >= 50 || pressure;
+                   Clock::time_point now = Clock::now(), int relay_budget_bps = 0,
+                   bool receiving_video = false) {
+    const bool bounded = relay_budget_bps > 0;
+    if (bounded) target_bps = std::min<int64_t>(target_bps, relay_budget_bps);
     const int64_t priority_bps = audio_bps + control_bps;
     const int64_t available = std::max<int64_t>(0, target_bps - priority_bps);
+    bool pause = queue_ms >= 50 || pressure || (bounded && available < kMinRate * 8);
+    {
+      std::lock_guard lock(mutex_);
+      if (!bounded) {
+        draining_ = false;
+        resume_at_ = {};
+      } else {
+        // A short 10 fps frame can take 50+ ms to drain. Let files
+        // progress in its tail instead of extending the hold every frame.
+        if (pressure || queue_ms >= 100)
+          resume_at_ = now + std::chrono::milliseconds(200);
+        draining_ = queue_ms >= 50 || (draining_ && queue_ms >= 20);
+        pause = pause || draining_ || now < resume_at_;
+      }
+    }
     // Steady Opus/RED traffic is independent of video GCC. Let KCP probe
     // on delivery and RTT only when control traffic is quiet and at least
     // half the estimated path remains available after priority traffic.
@@ -50,22 +67,54 @@ class BulkPacer {
                              priority_bps <= target_bps / 2;
     // Reserve a small progress rate only while a file is backlogged. When
     // screen updates stop, GCC may be application-limited for many seconds.
-    const int64_t floor = std::min<int64_t>(available, kMinRate * 8);
-    const int64_t spare = std::max(floor, available - video_bps);
+    // Healthy constrained relay: reserve at most 1/8 of the target, up to
+    // 32 KiB/s. Respect the allocator's combined 50% priority ceiling.
+    int64_t floor = std::min<int64_t>(available, kMinRate * 8);
+    if (bounded && queue_ms < 20) {
+      const int64_t headroom = target_bps / 2 - priority_bps;
+      floor = std::max(floor, std::min<int64_t>(
+          {target_bps / 8, 32 * 1024 * 8, headroom}));
+    }
+    // A viewer uploading a file has little local video traffic. The reverse
+    // desktop stream still uses the same TURN egress, so don't borrow its share.
+    const int64_t spare = bounded && receiving_video
+        ? floor : std::max(floor, available - video_bps);
     constexpr unsigned kMaxRate = 512u * 1024 * 1024;
     const unsigned rate = pause ? kMinRate
-        : allow_probe ? kMaxRate
+        : bounded && queue_ms >= 20 ? kMinRate
+        : allow_probe && !bounded ? kMaxRate
         : static_cast<unsigned>(std::min<int64_t>(kMaxRate,
                                       spare / (queue_ms >= 20 ? 16 : 8)));
     SetBudget(rate, pause, overhead, now);
     std::lock_guard lock(mutex_);
-    return !pause && now - last_demand_ < std::chrono::milliseconds(250)
+    return !pause && !active_.empty() &&
+                   now - last_demand_ < std::chrono::milliseconds(bounded ? 500 : 250)
                ? floor : 0;
   }
 
   void OnDelivery(Clock::time_point now = Clock::now()) {
     std::lock_guard lock(mutex_);
     last_delivery_ = now;
+  }
+
+  bool HasDemand(Clock::time_point now = Clock::now()) {
+    std::lock_guard lock(mutex_);
+    return !active_.empty() && now - last_demand_ < std::chrono::seconds(1);
+  }
+
+  struct Stats {
+    unsigned limit_bytes_per_second;
+    uint64_t spent_bytes_per_second;
+    bool paused;
+  };
+  Stats Sample(Clock::time_point now = Clock::now()) {
+    std::lock_guard lock(mutex_);
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        now - sample_start_).count();
+    const auto spent = ms > 0 ? spent_bytes_ * 1000 / ms : 0;
+    sample_start_ = now;
+    spent_bytes_ = 0;
+    return {rate_, spent, pause_new_};
   }
 
   void SetBudget(unsigned bytes_per_second, bool pause_new, size_t overhead,
@@ -95,8 +144,10 @@ class BulkPacer {
     std::lock_guard lock(mutex_);
     last_demand_ = now;
     active_[ssrc] = now;
+    // Two channels sharing 8 KiB/s need over 300 ms per full packet.
+    const auto expiry = std::chrono::milliseconds(rate_ < 32768 ? 500 : 100);
     for (auto it = active_.begin(); it != active_.end();) {
-      if (now - it->second >= std::chrono::milliseconds(100))
+      if (now - it->second >= expiry)
         it = active_.erase(it);
       else
         ++it;
@@ -112,6 +163,7 @@ class BulkPacer {
     Refill(now);
     if (tokens_ >= bytes) {
       tokens_ -= bytes;
+      spent_bytes_ += bytes;
       return std::chrono::microseconds::zero();
     }
     return std::chrono::microseconds(
@@ -120,7 +172,7 @@ class BulkPacer {
 
  private:
   static constexpr unsigned kMinRate = 8192;  // Drain repairs even during a pause.
-  double Capacity() const { return std::max(1500u, rate_ / 500); }
+  double Capacity() const { return std::max(2048u, rate_ / 500); }
   void Refill(Clock::time_point now) {
     if (now <= last_refill_) return;
     tokens_ = std::min(Capacity(), tokens_ +
@@ -132,10 +184,14 @@ class BulkPacer {
   unsigned rate_ = kInitialBulkBytesPerSecond;
   size_t overhead_ = 28;
   bool pause_new_ = false;
+  bool draining_ = false;
   double tokens_ = 1500;
   Clock::time_point last_refill_ = Clock::now();
+  Clock::time_point sample_start_ = last_refill_;
+  uint64_t spent_bytes_ = 0;
   Clock::time_point last_growth_ = last_refill_;
   Clock::time_point last_demand_{}, last_delivery_{};
+  Clock::time_point resume_at_{};
   std::map<uint32_t, Clock::time_point> active_;
 };
 

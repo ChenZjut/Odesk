@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "capture_backend_policy.h"
 #include "capture_frame_pacer.h"
 #include "captured_nv12_frame.h"
 #include "captured_cursor_state.h"
@@ -1013,7 +1014,10 @@ void ScreenCapturerDxgi::CaptureLoop() {
     }
 
     const auto cursor = read_cursor();
-    if (!show_cursor_.load(std::memory_order_relaxed) && cursor.already_embedded) {
+    if (!show_cursor_.load(std::memory_order_relaxed) && cursor.already_embedded &&
+        !AcceptEmbeddedCursor(allow_embedded_cursor_, separate_pointer_visible_ == false,
+                              software_cursor_output_,
+                              GetWindowsPrivacyOutputState() != PrivacyOutputState::inactive)) {
       if (!software_cursor_output_) {
         // GetCursorInfo and the last DXGI pointer update are not atomic.
         // A transient hidden plane can overlap the first visible OS cursor.

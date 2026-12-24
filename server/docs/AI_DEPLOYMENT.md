@@ -1,6 +1,6 @@
 # Odesk Server AI 部署手册
 
-[给用户的提示词](../README.md#ai-deployment) · [English](AI_DEPLOYMENT_EN.md) · [官方发布页](https://github.com/ZUFE-EMC/Odesk/releases)
+[给用户的提示词](../README.md#ai-deployment) · [English](AI_DEPLOYMENT_EN.md) · [官方发布页](https://github.com/ChenZjut/Odesk/releases)
 
 **给执行部署的 AI**　先确认目标主机和现状，再选择一条部署路径。默认任务是安装信令服务与 Coturn，交付两端客户端可用的连接配置。没有目标主机执行权限时，给出适配该主机的命令，标记为「未执行」。
 
@@ -19,11 +19,13 @@
 
 | 环境 | 发布包与入口 | 默认信令端口 |
 | --- | --- | --- |
-| Linux amd64 / arm64，systemd、Docker Engine 和 Compose 插件 | `odesk-compose.zip`，执行下文第 2–4 步 | 9099/TCP |
-| Linux amd64 / arm64，不使用 Docker | 按[原生指南](NATIVE.md)选择 `odesk_server-linux-amd64.zip` 或 `odesk_server-linux-arm64.zip`，准备服务账户、证书和 `/etc/odesk/server.env` 后执行 `python3 install-linux.py systemd --port 9090` | 9090/TCP |
-| Windows x64 | 按 [Windows 指南](WINDOWS.md)完整解压 `odesk_server-windows-x64.zip`，在 `certs` 目录准备证书后执行 `.\Start-Odesk.exe 9090`，保留启动器进程 | 9090/TCP |
+| Linux amd64 / arm64，systemd、Docker Engine 和 Compose 插件 | 同一服务端版本的 `compose.yaml`、`env.example`，按第 2～4 步操作 | 9099/TCP |
+| Linux 不使用 Docker | 按[原生指南](NATIVE.md)核对实际二进制和配套文件 | 核对实际端口 |
+| Windows x64 | 先按 [Windows 指南](WINDOWS.md)确认适配的构建产物 | 核对实际端口 |
 
-本手册使用含安装器的官方整包（自 `v1.1.48` 起）。更早版本按对应标签下的指南操作。单独收到本文件时，将 `https://raw.githubusercontent.com/ZUFE-EMC/Odesk/<TAG>/server/docs/<FILE>` 中的占位符换为发布标签和关联文档名（如 `NATIVE.md`），读取同版本指南。
+[本仓库工作流](../../.github/workflows/server-build.yml) 在 `server-v*` 标签下独立发布 Compose 文件和 Linux 二进制。先检查是否有对应服务端版本。缺少匹配发布时，按[源码构建](DEPLOYMENT.md#build)使用同版本配置，完成后直接进入第 5 步。
+
+截至 `21a614d` 复核时未查到远端 `server-v*` 标签。使用发布路径前先核实标签，桌面的 `latest` 不对应服务端版本。
 
 ## 2. Linux Compose 预检
 
@@ -34,7 +36,7 @@ set +x
 hostname
 uname -sm
 python3 --version
-command -v curl unzip sha256sum openssl ip ss
+command -v curl sha256sum openssl ip ss
 systemctl show -p LoadState odesk-server.service odesk-updater.service
 docker info --format '{{.OSType}}/{{.Architecture}}'
 docker compose version
@@ -58,41 +60,43 @@ Compose 使用宿主机网络。在宿主机防火墙、云安全组和 NAT 上�
 
 ## 3. 下载并配置全新实例
 
-将已核实的地址赋给 Bash 变量 `PUBLIC_IP`、`LOCAL_IP`，不要照抄示例 IP。仅使用域名时设置 `DOMAIN`。仅指定版本时设置 `TAG`（格式为 `vX.Y.Z`）。以下命令选定一次 Release，核对附件 SHA-256 和镜像标签。任一步失败都应先排查，禁止用 `latest` 镜像或其他版本的配置补缺。
+把已核实的地址赋给 `PUBLIC_IP`、`LOCAL_IP`，使用域名证书时设置 `DOMAIN`。将 `TAG` 设为选定的稳定服务端标签（`server-vX.Y.Z`）。核对两个附件的 SHA-256、固定镜像版本及发布者，任一不匹配时停止。
 
 ```bash
 set -euo pipefail
 umask 077
-: "${PUBLIC_IP:?}" "${LOCAL_IP:?}"
-release=$(python3 - "${TAG:-}" <<'PY'
+: "${PUBLIC_IP:?}" "${LOCAL_IP:?}" "${TAG:?server-v tag required}"
+assets=$(python3 - "$TAG" <<'PY'
 import json, re, sys, urllib.request
-requested = sys.argv[1]
-stable = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
-if requested and not stable.fullmatch(requested):
-    raise SystemExit("Invalid tag")
-url = "https://api.github.com/repos/ZUFE-EMC/Odesk/releases/"
-with urllib.request.urlopen(url + ("tags/" + requested if requested else "latest"), timeout=30) as r:
-    info = json.load(r)
-tag = info["tag_name"]
-if info["draft"] or info["prerelease"] or not stable.fullmatch(tag):
-    raise SystemExit("Expected a stable release")
-asset = next((a for a in info["assets"] if a["name"] == "odesk-compose.zip"), None)
-if not asset:
-    raise SystemExit("Missing odesk-compose.zip")
-digest = asset.get("digest") or ""
-if (requested and tag != requested) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
-    raise SystemExit("Check release tag and SHA-256")
-print(tag, digest[7:])
+tag = sys.argv[1]
+if not re.fullmatch(r"server-v[0-9]+(?:\.[0-9]+){2}", tag):
+    raise SystemExit("Expected a stable server-vX.Y.Z tag")
+url = "https://api.github.com/repos/ChenZjut/Odesk/releases/tags/" + tag
+with urllib.request.urlopen(url, timeout=30) as response:
+    release = json.load(response)
+if release["draft"] or release["prerelease"] or release["tag_name"] != tag:
+    raise SystemExit("Check server release tag and status")
+for name in ("compose.yaml", "env.example"):
+    files = [a for a in release["assets"] if a["name"] == name]
+    digest = files[0].get("digest") if len(files) == 1 else None
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest or ""):
+        raise SystemExit("Missing asset or checksum for " + name)
+    print(digest[7:], name)
 PY
 )
-read -r TAG SHA256 <<< "$release"
 mkdir -m 0700 /opt/odesk
 cd /opt/odesk
-curl -fsSL --retry 3 -o odesk-compose.zip \
-  "https://github.com/ZUFE-EMC/Odesk/releases/download/$TAG/odesk-compose.zip"
-printf '%s  odesk-compose.zip\n' "$SHA256" | sha256sum -c -
-unzip -q odesk-compose.zip
-grep -Fxq "ODESK_IMAGE=odesk/odesk-server:$TAG" env.example
+for name in compose.yaml env.example; do
+  curl -fsSL --retry 3 -o "$name" "https://github.com/ChenZjut/Odesk/releases/download/$TAG/$name"
+done
+printf '%s\n' "$assets" | sha256sum -c -
+python3 - "$TAG" <<'PY'
+import pathlib, re, sys
+images = re.findall(r"^ODESK_IMAGE=(.*)$", pathlib.Path("env.example").read_text(), re.M)
+if len(images) != 1 or not re.fullmatch(r"[a-z0-9_-]+/odesk-server:" + re.escape(sys.argv[1]), images[0]):
+    raise SystemExit("Unexpected server image or version")
+print("Verify image publisher before starting:", images[0])
+PY
 ```
 
 使用发布包内的 `env.example`。以下命令只创建新文件，生成两个独立密钥，不回显密钥。不要对已有 `.env` 重跑，也不要用 `source .env` 加载配置。
@@ -129,13 +133,12 @@ chmod 0600 .env
 ```bash
 docker compose --env-file .env config -q
 docker compose --env-file .env config --services
-python3 install-linux.py compose
+docker compose pull
+docker compose up -d --no-build
 docker compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.ExitCode}}'
-systemctl is-active odesk-updater.service
-systemctl is-enabled odesk-updater.service
 ```
 
-安装器会拉取缺少的镜像、启动服务并注册宿主机升级程序。确认 `odesk_server` 和 `odesk_coturn` 持续运行，升级程序为 `active` 且 `enabled`。若服务列表包含 `odesk-init`，它应以退出码 0 结束。旧包没有此任务时按其自身配置检查。核实信令 TCP 和 Coturn TCP/UDP 监听，中继端口按会话分配。
+确认 `odesk-init` 退出码为 0，`odesk_server` 与 `odesk_coturn` 持续运行。这条流程不注册可选的宿主机升级程序。
 
 <a id="verify"></a>
 
@@ -183,7 +186,7 @@ curl -fsS --noproxy '*' --max-time 10 "${tls[@]}" \
 目标主机 / 部署方式 / 实际版本
 客户端主机 / 信令端口 / 证书信任步骤及根证书指纹（如需）
 后台状态及访问方式 / 安装目录 / 数据与日志目录
-服务与升级程序 / 本机 HTTPS / 外网 HTTPS / 实际远控 / TURN / 后台登录
+服务与可选升级程序 / 本机 HTTPS / 外网 HTTPS / 实际远控 / TURN / 后台登录
 逐项标记 通过、失败、未验证或不适用，附简短证据
 已变更的网络规则 / 未完成项、原因及下一步 / 备份位置（如有）
 ```

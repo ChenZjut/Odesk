@@ -33,7 +33,7 @@ MCP 通过原生 CLI 以设备 ID 建立会话，服务端需支持临时 `cli` 
 
 DSH 和 Codex 都使用下表中的**平台安装包**，其中已包含所需的原生程序。
 
-1. 登录 GitHub，打开 [Odesk 构建页面](https://github.com/ZUFE-EMC/Odesk/actions/workflows/build-cli.yml)。
+1. 登录 GitHub，打开 [Odesk 构建页面](https://github.com/ChenZjut/Odesk/actions/workflows/desktop-build-cli.yml)。
 2. 选择一次成功的运行，在页面的 **Artifacts** 区域下载与你的本机对应的文件。
 3. 解压下载的 `.zip`，取出里面的 `.tgz` 安装包，例如 `odesk-mcp-0.2.0.tgz`。保留 `.tgz`，安装时直接使用它。
 
@@ -253,7 +253,7 @@ Linux 控制端注册时无需本地显示器、声卡、Xvfb 或 `DISPLAY`。�
 
 会话日志默认为 `~/.config/odesk/mcp/logs/<会话 ID>/transport.log`。使用自定义配置目录时，请在该目录下查找 `logs`。如果出现 `diagnostics_initialization_failed`，请检查目录写入权限和磁盘空间。旧版 `media_initialization_failed` 可能对应多种启动错误，详见 [CLI 故障排查](../cli/docs/terminal-client.md#故障排查与边界)。
 
-如果仍有问题，可 [提交反馈](https://github.com/ZUFE-EMC/Odesk/issues)，说明本机和远端系统、Codex / DSH 版本、安装包来源、报错内容及复现步骤。不要附上设备密码或带配对凭据的页面地址。
+如果仍有问题，可 [提交反馈](https://github.com/ChenZjut/Odesk/issues)，说明本机和远端系统、Codex / DSH 版本、安装包来源、报错内容及复现步骤。不要附上设备密码或带配对凭据的页面地址。
 
 <a id="从源码运行"></a>
 

@@ -17,6 +17,7 @@ namespace odesk {
 enum class KeyboardLayoutMode {
   Physical,
   PhysicalWithText,  // Only committed text from typing tools uses the text channel.
+  MacImePunctuation,  // Preserve candidate controls, commit layout punctuation.
   Ime,
   ImeFallback,
   Text
@@ -25,6 +26,36 @@ enum class KeyboardLayoutMode {
 inline bool TranslatesLayoutKeys(KeyboardLayoutMode mode) {
   return mode >= KeyboardLayoutMode::Ime;
 }
+
+// Letter history alone cannot prove that a candidate list is open on
+// Windows. Keep dedicated paging and syllable keys physical, but send
+// ordinary punctuation such as the comma in "abc," as layout text.
+class MacImePunctuation {
+ public:
+  void PhysicalDown(int vk, bool shortcut) {
+    if (shortcut || vk == 0x1B || vk == 0x0D || vk == 0x20 || vk == 0x09 ||
+        (vk >= '0' && vk <= '9')) {
+      letters_ = 0;
+    } else if (vk >= 'A' && vk <= 'Z') {
+      if (letters_ < 256) ++letters_;
+    } else if (vk == 0x08 && letters_) {
+      --letters_;
+    }
+  }
+  bool Commit(uint32_t ch) const {
+    if (ch < '!' || ch > '~' || (ch >= '0' && ch <= '9') ||
+        (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) return false;
+    if (!letters_) return true;
+    switch (ch) {
+      case '\'': case '-': case '=': case '[': case ']': case '/':
+        return false;
+      default: return true;
+    }
+  }
+
+ private:
+  unsigned letters_ = 0;
+};
 
 struct TypingKey {
   int vk;

@@ -4,7 +4,7 @@
 
 下文按平台介绍依赖、编译参数、打包和签名。安装包见 [下载页面](../README_ZH.md#download)，版本同步和发布编号见 [版本管理](VERSIONING.md)。
 
-克隆仓库后，构建和打包命令均在仓库根目录执行。构建依赖与参数以 [Xmake 配置](../apps/desktop/xmake/options.lua) 和 [CI 工作流](../.github/workflows/build.yml) 为准。`1.4.3` 仅为本地构建示例版本号；调整时请同步修改配置命令与打包参数，避免程序内版本号与安装包不一致。
+克隆仓库后，构建和打包命令均在仓库的 `desktop/` 目录执行。构建依赖与参数以 [Xmake 配置](../apps/desktop/xmake/options.lua) 和 [CI 工作流](../../.github/workflows/desktop-build.yml) 为准。`1.4.3` 仅为本地构建示例版本号；调整时请同步修改配置命令与打包参数，避免程序内版本号与安装包不一致。
 
 ## 构建依赖
 
@@ -20,8 +20,8 @@
 安装 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载、Windows SDK 和“适用于 Windows 的 C++ Clang 编译器”组件，并安装 Xmake。Windows x64 的 libyuv 使用 clang-cl 编译，以启用 SIMD 图像转换和缩放；主程序仍使用 MSVC。在开发者 PowerShell 中执行：
 
 ```powershell
-git clone --recurse-submodules https://github.com/ZUFE-EMC/Odesk.git
-cd odesk
+git clone https://github.com/ChenZjut/Odesk.git
+cd Odesk/desktop
 xmake f -c -p windows -a x64 -m release --ODESK_VERSION=1.4.3 --USE_CUDA=false -y
 xmake b -vy odesk
 xmake r odesk
@@ -35,21 +35,21 @@ xmake r odesk
 .\apps\desktop\scripts\windows\pkg_x64.ps1 1.4.3
 ```
 
-完整流程见 [Windows 脚本](../apps/desktop/scripts/windows/pkg_x64.ps1) 和 [CI 工作流](../.github/workflows/build.yml)。手动部署时需保留运行库、两个服务辅助程序以及 `usbmmidd_v2` 驱动文件夹（构建后由 xmake 复制到输出目录），见 [Windows 服务说明](../README_ZH.md#windows-service)。
+完整流程见 [Windows 脚本](../apps/desktop/scripts/windows/pkg_x64.ps1) 和 [CI 工作流](../../.github/workflows/desktop-build.yml)。手动部署时需保留运行库、两个服务辅助程序以及 `usbmmidd_v2` 驱动文件夹（构建后由 xmake 复制到输出目录），见 [Windows 服务说明](../README_ZH.md#windows-service)。 麦克风转发还需要把 `VBCABLE_Driver_Pack46.zip` 保留在主程序旁。[打包检查](../apps/desktop/scripts/windows/verify_vb_cable.ps1) 校验驱动压缩包与内嵌脚本。
 
 ## macOS
 
 安装 Xcode 及其命令行工具、Xmake，然后执行：
 
 ```bash
-git clone --recurse-submodules https://github.com/ZUFE-EMC/Odesk.git
-cd odesk
+git clone https://github.com/ChenZjut/Odesk.git
+cd Odesk/desktop
 xmake f -c -m release --target_minver=14.0 --ODESK_VERSION=1.4.3 --USE_CUDA=false -y
 xmake b -vy odesk
 xmake r odesk
 ```
 
-当前 CI 对 Intel 与 Apple Silicon 均设置 macOS 14.0 为最低目标版本，使用的 Xcode/SDK 版本见 [CI 工作流](../.github/workflows/build.yml)。打包时按本机架构执行一个脚本：
+当前 CI 对 Intel 与 Apple Silicon 均设置 macOS 14.0 为最低目标版本，使用的 Xcode/SDK 版本见 [CI 工作流](../../.github/workflows/desktop-build.yml)。打包时按本机架构执行一个脚本：
 
 ```bash
 # Apple Silicon
@@ -97,7 +97,7 @@ ODESK_MACOS_NOTARY_PROFILE=odesk-notary \
 
 ### GitHub Actions 自动签名与公证
 
-[Build and Release 工作流](../.github/workflows/build.yml) 对 `v*` 发布标签自动启用 macOS 签名、公证与票据附加；手动运行时可勾选 `sign_macos`。普通分支推送及未勾选的手动构建沿用 ad-hoc 签名。两种架构均在各自 runner 上完成处理，只有公证及 Gatekeeper 校验成功的签名构建才上传正式产物；缺少 Secrets 或公证失败会阻止发布。
+[Build and Release 工作流](../../.github/workflows/desktop-build.yml) 对 `v*` 发布标签自动启用 macOS 签名、公证与票据附加；手动运行时可勾选 `sign_macos`。普通分支推送及未勾选的手动构建沿用 ad-hoc 签名。两种架构均在各自 runner 上完成处理，只有公证及 Gatekeeper 校验成功的签名构建才上传正式产物；缺少 Secrets 或公证失败会阻止发布。
 
 先在本机“钥匙串访问 → 我的证书”中，分别将 `Developer ID Application` 和 `Developer ID Installer` **连同对应私钥**导出为两个 `.p12` 文件，并为这两个文件设置相同的导出密码。只有 `.cer` 证书文件不能用于 CI 签名。文件保存在工程之外，例如 `~/Downloads/odesk-application.p12` 和 `~/Downloads/odesk-installer.p12`。
 
@@ -149,14 +149,11 @@ CMake 3.x，无需手动替换系统 CMake。
 Ubuntu 20.04 默认的 GCC 9 缺少 Slint C++ API 所需的部分 C++20 标准库，
 因此上述命令同时安装并在后续配置中指定 GCC 10。
 
-下载子模块并编译 Release 版本：
+进入 `desktop/` 编译 Release，MiniRTC 快照随仓库提供。
 
 ```bash
-git clone --recurse-submodules https://github.com/ZUFE-EMC/Odesk.git
-cd odesk
-
-# 已经克隆过仓库时执行这一行
-git submodule update --init --recursive
+git clone https://github.com/ChenZjut/Odesk.git
+cd Odesk/desktop
 
 xmake f -c -m release --ODESK_VERSION=1.4.3 --USE_CUDA=false --toolchain=gcc-10 -y
 xmake b -vy odesk

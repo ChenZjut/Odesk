@@ -1,6 +1,6 @@
 # Odesk Server AI deployment guide
 
-[Prompt for users](../README_EN.md#ai-deployment) · [中文](AI_DEPLOYMENT.md) · [Official releases](https://github.com/ZUFE-EMC/Odesk/releases)
+[Prompt for users](../README_EN.md#ai-deployment) · [中文](AI_DEPLOYMENT.md) · [Official releases](https://github.com/ChenZjut/Odesk/releases)
 
 **For the AI assistant** — Identify the target host and its current state before choosing a deployment path. The default goal is to install signaling and Coturn and give the user working settings for both clients. If you cannot run commands on the target, provide commands tailored to the host and mark them as unexecuted.
 
@@ -19,11 +19,13 @@ Check for services, containers, scheduled tasks, certificates and database direc
 
 | Platform | Package and entry point | Default signaling port |
 | --- | --- | --- |
-| Linux amd64 / arm64 with systemd, Docker Engine and the Compose plugin | Use `odesk-compose.zip` and follow steps 2–4 below. | 9099/TCP |
-| Linux amd64 / arm64 without Docker | Follow the [native guide](NATIVE_EN.md) with `odesk_server-linux-amd64.zip` or `odesk_server-linux-arm64.zip`. Prepare the service account, certificates and `/etc/odesk/server.env` before running `python3 install-linux.py systemd --port 9090`. | 9090/TCP |
-| Windows x64 | Follow the [Windows guide](WINDOWS_EN.md). Extract the entire `odesk_server-windows-x64.zip`, prepare the certificates in `certs`, run `.\Start-Odesk.exe 9090` and keep the launcher running. | 9090/TCP |
+| Linux amd64 / arm64 with systemd, Docker Engine and Compose | Use matching `compose.yaml` and `env.example` from a server release, steps 2–4 | 9099/TCP |
+| Linux without Docker | Check the [native guide](NATIVE_EN.md) against the available binary and deployment files | Check the configured port |
+| Windows x64 | Check the [Windows guide](WINDOWS_EN.md) and matching build artifacts first | Check the configured port |
 
-This guide uses official packages with installers, available since `v1.1.48`. For earlier releases, use the instructions at the matching tag. If you received only this file, read related guides at `https://raw.githubusercontent.com/ZUFE-EMC/Odesk/<TAG>/server/docs/<FILE>`. Substitute the release tag and the linked filename, such as `NATIVE_EN.md`.
+The [repository workflow](../../.github/workflows/server-build.yml) publishes separate Compose assets and Linux binaries on `server-v*` tags. Check availability before proceeding. If there is no matching release, use [the source build](DEPLOYMENT_EN.md#build) and its own configuration, then go to step 5.
+
+During the `21a614d` review there were no remote `server-v*` tags. Recheck before using the release path. The desktop `latest` tag does not select a server build.
 
 ## 2. Check the Linux Compose host
 
@@ -34,7 +36,7 @@ set +x
 hostname
 uname -sm
 python3 --version
-command -v curl unzip sha256sum openssl ip ss
+command -v curl sha256sum openssl ip ss
 systemctl show -p LoadState odesk-server.service odesk-updater.service
 docker info --format '{{.OSType}}/{{.Architecture}}'
 docker compose version
@@ -58,41 +60,43 @@ Compose uses host networking. Check each port at the host firewall, cloud securi
 
 ## 3. Download and configure a fresh instance
 
-Set the Bash variables `PUBLIC_IP` and `LOCAL_IP` to the verified addresses. Avoid sample addresses. Set `DOMAIN` only for a domain certificate and `TAG` only for a requested version in `vX.Y.Z` format. The commands below select one release, verify its ZIP against the published SHA-256 and check the image tag. Investigate any failure before continuing. Never substitute the `latest` image or files from a different version.
+Set `PUBLIC_IP`, `LOCAL_IP` and, for domain certificates, `DOMAIN`. Set `TAG` to the selected stable server release (`server-vX.Y.Z`). Verify both SHA-256 digests, the pinned version and the image publisher. Stop on any mismatch.
 
 ```bash
 set -euo pipefail
 umask 077
-: "${PUBLIC_IP:?}" "${LOCAL_IP:?}"
-release=$(python3 - "${TAG:-}" <<'PY'
+: "${PUBLIC_IP:?}" "${LOCAL_IP:?}" "${TAG:?server-v tag required}"
+assets=$(python3 - "$TAG" <<'PY'
 import json, re, sys, urllib.request
-requested = sys.argv[1]
-stable = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
-if requested and not stable.fullmatch(requested):
-    raise SystemExit("Invalid tag")
-url = "https://api.github.com/repos/ZUFE-EMC/Odesk/releases/"
-with urllib.request.urlopen(url + ("tags/" + requested if requested else "latest"), timeout=30) as r:
-    info = json.load(r)
-tag = info["tag_name"]
-if info["draft"] or info["prerelease"] or not stable.fullmatch(tag):
-    raise SystemExit("Expected a stable release")
-asset = next((a for a in info["assets"] if a["name"] == "odesk-compose.zip"), None)
-if not asset:
-    raise SystemExit("Missing odesk-compose.zip")
-digest = asset.get("digest") or ""
-if (requested and tag != requested) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
-    raise SystemExit("Check release tag and SHA-256")
-print(tag, digest[7:])
+tag = sys.argv[1]
+if not re.fullmatch(r"server-v[0-9]+(?:\.[0-9]+){2}", tag):
+    raise SystemExit("Expected a stable server-vX.Y.Z tag")
+url = "https://api.github.com/repos/ChenZjut/Odesk/releases/tags/" + tag
+with urllib.request.urlopen(url, timeout=30) as response:
+    release = json.load(response)
+if release["draft"] or release["prerelease"] or release["tag_name"] != tag:
+    raise SystemExit("Check server release tag and status")
+for name in ("compose.yaml", "env.example"):
+    files = [a for a in release["assets"] if a["name"] == name]
+    digest = files[0].get("digest") if len(files) == 1 else None
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest or ""):
+        raise SystemExit("Missing asset or checksum for " + name)
+    print(digest[7:], name)
 PY
 )
-read -r TAG SHA256 <<< "$release"
 mkdir -m 0700 /opt/odesk
 cd /opt/odesk
-curl -fsSL --retry 3 -o odesk-compose.zip \
-  "https://github.com/ZUFE-EMC/Odesk/releases/download/$TAG/odesk-compose.zip"
-printf '%s  odesk-compose.zip\n' "$SHA256" | sha256sum -c -
-unzip -q odesk-compose.zip
-grep -Fxq "ODESK_IMAGE=odesk/odesk-server:$TAG" env.example
+for name in compose.yaml env.example; do
+  curl -fsSL --retry 3 -o "$name" "https://github.com/ChenZjut/Odesk/releases/download/$TAG/$name"
+done
+printf '%s\n' "$assets" | sha256sum -c -
+python3 - "$TAG" <<'PY'
+import pathlib, re, sys
+images = re.findall(r"^ODESK_IMAGE=(.*)$", pathlib.Path("env.example").read_text(), re.M)
+if len(images) != 1 or not re.fullmatch(r"[a-z0-9_-]+/odesk-server:" + re.escape(sys.argv[1]), images[0]):
+    raise SystemExit("Unexpected server image or version")
+print("Verify image publisher before starting:", images[0])
+PY
 ```
 
 Use the package's `env.example`. The following block creates a new file with two independent secrets without printing them. Skip this block if `.env` exists. Never run `source .env`.
@@ -129,13 +133,12 @@ Apply the relevant options before starting the service.
 ```bash
 docker compose --env-file .env config -q
 docker compose --env-file .env config --services
-python3 install-linux.py compose
+docker compose pull
+docker compose up -d --no-build
 docker compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.ExitCode}}'
-systemctl is-active odesk-updater.service
-systemctl is-enabled odesk-updater.service
 ```
 
-The installer pulls missing images, starts the services and registers the host updater. Check that `odesk_server` and `odesk_coturn` stay running and the updater is both `active` and `enabled`. If the service list includes `odesk-init`, expect it to exit with code 0. Older packages may omit it. Verify the signaling TCP and Coturn TCP/UDP listeners. Relay ports are allocated per session.
+Check that `odesk-init` exits with status 0 and `odesk_server` and `odesk_coturn` stay running. This workflow does not register the optional host updater.
 
 <a id="verify"></a>
 
@@ -183,7 +186,7 @@ Respond in the user's language. For any check blocked by missing external access
 Target host / method / running version
 Client host / signaling port / trust steps and root fingerprint if needed
 Dashboard status and access / installation, data and log paths
-Services and updater / local HTTPS / external HTTPS / remote control / TURN / dashboard login
+Services and optional updater / local HTTPS / external HTTPS / remote control / TURN / dashboard login
 For each check, record passed, failed, unverified or not applicable with brief evidence
 Network rule changes / outstanding work, reasons and next steps / backup location if any
 ```

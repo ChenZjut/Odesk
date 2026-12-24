@@ -8,6 +8,7 @@
 #include <array>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
+#include <thread>
 
 namespace odesk::updater {
 namespace {
@@ -18,7 +19,7 @@ constexpr std::array<std::chrono::seconds, 5> kDownloadRetryDelays{1min, 5min, 1
 // may be copied into a fresh installation job.
 void PreparePackage(const fs::path& package, const Artifact& artifact, std::atomic<int>& progress,
                     std::atomic<bool>& verifying, const std::atomic<bool>& cancel,
-                    const HttpProxyRoute& proxy) {
+                    const HttpProxyRoute& proxy, const std::atomic<bool>* session_active) {
   private_file::EnsureDirectory(package.parent_path());
   if (fs::is_regular_file(fs::symlink_status(package))) {
     verifying = true;
@@ -34,8 +35,25 @@ void PreparePackage(const fs::path& package, const Artifact& artifact, std::atom
   const auto partial = package.parent_path() / "package.partial";
   DownloadPackage(artifact, partial, progress, cancel, proxy,
                   {[&] { verifying = true; },
-                   [](const std::string& message) { LOG_INFO("{}", message); }});
+                   [](const std::string& message) { LOG_INFO("{}", message); },
+                   [session_active] { return session_active && session_active->load(); }});
+#ifdef _WIN32
+  // On-access scanners can temporarily hold the file after verification.
+  // Keep the work on the download thread and preserve the original error.
+  for (int attempt = 0; ; ++attempt) {
+    if (cancel) throw std::runtime_error("Update cancelled");
+    std::error_code error;
+    fs::rename(partial, package, error);
+    if (!error) break;
+    if (attempt >= 30 || (error != std::errc::permission_denied &&
+        error != std::errc::device_or_resource_busy &&
+        error.value() != 32 && error.value() != 33))
+      throw fs::filesystem_error("Cannot publish verified update", partial, package, error);
+    std::this_thread::sleep_for(100ms);
+  }
+#else
   fs::rename(partial, package);
+#endif
 }
 }  // namespace
 
@@ -183,7 +201,8 @@ void Controller::Begin(Action action, const std::string& envelope, HttpProxyRout
       if (!SupportedInstallation(application)) throw std::runtime_error("Unsupported installation");
       const auto artifact = VerifyEnvelope(envelope, PublicKey(), PlatformKey(application), BuildVersion());
       const auto package = cache_ / "updates" / "package";
-      PreparePackage(package, artifact, progress_, verifying_, cancel_, proxy);
+      PreparePackage(package, artifact, progress_, verifying_, cancel_, proxy,
+                     action == Action::Download ? &session_active_ : nullptr);
       if (cancel_) throw std::runtime_error("Update cancelled");
       if (action == Action::Download) {
         return fs::path{};  // No request, helper, or system authorization.

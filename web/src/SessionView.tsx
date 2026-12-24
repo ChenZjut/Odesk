@@ -197,7 +197,7 @@ function MenuTile({
   );
 }
 
-// 统计口径与最新 CrossDesk Web 对齐：QoS 全部来自浏览器 WebRTC getStats()。
+// 健康度依据浏览器 WebRTC getStats()，宿主预算仅用于对照。
 // 静止画面下仍会持续收到包但不再产生新解码帧，因此“静止”与“卡住”分开判定：
 // 静止由 frozen 判定，卡住由累计解码帧数长时间不增长判定。
 function DeriveHealth(stats: SessionStats | null, stalled: boolean): VideoHealth {
@@ -487,7 +487,9 @@ export default function SessionView({
   const decodedRef = useRef({ frames: 0, at: 0 });
   // Ctrl+V 同步本地剪贴板期间，物理 V 的抬键不能转发，避免被控端收到孤立 keyup。
   const pasteSyncRef = useRef(false);
-  const pasteKeyUpGuardRef = useRef(0);
+  const clipboardActionRef = useRef(0);
+  const handledClipboardRef = useRef<typeof clipboardEvent>(null);
+  const pasteKeyUpGuardRef = useRef(false);
   // 与上游一致：50ms 内只处理一次滚轮，避免触控板高频事件把页面滚飞。
   const lastWheelAtRef = useRef(0);
   // 本地视图缩放：双指捏合或 Ctrl+滚轮调整，只影响网页显示，不改变远端分辨率。
@@ -606,6 +608,12 @@ export default function SessionView({
 
   useEffect(() => {
     if (state !== "connected") return;
+    // A Mac Command press precedes the async clipboard read. Sending it as
+    // Win and adding Ctrl only after ACK would leave Win down during V.
+    const macKeyboard = /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
+    const remoteVk = (event: KeyboardEvent) =>
+      macKeyboard && (event.code === "MetaLeft" || event.code === "MetaRight")
+        ? 17 : event.keyCode;
     // 单个字符的 key（含空格）走文本注入；其余（Enter/Tab/方向键/组合键）走扫描码。
     const isPrintable = (event: KeyboardEvent) =>
       event.key.length === 1 && !event.ctrlKey && !event.altKey &&
@@ -624,44 +632,51 @@ export default function SessionView({
         element.isContentEditable
       );
     };
-    // Ctrl/Cmd+V：先把本地剪贴板推到被控端，再补一条完整的粘贴组合键。
-    // 不这样做的话，用户只能打开剪贴板面板手动发送，快捷键形同虚设。
-    const sendPasteChord = () => {
-      session.sendKey("ControlLeft", true, 17);
-      session.sendKey("KeyV", true, 86);
-      session.sendKey("KeyV", false, 86);
-      session.sendKey("ControlLeft", false, 17);
+    const cancelPaste = () => {
+      ++clipboardActionRef.current;
+      pasteSyncRef.current = false;
+      pasteKeyUpGuardRef.current = false;
     };
     const syncPaste = async () => {
       if (pasteSyncRef.current) return;
+      const action = ++clipboardActionRef.current;
+      const active = () => action === clipboardActionRef.current;
       pasteSyncRef.current = true;
-      pasteKeyUpGuardRef.current = performance.now() + 3000;
-      let text = "";
-      const clipboard = navigator.clipboard;
-      if (window.isSecureContext && clipboard?.readText) {
-        try {
-          text = await clipboard.readText();
-        } catch {
-          onNotice("读取本机剪贴板被拒绝，已改为发送粘贴键");
+      try {
+        const clipboard = navigator.clipboard;
+        if (!window.isSecureContext || !clipboard?.readText) {
+          onNotice("无法读取本机剪贴板。可在剪贴板面板选择粘贴远端已有内容");
+          return;
         }
-      } else {
-        onNotice("当前环境无法读取本机剪贴板，已改为发送粘贴键");
+        const text = await clipboard.readText();
+        if (!active()) return;
+        if (!text) {
+          onNotice("本机剪贴板没有可同步的文本，已取消粘贴");
+          return;
+        }
+        const sent = await session.sendClipboard(text, { active, paste: true });
+        if (sent && active()) lastPushedClipboardRef.current = text;
+      } catch {
+        if (active()) onNotice("读取本机剪贴板失败，已取消粘贴");
+      } finally {
+        if (active()) pasteSyncRef.current = false;
       }
-      if (text) {
-        const sent = await session.sendClipboard(text);
-        if (sent) lastPushedClipboardRef.current = text;
-      }
-      pasteSyncRef.current = false;
-      sendPasteChord();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (viewOnly) return;
       if (localEditableOwnsInput(event.target)) return;
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
-          event.code === "KeyV") {
-        event.preventDefault();
-        void syncPaste();
-        return;
+      if (event.code === "KeyV") {
+        // Own the matching up even after a long hold or a slow clipboard ACK.
+        // A new physical press also clears a missing key-up from macOS Command.
+        if (!event.repeat) {
+          pasteKeyUpGuardRef.current = !event.altKey && !event.shiftKey &&
+            ((event.ctrlKey && !event.metaKey) || (macKeyboard && event.metaKey && !event.ctrlKey));
+        }
+        if (pasteKeyUpGuardRef.current) {
+          event.preventDefault();
+          if (!event.repeat) void syncPaste();
+          return;
+        }
       }
       // 输入法组合过程中的按键不能转发，否则被控端会收到一串原始字母。
       if (event.isComposing || event.keyCode === 229) return;
@@ -677,14 +692,13 @@ export default function SessionView({
         imeRef.current?.focus({ preventScroll: true });
         return;
       }
-      if (session.sendKey(event.code, true, event.keyCode)) event.preventDefault();
+      if (session.sendKey(event.code, true, remoteVk(event))) event.preventDefault();
     };
     const onKeyUp = (event: KeyboardEvent) => {
       if (viewOnly) return;
       if (localEditableOwnsInput(event.target)) return;
-      if (event.code === "KeyV" &&
-          performance.now() < pasteKeyUpGuardRef.current) {
-        pasteKeyUpGuardRef.current = 0;
+      if (event.code === "KeyV" && pasteKeyUpGuardRef.current) {
+        pasteKeyUpGuardRef.current = false;
         event.preventDefault();
         return;
       }
@@ -692,9 +706,12 @@ export default function SessionView({
       // 文本注入没有对应的 keyup，避免目标端收到孤立的抬键。
       if (isPrintable(event)) return;
       if (event.key === "Dead" && imeOwnsInput()) return;
-      if (session.sendKey(event.code, false, event.keyCode)) event.preventDefault();
+      if (session.sendKey(event.code, false, remoteVk(event))) event.preventDefault();
     };
-    const onBlur = () => session.releaseKeys();
+    const onBlur = () => {
+      cancelPaste();
+      session.releaseKeys();
+    };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
@@ -702,6 +719,7 @@ export default function SessionView({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      cancelPaste();
       session.releaseKeys();
     };
   }, [session, state, viewOnly, onNotice]);
@@ -830,7 +848,10 @@ export default function SessionView({
   }, [connected]);
 
   useEffect(() => {
-    if (!clipboardEvent?.text) return;
+    if (!clipboardEvent?.text || handledClipboardRef.current === clipboardEvent) return;
+    handledClipboardRef.current = clipboardEvent;
+    ++clipboardActionRef.current;
+    pasteSyncRef.current = false;
     remoteClipboardRef.current = clipboardEvent.text;
     setRemoteClipboard(clipboardEvent.text);
     const clipboard = navigator.clipboard;
@@ -849,29 +870,36 @@ export default function SessionView({
   useEffect(() => {
     if (!connected || viewOnly || !autoClipboard) return;
     let stopped = false;
+    let syncing = false;
     const tick = async () => {
-      if (stopped || document.visibilityState !== "visible") return;
+      if (stopped || syncing || pasteSyncRef.current || document.visibilityState !== "visible") return;
       const clipboard = navigator.clipboard;
       if (!window.isSecureContext || !clipboard?.readText) return;
+      const action = clipboardActionRef.current;
+      const active = () => !stopped && action === clipboardActionRef.current &&
+        document.visibilityState === "visible";
+      syncing = true;
       try {
         const text = await clipboard.readText();
-        if (stopped || !text) return;
+        if (!active() || !text) return;
         if (
           text === remoteClipboardRef.current ||
           text === lastPushedClipboardRef.current
         ) {
           return;
         }
-        const sent = await session.sendClipboard(text);
-        if (sent && !stopped) {
+        const sent = await session.sendClipboard(text, { active });
+        if (sent && active()) {
           lastPushedClipboardRef.current = text;
           onNotice("已自动同步本机剪贴板到远端");
         }
       } catch {
-        if (stopped) return;
+        if (!active()) return;
         onNotice("自动同步本机剪贴板失败，已关闭该功能");
         setAutoClipboard(false);
         localStorage.setItem(CLIPBOARD_AUTO_KEY, "0");
+      } finally {
+        syncing = false;
       }
     };
     const timer = window.setInterval(tick, 1500);
@@ -1052,7 +1080,7 @@ export default function SessionView({
   const qualityLine = shownStats
     ? `${shownStats.width && shownStats.height ? `${shownStats.width}×${shownStats.height} · ` : ""}${Math.round(
         shownStats.fps,
-      )} fps · ${Math.round(shownStats.rttMs)} ms · ${
+      )} fps · ${(shownStats.receivedBps / 1_000_000).toFixed(2)} Mbps · ${Math.round(shownStats.rttMs)} ms · ${
         shownStats.route === "relay"
           ? `中继${
               shownStats.relayProtocol && shownStats.relayProtocol !== "unknown"
@@ -2178,6 +2206,19 @@ export default function SessionView({
                         : "—"
                     }
                   />
+                  {stats?.hostBudget && (
+                    <>
+                      <NetworkRow
+                        label="宿主视频预算"
+                        value={`${(stats.hostBudget.videoBps / 1_000_000).toFixed(2)} Mbps`}
+                      />
+                      <NetworkRow
+                        label="宿主网络预算"
+                        value={`${(stats.hostBudget.networkBps / 1_000_000).toFixed(2)} Mbps`}
+                      />
+                      <NetworkRow label="宿主发送排队" value={`${stats.hostBudget.queueMs} ms`} />
+                    </>
+                  )}
                   <NetworkRow
                     label="视频丢包率"
                     value={
@@ -2278,19 +2319,42 @@ export default function SessionView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    disabled={!connected || viewOnly}
+                    onClick={async () => {
                       if (!clipboardText) {
                         onNotice("先输入或读取文本");
                         return;
                       }
-                      session.sendClipboard(clipboardText);
-                      onNotice("已发送剪贴板到远端");
+                      const action = ++clipboardActionRef.current;
+                      const active = () => action === clipboardActionRef.current;
+                      pasteSyncRef.current = true;
+                      try {
+                        const sent = await session.sendClipboard(clipboardText, { active });
+                        if (sent && active()) onNotice("远端已写入剪贴板");
+                      } finally {
+                        if (active()) pasteSyncRef.current = false;
+                      }
                     }}
                     className="flex-1 rounded-lg bg-brand-500 px-2 py-1.5 type-caption font-medium text-white hover:bg-brand-600"
                   >
                     发送到远端
                   </button>
                 </div>
+                <button
+                  type="button"
+                  disabled={!connected || viewOnly}
+                  onClick={() => {
+                    if (pasteSyncRef.current) {
+                      onNotice("正在同步剪贴板，请稍后重试");
+                      return;
+                    }
+                    ++clipboardActionRef.current;
+                    session.pasteRemoteClipboard();
+                  }}
+                  className="w-full rounded-lg border border-slate-700 px-2 py-1.5 type-caption hover:bg-slate-800 disabled:opacity-50"
+                >
+                  粘贴远端已有内容
+                </button>
                 <label className="flex cursor-pointer items-center gap-2 type-caption text-slate-400">
                   <input
                     type="checkbox"

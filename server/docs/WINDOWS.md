@@ -1,5 +1,7 @@
 # Windows x64 无 Docker 部署
 
+[服务端发布流程](../../.github/workflows/server-build.yml) 当前生成 Linux 和 Compose 包。下文 Windows 步骤需要独立配套包。升级器按稳定服务端标签检查 `ChenZjut/Odesk` 的 `odesk_server-windows-x64.zip`。
+
 [English](WINDOWS_EN.md)
 
 Windows 包含 WSS 信令、HTTPS 状态接口和管理后台。两端可以直连时运行 `Start-Odesk.exe`。需要中继时，可以在同一台 Windows 主机上运行原生 Coturn，也可以使用已有的 TURN 节点。

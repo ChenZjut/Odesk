@@ -35,6 +35,8 @@
 #include "desktop_startup.h"
 #include "encoder_input_timing.h"
 #include "ice_agent.h"
+#include "../media/resolution_adapter/low_bandwidth_limit.h"
+#include "../common/relay_share.h"
 #include "media_channel.h"
 #include "media_codec.h"
 #include "paced_sender.h"
@@ -506,7 +508,9 @@ class IceTransportController
       }
     }
 
+    LowBandwidthLimit low_bandwidth;
     std::pair<int, int> FittedTarget(int max_pixels) const {
+      max_pixels = low_bandwidth.Limit(max_pixels);
       if (startup.pixel_limit)
         max_pixels = std::min(max_pixels, startup.pixel_limit);
       auto size = FitVideoResolution(source_width, source_height,
@@ -807,7 +811,14 @@ class IceTransportController
   int64_t target_bitrate_ = 0;
   int64_t audio_reserve_bps_ = 0;  // CC queue, audio bypasses the pacer.
   int64_t applied_audio_reserve_bps_ = 0;
+  RelayShare relay_share_;
+  int relay_share_bps_ = 0;
+  int applied_relay_share_bps_ = 0;
+  int64_t relay_file_reserve_bps_ = 0;
+  int64_t applied_file_reserve_bps_ = 0;
   int64_t available_transport_bitrate_ = 0;
+  std::atomic<int64_t> last_incoming_screen_ms_{-1};
+  std::atomic<int64_t> last_incoming_bulk_ms_{-1};
 };
 }  // namespace minirtc
 

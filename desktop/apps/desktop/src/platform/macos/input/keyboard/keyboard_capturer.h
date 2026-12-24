@@ -88,6 +88,7 @@ class PlatformKeyboardCapturer final : public KeyboardCapturer {
   MacFullscreenShortcut fullscreen_shortcut_;
   CFDataRef text_layout_ = nullptr;
   UInt32 dead_key_state_ = 0;
+  MacImePunctuation ime_punctuation_;
   CGEventFlags captured_modifier_sides_ = 0;
   CGEventFlags forwarded_modifier_sides_ = 0;
   bool caps_lock_flag_ = false;

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <vector>
 
 namespace odesk {
 
@@ -35,6 +36,77 @@ class MacosModifierSwap {
   }
 
   bool SwapsCurrentChord() const { return swap_ && held_ != 0; }
+
+  // A physical Control on a Mac normally means Win after the optional
+  // Ctrl/Cmd swap. Do not publish Win until the chord is known. In particular
+  // the clipboard ACK may arrive much later than the physical key-up.
+  void PreferClipboardControl() {
+    if (pending_control_) swap_ = false;
+  }
+
+  // Returns false to withhold this edge. Prefix edges must precede the
+  // action on the same reliable keyboard stream, including legacy displays.
+  bool RouteWindowsShortcut(RemoteAction& action, bool requested, bool cancelling,
+                            std::vector<Key>& prefix, bool alt_pressed = false) {
+    if (action.type == ControlType::keyboard_state) {
+      if (pending_control_) {
+        auto& state = action.ks;
+        const auto count = (std::min)(state.pressed_count, kMaxKeyboardStateKeys);
+        auto* begin = state.pressed_keys;
+        auto* end = std::remove_if(begin, begin + count, [&](const auto& key) {
+          return key.key_value == pending_control_;
+        });
+        state.pressed_count = static_cast<std::size_t>(end - begin);
+        if (state.pressed_count == count) pending_control_ = 0;
+      }
+      Apply(action, requested);
+      if (pending_control_) held_ |= Lookup(pending_control_)->mask;
+      return true;
+    }
+    const bool key = action.type == ControlType::keyboard;
+    const bool down = key && action.k.flag == KeyFlag::key_down;
+    const auto vk = key ? action.k.key_value : 0;
+    const bool clipboard = down && !alt_pressed && (vk == 'C' || vk == 'X' || vk == 'V');
+    const bool control = vk == 0x11 || vk == 0xA2 || vk == 0xA3;
+    if (down && control && requested && !held_) {
+      pending_control_ = vk;
+      Apply(action, true);
+      return false;
+    }
+    if (pending_control_) {
+      if (down && vk == pending_control_) return false;
+      if (!key && (action.type != ControlType::mouse || action.m.flag == MouseFlag::move))
+        return true;
+      if (key && !down && vk != pending_control_) return true;
+      if (cancelling) {
+        held_ &= ~Lookup(pending_control_)->mask;
+        const bool discard = vk == pending_control_;
+        pending_control_ = 0;
+        if (discard) return false;
+      } else {
+        if (clipboard) PreferClipboardControl();
+        const auto& mapped = Lookup(pending_control_)->remote;
+        prefix.push_back(swap_ ? Key{mapped.key_value, mapped.scan_code, mapped.extended, key_down}
+                               : Key{pending_control_, 0x1D, pending_control_ == 0xA3, key_down});
+        pending_control_ = 0;
+      }
+    }
+    // The user can hold Control across several shortcuts. If a previous
+    // shortcut already sent Win, put Ctrl down before releasing Win so the
+    // release cannot act like a standalone Start-menu tap.
+    if (clipboard && swap_ && held_ && !(held_ & (8 | 16))) {
+      for (const auto code : {0x11u, 0xA2u, 0xA3u}) {
+        const auto* mapping = Lookup(code);
+        if (!(held_ & mapping->mask)) continue;
+        prefix.push_back({code, 0x1D, code == 0xA3, key_down});
+        const auto& win = mapping->remote;
+        prefix.push_back({win.key_value, win.scan_code, win.extended, key_up});
+      }
+      swap_ = false;
+    }
+    Apply(action, requested);
+    return true;
+  }
 
   // A chord keeps the same mapping until all Ctrl and Win/Super keys are up.
   // This also prevents two physical keys mapping to the same remote key
@@ -101,6 +173,7 @@ class MacosModifierSwap {
   }
 
   unsigned held_ = 0;
+  std::size_t pending_control_ = 0;
   bool swap_ = false;
 };
 

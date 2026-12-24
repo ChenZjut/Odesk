@@ -1,5 +1,7 @@
 # Deploy on Linux without Docker
 
+The [workflow](../../.github/workflows/server-build.yml) builds matching Linux ZIPs for `server-vX.Y.Z`. Check that the release contains the archive and verify its SHA-256. If absent, [build from source](DEPLOYMENT_EN.md#build).
+
 [Back to README](../README_EN.md) · [中文](NATIVE.md)
 
 Run the released signaling server directly on Ubuntu 22.04 with systemd. Complete the first three steps to connect clients. Add [Coturn](#turn) when peers cannot connect directly. To reuse an existing HTTPS endpoint, follow the [Nginx setup](#nginx).
@@ -14,13 +16,17 @@ For a fresh installation, run `sudo -i` and continue in the same root shell. Cho
 set -e
 apt-get update
 apt-get install -y ca-certificates curl unzip python3 openssl libsqlite3-0 libstdc++6
-read -rp 'Release tag (vX.Y.Z): ' TAG
+read -rp 'Release tag (server-vX.Y.Z): ' TAG
+[[ "$TAG" =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+read -rp 'Expected ZIP SHA-256 (hex): ' EXPECTED
+[[ "$EXPECTED" =~ ^[0-9A-Fa-f]{64}$ ]] || exit 1
 ARCH=$(dpkg --print-architecture)
 case "$ARCH" in amd64|arm64) ;; *) echo "Unsupported architecture: $ARCH"; exit 1 ;; esac
 WORK=$(mktemp -d)
 cd "$WORK"
 curl -fL --retry 3 -o server.zip \
-  "https://github.com/kunkundi/odesk-server/releases/download/$TAG/odesk_server-linux-$ARCH.zip"
+  "https://github.com/ChenZjut/Odesk/releases/download/$TAG/odesk_server-linux-$ARCH.zip"
+printf '%s  server.zip\n' "$EXPECTED" | sha256sum -c -
 unzip -q server.zip
 ```
 

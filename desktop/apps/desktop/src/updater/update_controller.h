@@ -53,6 +53,7 @@ class Controller {
     return std::chrono::ceil<std::chrono::seconds>(deadline_ - now);
   }
   int progress() const { return progress_.load(); }
+  void SetSessionActive(bool active) { session_active_ = active; }
   const std::string& error() const { return error_; }
   bool busy() const { return state_ == State::Downloading || state_ == State::Preparing; }
  private:
@@ -68,6 +69,7 @@ class Controller {
   std::optional<Clock::time_point> idle_since_;
   std::atomic<int> progress_{0};
   std::atomic<bool> verifying_{false};
+  std::atomic<bool> session_active_{false};
   std::atomic<bool> cancel_{false};
   std::future<fs::path> pending_;
   std::size_t retry_step_ = 0;

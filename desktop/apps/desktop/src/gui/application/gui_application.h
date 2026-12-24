@@ -18,6 +18,7 @@
 #include <remote_action.h>
 
 #include "application/signal_connection_indicator.h"
+#include "keyboard_layout_mode.h"
 #include "rendering/video_geometry.h"
 #include "runtime/cursor_state_provider.h"
 #include "runtime/cursor_image.h"
@@ -233,9 +234,13 @@ private:
                        bool precise, bool relative = false);
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   KeyboardLayoutMode CurrentKeyboardLayoutMode();
+#ifdef __APPLE__
+  MacImePunctuation window_ime_punctuation_;
+#endif
 #endif
   void SendKeyInput(const std::string &text, bool pressed, bool control,
                     bool alt, bool shift, bool meta);
+  void BeginGuiShutdown();
   void Cleanup();
 
   void OpenFileDialog(const std::string& title,
@@ -247,6 +252,7 @@ private:
   bool OpenUrl(const std::string &url);
 
   std::unique_ptr<SlintUi> ui_;
+  std::shared_ptr<void> ui_callback_lifetime_ = std::make_shared<int>(0);
   std::shared_ptr<std::function<void()>> drain_keyboard_;
   std::unique_ptr<UpdateChecker> update_checker_;
 #if ODESK_HAS_UPDATER

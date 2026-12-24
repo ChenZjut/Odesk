@@ -592,14 +592,19 @@ void IceTransport::OnGatheringDone(NiceAgent* agent, guint stream_id,
   size_t host_count = 0;
   size_t srflx_count = 0;
   size_t relay_count = 0;
+  size_t host_tcp = 0, host_v6_unscoped = 0, srflx_udp = 0;
   GSList* candidates = nice_agent_get_local_candidates(
       agent, stream_id, NICE_COMPONENT_TYPE_RTP);
   for (GSList* item = candidates; item != nullptr; item = item->next) {
     auto* candidate = static_cast<NiceCandidate*>(item->data);
     if (candidate->type == NICE_CANDIDATE_TYPE_HOST) {
       ++host_count;
+      if (candidate->transport != NICE_CANDIDATE_TRANSPORT_UDP) ++host_tcp;
+      if (nice_address_ip_version(&candidate->addr) == 6 &&
+          !nice_address_is_linklocal(&candidate->addr)) ++host_v6_unscoped;
     } else if (candidate->type == NICE_CANDIDATE_TYPE_SERVER_REFLEXIVE) {
       ++srflx_count;
+      if (candidate->transport == NICE_CANDIDATE_TRANSPORT_UDP) ++srflx_udp;
     } else if (candidate->type == NICE_CANDIDATE_TYPE_RELAYED) {
       ++relay_count;
     }
@@ -613,8 +618,9 @@ void IceTransport::OnGatheringDone(NiceAgent* agent, guint stream_id,
   }
   g_slist_free_full(candidates,
                     reinterpret_cast<GDestroyNotify>(nice_candidate_free));
-  LOG_INFO("ICE gathering done: host={} srflx={} relay={}", host_count,
-           srflx_count, relay_count);
+  LOG_INFO("ICE gathering done: host={} srflx={} relay={} host_tcp={} "
+           "host_v6_unscoped={} srflx_udp={}", host_count, srflx_count, relay_count,
+           host_tcp, host_v6_unscoped, srflx_udp);
 
   if (use_trickle_ice_) {
     std::lock_guard<std::mutex> lock(local_candidate_mutex_);
@@ -712,7 +718,9 @@ void IceTransport::OnNewSelectedPair(NiceAgent* agent, guint stream_id,
     if (previous == TraversalType::TRelay) {
       LOG_INFO("ICE relay upgraded to P2P without restarting media");
     }
-    LOG_INFO("Traversal using p2p");
+    LOG_INFO("Traversal using p2p: ipv{} transport={} from_relay={}",
+             nice_address_ip_version(&local->addr), CandidateTransportName(local->transport),
+             previous == TraversalType::TRelay);
   }
   if (ice_transport_controller_) {
     // A selected-pair change can alter path asymmetry. Discard calibrations

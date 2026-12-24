@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <cstdlib>
 #include <string_view>
 
 namespace minirtc {
@@ -15,11 +16,10 @@ inline constexpr int kDefaultMaxEncoderBitrateBps = 30'000'000;
 inline constexpr int kMaxScreenNetworkBitrateBps = 125'000'000;
 inline constexpr int kMaxScreenEncoderBitrateBps = 150'000'000;
 inline constexpr int kMaxEncoderOvershootPercent = 50;
-// 中继出口固定带宽：公网网关对超限部分直接丢弃。默认按 3 Mbps 出口设置目标
-// 上限（约 0.65 倍，pacer 1.2 倍峰值约 3.1 Mbps）；10 Mbps 出口的部署用
-// MINIRTC_RELAY_MAX_BPS 覆盖，设 0 表示不限制。
+// Native per-stream media cap after FEC. This is 87% of 3 Mbps and
+// does not include audio, control traffic, relay overhead or repairs.
 inline constexpr int kRelayDefaultTargetBitrateBps = 2'600'000;
-// 中继路径带宽估计下限：300 kbps 的下限允许码率一路掉到画面糊成一片。
+// Legacy relay floor, used only with the shared network budget disabled.
 inline constexpr int kRelayMinBitrateBps = 1'200'000;
 
 struct StartingBitrates {
@@ -47,6 +47,32 @@ struct StartingBitrates {
                ? bps : fallback;
   }
 };
+
+// An explicit zero restores legacy media-only limits. Standalone builds
+// outside the desktop project keep the previous opt-in behavior.
+inline int RelayNetworkBudgetBps() {
+  static const int budget = [] {
+    const char* value = std::getenv("MINIRTC_RELAY_NETWORK_BPS");
+    if (value && std::string_view(value) == "0") return 0;
+#ifdef MINIRTC_DEFAULT_RELAY_NETWORK_BPS
+    constexpr int fallback = MINIRTC_DEFAULT_RELAY_NETWORK_BPS;
+#else
+    constexpr int fallback = 0;
+#endif
+    return value ? StartingBitrates::Parse(value, fallback) : fallback;
+  }();
+  return budget;
+}
+
+inline int RelayLimit(const char* value, int maximum, int fallback) {
+  if (!value || !*value) return fallback;
+  const std::string_view text(value);
+  int limit = 0;
+  const auto end = text.data() + text.size();
+  const auto result = std::from_chars(text.data(), end, limit);
+  return result.ec == std::errc{} && result.ptr == end && limit >= 0 &&
+                 limit <= maximum ? limit : fallback;
+}
 
 inline int ClampEncoderTargetBitrate(int bitrate, int max_bitrate) {
   return std::min(bitrate, max_bitrate);

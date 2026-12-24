@@ -16,13 +16,61 @@
 
 namespace odesk::updater {
 #ifdef _WIN32
+// Only the coordinator writes the user-visible result. Preserve a failed
+// service restart alongside the original failure, including a verified PID.
+namespace windows_install {
+inline constexpr int preparation = 45;
+inline constexpr int service_stop = 46;
+inline constexpr int process_scan = 47;
+inline constexpr int launch = 48;
+inline constexpr int unknown_result = 49;
+inline constexpr int restore_error = 0x10000000;
+inline constexpr int WithServiceResult(int code, bool restored) {
+  return restored ? code : (code | restore_error);
+}
+inline std::string Failure(int code) {
+  switch (code) {
+    case 2: return "The update helper could not validate the job or obtain administrator access.";
+    case preparation: return "Update staging or package verification failed. Check free space and retry.";
+    case service_stop: return "Could not stop OdeskService. No application files were replaced.";
+    case process_scan: return "Could not verify the running Odesk processes. No files were replaced.";
+    case launch: return "Could not start the verified Windows installer. No files were replaced.";
+    default: return "Could not verify installer completion (code " + std::to_string(code) +
+                    "). Check the installation before restarting Odesk.";
+  }
+}
+}  // namespace windows_install
+
+// The elevated worker must not write diagnostics through user-controlled
+// paths. A private Windows exit-code range carries one path-verified PID
+// back to the coordinator. Never truncate a PID or use it to stop a process.
+class ApplicationExitTimeout : public std::runtime_error {
+ public:
+  static constexpr int tag = 0x2D000000;
+  static constexpr int pid_mask = 0x00FFFFFF;
+  explicit ApplicationExitTimeout(std::uint32_t pid)
+      : std::runtime_error("Timed out waiting for Odesk to exit"),
+        exit_code(tag | (pid <= pid_mask ? static_cast<int>(pid) : 0)) {}
+  static bool Matches(int code) { return (code & ~pid_mask) == tag; }
+  static std::string Describe(int code, const std::string& application) {
+    const int pid = code & pid_mask;
+    return std::string("Odesk did not exit within 45 seconds. No files were replaced. ") +
+        (pid ? "Still running: " + application + " (PID " + std::to_string(pid) + "). "
+             : "Could not confirm that all copies have exited. ") +
+        "Close other Odesk sessions and retry.";
+  }
+  const int exit_code;
+};
+
 class FileInstallFailure : public std::runtime_error {
  public:
   static constexpr int install_failed = 43;
   static constexpr int restore_failed = 44;
   explicit FileInstallFailure(int code) : std::runtime_error(code == restore_failed
       ? "Windows could not restore all Odesk files. Run the full installer in the original directory."
-      : "Windows could not replace the Odesk files. Close other copies, check disk space and retry."),
+      : code == install_failed
+          ? "Windows could not replace the Odesk files. Close other copies, check disk space and retry."
+          : windows_install::Failure(code)),
       exit_code(code) {}
   const int exit_code;
 };
@@ -32,9 +80,9 @@ class ServiceUpgradeIncomplete : public std::runtime_error {
   // The Windows installer returns this code after copying the application.
   static constexpr int exit_code = 42;
   explicit ServiceUpgradeIncomplete(const fs::path& application) : std::runtime_error(
-      "Windows service upgrade incomplete. Double-click the following file and approve "
-      "the administrator prompt to repair and verify the service:\n" +
-      PathUtf8(application.parent_path() / "Repair-Odesk-Service.cmd")) {}
+      "Odesk files were installed but the Windows service upgrade is incomplete. "
+      "Run this command from an administrator command prompt:\n\"" +
+      PathUtf8(application) + "\" --service-repair") {}
 };
 #endif
 fs::path ExecutablePath();
@@ -47,7 +95,7 @@ void Launch(const fs::path& executable, const std::vector<std::string>& argument
 int Run(const fs::path& executable, const std::vector<std::string>& arguments,
         bool elevate = false);
 void InstallPackage(const fs::path& package, const fs::path& application);
-void RestoreServices();
+bool RestoreServices();
 #else
 // Only explicit helper outcomes permit a restart. Other exit codes (including
 // signals and errors from the authorization tool) leave installation state unknown.

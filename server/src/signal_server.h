@@ -79,6 +79,7 @@ class SignalServer {
     std::string last_login_rejection;  // Network thread, reported once at close.
     Clock::time_point accepted = Clock::now(), last_heartbeat = accepted;
     bool opened = false, authenticated = false, handshake_pending = true;
+    bool relay_budget_v1 = false, relay_hint_sent = false;
     std::atomic<int64_t> valid_signal_ms{0};
     int heartbeat_seconds = 0;
     uint64_t pending_probe = 0;
@@ -291,6 +292,8 @@ class SignalServer {
   std::atomic<uint64_t> credential_work_us_{0}, credential_work_count_{0};
 
   std::shared_ptr<TransmissionManager> transmission_manager_;
+  int relay_pool_bps_ = 0;
+  std::shared_ptr<SessionRoutes> session_routes_;
   std::unique_ptr<DeviceDBManager> device_db_manager_;
   std::unique_ptr<SignalNegotiation> signal_negotiation_;
   std::unique_ptr<SessionRecovery> session_recovery_;

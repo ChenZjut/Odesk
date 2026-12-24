@@ -56,6 +56,8 @@ function Convert-To-WindowsVersion {
 $normalizedVersion = Normalize-AppVersion -InputVersion $Version
 $windowsVersion = Convert-To-WindowsVersion -InputVersion $normalizedVersion
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$releaseDir = Join-Path $scriptDir '..\..\..\..\build\windows\x64\release'
+& (Join-Path $scriptDir 'verify_vb_cable.ps1') -Directory $releaseDir -Stage
 
 Push-Location $scriptDir
 try {

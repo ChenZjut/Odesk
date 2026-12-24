@@ -1,5 +1,7 @@
 # Deploy on Windows x64 without Docker
 
+The [server workflow](../../.github/workflows/server-build.yml) builds Linux and Compose bundles only. These Windows instructions require a separate matching Windows package. The worker checks `ChenZjut/Odesk` for `odesk_server-windows-x64.zip` on the stable server release.
+
 [中文](WINDOWS.md)
 
 The Windows package provides WSS signaling, HTTPS stats and the admin dashboard. For direct peer connections, run `Start-Odesk.exe`. When clients need a relay, run native Coturn on the same Windows host or use an existing TURN endpoint.

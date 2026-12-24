@@ -1,4 +1,5 @@
 #include "signaling_client.h"
+#include "../common/bitrate_limits.h"
 
 #include <array>
 #include <chrono>
@@ -94,6 +95,7 @@ int SignalingClient::Start(Options options, Callbacks callbacks) {
 
 void SignalingClient::Close() {
   if (socket_) socket_->Shutdown();
+  relay_budget_.Set(0);
 }
 
 void SignalingClient::ClearSessions() {
@@ -103,6 +105,7 @@ void SignalingClient::ClearSessions() {
 void SignalingClient::Status(MiniRtcSignalStatus status, bool closed) {
   login_pending_ = false;
   authenticated_ = status == MiniRtcSignalConnected;
+  if (closed || status == MiniRtcSignalFailed) relay_budget_.Set(0);
   if (closed || status == MiniRtcSignalFailed) ClearSessions();
   sessions_->SetStatus(status);
   callbacks_.status(status, closed);
@@ -137,6 +140,7 @@ void SignalingClient::Login() {
   if (options_.announcements) options_.announcements->PrepareLogin(request, uri_, device_);
   request["join_delivery_version"] = 1;
   request["heartbeat_version"] = 1;
+  if (RelayNetworkBudgetBps()) request["relay_budget_version"] = 1;
 #if defined(__ANDROID__) || defined(__OHOS__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
   request["heartbeat_profile"] = "mobile";
 #else
@@ -183,6 +187,14 @@ void SignalingClient::ReceiveImpl(const std::string& wire) {
     return;
   }
   const auto& type = message["type"].get_ref<const std::string&>();
+  if (type == "relay_budget") {
+    const auto share = message.find("share_bps");
+    if (authenticated_ && message.contains("version") && message["version"] == 1 &&
+        share != message.end() && share->is_number_integer() &&
+        *share >= 0 && *share <= 20000000)
+      relay_budget_.Set(share->get<int>());
+    return;
+  }
   if (type == "login") {
     if (!login_pending_) return;
     if (message.value("status", "") == "success") {

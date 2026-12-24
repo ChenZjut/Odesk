@@ -13,6 +13,7 @@
 
 @interface OdeskMacTrayTarget : NSObject
 - (instancetype)initWithOwner:(odesk::MacTrayImpl *)owner;
+- (void)invalidate;
 - (void)statusItemClicked:(id)sender;
 - (void)showMainWindow:(id)sender;
 - (void)openSettings:(id)sender;
@@ -65,6 +66,9 @@ struct MacTrayImpl {
   }
 
   ~MacTrayImpl() {
+    // AppKit may retain a menu or repost a pending reopen event after the
+    // status item has been removed. Its target must no longer reach C++.
+    [target invalidate];
     [[NSAppleEventManager sharedAppleEventManager]
         removeEventHandlerForEventClass:kCoreEventClass
                             andEventID:kAEReopenApplication];
@@ -355,6 +359,10 @@ MacTray::ReopenRequest MacTray::TakeReopenRequest() { return impl_->TakeReopenRe
 
 @implementation OdeskMacTrayTarget {
   odesk::MacTrayImpl *owner_;
+}
+
+- (void)invalidate {
+  owner_ = nullptr;
 }
 
 - (instancetype)initWithOwner:(odesk::MacTrayImpl *)owner {

@@ -89,9 +89,7 @@ constexpr int kRelayDefaultFrameRateCap = 30;
 int RelayFrameRateCap() {
   static const int cap = [] {
     const char* value = std::getenv("MINIRTC_RELAY_MAX_FPS");
-    if (!value || !*value) return kRelayDefaultFrameRateCap;
-    const int fps = std::atoi(value);
-    return fps >= 0 && fps <= 240 ? fps : kRelayDefaultFrameRateCap;
+    return RelayLimit(value, 240, kRelayDefaultFrameRateCap);
   }();
   return cap;
 }
@@ -107,10 +105,7 @@ constexpr int kRelayDefaultStaticFrameRate = 0;
 int RelayStaticFrameRate() {
   static const int fps = [] {
     const char* value = std::getenv("MINIRTC_RELAY_STATIC_FPS");
-    if (!value || !*value) return kRelayDefaultStaticFrameRate;
-    const int parsed = std::atoi(value);
-    return parsed >= 0 && parsed <= 60 ? parsed
-                                      : kRelayDefaultStaticFrameRate;
+    return RelayLimit(value, 60, kRelayDefaultStaticFrameRate);
   }();
   return fps;
 }
@@ -122,10 +117,7 @@ int RelayStaticFrameRate() {
 int RelayTargetBitrateCap() {
   static const int cap = [] {
     const char* value = std::getenv("MINIRTC_RELAY_MAX_BPS");
-    if (!value || !*value) return kRelayDefaultTargetBitrateBps;
-    const int parsed = std::atoi(value);
-    return parsed >= 0 && parsed <= 100'000'000 ? parsed
-                                                : kRelayDefaultTargetBitrateBps;
+    return RelayLimit(value, 100'000'000, kRelayDefaultTargetBitrateBps);
   }();
   return cap;
 }
@@ -152,15 +144,24 @@ int CachedRelayStartBitrate(const std::string& remote_id, int64_t now_ms) {
     return 0;
   }
   const int cap = RelayTargetBitrateCap();
-  const int max_bps = std::max(cap > 0 ? cap : kDefaultMaxNetworkBitrateBps,
-                               kRelayMinBitrateBps);
-  return std::clamp(it->second.bps, kRelayMinBitrateBps, max_bps);
+  int max_bps = cap > 0 ? cap : kDefaultMaxNetworkBitrateBps;
+  if (const int budget = RelayNetworkBudgetBps(); budget > 0)
+    max_bps = std::min(max_bps, budget);
+  const int minimum = RelayNetworkBudgetBps() ? 300000 : kRelayMinBitrateBps;
+  return std::clamp(it->second.bps, std::min(minimum, max_bps), max_bps);
 }
 
 void StoreRelayStartBitrate(const std::string& remote_id, int bps,
                             int64_t now_ms) {
   if (remote_id.empty() || bps <= 0) return;
   std::lock_guard<std::mutex> lock(relay_bitrate_cache_mutex);
+  constexpr size_t kMaxCachedPeers = 256;
+  if (relay_bitrate_cache.size() >= kMaxCachedPeers && !relay_bitrate_cache.count(remote_id)) {
+    const auto oldest = std::min_element(
+        relay_bitrate_cache.begin(), relay_bitrate_cache.end(),
+        [](const auto& a, const auto& b) { return a.second.saved_at_ms < b.second.saved_at_ms; });
+    relay_bitrate_cache.erase(oldest);
+  }
   relay_bitrate_cache[remote_id] = {bps, now_ms};
 }
 
@@ -273,7 +274,7 @@ void IceTransportController::Create(bool offer_peer, std::string remote_user_id,
   native_video_output_ = native_video_output;
 
   if (video_fec_.enabled && !video_codec_configured_) {
-    target_bitrate_ = media_config_.init_bitrate;
+    available_transport_bitrate_ = target_bitrate_ = media_config_.init_bitrate;
     FecProtectionConfig initial;
     initial.source_ratio = fec_mode_.load() == FecMode::kOff ? 0 :
                            fec_mode_.load() == FecMode::kAdaptive ? 0.10 : 0.25;
@@ -631,6 +632,7 @@ void IceTransportController::Destroy() {
   if (task_queue_cc_) {
     task_queue_cc_->Stop();
   }
+  relay_share_.Update(0, false);
   if (task_queue_pacer_) {
     task_queue_pacer_->Stop();
   }
@@ -2951,8 +2953,8 @@ void IceTransportController::SetRelayPath(bool relay_path, bool host_direct_path
         auto update = controller_->SetRelayPath(relay_path, now, true,
                                                 normalized_host_direct);
         if (relay_path) {
-          LOG_INFO("Relay caps active: max_fps={} max_bps={}",
-                   RelayFrameRateCap(), RelayTargetBitrateCap());
+          LOG_INFO("Relay caps active: max_fps={} max_bps={} network_bps={}",
+                   RelayFrameRateCap(), RelayTargetBitrateCap(), RelayNetworkBudgetBps());
         }
         PostUpdates(std::move(update),
                     PacerBurstInterval(relay_path, normalized_host_direct));
@@ -3153,6 +3155,7 @@ int IceTransportController::OnReceiveVideoRtpPacket(
   if (it == stream_receivers_.end() || !it->second ||
       it->second->type != StreamType::kVideo || !it->second->transceiver)
     return -1;
+  last_incoming_screen_ms_.store(clock_->CurrentTimeMs(), std::memory_order_relaxed);
   return std::static_pointer_cast<VideoChannelReceive>(it->second->transceiver)
       ->OnVideoPacket(data, size, webrtc::Timestamp::Micros(arrival_us));
 }
@@ -3178,18 +3181,14 @@ int IceTransportController::OnReceiveAudioRtpPacket(const char* data,
 
 int IceTransportController::OnReceiveDataRtpPacket(const char* data,
                                                    size_t size, uint32_t ssrc) {
-  if (ssrc_to_name_.find(ssrc) != ssrc_to_name_.end()) {
-    std::string channel_name = ssrc_to_name_[ssrc];
-    std::shared_lock lock(stream_receivers_mutex_);
-    if (stream_receivers_.find(channel_name) != stream_receivers_.end()) {
-      return stream_receivers_[channel_name]->transceiver->OnReceiveRtpPacket(
-          data, size);
-    }
-  } else {
-    LOG_ERROR("Can not find ssrc {}", ssrc);
-  }
-
-  return -1;
+  std::shared_lock lock(stream_receivers_mutex_);
+  const auto name = ssrc_to_name_.find(ssrc);
+  if (name == ssrc_to_name_.end()) return -1;
+  const auto it = stream_receivers_.find(name->second);
+  if (it == stream_receivers_.end() || !it->second || !it->second->transceiver) return -1;
+  if (IsBulkDataChannel(name->second))
+    last_incoming_bulk_ms_.store(clock_->CurrentTimeMs(), std::memory_order_relaxed);
+  return it->second->transceiver->OnReceiveRtpPacket(data, size);
 }
 
 int IceTransportController::OnReceiveDataAckRtpPacket(
@@ -3776,6 +3775,8 @@ int IceTransportController::UpdateVideoSettings(
       auto& context = prepared.context;
       context->detail_refresh.reset();
       context->admission_frame_rate.reset();
+      if (preference != MiniRtcVideoDegradationPreferenceMaintainResolution)
+        context->low_bandwidth = {};
       // Frames already admitted remain valid on the same encoder. Preserve
       // its reference pictures, bitrate budget and pending recovery requests.
       if (prepared.apply_frame_rate_limit) continue;
@@ -4314,15 +4315,24 @@ void IceTransportController::PostUpdates(
   // Audio bypasses video pacing. Refresh the original GCC limits when only
   // the audio reserve changes, then apply it once, including on route changes.
   if (!update.pacer_config && controller_ &&
-      applied_audio_reserve_bps_ != audio_reserve_bps_)
+      (applied_audio_reserve_bps_ != audio_reserve_bps_ ||
+       applied_file_reserve_bps_ != relay_file_reserve_bps_ ||
+       applied_relay_share_bps_ != relay_share_bps_))
     update.pacer_config = controller_->GetPacingRates(webrtc_clock_->CurrentTime());
   if (update.pacer_config && update.pacer_config->data_rate().IsZero())
     update.pacer_config.reset();
   if (update.pacer_config && paced_sender_) {
     applied_audio_reserve_bps_ = audio_reserve_bps_;
+    applied_file_reserve_bps_ = relay_file_reserve_bps_;
+    applied_relay_share_bps_ = relay_share_bps_;
     auto& config = *update.pacer_config;
+    if (relay_share_bps_) {
+      const auto ceiling = DataRate::BitsPerSec(int64_t(relay_share_bps_) * 6 / 5);
+      config.data_window = std::min(config.data_window, ceiling * config.time_window);
+      config.pad_window = std::min(config.pad_window, config.data_window);
+    }
     const auto reserve = std::min(config.data_window / 2,
-        DataRate::BitsPerSec(audio_reserve_bps_) * config.time_window);
+        DataRate::BitsPerSec(audio_reserve_bps_ + relay_file_reserve_bps_) * config.time_window);
     config.data_window -= reserve;
     config.pad_window -= std::min(config.pad_window, reserve);
   }
@@ -4801,6 +4811,8 @@ void IceTransportController::UpdateFecProtection() {
   int64_t media_total = 0, fec_total = 0;
   int64_t rtx_limit = 0, rtx_reserved = 0;
   int probe_limit = video_bitrate_limit_bps_;
+  const int relay_pool = relay_path_state_.load(std::memory_order_relaxed) == 1
+                               ? RelayNetworkBudgetBps() : 0;
   {
     std::unique_lock lock(stream_senders_mutex_);
     const uint64_t version = ++fec_config_version_;
@@ -4828,6 +4840,16 @@ void IceTransportController::UpdateFecProtection() {
       if (c->type == StreamType::kAudio)
         ++audio;
     }
+    const int relay_budget = relay_share_.Update(relay_pool,
+        relay_pool && media_transport_ready_.load() &&
+        (videos || audio || bulk_pacer_->HasDemand()));
+    if (relay_budget != relay_share_bps_)
+      LOG_INFO("Native relay share: pool_bps={} share_bps={}", relay_pool, relay_budget);
+    relay_share_bps_ = relay_budget;
+    target_bitrate_ = relay_budget ? std::min<int64_t>(available_transport_bitrate_, relay_budget)
+                                   : available_transport_bitrate_;
+    if (relay_budget && (probe_limit <= 0 || relay_budget < probe_limit))
+      probe_limit = relay_budget;
     // Audio currently bypasses the video pacer. Reserve its 32 kbit/s Opus
     // payload plus 100 RTP packets/s headers conservatively, per active stream.
     audio_reserve_bps_ = int64_t(audio) * 64000;
@@ -4869,13 +4891,27 @@ void IceTransportController::UpdateFecProtection() {
     const bool pressure = !media_transport_ready_.load() || is_congested_.load() ||
                           (!idle && overuse);
     const int64_t audio_budget = std::max(audio_reserve_bps_, audio_bps_);
-    const int64_t priority = audio_budget + control_bps_;
+    const auto recent = [now_ms](const std::atomic<int64_t>& last, int hold_ms) {
+      const auto value = last.load(std::memory_order_relaxed);
+      return value >= 0 && now_ms - value < hold_ms;
+    };
+    const int64_t reverse_file_bps = relay_budget && videos && recent(last_incoming_bulk_ms_, 1500)
+        ? std::min<int64_t>(relay_budget / 8, 32 * 1024 * 8) : 0;
+    const int64_t priority = audio_budget + control_bps_ + reverse_file_bps;
     const size_t overhead = network_overhead_bytes_.load() +
         (enable_srtp_ && audio_data_srtp_enabled_ ? 16 : 0);
     const auto file_reserve = bulk_pacer_->Allocate(
-        target_bitrate_, audio_budget, control_bps_,
+        target_bitrate_, audio_budget, control_bps_ + reverse_file_bps,
         std::max(sent_media + sent_protection, paced_bps_),
-        idle && !overuse, queue_ms, pressure, overhead);
+        idle && !overuse, queue_ms, pressure, overhead,
+        BulkPacer::Clock::now(), relay_budget, recent(last_incoming_screen_ms_, 2500));
+    relay_file_reserve_bps_ = relay_budget ? file_reserve + reverse_file_bps : 0;
+    if (log) {
+      const auto stats = bulk_pacer_->Sample();
+      LOG_DEBUG("Bulk pacer: limit_Bps={} spent_Bps={} reserved_bps={} paused={} queue_ms={}",
+                stats.limit_bytes_per_second, stats.spent_bytes_per_second,
+                file_reserve, stats.paused, queue_ms);
+    }
     // A short burst of control messages must not consume the entire
     // following second of the encoder's budget.
     const int64_t other = std::max(audio_reserve_bps_,
@@ -5109,7 +5145,9 @@ void IceTransportController::UpdateVideoBitrateAllocation() {
     std::unique_lock lock(stream_senders_mutex_);
 
     for (const auto& [channel_name, context] : stream_senders_) {
-      if (!context || context->type != StreamType::kVideo || !IsStreamActive(*context, now_ms)) {
+      if (!context || context->type != StreamType::kVideo) continue;
+      if (!IsStreamActive(*context, now_ms)) {
+        context->low_bandwidth.Update(0, now_ms);
         continue;
       }
 
@@ -5120,6 +5158,35 @@ void IceTransportController::UpdateVideoBitrateAllocation() {
       if (relay_bps_cap > 0 &&
           relay_path_state_.load(std::memory_order_relaxed) == 1) {
         media_bps = std::min(media_bps, relay_bps_cap);
+      }
+      int cadence_width = context->source_width;
+      int cadence_height = context->source_height;
+      const bool bounded_relay = relay_share_bps_ > 0;
+      const bool limit_pixels = LowBandwidthLimitEnabled(bounded_relay) &&
+          media_config_.video_content_type == MiniRtcVideoContentTypeScreenContent &&
+          media_config_.video_degradation_preference ==
+              MiniRtcVideoDegradationPreferenceMaintainResolution;
+      if (limit_pixels || context->low_bandwidth.active()) {
+        const int quality = resolution_adapter_->GetMaxPixelsForQuality();
+        const auto before = context->FittedTarget(quality);
+        if (limit_pixels) {
+          const bool healthy = video_network_estimate_ &&
+              video_network_estimate_->loss_rate_ratio <= 0.02 &&
+              !is_congested_.load() && cwnd_reduce_ratio_ <= 0.01 && paced_sender_;
+          const bool queued = paced_sender_ && paced_sender_->ExpectedQueueTime() >= TimeDelta::Millis(20);
+          context->low_bandwidth.Update(media_bps, now_ms, bounded_relay, healthy, queued);
+        } else {
+          context->low_bandwidth = {};
+        }
+        const auto after = context->FittedTarget(quality);
+        if (before != after) {
+          context->InvalidateVideoReference();
+          FullIntraRequest(channel_name);
+          LOG_INFO("Low bandwidth limit: {}x{} -> {}x{} media_bps={}",
+                   before.first, before.second, after.first, after.second, media_bps);
+        }
+        if (context->low_bandwidth.active())
+          std::tie(cadence_width, cadence_height) = after;
       }
       int delta_fps = 0;
       if (media_config_.video_content_type == MiniRtcVideoContentTypeScreenContent &&
@@ -5134,7 +5201,7 @@ void IceTransportController::UpdateVideoBitrateAllocation() {
         delta_fps = context->video_rate_control.DeltaFrameRateForBudget(now_ms, media_bps);
       }
       context->admission_frame_rate = resolution_adapter_->FrameRateForBudget(
-          media_bps, context->source_width, context->source_height,
+          media_bps, cadence_width, cadence_height,
           context->admission_frame_rate.value_or(0), delta_fps);
       // 中继 + 已确认静止：把帧率地板从 30 压到静态上限。两道门槛缺一不可：
       // 1) 码率充足（>= 1.5 Mbps）：低码率时 BWE 会进入应用受限（ALR）状态，
@@ -5161,7 +5228,7 @@ void IceTransportController::UpdateVideoBitrateAllocation() {
       // Use the actual temporary size for rate updates as well as codec init.
       int width = context->target_width.value_or(context->source_width);
       int height = context->target_height.value_or(context->source_height);
-      if (context->startup.pixel_limit) {
+      if (context->startup.pixel_limit || context->low_bandwidth.active()) {
         std::tie(width, height) =
             context->FittedTarget(resolution_adapter_->GetMaxPixelsForQuality());
       }

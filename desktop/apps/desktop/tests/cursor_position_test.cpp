@@ -44,19 +44,28 @@ int main() {
                "premultiplied cursor channels must convert to straight RGBA");
 
   using Mode = odesk::CursorRenderMode;
+  using Shape = odesk::RemoteCursorShape;
+  odesk::CursorPresentation presentation;
+  auto suppressed = [&](bool enabled) {
+    presentation.Observe(normalized_cursor, 100);
+    const auto shape = enabled ? presentation.Resolve(101, odesk::HostPlatform::Windows)
+                               : Shape::default_cursor;
+    return odesk::CursorPresentation::SuppressCursor(normalized_cursor, shape);
+  };
+  normalized_cursor.shape = Shape::pointer;
   normalized_cursor.visible = true;
   normalized_cursor.render_mode = Mode::embedded;
-  ok &= Expect(odesk::CursorPresentation::SuppressCursor(normalized_cursor),
+  ok &= Expect(suppressed(true),
                "embedded must take priority over the compatibility visible flag");
-  ok &= Expect(odesk::CursorPresentation::SuppressCursor(normalized_cursor, false),
+  ok &= Expect(suppressed(false),
                "embedded must suppress the local pointer with remote cursor disabled");
   normalized_cursor.render_mode = Mode::hidden;
-  ok &= Expect(odesk::CursorPresentation::SuppressCursor(normalized_cursor),
+  ok &= Expect(suppressed(true),
                "hidden must suppress a cached cursor image");
-  ok &= Expect(!odesk::CursorPresentation::SuppressCursor(normalized_cursor, false),
+  ok &= Expect(!suppressed(false),
                "a hidden remote cursor must not hide the local pointer when disabled");
   normalized_cursor.render_mode = Mode::separate;
-  ok &= Expect(!odesk::CursorPresentation::SuppressCursor(normalized_cursor),
+  ok &= Expect(!suppressed(true),
                "visible separate cursor should use its bitmap or semantic fallback");
   return ok ? 0 : 1;
 }

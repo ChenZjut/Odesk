@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <cstdint>
 #include <deque>
 #include <mutex>
 #include <thread>
@@ -27,10 +28,16 @@ class LocalHostChannel {
   explicit LocalHostChannel(bool server);
   ~LocalHostChannel();
   bool Connected() const { return connected_.load(); }
-  bool Send(const nlohmann::json& message);
+  // The worker can replace the pipe before the UI consumes "detached".
+  // Only the current attachment's hello enables application traffic.
+  bool Ready() const { return ready_.load(); }
+  uint64_t Generation() const { return generation_.load(); }
+  bool Current(uint64_t generation) const { return connected_ && generation == generation_; }
+  bool AcceptFrontend();
+  bool Send(const nlohmann::json& message, uint64_t expected_generation = 0);
   // Fail pending user-session operations and reconnect without closing RTC.
-  void Reconnect();
-  std::vector<nlohmann::json> Receive();
+  void Reconnect(uint64_t expected_generation = 0);
+  std::vector<nlohmann::json> Receive(uint64_t& generation);
 
  private:
   void Run();
@@ -43,6 +50,9 @@ class LocalHostChannel {
   HANDLE stop_ = nullptr;
   std::thread worker_;
   std::atomic<bool> connected_{false};
+  std::atomic<bool> ready_{false};
+  std::atomic<uint64_t> generation_{0};
+  bool attachment_seen_ = false;
   std::mutex mutex_;
   std::deque<std::vector<uint8_t>> outgoing_;
   std::vector<nlohmann::json> incoming_;

@@ -2,7 +2,7 @@
 
 > 建立 2026-12-22，修订 2026-12-22（合并 ODESK-ISSUES 已知问题与 ODESK-PLAN 游戏地基）
 > 方法：阅读公开源码，非反编译。闭源 ToDesk 只做公开资料与黑盒参数面对比（见 [ODESK-ISSUES.md](./ODESK-ISSUES.md) 第 33、34 节）
-> 相关：[ODESK-OSS-PARITY.md](./ODESK-OSS-PARITY.md)（**能力逐条对照：每条给现状、判断与落点**）、[ODESK-PLAN.md](./ODESK-PLAN.md)（产品定位、时延目标、M3~M6 里程碑）、[ODESK-ISSUES.md](./ODESK-ISSUES.md)（29 个已定位问题）
+> 本文是 12 月 22 日的路线设计，产品档位为提案。按[版本核对表](ODESK-ISSUES.md#版本和工作区的分界)判断已实现的能力，按[能力对照](ODESK-OSS-PARITY.md)查原始落点。私有主计划不随仓库提供。
 
 ## 0. 先回答那个问题：能不能做到"打游戏很顺畅"
 
@@ -34,21 +34,21 @@
 
 `video_qos.rs` 把整套策略写成了规格说明，要点：
 
-- 复用视频流里的 `TestDelay` 探针测**队列延迟**，再减去 RTT 得到"超出基线的部分"：[video_qos.rs:104](../.work/oss/rustdesk/src/server/video_qos.rs#L104)
+- 复用视频流里的 `TestDelay` 探针测**队列延迟**，再减去 RTT 得到"超出基线的部分"：[video_qos.rs:104](https://github.com/rustdesk/rustdesk/blob/a43ac78/src/server/video_qos.rs#L104)
 - 基线用**窗口最小值**滚动学习，旧最小值 20 个新样本后过期
-- 降档顺序明确：**码率还能降就先降码率，帧率有地板（`MIN_AUTO_FPS=5`），分辨率最后动**：[video_qos.rs:21-L22](../.work/oss/rustdesk/src/server/video_qos.rs#L21-L22)
-- 拥塞要**连续 3 个坏样本**确认；恢复后 5 个样本内再拥塞就回滚：[video_qos.rs:67](../.work/oss/rustdesk/src/server/video_qos.rs#L67)、[:125-L132](../.work/oss/rustdesk/src/server/video_qos.rs#L125-L132)
-- 码率调的是"质量比例"，每 3 秒一次；1080p 基准 2073 kbps × 比例（Low 0.5 / Balanced 0.67 / Best 1.5）：[codec.rs:893-L943](../.work/oss/rustdesk/libs/scrap/src/common/codec.rs#L893-L943)
+- 降档顺序明确：**码率还能降就先降码率，帧率有地板（`MIN_AUTO_FPS=5`），分辨率最后动**：[video_qos.rs:21-L22](https://github.com/rustdesk/rustdesk/blob/a43ac78/src/server/video_qos.rs#L21-L22)
+- 拥塞要**连续 3 个坏样本**确认；恢复后 5 个样本内再拥塞就回滚：[video_qos.rs:67](https://github.com/rustdesk/rustdesk/blob/a43ac78/src/server/video_qos.rs#L67)、[:125-L132](https://github.com/rustdesk/rustdesk/blob/a43ac78/src/server/video_qos.rs#L125-L132)
+- 码率调的是"质量比例"，每 3 秒一次；1080p 基准 2073 kbps × 比例（Low 0.5 / Balanced 0.67 / Best 1.5）：[codec.rs:893-L943](https://github.com/rustdesk/rustdesk/blob/a43ac78/libs/scrap/src/common/codec.rs#L893-L943)
 
 ### 2.2 Sunshine / Moonlight：游戏级编码参数
 
-NVENC 侧（[nvenc_base.cpp:260-L280](../.work/oss/Sunshine/src/nvenc/nvenc_base.cpp#L260-L280)）：
+NVENC 侧（[nvenc_base.cpp:260-L280](https://github.com/LizardByte/Sunshine/blob/93cf1bc/src/nvenc/nvenc_base.cpp#L260-L280)）：
 
 - CBR + `zeroReorderDelay = 1` + `enableLookahead = 0` + `lowDelayKeyFrameScale = 1`
 - **`vbvBufferSize = bitrate / framerate`（正好一帧）**
 - 可选两遍编码（quarter-res）、`enableAQ`、`minQP` 下限
 
-渐进刷新：[nvenc_base.cpp:329-L336](../.work/oss/Sunshine/src/nvenc/nvenc_base.cpp#L329-L336)，`enableIntraRefresh = 1`，用逐条带刷新替代整帧 IDR。
+渐进刷新：[nvenc_base.cpp:329-L336](https://github.com/LizardByte/Sunshine/blob/93cf1bc/src/nvenc/nvenc_base.cpp#L329-L336)，`enableIntraRefresh = 1`，用逐条带刷新替代整帧 IDR。
 
 码率档位（Moonlight 官方默认）：720p60 = 10 Mbps，**1080p60 = 20 Mbps**，远程场景建议降到 10–15 Mbps，4K = 60–80 Mbps。
 
@@ -57,7 +57,7 @@ NVENC 侧（[nvenc_base.cpp:260-L280](../.work/oss/Sunshine/src/nvenc/nvenc_base
 - GoDesk：解码后交给**系统原生视频视图**渲染，不经 canvas 合成，Mac 自连延迟中位 33 ms / P95 50 ms；局域网直连不经服务器，异地才用自建 TURN。
 - BilldDesk：浏览器当主控，多端矩阵最全；Pro 版有 NVENC H.264/H265/AV1 与 AMD 硬编。
 
-## 3. 差距矩阵：已知问题 × 开源解法 × 落点
+## 3. 12 月 22 日差距矩阵（实施状态见问题库）
 
 这张表是本轮核心。左侧全部来自 [ODESK-ISSUES.md](./ODESK-ISSUES.md)，中间是对标依据，右侧是我们要改的地方。
 
@@ -73,8 +73,8 @@ NVENC 侧（[nvenc_base.cpp:260-L280](../.work/oss/Sunshine/src/nvenc/nvenc_base
 | 8 | 丢包后请求整帧 IDR，1080p 单帧就能顶满中继 | Sunshine `enableIntraRefresh` 渐进刷新 | 开 intra refresh，配合现有 NACK/RTX | [nvidia_video_encoder.cpp:199-L205](../desktop/deps/submodules/minirtc/src/media/video/encode/nvcodec/nvidia_video_encoder.cpp#L199-L205) |
 | 9 | `vbvBufferSize = 0`，单帧峰值无约束 | Sunshine 设为 `bitrate/fps` | 改成一帧缓冲 | 同上 |
 | 10 | 游戏地基缺口（PLAN §3 M3/M4）：相对鼠标完成度、全屏窗口 | 上游已有实现，Sunshine 有 VSync 相位锁定做法 | 按 PLAN 逐项移植，不重复造 | `gui/ui/stream_window.slint`、输入层 |
-| 11 | 直连/中继没有区分档位，一套参数打天下 | Moonlight 明确区分局域/远程两套档位 | 引入三档 profile（见第 5 节） | 配置层 + 会话启动 |
-| 12 | 中继单节点 3.5 Mbps 共享，游戏档无解 | 商业方案是自建边缘节点 + QUIC/443 | 见第 6 节分级扩容 | 运维 |
+| 11 | 已有直连与中继起始码率差异，`6082707` 另设中继上限 | Moonlight 按网络场景分档 | 区分现有路径策略和第 5 节四档提案 | 配置层与会话启动 |
+| 12 | 当前单节点 3 Mbps，下载重新共用出口 | 多节点方案仅供比较 | 先测同出口并发 | 见 ISSUES §44 |
 
 ## 4. 更正：我们已经做对的部分
 
@@ -89,7 +89,7 @@ NVENC 侧（[nvenc_base.cpp:260-L280](../.work/oss/Sunshine/src/nvenc/nvenc_base
 
 ## 5. 四档产品参数设计
 
-对应 [ODESK-PLAN.md](./ODESK-PLAN.md) §4 的时延目标，把"办公/游戏"两档细化为四档：
+四档是对原办公与游戏时延目标的设计拆分。实际运行参数见[中继研究 §11](ODESK-RELAY-QUALITY-RESEARCH.md)。
 
 | 档位 | 场景 | 分辨率 / 帧率 | 码率 | 网络前提 | 编码 | 备注 |
 |---|---|---|---|---|---|---|

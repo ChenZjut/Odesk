@@ -87,6 +87,7 @@ export default function App() {
   const [privacyEnabled, setPrivacyEnabled] = useState(false);
   const [privacySupported, setPrivacySupported] = useState(false);
   const [clipboardEvent, setClipboardEvent] = useState<{
+    session: RemoteSession;
     text: string;
     at: number;
   } | null>(null);
@@ -124,6 +125,7 @@ export default function App() {
 
   const createSession = useCallback(
     (server: string, id: string, pairMode: boolean) => {
+      setClipboardEvent(null);
       let everConnected = false;
       const session = new RemoteSession(server, {
         onState: (next) => {
@@ -158,7 +160,7 @@ export default function App() {
         onNotice: (message) => setNotice(message),
         onPrivacy: (enabled) => setPrivacyEnabled(enabled),
         onPrivacySupport: (supported) => setPrivacySupported(supported),
-        onClipboard: (text) => setClipboardEvent({ text, at: Date.now() }),
+        onClipboard: (text) => setClipboardEvent({ session, text, at: Date.now() }),
         onCursor: (state) => setCursor(state),
         onFileTransfers: (items) => setFileTransfers(items),
         onResume: (sessionId, token) => {
@@ -286,6 +288,7 @@ export default function App() {
   }, [createSession]);
 
   const exit = useCallback(() => {
+    setClipboardEvent(null);
     active?.session.hangup();
     window.sessionStorage.removeItem(RESUME_KEY);
     if (desktop) {
@@ -318,7 +321,7 @@ export default function App() {
           notice={notice}
           privacyEnabled={privacyEnabled}
           privacySupported={privacySupported}
-          clipboardEvent={clipboardEvent}
+          clipboardEvent={clipboardEvent?.session === active.session ? clipboardEvent : null}
           cursor={cursor}
           fileTransfers={fileTransfers}
           onNotice={setNotice}

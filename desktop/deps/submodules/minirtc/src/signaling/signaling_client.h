@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 
+#include "../common/relay_share.h"
 #include "announcement_sync.h"
 #include "client_diagnostics.h"
 #include "minirtc_types.h"
@@ -70,6 +71,7 @@ class SignalingClient final : public SignalSender {
   std::string uri_, device_;
   ClientDiagnostics diagnostics_;
   ReconnectLogin reconnect_;
+  RelayBudgetSource relay_budget_;
   std::shared_ptr<WsClient> socket_;
   bool login_pending_ = false;  // Serialized WebSocket callbacks.
   std::atomic<bool> authenticated_{false};

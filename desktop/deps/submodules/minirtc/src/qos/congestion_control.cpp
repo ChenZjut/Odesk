@@ -58,8 +58,11 @@ BandwidthLimitedCause GetBandwidthLimitedCause(LossBasedState loss_based_state,
 
 CongestionControl::CongestionControl(StartingBitrates starting_bitrates,
                                      bool disable_receiver_padding_probing,
-                                     RelayQosConfig relay_config, int max_network_bps)
+                                     RelayQosConfig relay_config, int max_network_bps,
+                                     int relay_budget_bps)
     : relay_config_(relay_config),
+      configured_max_bps_(max_network_bps),
+      relay_budget_bps_(relay_budget_bps),
       probe_controller_(new ProbeController(disable_receiver_padding_probing,
                                             relay_config)),
       bandwidth_estimation_(new SendSideBandwidthEstimation()),
@@ -114,19 +117,26 @@ NetworkControlUpdate CongestionControl::SetRelayPath(bool relay_path,
   }
   bandwidth_estimation_->OnRouteChange(
       relay_path ? relay_config_.loss_recovery_max_increase : 1.3);
-  // 中继路径把带宽估计下限抬到 1.2 Mbps：300 kbps 的下限允许码率一路掉到
-  // 画面糊成一片。直连保持 300 kbps，避免影响既有行为。
+  // The legacy relay floor would keep sending 1.2 Mbit/s into a weak link
+  // even when the screen adapter needs to switch to a smaller frame.
   // 下限必须写进约束集：ResetConstraints() 会用 min_data_rate_ 重新设置
   // 带宽估计、延迟模型和探测控制器，只调一次 SetMinMaxBitrate() 会被下一次
   // 路由重置覆盖。
   constexpr int kDirectMinBitrateBps = 300000;
-  min_target_rate_ = DataRate::BitsPerSec(relay_path ? kRelayMinBitrateBps
-                                                     : kDirectMinBitrateBps);
+  const int ceiling = relay_path && relay_budget_bps_ > 0
+                          ? std::min(configured_max_bps_, relay_budget_bps_)
+                          : configured_max_bps_;
+  max_data_rate_ = DataRate::BitsPerSec(ceiling);
+  min_target_rate_ = DataRate::BitsPerSec(
+      std::min(ceiling, relay_path && !relay_budget_bps_
+                            ? kRelayMinBitrateBps : kDirectMinBitrateBps));
   ClampConstraints();
+  start = std::clamp(start, min_data_rate_, max_data_rate_);
   if (initial_constraints_) {
     // 首个 process tick 才消费这份约束，同步下限，避免中继下限在启动阶段被
     // 直连默认值覆盖。
     initial_constraints_->min_data_rate = min_data_rate_;
+    initial_constraints_->max_data_rate = max_data_rate_;
     bandwidth_estimation_->SetMinMaxBitrate(
         min_data_rate_,
         initial_constraints_->max_data_rate.value_or(DataRate::PlusInfinity()));

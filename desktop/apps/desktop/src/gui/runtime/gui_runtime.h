@@ -380,6 +380,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::atomic<bool> local_gui_ready_{false};
   // The service relays clipboard writes to the attached user's desktop.
   std::atomic<bool> frontend_clipboard_sync_{false};
+  std::atomic<uint64_t> next_clipboard_forward_warning_ms_{0};
   std::optional<bool> reported_clipboard_sync_;
   // The persistent host and its user-session frontend can each own LAN connections.
   std::atomic<bool> frontend_lan_controller_{false};
@@ -394,6 +395,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   uint64_t local_reconnect_deadline_ = 0;
   bool local_reconnect_on_attach_ = false;
   uint64_t local_status_deadline_ = 0;
+  uint64_t next_local_hello_ = 0;
+  bool local_hello_pending_ = false;
   LocalHostStatus local_host_status_;
   // Last login rejection reported by the machine host; logged once per change.
   std::string reported_login_rejection_;

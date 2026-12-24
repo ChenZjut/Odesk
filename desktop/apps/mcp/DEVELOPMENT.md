@@ -12,11 +12,11 @@ CLI、MCP 包 `@odesk/mcp` 和内置 DSH 插件共用版本，当前均为 0.2.0
 
 ## 从源码运行
 
-先克隆包含子模块的源码，在仓库根目录构建原生程序（已有工作区可保留原有桌面构建选项）：
+在 `desktop/` 目录构建原生程序。已有工作区可保留原有桌面构建选项。
 
 ```sh
-git clone --recurse-submodules https://github.com/ZUFE-EMC/Odesk.git
-cd odesk
+git clone https://github.com/ChenZjut/Odesk.git
+cd Odesk/desktop
 ```
 
 ```sh
@@ -95,7 +95,7 @@ DSH 0.2.2-rc.1 起的 0.2 系列和 0.3.0-rc.1 起的 0.3 系列共用 `Config` 
 
 ## 通用包与原生依赖
 
-平台包下载与安装见 [安装指南](README.md#install-package)。如果使用不内含原生程序的通用包，例如 `odesk-mcp-0.2.0.tgz`，在固定目录安装。可在 [Build MCP 工作流](https://github.com/ZUFE-EMC/Odesk/actions/workflows/build-mcp.yml) 的成功运行中查找 `mcp-package` 产物；Actions 下载件是外层 ZIP，先解压，再将其中的 `.tgz` 交给 npm；不要把 ZIP 直接交给 npm。没有可用安装包时，使用 [源码构建](#从源码运行)。
+平台包下载与安装见 [安装指南](README.md#install-package)。如果使用不内含原生程序的通用包，例如 `odesk-mcp-0.2.0.tgz`，在固定目录安装。可在 [Build MCP 工作流](https://github.com/ChenZjut/Odesk/actions/workflows/desktop-build-mcp.yml) 的成功运行中查找 `mcp-package` 产物；Actions 下载件是外层 ZIP，先解压，再将其中的 `.tgz` 交给 npm；不要把 ZIP 直接交给 npm。没有可用安装包时，使用 [源码构建](#从源码运行)。
 
 macOS / Linux：
 
@@ -512,7 +512,7 @@ rm -rf "$native_package_dir"
 
 ## GitHub Actions 发布到 npm
 
-[`release-mcp.yml`](../../.github/workflows/release-mcp.yml) 发布 `@odesk/mcp` 通用包，同时提供 stdio MCP 和 DSH 插件。发布过程不需要另发一个 DSH 插件包。
+[`release-mcp.yml`](../../../.github/workflows/desktop-release-mcp.yml) 发布 `@odesk/mcp` 通用包，同时提供 stdio MCP 和 DSH 插件。发布过程不需要另发一个 DSH 插件包。
 
 | 操作 | 结果 |
 | --- | --- |

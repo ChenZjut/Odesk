@@ -24,9 +24,11 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 import zipfile
 
-REPO = "kunkundi/odesk-server"
-IMAGE = "odesk/odesk-server"
-TAG = re.compile(r"v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
+REPO = "ChenZjut/Odesk"
+VERSION = r"v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})"
+TAG = re.compile(r"(?:server-)?" + VERSION)  # Allow an older installed version.
+SERVER_TAG = re.compile("server-" + VERSION)  # Never offer desktop releases.
+IMAGE_REF = re.compile(r"([a-z0-9][a-z0-9_.-]*/odesk-server):([^@]+)(?:@sha256:[0-9a-f]{64})?")
 MAX_PACKAGE = 128 * 1024 * 1024
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 VERSION_CHECK_TIMEOUT_SECONDS = 5 * 60
@@ -58,13 +60,20 @@ def registry_json(url, accept="application/json", token=None):
         return data, response.headers
 
 
-def registry_release(registry, platform):
+def image_repository(reference, running=None):
+    match = IMAGE_REF.fullmatch(reference)
+    if not match or not TAG.fullmatch(match[2]) or (running and running != match[2]):
+        raise ValueError("Pin ODESK_IMAGE to the running server release")
+    return match[1]
+
+
+def registry_release(registry, platform, repository):
     token = None
     if registry == "https://registry-1.docker.io":
         auth, _ = registry_json("https://auth.docker.io/token?service=registry.docker.io"
-                                f"&scope=repository:{IMAGE}:pull")
+                                f"&scope=repository:{repository}:pull")
         token = auth["token"]
-    repo = f"{registry}/v2/{IMAGE}"
+    repo = f"{registry}/v2/{repository}"
     page = repo + "/tags/list?n=1000"
     tag = None
     visited = set()
@@ -72,10 +81,10 @@ def registry_release(registry, platform):
         visited.add(page)
         data, headers = registry_json(page, token=token)
         tags = data.get("tags")
-        if data.get("name") != IMAGE or not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        if data.get("name") != repository or not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
             raise ValueError("Invalid registry tag list")
         for candidate in tags:
-            if TAG.fullmatch(candidate) and (tag is None or version(candidate) > version(tag)):
+            if SERVER_TAG.fullmatch(candidate) and (tag is None or version(candidate) > version(tag)):
                 tag = candidate
         if not headers.get("Link") and len(tags) < 1000:
             break
@@ -85,7 +94,7 @@ def registry_release(registry, platform):
     else:
         raise ValueError("Registry tag pagination did not advance")
     if tag is None:
-        raise DockerImageError("image_unavailable", f"No stable version in {IMAGE}")
+        raise DockerImageError("image_unavailable", f"No stable version in {repository}")
     accept = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"
     index, _ = registry_json(f"{repo}/manifests/{tag}", accept, token)
     if index.get("schemaVersion") != 2 or not isinstance(index.get("manifests"), list):
@@ -105,16 +114,16 @@ def registry_release(registry, platform):
             digests.add(digest)
     if len(digests) != 1:
         raise DockerImageError("image_unavailable", f"Expected one {platform} image for {tag}")
-    return {"tag_name": tag}, {"platform": platform, "digest": digests.pop()}
+    return {"tag_name": tag}, {"platform": platform, "digest": digests.pop(), "repository": repository}
 
 
-def compose_release(platform):
+def compose_release(platform, repository):
     mirrors = json.loads(run(["docker", "info", "--format", "{{json .RegistryConfig.Mirrors}}"], capture=True)) or []
     registries = [url.rstrip("/") for url in mirrors if url.startswith("https://")]
     last_error = None
     for registry in dict.fromkeys([*registries, "https://registry-1.docker.io"]):
         try:
-            return registry_release(registry, platform)
+            return registry_release(registry, platform, repository)
         except (OSError, http.client.HTTPException, KeyError, ValueError) as exc:
             if isinstance(exc, DockerImageError) or not isinstance(last_error, DockerImageError):
                 last_error = exc
@@ -127,7 +136,7 @@ def compose_release(platform):
 def version(tag):
     match = TAG.fullmatch(tag)
     if not match:
-        raise ValueError("Expected a stable vX.Y.Z release")
+        raise ValueError("Expected a stable server-vX.Y.Z or legacy vX.Y.Z version")
     return tuple(map(int, match.groups()))
 
 
@@ -178,22 +187,48 @@ def restore(src, dst):
 
 
 def release_info():
-    req = Request(f"https://api.github.com/repos/{REPO}/releases/latest",
-                  headers={"Accept": "application/vnd.github+json", "User-Agent": "Odesk-Updater"})
-    with urlopen(req, timeout=30) as response:
-        release = json.loads(response.read(1024 * 1024))
-    if release["draft"] or release["prerelease"]:
-        raise ValueError("Expected a published stable release")
-    version(release["tag_name"])
-    return release
+    # This monorepo's latest release is usually the desktop application.
+    # Bound both per-page memory and total calls. Never select a partial scan.
+    best = None
+    for page in range(1, 21):
+        req = Request(f"https://api.github.com/repos/{REPO}/releases?per_page=20&page={page}",
+                      headers={"Accept": "application/vnd.github+json", "User-Agent": "Odesk-Updater"})
+        with urlopen(req, timeout=30) as response:
+            raw = response.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            raise ValueError("Oversize release list")
+        releases = json.loads(raw)
+        if not isinstance(releases, list):
+            raise ValueError("Invalid release list")
+        for release in releases:
+            tag = release.get("tag_name")
+            if (release.get("draft") is not False or release.get("prerelease") is not False or
+                    not isinstance(tag, str) or not SERVER_TAG.fullmatch(tag)):
+                continue
+            if best is None or version(tag) > version(best["tag_name"]):
+                best = release
+        if len(releases) < 20:
+            if best is None:
+                raise ValueError("No stable server release available")
+            return best
+    raise ValueError("Too many releases to check safely")
+
+
+def native_package():
+    if os.name == "nt":
+        return "odesk_server-windows-x64.zip"
+    arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+    return "odesk_server-linux-" + arch[platform.machine().lower()] + ".zip"
 
 
 def asset_info(release, name):
-    asset = next((a for a in release["assets"] if a["name"] == name), None)
-    if not asset:
-        raise ValueError("Missing release asset: " + name)
-    digest = asset.get("digest") or ""
-    if not DIGEST.fullmatch(digest) or not 0 < asset["size"] <= MAX_PACKAGE:
+    matches = [a for a in release["assets"] if a.get("name") == name]
+    if len(matches) != 1:
+        raise ValueError("Expected one release asset: " + name)
+    asset = matches[0]
+    digest = asset.get("digest")
+    if (not isinstance(digest, str) or not DIGEST.fullmatch(digest) or
+            type(asset.get("size")) is not int or not 0 < asset["size"] <= MAX_PACKAGE):
         raise ValueError("Missing or invalid release asset digest/size")
     return asset
 
@@ -242,6 +277,8 @@ def unpack(package, stage, binary):
     web.mkdir()
     web.chmod(0o755)
     seen = set()
+    required = {binary, "admin/index.html", "admin/admin.css", "admin/admin.js",
+                "admin/admin-theme.css", "admin/odesk-logo.png"}
     size = 0
     with zipfile.ZipFile(package) as archive:
         for info in archive.infolist():
@@ -249,14 +286,15 @@ def unpack(package, stage, binary):
             if name != binary and not re.fullmatch(r"admin/[a-zA-Z0-9_-]+\.(html|css|js|png|svg|ico|woff2)", name):
                 continue
             size += info.file_size
-            if size > MAX_PACKAGE or name.lower() in seen:
+            if not info.file_size or size > MAX_PACKAGE or name.lower() in seen:
                 raise ValueError("Invalid archive contents")
             seen.add(name.lower())
+            required.discard(name)
             path = stage / name
             with archive.open(info) as source, path.open("xb") as dest:
                 shutil.copyfileobj(source, dest)
             path.chmod(0o755 if name == binary else 0o644)
-    if not {binary, "admin/index.html", "admin/admin.css", "admin/admin.js"}.issubset(seen):
+    if required:
         raise ValueError("Incomplete server package")
 
 
@@ -374,9 +412,9 @@ class Deployment:
         if self.mode == "compose":
             service = self.compose_config()
             current_ref = service["image"]
-            tagged_ref, separator, digest = current_ref.partition("@")
-            if tagged_ref != IMAGE + ":" + current or (separator and not DIGEST.fullmatch(digest)):
-                raise ValueError("Pin ODESK_IMAGE to the running official release")
+            repository = image_repository(current_ref, current)
+            if repository != image["repository"]:
+                raise ValueError("Compose image repository changed after checking")
             volume = next(v for v in service["volumes"] if v["target"] == "/var/lib/odesk")
             if volume["type"] != "bind":
                 raise ValueError("Expected a host data directory")
@@ -389,7 +427,7 @@ class Deployment:
                     any(v["Destination"].startswith("/var/lib/odesk/db") for v in mounts)):
                 raise ValueError("Running image or database mount differs from the deployment configuration")
             self.db = Path(volume["source"]) / "db"
-            target_ref = f"{IMAGE}:{target}@{image['digest']}"
+            target_ref = f"{repository}:{target}@{image['digest']}"
             line = b"ODESK_IMAGE=" + current_ref.encode()
             old = self.env.read_bytes()
             new, count = re.subn(rb"(?m)^" + re.escape(line) + rb"(?=\r?$)",
@@ -401,9 +439,7 @@ class Deployment:
             run(["docker", "pull", "--platform", image["platform"], target_ref])
             self.stage_compose_file(stage, current, live_image, target_ref)
             return
-        arch = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
-        suffix = "windows-x64" if os.name == "nt" else "linux-" + arch[platform.machine().lower()]
-        download(release, "odesk_server-" + suffix + ".zip", stage / "package.zip")
+        download(release, native_package(), stage / "package.zip")
         unpack(stage / "package.zip", stage, self.binary.name)
 
     def stop(self):
@@ -470,7 +506,7 @@ class Deployment:
                     raise ValueError("Base Compose configuration changed during download")
                 restore(stage / "compose.yaml", base)
             service = self.compose_config()
-            if (service["image"] != f"{IMAGE}:{target}@{image['digest']}" or
+            if (service["image"] != f"{image['repository']}:{target}@{image['digest']}" or
                     self.compose_platform(service) != image["platform"]):
                 raise ValueError("Compose overrides the verified image or platform")
             if not any(
@@ -492,10 +528,12 @@ class Worker:
         self.status = {}
         self.inbox.mkdir(parents=True, exist_ok=True)
 
-    def publish(self, phase, current="", target="", image=None, reason=None):
+    def publish(self, phase, current="", target="", image=None, reason=None, package=None):
         self.status = dict(phase=phase, current=current, target=target, ticket=secrets.token_hex(16))
         if image:
             self.status["image"] = image
+        if package:
+            self.status["package"] = package
         if reason:
             self.status["reason"] = reason
         save_json(self.control / "status.json", self.status)
@@ -579,18 +617,26 @@ class Worker:
     def execute(self, action):
         current, target = self.status["current"], self.status["target"]
         confirmed_image = self.status.get("image")
+        confirmed_package = self.status.get("package")
         try:
             self.publish("checking" if action == "check" else "downloading", current, target)
             running = self.deploy.running()
             if not TAG.fullmatch(running):
                 self.publish("unversioned", running)
                 return
-            image = None
+            image = package = None
             if self.deploy.mode == "compose":
-                selected = self.deploy.compose_platform(self.deploy.compose_config())
-                release, image = compose_release(selected)
+                service = self.deploy.compose_config()
+                selected = self.deploy.compose_platform(service)
+                release, image = compose_release(selected, image_repository(service["image"], running))
             else:
                 release = release_info()
+                if version(release["tag_name"]) > version(running):
+                    name = native_package()
+                    asset = asset_info(release, name)
+                    package = {"name": name, "size": asset["size"], "digest": asset["digest"]}
+            if action == "install" and package != confirmed_package:
+                raise ValueError("Release asset changed; check again")
             tag = release["tag_name"]
             newer = version(tag) > version(running)
             if action == "install" and (not newer or running != current or tag != target):
@@ -598,7 +644,7 @@ class Worker:
             if action == "install" and image != confirmed_image:
                 raise DockerImageError("image_changed", "Release image digest or deployment platform changed")
             if action == "check":
-                self.publish("available" if newer else "current", running, tag, image=image)
+                self.publish("available" if newer else "current", running, tag, image=image, package=package)
             else:
                 self.install(current, target, release, image)
         except Exception as exc:
@@ -620,8 +666,10 @@ class Worker:
         status_file = self.control / "status.json"
         saved = json.loads(status_file.read_text(encoding="utf8")) if status_file.exists() else {}
         phase = saved.get("phase", "idle")
-        if self.deploy.mode == "compose" and phase == "available" and not saved.get("image"):
-            phase = "idle"  # Discard offers made before Docker Hub verification was enabled.
+        if phase == "available":
+            pin = saved.get("image") if self.deploy.mode == "compose" else saved.get("package")
+            if not pin or not SERVER_TAG.fullmatch(saved.get("target", "")):
+                phase = "idle"  # Discard offers made by older workers without artifact pins.
         if phase not in ("idle", "failed", "rolled_back", "success", "current", "available", "unversioned"):
             phase = "failed"
         if phase == saved.get("phase") and re.fullmatch("[0-9a-f]{32}", saved.get("ticket", "")):

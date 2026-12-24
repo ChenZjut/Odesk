@@ -1,5 +1,7 @@
 # Linux 无 Docker 部署
 
+[工作区发布流程](../../.github/workflows/server-build.yml) 为 `server-vX.Y.Z` 生成 Linux ZIP。使用前确认该版本已发布并核对附件 SHA-256。暂无对应包时可[源码部署](DEPLOYMENT.md#build)。
+
 [返回 README](../README.md) · [English](NATIVE_EN.md)
 
 在 Ubuntu 22.04 上可用 systemd 直接运行发布版信令服务。完成前 3 步即可连接客户端，两端无法直连时再配置 [Coturn 中继](#turn)。已有域名和 HTTPS 入口可接入 [Nginx](#nginx)。
@@ -14,13 +16,17 @@
 set -e
 apt-get update
 apt-get install -y ca-certificates curl unzip python3 openssl libsqlite3-0 libstdc++6
-read -rp 'Release tag (vX.Y.Z): ' TAG
+read -rp 'Release tag (server-vX.Y.Z): ' TAG
+[[ "$TAG" =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+read -rp 'Expected ZIP SHA-256 (hex): ' EXPECTED
+[[ "$EXPECTED" =~ ^[0-9A-Fa-f]{64}$ ]] || exit 1
 ARCH=$(dpkg --print-architecture)
 case "$ARCH" in amd64|arm64) ;; *) echo "Unsupported architecture: $ARCH"; exit 1 ;; esac
 WORK=$(mktemp -d)
 cd "$WORK"
 curl -fL --retry 3 -o server.zip \
-  "https://github.com/kunkundi/odesk-server/releases/download/$TAG/odesk_server-linux-$ARCH.zip"
+  "https://github.com/ChenZjut/Odesk/releases/download/$TAG/odesk_server-linux-$ARCH.zip"
+printf '%s  server.zip\n' "$EXPECTED" | sha256sum -c -
 unzip -q server.zip
 ```
 

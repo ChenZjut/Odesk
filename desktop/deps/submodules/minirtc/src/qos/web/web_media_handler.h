@@ -17,6 +17,7 @@
 #include "rtc/mediahandler.hpp"
 #include "rtc/rtcpsrreporter.hpp"
 #include "web_qos_controller.h"
+#include "../../common/relay_share.h"
 
 namespace minirtc {
 
@@ -33,6 +34,9 @@ class WebMediaHandler final : public ::rtc::MediaHandler {
   bool CanEncode(uint32_t ssrc, bool force_keyframe = false);
   void RequestRefresh(uint32_t ssrc);
   void SetFrameDeadline(int deadline_ms);
+  void SetRelayPath(bool relay);
+  void ReportUpload(bool active);
+  bool AdmitFile(size_t bytes, size_t buffered);
   bool AdmitAudio(size_t payload_size);
   bool TakeKeyFrameRequest(uint32_t ssrc);
   WebQosController::Budget Budget(uint32_t ssrc = 0);
@@ -100,11 +104,19 @@ class WebMediaHandler final : public ::rtc::MediaHandler {
   void HandleRtcpLocked(const uint8_t* data, size_t size, int64_t now_ms);
   void RequestRepairLocked(uint32_t ssrc, uint16_t sequence, int64_t now_ms);
   void Run();
+  void RefreshRelayLocked(int64_t now);
+  int FileReserveLocked(int64_t now) const;
 
   std::mutex mutex_;
   std::condition_variable wake_;
   bool stopped_ = false;
   bool media_started_ = false;
+  RelayShare relay_share_;
+  bool relay_ = false;
+  int share_bps_ = 0;
+  int64_t last_activity_ms_ = -1;
+  int64_t upload_until_ms_ = 0, download_until_ms_ = 0;
+  double file_debt_bytes_ = 0;
   int frame_deadline_ms_ = 250;
   WebQosController qos_;
   WebQosController::Budget budget_;

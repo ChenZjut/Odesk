@@ -101,6 +101,10 @@ if os.isdir(path.join(wire_dir, "tests")) then
 end
 
 if build_desktop then
+    -- Odesk desktop deployment: allow TURN and pacing headroom on 3 Mbit/s.
+    -- Standalone MiniRTC and CLI-only builds keep their upstream defaults.
+    add_defines("MINIRTC_DEFAULT_RELAY_NETWORK_BPS=2200000")
+    add_defines("MINIRTC_DEFAULT_DIRECT_RECHECK=1")
     includes(path.join(source_dir, "deps/submodules"),
         path.join(source_dir, "deps/thirdparty"))
     setup_targets()

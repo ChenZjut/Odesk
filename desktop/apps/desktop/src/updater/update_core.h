@@ -56,6 +56,7 @@ void CopyPackage(const fs::path& source, const fs::path& destination, const Arti
 struct DownloadCallbacks {
   std::function<void()> verifying;
   std::function<void(const std::string&)> log;
+  std::function<bool()> session_active;
 };
 void DownloadPackage(const Artifact& artifact, const fs::path& destination,
                      std::atomic<int>& progress, const std::atomic<bool>& cancel,

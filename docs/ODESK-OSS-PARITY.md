@@ -3,7 +3,7 @@
 > 建立 2026-12-22
 > 用途：把 RustDesk / Sunshine+Moonlight / GoDesk / BilldDesk 的能力**一条条**摊开，对照 Odesk 现状，判断"能不能直接用、怎么改造后用到我们项目里"
 > 原则：**基于现有实现增量改造**，不推倒重来；每条都给落点文件
-> 配套：[ODESK-OSS-COMPARISON.md](./ODESK-OSS-COMPARISON.md)（策略与路线）、[ODESK-PLAN.md](./ODESK-PLAN.md)（里程碑）、[ODESK-ISSUES.md](./ODESK-ISSUES.md)（已知问题）
+> 本表保留 12 月 22 日的竞品比较和产品提案。实现状态按[版本核对表](ODESK-ISSUES.md#版本和工作区的分界)复核。另见[路线设计](ODESK-OSS-COMPARISON.md)。
 
 ## 图例
 
@@ -32,15 +32,15 @@ UI 层面我们已经不缺：会话内画质三档、帧率、适应策略、�
 
 | 能力 | 对方做法 | 我们现状 | 判断 | 落点 |
 |---|---|---|---|---|
-| 直连优先、中继兜底 | RustDesk 有 `Connect via relay` / `Always connect via relay` 两个显式开关：[template.rs:211-L212](../.work/oss/rustdesk/src/lang/template.rs#L211-L212)；GoDesk 局域网直连不经服务器 | ✅ 有"强制中继"设置项 | 直接采用（保留现有） | 设置页"网络模式" |
-| 中继回退提示 | RustDesk 有 `relay-fallback-delay-tip`（直连失败多久后走中继的提示）：[template.rs:781](../.work/oss/rustdesk/src/lang/template.rs#L781) | 🟡 只有状态面板里的 Mode 显示 | **改造后采用**：连接后若走了中继，弹一次气泡"当前走中继，画质将自动适配" | 会话状态回调 + 控制栏提示 |
+| 直连优先、中继兜底 | RustDesk 有 `Connect via relay` / `Always connect via relay` 两个显式开关：[template.rs:211-L212](https://github.com/rustdesk/rustdesk/blob/a43ac78/src/lang/template.rs#L211-L212)；GoDesk 局域网直连不经服务器 | ✅ 有"强制中继"设置项 | 直接采用（保留现有） | 设置页"网络模式" |
+| 中继回退提示 | RustDesk 有 `relay-fallback-delay-tip`（直连失败多久后走中继的提示）：[template.rs:781](https://github.com/rustdesk/rustdesk/blob/a43ac78/src/lang/template.rs#L781) | 🟡 只有状态面板里的 Mode 显示 | **改造后采用**：连接后若走了中继，弹一次气泡"当前走中继，画质将自动适配" | 会话状态回调 + 控制栏提示 |
 | 连接前的网络预检 | Moonlight 连接前就让用户选分辨率/帧率/码率，并给推荐值 | ❌ | **改造后采用**：连接前做一次 RTT/带宽粗测，直接推荐档位（见 §6） | 连接页 |
-| IPv6 候选 | RustDesk/GoDesk 均支持 IPv6 直连 | ❌ 本机无全局 IPv6（问题 32） | 直接采用 | ICE 候选收集 |
+| IPv6 候选 | RustDesk/GoDesk 均支持 IPv6 直连 | 🟡 已有候选收集和诊断，曾有测试机无全局 IPv6 | 按网络验证 | ICE 候选收集 |
 | 虚拟网卡候选过滤 | 商业产品普遍过滤 | ❌ 候选里出现 `172.18.68.x` 等虚拟网卡（问题 32） | 直接采用 | ICE 候选收集 |
 | 打洞失败快速回退 | GoDesk "WebRTC 能直连就直连，打不通走自己的 TURN" | 🟡 回退慢（问题 27/32） | 改造后采用：3–5 秒快速回退 | ICE 控制器 |
 | 自部署服务器 | RustDesk 完全自托管；GoDesk 一台 `godesk-server` | ✅ 有自部署 + 自建 coturn | 直接采用（保留） | — |
 | 强制中继（企业白名单场景） | RustDesk `Always connect via relay` | ✅ 有 | 保留 | — |
-| 中继按档位配额 | 商业方案按套餐限速 | ❌ 全局 `max-bps` 3 Mbps | **改造后采用**：按会话档位下发配额 | coturn / 服务端 |
+| 中继按档位配额 | 商业方案按套餐限速 | 🟡 0.4.3 有原生视频上限，本地新增共享预算与可选跨宿主建议 | 套餐分级另行评估 | [ISSUES](ODESK-ISSUES.md#当前代码风险复核) |
 | 连接质量自检 | RustDesk 中继失败会给原因提示 | 🟡 诊断包有日志，界面无 | 改造后采用：诊断页给出"为什么走中继" | 诊断导出 + 设置页 |
 
 ---
@@ -49,7 +49,7 @@ UI 层面我们已经不缺：会话内画质三档、帧率、适应策略、�
 
 | 能力 | 对方做法 | 我们现状 | 判断 | 落点 |
 |---|---|---|---|---|
-| 画质三档 | RustDesk 三档质量 → 码率比例（0.5 / 0.67 / 1.5）：[codec.rs:893-L895](../.work/oss/rustdesk/libs/scrap/src/common/codec.rs#L893-L895) | ✅ 低/中/高：[stream_window.slint:50-L52](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L50-L52) | 保留 | — |
+| 画质三档 | RustDesk 三档质量 → 码率比例（0.5 / 0.67 / 1.5）：[codec.rs:893-L895](https://github.com/rustdesk/rustdesk/blob/a43ac78/libs/scrap/src/common/codec.rs#L893-L895) | ✅ 低/中/高：[stream_window.slint:50-L52](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L50-L52) | 保留 | — |
 | 帧率选择 | Moonlight 10–240 可选，默认 60 | ✅ "Capture frame rate" | 保留，**补推荐值** | [stream_window.slint:48](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L48) |
 | 适应策略（保帧率/保画质/平衡） | RustDesk 内部自动，不暴露 | ✅ 我们直接暴露给用户：[stream_window.slint:49-L55](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L49-L55) | **保留并加强**（这是我们的差异点） | — |
 | 分辨率显示/选择 | Moonlight 连接前选；RustDesk 会话内看 | ✅ 显示 Res；🟡 不可选 | 改造后采用：加"锁定原始分辨率"开关 | 会话设置 |
@@ -61,7 +61,7 @@ UI 层面我们已经不缺：会话内画质三档、帧率、适应策略、�
 | 全屏 | 全都有 | ✅ | 保留 | — |
 | 分辨率锁定（游戏必备） | Sunshine 由客户端请求固定分辨率与帧率 | 🟡 有"适应策略"，无"锁分辨率优先帧率"的独立语义 | 改造后采用：适应策略里补 `MaintainResolution` 的显式命名与文案 | 策略枚举 |
 | HDR | Sunshine 支持 | ❌ | **不采用**（PLAN 已列明确不跟） | — |
-| 会话录制 | RustDesk 支持自动录制入/出会话、快捷键开关：[template.rs:361-L366](../.work/oss/rustdesk/src/lang/template.rs#L361-L366) | ❌ | 改造后采用（P2）：录制对客诉取证有用，但要先想清存储与隐私告知 | 录制模块（新建） |
+| 会话录制 | RustDesk 支持自动录制入/出会话、快捷键开关：[template.rs:361-L366](https://github.com/rustdesk/rustdesk/blob/a43ac78/src/lang/template.rs#L361-L366) | ❌ | 改造后采用（P2）：录制对客诉取证有用，但要先想清存储与隐私告知 | 录制模块（新建） |
 | 远程更新提醒 | RustDesk 有 | ✅ 有 `remote-update-title` 提示：[stream_window.slint:34-L36](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L34-L36) | 保留 | — |
 
 ---
@@ -77,7 +77,7 @@ UI 层面我们已经不缺：会话内画质三档、帧率、适应策略、�
 | 键盘模式（映射/直通） | RustDesk 有 `keyboard_mode` | 🟡 有输入法路由（问题 20），无显式模式选择 | 改造后采用：加"按键直通/本地输入法"开关 | 输入设置 |
 | 游戏手柄 | Sunshine 支持；PLAN 已列不跟 | ❌ | **不采用** | — |
 | 触屏映射 | PLAN 已列不跟 | ❌ | 不采用 | — |
-| 隐私屏 | RustDesk 有 mag / 虚拟显示两种实现：[template.rs:544-L545](../.work/oss/rustdesk/src/lang/template.rs#L544-L545) | ✅ 有启用/恢复、支持本地快捷键解锁提示 | 保留 | — |
+| 隐私屏 | RustDesk 有 mag / 虚拟显示两种实现：[template.rs:544-L545](https://github.com/rustdesk/rustdesk/blob/a43ac78/src/lang/template.rs#L544-L545) | ✅ 有启用/恢复、支持本地快捷键解锁提示 | 保留 | — |
 | 仅查看模式 | RustDesk `1d045496`；GoDesk 三连接方式之一 | ✅ `view-only` | 保留 | — |
 | 远程锁屏 | RustDesk 支持 | ✅ `lock-remote` / `lock-and-disconnect` | 保留 | — |
 | 多人同控提示 | BilldDesk 主打多人同控 | ✅ 有"Other controllers are using this device" | 保留 | — |
@@ -93,7 +93,7 @@ UI 层面我们已经不缺：会话内画质三档、帧率、适应策略、�
 | 排序/过滤/隐藏文件 | 常见 | ✅ 有 | 保留 | — |
 | 传输进度与取消 | 常见 | ✅ 有（progress/active/failed/can-cancel） | 保留 | — |
 | **传输吞吐显示** | 商业产品有速度与剩余时间 | ❌ 只有进度 | **改造后采用**：加 KB/s 与预计剩余时间 | 文件面板 + 吞吐日志 |
-| **文件传输优先级** | RustDesk 走独立通道不与视频抢 | ❌ BulkPacer 从属流量（问题 34） | **必须改**（见 ISSUES 第 34 节） | [bulk_data_channel.h](../desktop/deps/submodules/minirtc/src/transport/channel/bulk_data_channel.h) |
+| **文件传输优先级** | RustDesk 走独立通道 | 🟡 本地新增原生与 Web 文件预算 | 验证双向传输和路径切换时的配额 | [ISSUES](ODESK-ISSUES.md#当前代码风险复核) |
 | 断点续传 | RustDesk 支持 | 🟡 待核实 | 改造后采用（若缺） | 文件传输层 |
 | 剪贴板开关（全局/单设备） | RustDesk 全局 + 每设备开关 | ✅ 全局 + 会话内开关 | 保留 | — |
 | 剪贴板文件 | RustDesk 支持 | 🟡 `clipboard_files` 通道存在 | 保留，验证可用性 | — |

@@ -10,13 +10,13 @@
 
 Use a Linux server with **Docker Engine and the Compose plugin** installed, and confirm that `docker compose version` works. Compose uses host networking; `INTERNAL_IP` must be an address the host can bind.
 
-On a Linux amd64/arm64 systemd host with Python 3.8+, Docker Engine and Compose, extract `odesk-compose.zip` from the [Release](https://github.com/kunkundi/odesk-server/releases) to a dedicated directory writable only by trusted host administrators. For a new installation, run:
+For a new source deployment, use [compose.yaml](../compose.yaml) and [.env.example](../.env.example) from the same revision. Run the next command from `server/` in a directory writable only by trusted administrators.
 
 ```bash
-cp env.example .env
+cp .env.example .env
 ```
 
-The release's `env.example` pins the corresponding image tag. The source repository instead provides [`.env.example`](../.env.example), which uses `latest`; choose a fixed release tag when using that file. Run all subsequent Compose commands from the configuration directory.
+Pin `ODESK_IMAGE` to the matching image before starting, or [build it locally](#build). The [release workflow](../../.github/workflows/server-build.yml) runs for `server-v*` tags and publishes `compose.yaml` and `env.example` as individual assets. If using those assets, copy `env.example` to `.env` and keep its pinned image. Run Compose in that deployment directory.
 
 ### 2. Edit `.env`
 
@@ -61,10 +61,12 @@ Allow these ports through the host firewall and cloud security group:
 After saving `.env`, run:
 
 ```bash
-sudo python3 install-linux.py compose
+sudo docker compose config -q
+sudo docker compose pull
+sudo docker compose up -d --no-build
 ```
 
-This starts the Compose stack and enables the host updater at boot. Once signed in, use **About → Server update** to check for a release and confirm installation.
+The commands above use a published image. For a local image follow [Build from source](#build) and skip the pull. The Compose setup does not register a host updater.
 
 Use the `compose.yaml` shipped with the image version. Compose first runs the one-shot `odesk-init` task to prepare the data and log directories, generate or reuse certificates, and check that the certificate matches the private key. Both `odesk_server` and `odesk_coturn` wait for the task to exit successfully. The signaling service creates the database on first startup. Docker no longer polls the certificate files at runtime.
 
@@ -84,7 +86,13 @@ With an `--external-ip=EXTERNAL_IP/INTERNAL_IP` mapping, Coturn automatically al
 
 ### Session ICE endpoints
 
-By default, signaling advertises STUN and UDP / TCP TURN endpoints using `COTURN_PUBLIC_HOST` (or `EXTERNAL_IP`) and `COTURN_PORT`. To supply a complete custom list, set `ODESK_ICE_SERVERS` in `.env`. This **replaces**, rather than appends to, the default list. For example:
+By default, signaling advertises STUN and UDP / TCP TURN endpoints using `COTURN_PUBLIC_HOST` (or `EXTERNAL_IP`) and `COTURN_PORT`. A single-node deployment needs no extra configuration.
+
+**Optional relay budget in the working tree.** The matching signaling service reads `ODESK_RELAY_POOL_BPS` from Compose. Leave it at `0` to disable suggestions. For multiple hosts sharing one 3 Mbps TURN egress, try `2200000` bit/s. The supported range is 300000–20000000. Only clients that negotiate `relay_budget_version=1` receive suggestions. They cannot cap package downloads or other traffic.
+
+To add a trusted STUN endpoint on an independent public IP, set `ODESK_EXTRA_STUN_URLS='["stun:stun2.example.net:3478"]'` in `.env` with the real hostname. Clients send binding requests that expose their public address to the endpoint. Supply a JSON array of `stun:` URLs with at most eight distinct endpoints including the default. Invalid settings prevent configuration loading. TURN credentials and endpoints stay unchanged. Recreate the signaling container and start a new session. Clear the setting to restore the default.
+
+An ICE list saved in the admin console takes precedence over deployment defaults. A complete `ODESK_ICE_SERVERS` list in `.env` replaces the default list and takes precedence over `ODESK_EXTRA_STUN_URLS`.
 
 ```dotenv
 ODESK_ICE_SERVERS='[{"urls":["stun:203.0.113.10:3478"]},{"urls":["turn:203.0.113.10:3478?transport=udp","turn:203.0.113.10:3478?transport=tcp"]}]'
@@ -157,8 +165,8 @@ The old generator issued server certificates valid for 3650 days. iOS rejects th
 
 The desktop client uses the **system trust store** and has no certificate-file picker in this dialog. Recheck the device ID after switching servers. Current desktop builds enable SRTP automatically for browser interoperability.
 
-- **Web:** set `window.ODESK_CONFIG.signalingUrl` before loading the main script. Follow the [Web deployment guide](https://github.com/kunkundi/odesk-web-client/blob/HEAD/docs/DEPLOYMENT_EN.md#configuration); the browser must also trust the WSS certificate. Session ICE endpoints come from the server.
-- **Native mobile clients:** configure the same signaling host and port in the app's server settings. Certificate handling depends on the platform; a system-trusted CA certificate is recommended, particularly on Android. See the [iOS](https://github.com/kunkundi/odesk/tree/HEAD/apps/ios) and [Android](https://github.com/kunkundi/odesk/tree/HEAD/apps/android) app guides for platform-specific setup.
+- **Web** uses the same-origin `/ws` endpoint on HTTPS. See [browser configuration](../../web/README.md). Both endpoints must use the same signaling server.
+- **Other clients** should use the same signaling host and port. Check certificate trust on each platform.
 
 <a id="stats"></a>
 
@@ -201,8 +209,8 @@ CI builds on **Ubuntu 22.04, amd64 / arm64**. Install Git, a C++17 toolchain, an
 sudo apt-get update
 sudo apt-get install -y ca-certificates git curl unzip build-essential
 
-git clone https://github.com/kunkundi/odesk-server.git
-cd odesk-server
+git clone https://github.com/ChenZjut/Odesk.git
+cd Odesk/server
 xmake f -c -m release -y
 xmake b -vy odesk_server
 ```
@@ -223,7 +231,7 @@ The test creates isolated certificates and databases in a temporary directory. I
 
 ### Build a local runtime image
 
-The Dockerfile **packages an already compiled Linux binary**. Complete a Release build on Ubuntu 22.04 with the same architecture as the target image, then run from the repository root:
+The Dockerfile **packages an already compiled Linux binary**. Complete a Release build on Ubuntu 22.04 with the same architecture as the target image, then run from the `server/` directory:
 
 ```bash
 # amd64; replace x86_64 with arm64 for an arm64 build
@@ -231,7 +239,7 @@ install -Dm755 build/linux/x86_64/release/odesk_server dist/odesk_server
 sudo docker build -f docker/dockerfile -t odesk-server:local .
 ```
 
-Copy `.env.example` to `.env` in the repository root, complete the deployment settings above, and set `ODESK_IMAGE=odesk-server:local`. Then run:
+Copy `.env.example` to `.env` in the `server/` directory, complete the deployment settings above, and set `ODESK_IMAGE=odesk-server:local`. Then run:
 
 ```bash
 sudo docker compose config -q
@@ -243,4 +251,4 @@ Direct binary execution requires the certificate, database, and log paths define
 
 ### CI test image
 
-Successful default-branch builds publish the multi-architecture `odesk/odesk-server:test` tag, which changes with subsequent builds. Test deployments can set `ODESK_IMAGE=odesk/odesk-server:test` in `.env` and use the pull/start commands above. Use fixed release tags for production. See the [CI workflow](../.github/workflows/build.yml) for artifacts and image publishing.
+With Docker Hub credentials configured, [the server workflow](../../.github/workflows/server-build.yml) can publish a multi-architecture `<DOCKERHUB_USERNAME>/odesk-server:test` image on the default branch. A successful build alone does not establish that an image was published. Use a matching, pinned tag for deployment.

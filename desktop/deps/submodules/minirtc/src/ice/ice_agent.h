@@ -242,6 +242,7 @@ class IceAgent {
   std::atomic<bool> punch_retry_supported_{false};
   std::atomic<bool> punch_stable_pair_supported_{false};
   std::atomic<bool> late_check_supported_{false};
+  std::atomic<bool> independent_recheck_{false};
   GSource* late_check_source_ = nullptr;
   unsigned late_check_slot_ = 0;
   void ScheduleLateCheck();
@@ -267,6 +268,7 @@ class IceAgent {
   // verification; output is cleared even on failure.
   bool ExportPunchKeys(punch::Keys& keys, punch::Id& generation) const;
   bool CanAdvertiseUdpPunch() const;
+  bool CanRecheckDirect() const;
 
   punch::Bytes PunchGenerationContext(const std::string& remote_ufrag) const;
   void LogNatVerdict();

@@ -1208,6 +1208,9 @@ void OdeskServiceHost::ClientProcessMonitorLoop() {
                          unattended_process_ != nullptr, unattended_session_);
     if (action == UnattendedProcessAction::stop) StopUnattendedHost();
     if (action == UnattendedProcessAction::start) {
+      // An elevated portable instance may have taken over while the service
+      // was stopped. AcquireHost is still the final, atomic ownership check.
+      if (SharedHostIdentity::NetworkOwnerBusy()) continue;
       if (!LaunchUnattendedHost(console_session)) {
         // Boot can precede creation of WinSta0 or network availability.
         WaitForSingleObject(stop_event_, 4000);
@@ -3075,7 +3078,7 @@ bool StartOdeskService() {
   return success || error == ERROR_SERVICE_ALREADY_RUNNING;
 }
 
-bool StopOdeskService(DWORD timeout_ms) {
+bool StopOdeskService(DWORD timeout_ms, DWORD expected_pid) {
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (manager == nullptr) {
     LOG_ERROR("OpenSCManagerW failed, error={}", GetLastError());
@@ -3096,12 +3099,23 @@ bool StopOdeskService(DWORD timeout_ms) {
 
   SERVICE_STATUS_PROCESS status{};
   DWORD bytes_needed = 0;
-  QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
-                       reinterpret_cast<LPBYTE>(&status), sizeof(status),
-                       &bytes_needed);
+  if (!QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
+                            reinterpret_cast<LPBYTE>(&status), sizeof(status),
+                            &bytes_needed)) {
+    LOG_ERROR("Cannot query service before stop, error={}", GetLastError());
+    CloseServiceHandle(service);
+    CloseServiceHandle(manager);
+    return false;
+  }
 
   if (status.dwCurrentState != SERVICE_STOPPED &&
       status.dwCurrentState != SERVICE_STOP_PENDING) {
+    if (expected_pid && status.dwProcessId != expected_pid) {
+      LOG_WARN("Service process changed before stop; cancelling takeover");
+      CloseServiceHandle(service);
+      CloseServiceHandle(manager);
+      return false;
+    }
     SERVICE_STATUS service_status{};
     if (!ControlService(service, SERVICE_CONTROL_STOP, &service_status)) {
       DWORD error = GetLastError();

@@ -2251,6 +2251,7 @@ void GuiApplication::InitializeUi() {
 #if defined(__APPLE__)
   SetMacStreamImmersiveFullscreen(config_center_->IsMacosImmersiveFullscreenEnabled());
   ui_->video_scheduler.Start([this](double queued_ms) {
+    if (exit_ || !ui_) return;
     for (auto& [_, view] : ui_->streams)
       if (view.Visible() && view.session->frame_dirty_)
         view.session->video_latency_->RecordFrameWake(queued_ms);
@@ -3887,9 +3888,10 @@ void GuiApplication::Tick() {
   }
 #endif
   if (exit_) {
-    UpdateTickInterval();
-    BeginShutdown();
-    if (ShutdownDrained()) slint::quit_event_loop();
+    BeginGuiShutdown();
+    // Cancelling a native panel can briefly re-enter the event loop before
+    // BeginShutdown has had a chance to close the sessions.
+    if (stopping_ && ShutdownDrained()) slint::quit_event_loop();
     return;
   }
   // 低频轮询系统深浅色，选择“跟随系统”时运行中的窗口也能即时响应切换。
@@ -4374,6 +4376,14 @@ void GuiApplication::PollUpdateCheck() {
         config_center_->AutoInstallUpdates() &&
         (update_checker_->status() == UpdateChecker::Status::Available ||
          updater_->installing_when_idle());
+    if (can_install || updater_->downloading_in_background()) {
+      bool active = HasActiveSession();
+#ifdef _WIN32
+      if (managed_host_frontend_)
+        active |= !local_host_status_.values.value("update_idle", false);
+#endif
+      updater_->SetSessionActive(active);
+    }
     const bool scheduled = updater_->ScheduleAutomatic(
         can_install ? &latest->update_envelope : nullptr,
         {config_center_->AutoDownloadUpdates(), install, install && IdleForUpdate(),
@@ -4387,8 +4397,12 @@ void GuiApplication::PollUpdateCheck() {
       allow_commit = local_host_status_.values.value("update_maintenance", false);
 #endif
     if (updater_->Poll(allow_commit)) {
+#ifdef _WIN32
+      // Disarm our own watcher before GUI teardown. The coordinator owns restart.
+      platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
+#endif
       exit_ = true;
-      BeginShutdown();
+      BeginGuiShutdown();
       return;
     }
     const bool retrying = updater_->state() == updater::Controller::State::WaitingToRetry;
@@ -6088,8 +6102,11 @@ void GuiApplication::BindStreamSession(StreamView& view) {
   {
     std::lock_guard lock(view.session->remote_cursor_state_mutex_);
     view.session->refresh_cursor_image_ =
-        [this, weak = slint::ComponentWeakHandle(stream), id = view.session->remote_id_] {
-          slint::invoke_from_event_loop([this, weak, id] {
+        [this, lifetime = std::weak_ptr(ui_callback_lifetime_),
+         weak = slint::ComponentWeakHandle(stream), id = view.session->remote_id_] {
+          if (lifetime.expired()) return;
+          slint::invoke_from_event_loop([this, lifetime, weak, id] {
+            if (lifetime.expired() || exit_ || !ui_) return;
             if (auto handle = weak.lock()) {
               if (auto* stream_view = FindStreamView(id);
                   stream_view && &*stream_view->window == &**handle)
@@ -8846,8 +8863,10 @@ bool GuiApplication::HandleFileDrag(StreamView& view, int button, int kind, Vide
     const auto session = view.session;
     const std::weak_ptr<StreamView::FileDrag> current = drag;
     if (!transfers_.browser().ReadDragSources(session->remote_id_, drag->origin.first, drag->origin.second,
-        [this, session, current](std::vector<std::string> paths) {
-          slint::invoke_from_event_loop([this, session, current, paths = std::move(paths)]() mutable {
+        [this, lifetime = std::weak_ptr(ui_callback_lifetime_), session, current](std::vector<std::string> paths) {
+          if (lifetime.expired()) return;
+          slint::invoke_from_event_loop([this, lifetime, session, current, paths = std::move(paths)]() mutable {
+            if (lifetime.expired() || exit_ || !ui_) return;
             const auto drag = current.lock();
             auto* view = FindStreamView(session->remote_id_);
             if (!drag || !view || view->session != session || view->file_drag != drag) return;
@@ -9278,11 +9297,11 @@ KeyboardLayoutMode GuiApplication::CurrentKeyboardLayoutMode() {
     // composition and its resolved characters must reach the host verbatim.
     // Otherwise the host IME decides half- and full-width punctuation instead
     // of the character the user sees on this Mac.
-    if (mode == KeyboardLayoutMode::PhysicalWithText &&
-        !devices_.MacInputMethodActive()) {
+    if (mode == KeyboardLayoutMode::PhysicalWithText) {
       std::lock_guard version_lock(props->remote_version_mutex_);
       if (props->remote_platform_ == HostPlatform::Windows)
-        mode = KeyboardLayoutMode::Text;
+        mode = devices_.MacInputMethodActive() ? KeyboardLayoutMode::MacImePunctuation
+                                               : KeyboardLayoutMode::Text;
     }
 #endif
     return mode;
@@ -9330,9 +9349,22 @@ void GuiApplication::SendKeyInput(const std::string& text, bool pressed,
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   const auto character = DecodeFirstUtf8CodePoint(text);
   const auto layout_mode = CurrentKeyboardLayoutMode();
+  bool translate = TranslatesLayoutKeys(layout_mode);
+#ifdef __APPLE__
+  if (layout_mode == KeyboardLayoutMode::MacImePunctuation) {
+    translate = !control && !meta && !alt && text.size() == 1 &&
+                window_ime_punctuation_.Commit(character);
+    if (pressed) {
+      if (translate) window_ime_punctuation_ = {};
+      else window_ime_punctuation_.PhysicalDown(virtual_key, control || meta || alt);
+    }
+  } else {
+    window_ime_punctuation_ = {};
+  }
+#endif
   if (character > 0x20 && !(character >= 0x7f && character <= 0x9f) &&
       !(character >= 0xF700 && character <= 0xF8FF) &&
-      TranslatesLayoutKeys(layout_mode) && (
+      translate && (
 #if defined(__linux__) && !defined(__OHOS__)
           keyboard_.UsesWaylandWindow() ||
 #endif
@@ -9641,6 +9673,9 @@ void GuiApplication::ReleasePressedMouseButtons(bool relative, int only_button) 
 }
 
 void GuiApplication::ReleaseControl(bool preserve_local_ui) {
+#ifdef __APPLE__
+  window_ime_punctuation_ = {};
+#endif
   ui_->pending_move.reset();
   ui_->pointer_timer.stop();
   ui_->next_pointer_send = {};
@@ -11293,7 +11328,13 @@ void GuiApplication::SyncGallery() {
   });
 }
 
-void GuiApplication::Cleanup() {
+void GuiApplication::BeginGuiShutdown() {
+  // The normal quit path drains sessions while Slint is still dispatching
+  // events. Invalidate queued UI work *before* closing those sessions. An
+  // external event-loop exit can also enter here directly through Cleanup.
+  if (!ui_callback_lifetime_) return;
+  exit_ = true;
+  ui_callback_lifetime_.reset();
   drain_keyboard_.reset();
   // Deactivate queued presentation work before sessions/renderers are released.
   // This covers every platform: the wakeup may be invoked from a decoder thread
@@ -11302,9 +11343,24 @@ void GuiApplication::Cleanup() {
   std::atomic_store_explicit(&video_frame_wakeup_,
       std::shared_ptr<const std::function<void()>>{}, std::memory_order_release);
 #if defined(__APPLE__)
-  if (ui_) ui_->video_scheduler.Stop();
+  keyboard_.StopMacDeadKeyMonitor();
+  if (ui_) {
+    ui_->video_scheduler.Stop();
+    ui_->video_timer.stop();
+    ui_->file_dialog_lifetime.reset();
+    CancelNativeFileDialog();
+    // Unhook the event taps and the window monitor while the target session
+    // is still alive to receive releases. Keep only the shutdown poll timer.
+    ReleaseControl();
+  }
+  platform::MacRuntimeDaemon::Instance().Shutdown(false);
 #endif
   BeginShutdown();
+}
+
+void GuiApplication::Cleanup() {
+  if (ui_) ui_->timer.stop();
+  BeginGuiShutdown();
   while (!ShutdownDrained())
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
   virtual_microphone_.Close();
@@ -11325,9 +11381,6 @@ void GuiApplication::Cleanup() {
 #if _WIN32
   CancelWindowsPathDialog();
 #endif
-#if defined(__APPLE__)
-  CancelNativeFileDialog();
-#endif
   SaveGalleryWindowState();
 #if defined(__APPLE__)
   SetGalleryWindowFullscreen(false);
@@ -11338,14 +11391,15 @@ void GuiApplication::Cleanup() {
   ui_->transfer_notifications.clear();
   if (ui_->clipboard_notification) (*ui_->clipboard_notification)->hide();
   ui_->clipboard_notification.reset();
-  ui_->timer.stop();
   ui_->video_timer.stop();
 #if _WIN32 && ODESK_PORTABLE
   JoinPortableWindowsServiceInstallThread();
 #endif
   privacy_.Disable();
   clipboard_.Shutdown();
+#if !defined(__APPLE__)
   ReleaseControl();
+#endif
   keyboard_.ReleaseAllRemotePressedKeys("application_exit");
   devices_.DestroyDevices();
   privacy_.Shutdown();

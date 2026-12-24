@@ -72,6 +72,7 @@ export interface RemoteDisplay {
 export interface SessionStats {
   fps: number;
   receivedBps: number;
+  hostBudget?: { networkBps: number; videoBps: number; queueMs: number };
   packets: number;
   lost: number;
   lossPercent: number;
@@ -114,6 +115,7 @@ export interface FileTransferView {
   name: string;
   size: number;
   bytes: number;
+  startedAtMs?: number;
   status: FileTransferStatus;
   detail?: string;
   remotePath?: string;
@@ -279,6 +281,7 @@ export class RemoteSession {
   };
   private clipboardIncoming?: { bytes: Uint8Array; offset: number };
   private nextClipboardId = 0;
+  private clipboardWriteVersion = 0;
   private clientId = "";
   private targetId?: string;
   private targetPassword?: string;
@@ -324,6 +327,20 @@ export class RemoteSession {
   private acceptTimer?: number;
   // 与最新 CrossDesk Web 对齐：浏览器通过 crossdesk-qos-v1 上报接收侧 QoS。
   private qos?: RTCDataChannel;
+  private hostBudget?: {
+    at: number;
+    value: SessionStats["hostBudget"];
+  };
+  private uploadAllowance?: {
+    at: number;
+    relayShareBps: number;
+    fileBps?: number;
+    disabled: boolean;
+  };
+  private uploadRoute: SessionStats["route"] = "-";
+  private routeAt = -Infinity;
+  private uploadTurn = Promise.resolve();
+  private nextUploadAt = 0;
   private qosTimer?: number;
   private qosSequence = 0;
   private qosPrevious = new Map<
@@ -449,24 +466,22 @@ export class RemoteSession {
   // Odesk 键盘值是 Windows 虚拟键码；官方 Web 端直接使用 event.keyCode，
   // 因此由调用方透传，组合键则显式给出键值。
   sendKey(code: string, down: boolean, keyValue?: number): boolean {
-    let vk = keyValue ?? 0;
-    if (down) {
-      if (!vk) return false;
-      // 重复 keydown 也要转发，目标系统才会持续产生自动重复。
-      this.keysDown.set(code, vk);
-    } else {
-      const pressed = this.keysDown.get(code);
-      if (pressed === undefined) {
-        if (!vk) return false;
-      } else {
-        vk = pressed;
-        this.keysDown.delete(code);
-      }
+    const vk = this.keysDown.get(code) ?? keyValue ?? 0;
+    if (!vk) return false;
+    // Physical Ctrl and macOS Command may own the same remote modifier.
+    // Release it only after the last owner lets go.
+    if (vk === 17 && Array.from(this.keysDown).some(([key, value]) =>
+        key !== code && value === vk)) {
+      if (down) this.keysDown.set(code, vk);
+      else this.keysDown.delete(code);
+      return true;
     }
-    this.sendInput({
+    if (!this.sendInput({
       type: ControlType.keyboard,
       keyboard: { key_value: vk, flag: down ? 0 : 1 },
-    });
+    })) return false;
+    if (down) this.keysDown.set(code, vk);
+    else this.keysDown.delete(code);
     return true;
   }
 
@@ -516,8 +531,9 @@ export class RemoteSession {
   }
 
   releaseKeys(): void {
-    for (const [code, vk] of Array.from(this.keysDown)) {
-      this.keysDown.delete(code);
+    const held = new Set(this.keysDown.values());
+    this.keysDown.clear();
+    for (const vk of held) {
       this.sendInput({
         type: ControlType.keyboard,
         keyboard: { key_value: vk, flag: 1 },
@@ -612,12 +628,46 @@ export class RemoteSession {
     });
   }
 
+  pasteRemoteClipboard(): boolean {
+    // Recheck at ACK time. Never mix a synthetic V with a newly held Win,
+    // Shift or Alt, or rely on a Ctrl down that failed to reach the channel.
+    const held = Array.from(this.keysDown.values());
+    if (held.some(vk => vk !== 17 && vk !== 0xa2 && vk !== 0xa3)) {
+      this.handlers.onNotice?.("其他按键仍按下，已取消粘贴");
+      return false;
+    }
+    const injectCtrl = held.length === 0;
+    if (injectCtrl && !this.sendKey("ControlLeft", true, 17)) return false;
+    const pressed = this.sendKey("KeyV", true, 86);
+    const released = pressed && this.sendKey("KeyV", false, 86);
+    const restored = !injectCtrl || this.sendKey("ControlLeft", false, 17);
+    return released && restored;
+  }
+
   // 剪贴板文本经 web-clipboard 通道分块发送，由被控端写入系统剪贴板后回执。
   // 返回是否写入成功，便于快捷键粘贴等调用方决定后续动作。
-  sendClipboard(text: string): Promise<boolean> {
-    return this.sendClipboardText(text).then(
-      () => true,
+  sendClipboard(
+    text: string,
+    options: { active?: () => boolean; paste?: boolean } = {},
+  ): Promise<boolean> {
+    if (!text || options.active?.() === false) return Promise.resolve(false);
+    const channel = this.clipboard;
+    const version = ++this.clipboardWriteVersion;
+    const active = () => version === this.clipboardWriteVersion && options.active?.() !== false;
+    // A newer copy supersedes the old retry, including while waiting for READY.
+    const previous = this.clipboardPending;
+    if (previous) {
+      this.clipboardPending = undefined;
+      window.clearTimeout(previous.timer);
+      previous.reject(new Error("已有更新的剪贴板内容"));
+    }
+    return this.sendClipboardText(text, active).then(
+      () => {
+        if (!active() || channel !== this.clipboard || channel?.readyState !== "open") return false;
+        return !options.paste || this.pasteRemoteClipboard();
+      },
       (error) => {
+        if (!active()) return false;
         this.handlers.onNotice?.(
           error instanceof Error ? error.message : "剪贴板发送失败",
         );
@@ -626,8 +676,9 @@ export class RemoteSession {
     );
   }
 
-  private async sendClipboardText(text: string): Promise<void> {
+  private async sendClipboardText(text: string, active = () => true): Promise<void> {
     if (!text) return;
+    const channel = this.clipboard;
     // 被控端写入系统剪贴板可能因 OpenClipboard 忙、剪贴板被其它程序占用，
     // 或上一笔写入尚未落地而失败；这类失败短时间内容易恢复，退避重试三次
     // 再上报，避免用户“点好几次才成功”。
@@ -637,13 +688,26 @@ export class RemoteSession {
         await new Promise((resolve) =>
           window.setTimeout(resolve, attempt === 1 ? 120 : 320),
         );
+        if (this.clipboard !== channel) throw new Error("剪贴板通道已断开");
       }
+      if (!active()) throw new Error("剪贴板操作已取消");
       try {
         await this.sendClipboardOnce(text);
         return;
       } catch (error) {
         lastError = error;
         const message = error instanceof Error ? error.message : "";
+        // Windows 服务重连用户前端后，SCTP 可能仍在线，但前端已丢失握手。
+        if (!active()) throw error;
+        if (message === "等待远端写入剪贴板超时" && channel === this.clipboard) {
+          this.clipboardReady = false;
+          this.clipboardIncoming = undefined;
+          this.startClipboardHandshake();
+          if (attempt < 2) {
+            for (let i = 0; i < 15 && active() && !this.clipboardReady && channel === this.clipboard; ++i)
+              await new Promise((resolve) => window.setTimeout(resolve, 100));
+          }
+        }
         const retryable =
           message === "等待远端写入剪贴板超时" ||
           message === "远端未能写入剪贴板" ||
@@ -653,6 +717,12 @@ export class RemoteSession {
       }
     }
     throw lastError instanceof Error ? lastError : new Error("剪贴板发送失败");
+  }
+
+  // SCTP 限制整条消息（含协议头和 UTF-8 文件名），所有通道共享该上限。
+  private messageLimit(): number {
+    const limit = this.pc?.sctp?.maxMessageSize;
+    return limit && limit > 0 ? Math.floor(limit) : 16 * 1024;
   }
 
   private async sendClipboardOnce(text: string): Promise<void> {
@@ -666,18 +736,12 @@ export class RemoteSession {
     if (this.clipboard.bufferedAmount > FILE_BUFFER_LIMIT) {
       throw new Error("网络繁忙，请稍后重试");
     }
+    const chunk = Math.min(CLIPBOARD_CHUNK, this.messageLimit() - CLIPBOARD_HEADER);
+    if (chunk <= 0) throw new Error("剪贴板通道单条消息上限不足，请重新连接");
     const id = (this.nextClipboardId = (this.nextClipboardId + 1) >>> 0 || 1);
-    const acknowledgement = new Promise<void>((resolve, reject) => {
-      const timer = window.setTimeout(() => {
-        if (this.clipboardPending?.id !== id) return;
-        this.clipboardPending = undefined;
-        reject(new Error("等待远端写入剪贴板超时"));
-      }, 5000);
-      this.clipboardPending = { id, resolve, reject, timer };
-    });
     const channel = this.clipboard;
-    for (let offset = 0; offset < bytes.length; offset += CLIPBOARD_CHUNK) {
-      const part = bytes.subarray(offset, offset + CLIPBOARD_CHUNK);
+    for (let offset = 0; offset < bytes.length; offset += chunk) {
+      const part = bytes.subarray(offset, offset + chunk);
       const frame = new Uint8Array(CLIPBOARD_HEADER + part.length);
       const view = new DataView(frame.buffer);
       view.setUint32(0, ClipboardKind.text, true);
@@ -687,7 +751,15 @@ export class RemoteSession {
       frame.set(part, CLIPBOARD_HEADER);
       channel.send(frame);
     }
-    await acknowledgement;
+    // send 同步入队，ACK 由后续事件投递。全部入队成功才占用等待槽。
+    return new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        if (this.clipboardPending?.id !== id) return;
+        this.clipboardPending = undefined;
+        reject(new Error("等待远端写入剪贴板超时"));
+      }, 5000);
+      this.clipboardPending = { id, resolve, reject, timer };
+    });
   }
 
   private attachClipboard(channel: RTCDataChannel): boolean {
@@ -704,42 +776,43 @@ export class RemoteSession {
     this.clipboard = channel;
     this.clipboardReady = false;
     channel.binaryType = "arraybuffer";
-    const opened = () => {
-      if (
-        channel.readyState !== "open" ||
-        this.clipboardReady ||
-        this.clipboardHelloTimer !== undefined
-      ) {
-        return;
-      }
-      const hello = () => {
-        const frame = new Uint8Array(CLIPBOARD_HEADER);
-        const view = new DataView(frame.buffer);
-        view.setUint32(0, ClipboardKind.hello, true);
-        view.setUint32(8, CLIPBOARD_VERSION, true);
-        try {
-          channel.send(frame);
-        } catch {
-          // 通道尚未真正可写时由下一次定时重试。
-        }
-      };
-      // 传输就绪可能早于被控端授权，持续重试应用层握手。
-      this.clipboardHelloTimer = window.setInterval(hello, 500);
-      this.clipboardProbeTimer = window.setTimeout(() => {
-        if (!this.clipboardReady) {
-          this.handlers.onNotice?.("远端剪贴板不可用，请更新被控端");
-        }
-      }, 8000);
-      hello();
+    const reset = () => {
+      if (this.clipboard === channel) this.resetClipboard();
     };
-    channel.addEventListener("open", opened);
-    channel.addEventListener("message", (event) =>
-      this.onClipboardFrame(event.data),
-    );
-    channel.addEventListener("close", () => this.resetClipboard());
-    channel.addEventListener("error", () => this.resetClipboard());
-    if (channel.readyState === "open") opened();
+    channel.addEventListener("open", () => this.startClipboardHandshake());
+    channel.addEventListener("message", (event) => {
+      if (this.clipboard === channel) this.onClipboardFrame(event.data);
+    });
+    channel.addEventListener("close", reset);
+    channel.addEventListener("error", reset);
+    this.startClipboardHandshake();
     return true;
+  }
+
+  private startClipboardHandshake(): void {
+    const channel = this.clipboard;
+    if (channel?.readyState !== "open" || this.clipboardReady ||
+        this.clipboardHelloTimer !== undefined) return;
+    const hello = () => {
+      if (this.clipboard !== channel || this.clipboardReady) return;
+      const frame = new Uint8Array(CLIPBOARD_HEADER);
+      const view = new DataView(frame.buffer);
+      view.setUint32(0, ClipboardKind.hello, true);
+      view.setUint32(8, CLIPBOARD_VERSION, true);
+      try {
+        channel.send(frame);
+      } catch {
+        // 通道尚未真正可写时由下一次定时重试。
+      }
+    };
+    // 传输就绪可能早于被控端授权，持续重试应用层握手。
+    this.clipboardHelloTimer = window.setInterval(hello, 500);
+    this.clipboardProbeTimer = window.setTimeout(() => {
+      if (!this.clipboardReady) {
+        this.handlers.onNotice?.("远端剪贴板不可用，请检查被控端是否已打开并启用同步");
+      }
+    }, 8000);
+    hello();
   }
 
   private resetClipboard(): void {
@@ -843,6 +916,8 @@ export class RemoteSession {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(
         incoming.bytes,
       );
+      // A host-side copy takes precedence over a delayed local retry.
+      ++this.clipboardWriteVersion;
       this.handlers.onClipboard?.(text);
     } catch {
       // 非法 UTF-8 直接丢弃。
@@ -1098,7 +1173,7 @@ export class RemoteSession {
 
   private sendFileCancel(wireId: number, total: number): void {
     const channel = this.file;
-    if (channel?.readyState !== "open") return;
+    if (channel?.readyState !== "open" || this.messageLimit() < FILE_HEADER_SIZE) return;
     const packet = new ArrayBuffer(FILE_HEADER_SIZE);
     const view = new DataView(packet);
     view.setUint32(0, FILE_CHUNK_MAGIC, true);
@@ -1133,7 +1208,9 @@ export class RemoteSession {
   ): void {
     const current = this.transfers.get(id);
     if (!current) return;
-    this.transfers.set(id, { ...current, ...patch });
+    const startedAtMs = patch.status === "running" && current.status !== "running"
+      ? performance.now() : current.startedAtMs;
+    this.transfers.set(id, { ...current, ...patch, startedAtMs });
     this.emitTransfers();
   }
 
@@ -1167,6 +1244,51 @@ export class RemoteSession {
     this.downloadWireViews.clear();
   }
 
+  private observeUploadRoute(route: SessionStats["route"], now: number): void {
+    if (route === "-" || now < this.routeAt) return;
+    if (route !== this.uploadRoute) {
+      this.uploadAllowance = undefined;
+      this.nextUploadAt = 0;
+    }
+    this.routeAt = now;
+    this.uploadRoute = route;
+  }
+
+  private uploadRate(now: number): number {
+    const budget = this.uploadAllowance;
+    // ICE samples also arrive when control-channel feedback is blocked.
+    if (this.uploadRoute === "direct" && now - this.routeAt < 3000) return 0;
+    if (!budget) return this.uploadRoute === "-" && !this.qos ? 0 : 32768;
+    if (!budget.relayShareBps) {
+      // Older senders used zero both for direct and for a disabled pool.
+      if (now - budget.at < 3000 && (budget.disabled || this.uploadRoute === "-")) return 0;
+      return 32768;
+    }
+    const fallback = Math.max(4000, Math.min(32768, Math.floor(budget.relayShareBps / 16)));
+    return now - budget.at >= 3000 || !budget.fileBps ? fallback : budget.fileBps;
+  }
+
+  // Each file gets one turn, including when several File.slice() reads
+  // finish together. Do not accumulate burst credit while a tab is asleep.
+  private takeUploadTurn(id: number, state: UploadState, channel: RTCDataChannel, bytes: number) {
+    const turn = this.uploadTurn.then(async () => {
+      while (!state.cancelled && this.uploads.get(id) === state && this.file === channel) {
+        if (channel.readyState !== "open") throw new Error("文件通道已关闭");
+        const now = performance.now();
+        const rate = this.uploadRate(now);
+        const wait = rate ? this.nextUploadAt - now : 0;
+        if (wait <= 0 && channel.bufferedAmount <= (rate ? 8192 : FILE_BUFFER_LIMIT)) {
+          this.nextUploadAt = rate ? now + (bytes + 64) * 8000 / rate : 0;
+          return true;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, Math.max(8, Math.min(100, wait))));
+      }
+      return false;
+    });
+    this.uploadTurn = turn.then(() => {}, () => {});
+    return turn;
+  }
+
   private async pumpUpload(id: number): Promise<void> {
     const state = this.uploads.get(id);
     if (!state || state.pumping || state.cancelled) return;
@@ -1180,25 +1302,25 @@ export class RemoteSession {
     try {
       while (!state.cancelled && !state.last) {
         if (this.uploads.get(id) !== state) return;
-        // 未确认数据保持在 1 MiB 窗口内，等待接收端 ACK 后续传。
-        if (state.sent - state.acked >= FILE_WINDOW) break;
-        while (channel.bufferedAmount > FILE_BUFFER_LIMIT) {
-          await new Promise((resolve) => window.setTimeout(resolve, 8));
-          if (state.cancelled || this.uploads.get(id) !== state) return;
-        }
+        const rate = this.uploadRate(performance.now());
+        const fileWindow = rate ? 64 * 1024 : FILE_WINDOW;
+        if (state.sent - state.acked >= fileWindow) break;
         const first = state.sent === 0;
         const name = first
           ? encoder.encode(state.file.name)
           : new Uint8Array(0);
         const overhead = FILE_HEADER_SIZE + name.length;
-        const maxMessage =
-          (channel as RTCDataChannel & { sctp?: { maxMessageSize?: number } })
-            .sctp?.maxMessageSize ?? 0;
-        const capacity = Math.min(
-          FILE_CHUNK_SIZE,
-          maxMessage > overhead ? maxMessage - overhead : FILE_CHUNK_SIZE,
+        const capacity = this.messageLimit() - overhead;
+        const remaining = state.file.size - state.sent;
+        if (capacity < 0 || (remaining > 0 && capacity === 0)) {
+          throw new Error("文件通道单条消息上限不足，请缩短文件名或重新连接");
+        }
+        const size = Math.min(
+          rate ? Math.max(512, Math.min(4096, Math.floor(rate / 64))) : FILE_CHUNK_SIZE,
+          capacity,
+          fileWindow - (state.sent - state.acked),
+          remaining,
         );
-        const size = Math.min(capacity, state.file.size - state.sent);
         const payload =
           size > 0
             ? await state.file.slice(state.sent, state.sent + size).arrayBuffer()
@@ -1219,10 +1341,13 @@ export class RemoteSession {
         if (size > 0) {
           new Uint8Array(packet, overhead).set(new Uint8Array(payload));
         }
+        if (!(await this.takeUploadTurn(id, state, channel, packet.byteLength))) return;
+        if (state.cancelled || this.uploads.get(id) !== state || this.file !== channel) return;
         channel.send(packet);
         state.sent += size;
         state.last = last;
-        this.updateTransfer(id, { bytes: state.sent, status: "running" });
+        // Only remote ACKs advance the displayed progress. The SCTP queue
+        // can be a full window ahead of the receiver on a slow link.
       }
     } catch (error) {
       this.uploads.delete(id);
@@ -1263,7 +1388,7 @@ export class RemoteSession {
       }
       return;
     }
-    if (acked > state.acked) {
+    if (acked > state.acked && acked <= state.sent) {
       state.acked = acked;
       this.updateTransfer(id, { bytes: acked });
       void this.pumpUpload(id);
@@ -1544,7 +1669,11 @@ export class RemoteSession {
   }
 
   async getStats(): Promise<SessionStats | undefined> {
-    return this.lastSessionStats ?? (await this.sampleStats());
+    const stats = this.lastSessionStats ?? (await this.sampleStats());
+    if (!stats) return undefined;
+    const budget = this.hostBudget;
+    return budget && performance.now() - budget.at < 3000
+      ? { ...stats, hostBudget: budget.value } : stats;
   }
 
   private startQosSampling(): void {
@@ -1556,12 +1685,50 @@ export class RemoteSession {
 
   private attachQos(channel: RTCDataChannel): void {
     this.qos = channel;
-    // 主机下发的 web_qos_status 只用于主机侧预算，接收侧无需据此改 UI。
+    this.hostBudget = undefined;
+    this.uploadAllowance = undefined;
+    this.nextUploadAt = 0;
+    // Optional upload telemetry cannot invalidate or refresh unrelated fields.
+    channel.addEventListener("message", ({ data }) => {
+      if (this.qos !== channel || typeof data !== "string" || data.length > 4096) return;
+      try {
+        const status = JSON.parse(data);
+        if (status?.type !== "web_qos_status" || status.version !== 1) return;
+        const { network_bps, video_bps, queue_ms } = status;
+        const { relay_share_bps, file_bps } = status;
+        if (![network_bps, video_bps, queue_ms].every(Number.isSafeInteger) ||
+            network_bps <= 0 || network_bps > 125_000_000 || video_bps < 0 ||
+            video_bps > network_bps || queue_ms < 0 || queue_ms > 60000) return;
+        const at = performance.now();
+        this.hostBudget = {
+          at,
+          value: { networkBps: network_bps, videoBps: video_bps, queueMs: queue_ms },
+        };
+        if (!Number.isSafeInteger(relay_share_bps) || relay_share_bps < 0 ||
+            relay_share_bps > 125_000_000) return;
+        // At the 64 kbit/s floor each direction can get 64000 / 8 / 2.
+        if (file_bps !== undefined &&
+            (!Number.isSafeInteger(file_bps) || file_bps < 0 ||
+             file_bps > Math.min(network_bps / 8, 262144) ||
+             (file_bps > 0 && (!relay_share_bps || file_bps < 4000)))) return;
+        this.uploadAllowance = {
+          // A large pool share cannot override a smaller measured path budget.
+          at, relayShareBps: Math.min(network_bps, relay_share_bps), fileBps: file_bps,
+          disabled: relay_share_bps === 0 && status.relay_budget_disabled === true,
+        };
+      } catch {
+        // Unsupported telemetry must not disturb video or local statistics.
+      }
+    });
     const start = () => this.startQosSampling();
     channel.addEventListener("open", start);
     if (channel.readyState === "open") start();
     channel.addEventListener("close", () => {
-      if (this.qos === channel) this.qos = undefined;
+      if (this.qos === channel) {
+        this.qos = undefined;
+        this.hostBudget = undefined;
+        this.uploadAllowance = undefined;
+      }
     });
   }
 
@@ -1583,15 +1750,29 @@ export class RemoteSession {
   }
 
   private async sampleStats(): Promise<SessionStats | undefined> {
-    if (!this.pc) return undefined;
+    const pc = this.pc;
+    const started = performance.now();
+    if (!pc) return undefined;
     let report: RTCStatsReport;
     try {
-      report = await this.pc.getStats();
+      report = await pc.getStats();
     } catch {
       return undefined;
     }
 
+    if (pc !== this.pc || started < this.routeAt) return this.lastSessionStats;
     const pair = this.selectedIcePair(report);
+    const local = pair ? report.get(pair.localCandidateId) : undefined;
+    const remote = pair ? report.get(pair.remoteCandidateId) : undefined;
+    const directTypes = ["host", "srflx", "prflx"];
+    const route: SessionStats["route"] =
+      local?.candidateType === "relay" || remote?.candidateType === "relay"
+        ? "relay"
+        : directTypes.includes(local?.candidateType) &&
+            directTypes.includes(remote?.candidateType)
+          ? "direct"
+          : "-";
+    this.observeUploadRoute(route, started);
     const previous = this.qosPrevious;
     const next = new Map<
       string,
@@ -1684,17 +1865,6 @@ export class RemoteSession {
 
     this.qosPrevious = next;
     if (!sampled) return this.lastSessionStats;
-
-    const local = pair ? report.get(pair.localCandidateId) : undefined;
-    const remote = pair ? report.get(pair.remoteCandidateId) : undefined;
-    const directTypes = ["host", "srflx", "prflx"];
-    const route: SessionStats["route"] =
-      local?.candidateType === "relay" || remote?.candidateType === "relay"
-        ? "relay"
-        : directTypes.includes(local?.candidateType) &&
-            directTypes.includes(remote?.candidateType)
-          ? "direct"
-          : "-";
     const relayProtocol =
       local?.candidateType === "relay"
         ? (String(local.relayProtocol ?? "unknown") as
@@ -1746,6 +1916,7 @@ export class RemoteSession {
           JSON.stringify({
             type: "web_qos",
             version: 1,
+            upload_active: this.uploads.size > 0,
             sequence: ++this.qosSequence,
             packets,
             lost,
@@ -2448,11 +2619,18 @@ export class RemoteSession {
     this.file = undefined;
     this.fileFeedback = undefined;
     this.qos = undefined;
+    this.uploadTurn = Promise.resolve();
+    this.nextUploadAt = 0;
+    this.hostBudget = undefined;
+    this.uploadAllowance = undefined;
+    this.uploadRoute = "-";
+    this.routeAt = -Infinity;
     if (this.qosTimer !== undefined) window.clearInterval(this.qosTimer);
     this.qosTimer = undefined;
     this.qosSequence = 0;
     this.qosPrevious.clear();
     this.lastSessionStats = undefined;
+    this.displayStats = undefined;
     this.videoTrack = undefined;
     this.videoStreams = [];
     this.clearPendingMotion();

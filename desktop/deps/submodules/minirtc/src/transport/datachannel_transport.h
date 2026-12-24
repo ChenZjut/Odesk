@@ -19,6 +19,7 @@
 #include "audio_decoder.h"
 #include "audio_encoder.h"
 #include "clock/system_clock.h"
+#include "../media/resolution_adapter/low_bandwidth_limit.h"
 #include "media_channel.h"
 #include "media_codec.h"
 #include "minirtc_types.h"
@@ -49,6 +50,7 @@ class Stream {
   std::mutex video_admission_mutex_;
   VideoFrameCadence video_frame_cadence_;
   int network_frame_rate_ = 0;  // Encode queue, before decoder pressure.
+  LowBandwidthLimit low_bandwidth_;  // Encode queue only.
   std::atomic<int> adapted_frame_rate_{60};
   uint64_t audio_sample_count_ = 0;
   uint32_t ssrc_ = 0;

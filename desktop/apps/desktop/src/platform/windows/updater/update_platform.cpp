@@ -70,12 +70,7 @@ void StopService() {
   }
   service_was_running = status.dwCurrentState == SERVICE_RUNNING ||
                         status.dwCurrentState == SERVICE_START_PENDING;
-  SERVICE_STATUS ignored{};
-  if (status.dwCurrentState != SERVICE_STOPPED && status.dwCurrentState != SERVICE_STOP_PENDING &&
-      !ControlService(service, SERVICE_CONTROL_STOP, &ignored)) {
-    CloseServiceHandle(service);
-    throw std::runtime_error("Cannot stop Odesk service");
-  }
+  bool requested = false;
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
   while (std::chrono::steady_clock::now() < deadline) {
     if (!QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
@@ -83,6 +78,18 @@ void StopService() {
     if (status.dwCurrentState == SERVICE_STOPPED) {
       CloseServiceHandle(service);
       return;
+    }
+    // A starting service cannot yet accept STOP. Wait through that transition
+    // instead of aborting an otherwise safe upgrade.
+    if (!requested && status.dwCurrentState != SERVICE_STOP_PENDING &&
+        status.dwCurrentState != SERVICE_START_PENDING) {
+      SERVICE_STATUS ignored{};
+      if (ControlService(service, SERVICE_CONTROL_STOP, &ignored)) {
+        requested = true;
+      } else {
+        const DWORD error = GetLastError();
+        if (error != ERROR_SERVICE_CANNOT_ACCEPT_CTRL && error != ERROR_SERVICE_NOT_ACTIVE) break;
+      }
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   }
@@ -206,13 +213,18 @@ int Run(const fs::path& executable, const std::vector<std::string>& arguments, b
   execution.lpParameters = parameters.c_str();
   execution.lpDirectory = cwd.c_str();
   execution.nShow = SW_HIDE;
-  if (!ShellExecuteExW(&execution) || !execution.hProcess)
-    throw std::runtime_error("Installation authorization was cancelled or could not start");
-  WaitForSingleObject(execution.hProcess, INFINITE);
-  DWORD code = 1;
-  GetExitCodeProcess(execution.hProcess, &code);
+  if (!ShellExecuteExW(&execution)) {
+    const auto error = GetLastError();
+    if (error == ERROR_CANCELLED)
+      throw std::runtime_error("Windows authorization was cancelled. No files were replaced.");
+    throw std::runtime_error("Cannot start update helper (Win32 " + std::to_string(error) + ")");
+  }
+  if (!execution.hProcess) return windows_install::unknown_result;
+  DWORD code = 0;
+  const bool finished = WaitForSingleObject(execution.hProcess, INFINITE) == WAIT_OBJECT_0 &&
+                        GetExitCodeProcess(execution.hProcess, &code);
   CloseHandle(execution.hProcess);
-  return static_cast<int>(code);
+  return finished ? static_cast<int>(code) : windows_install::unknown_result;
 }
 
 int RunElevated(const fs::path& executable, const fs::path& job) {
@@ -220,15 +232,24 @@ int RunElevated(const fs::path& executable, const fs::path& job) {
 }
 
 void WaitForApplicationExit(const fs::path& application) {
-  StopService();
+  try {
+    StopService();
+  } catch (const std::exception&) {
+    throw FileInstallFailure(windows_install::service_stop);
+  }
   const auto expected = Normalized(application);
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(45);
-  do {
+  for (;;) {
     bool running = false;
+    DWORD verified_pid = 0;
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot enumerate application processes");
     PROCESSENTRY32W entry{sizeof(entry)};
-    if (Process32FirstW(snapshot, &entry)) do {
+    if (!Process32FirstW(snapshot, &entry)) {
+      CloseHandle(snapshot);
+      throw std::runtime_error("Cannot read application process list");
+    }
+    do {
       if (_wcsicmp(entry.szExeFile, application.filename().c_str()) != 0) continue;
       HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE,
                                    FALSE, entry.th32ProcessID);
@@ -240,16 +261,24 @@ void WaitForApplicationExit(const fs::path& application) {
       if (WaitForSingleObject(process, 0) != WAIT_OBJECT_0) {
         wchar_t image[32768];
         DWORD size = 32768;
-        if (!QueryFullProcessImageNameW(process, 0, image, &size) ||
-            Normalized(fs::path(std::wstring(image, size))) == expected) running = true;
+        if (!QueryFullProcessImageNameW(process, 0, image, &size)) {
+          running = true;
+        } else if (Normalized(fs::path(std::wstring(image, size))) == expected) {
+          running = true;
+          verified_pid = entry.th32ProcessID;
+        }
       }
       CloseHandle(process);
     } while (Process32NextW(snapshot, &entry));
+    const DWORD enumeration_error = GetLastError();
     CloseHandle(snapshot);
+    if (enumeration_error != ERROR_NO_MORE_FILES)
+      throw std::runtime_error("Incomplete application process list");
     if (!running) return;
+    if (std::chrono::steady_clock::now() >= deadline)
+      throw ApplicationExitTimeout(verified_pid);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  } while (std::chrono::steady_clock::now() < deadline);
-  throw std::runtime_error("Odesk is still running in this or another session");
+  }
 }
 
 void InstallPackage(const fs::path& package, const fs::path& application) {
@@ -262,24 +291,45 @@ void InstallPackage(const fs::path& package, const fs::path& application) {
   if (!CreateProcessW(package.c_str(), command.data(), nullptr, nullptr, FALSE,
       CREATE_NO_WINDOW, nullptr, cwd.c_str(), &startup, &process))
     throw std::runtime_error("Cannot start Odesk installer");
-  WaitForSingleObject(process.hProcess, INFINITE);
-  DWORD code = 1;
-  GetExitCodeProcess(process.hProcess, &code);
+  DWORD code = 0;
+  const bool finished = WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0 &&
+                        GetExitCodeProcess(process.hProcess, &code);
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
+  if (!finished) throw FileInstallFailure(windows_install::unknown_result);
   if (code == FileInstallFailure::install_failed || code == FileInstallFailure::restore_failed)
     throw FileInstallFailure(static_cast<int>(code));
   if (code == ServiceUpgradeIncomplete::exit_code) throw ServiceUpgradeIncomplete(application);
-  if (code != 0) throw std::runtime_error("Odesk installer failed: " + std::to_string(code));
+  if (code == windows_install::service_stop)
+    throw FileInstallFailure(windows_install::service_stop);
+  if (code != 0) throw FileInstallFailure(windows_install::unknown_result);
 }
 
-void RestoreServices() {
-  if (!service_was_running) return;
+bool RestoreServices() {
+  if (!service_was_running) return true;
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-  if (!manager) return;
-  SC_HANDLE service = OpenServiceW(manager, L"OdeskService", SERVICE_START);
-  if (service) { StartServiceW(service, 0, nullptr); CloseServiceHandle(service); }
+  if (!manager) return false;
+  SC_HANDLE service = OpenServiceW(manager, L"OdeskService", SERVICE_START | SERVICE_QUERY_STATUS);
   CloseServiceHandle(manager);
+  if (!service) return false;
+  bool running = false, requested = false;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (std::chrono::steady_clock::now() < deadline) {
+    SERVICE_STATUS status{};
+    if (!QueryServiceStatus(service, &status)) break;
+    if (status.dwCurrentState == SERVICE_RUNNING) {
+      running = true;
+      break;
+    }
+    if (status.dwCurrentState == SERVICE_STOPPED && !requested) {
+      if (!StartServiceW(service, 0, nullptr) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING)
+        break;
+      requested = true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  CloseServiceHandle(service);
+  return running;
 }
 
 std::vector<std::string> RestartArguments() { return {}; }

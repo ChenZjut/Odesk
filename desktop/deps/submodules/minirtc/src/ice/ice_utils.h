@@ -38,6 +38,13 @@ inline constexpr char kUdpPunchStablePairAttribute[] =
     "a=x-minirtc-udp-punch-stable-pair:1";
 // Short, synchronized ICE checks on original direct pairs only.
 inline constexpr char kLateCheckAttribute[] = "a=x-minirtc-late-check:1";
+// Authenticated, single-component ICE can recheck its own candidate pairs
+// without advertising the optional UDP extension or opening new sockets.
+inline constexpr char kDirectRecheckAttribute[] = "a=x-minirtc-direct-recheck:1";
+
+inline constexpr int64_t DirectRecheckDelayMs(bool independent, unsigned slot) {
+  return independent ? (slot == 0 ? 35000 : 90000) : (slot == 0 ? 60000 : 180000);
+}
 // A separate fingerprint advertises DTLS authentication without requesting
 // SRTP from peers that use the standard fingerprint as their media switch.
 inline constexpr char kUdpPunchFingerprintAttribute[] =
@@ -106,6 +113,11 @@ inline bool SupportsLateCheck(const std::string& sdp) {
                                     kLateCheckAttribute);
 }
 
+inline bool SupportsDirectRecheck(const std::string& sdp) {
+  return SupportsUniqueIceAttribute(sdp, "a=x-minirtc-direct-recheck:",
+                                    kDirectRecheckAttribute);
+}
+
 inline std::string PreserveUdpPunchCapability(const std::string& full,
                                               const std::string& extracted) {
   if (full.find("a=x-minirtc-relay-retry:") == std::string::npos &&
@@ -117,6 +129,8 @@ inline std::string PreserveUdpPunchCapability(const std::string& full,
       full.find("a=x-minirtc-udp-punch-stable-pair:") == std::string::npos &&
       extracted.find("a=x-minirtc-udp-punch-stable-pair:") == std::string::npos &&
       full.find("a=x-minirtc-late-check:") == std::string::npos &&
+      full.find("a=x-minirtc-direct-recheck:") == std::string::npos &&
+      extracted.find("a=x-minirtc-direct-recheck:") == std::string::npos &&
       extracted.find("a=x-minirtc-late-check:") == std::string::npos)
     return extracted;
   std::istringstream lines(extracted);
@@ -127,7 +141,8 @@ inline std::string PreserveUdpPunchCapability(const std::string& full,
         line.rfind("a=x-minirtc-udp-punch:", 0) != 0 &&
         line.rfind("a=x-minirtc-udp-punch-retry:", 0) != 0 &&
         line.rfind("a=x-minirtc-udp-punch-stable-pair:", 0) != 0 &&
-        line.rfind("a=x-minirtc-late-check:", 0) != 0)
+        line.rfind("a=x-minirtc-late-check:", 0) != 0 &&
+        line.rfind("a=x-minirtc-direct-recheck:", 0) != 0)
       result += line + "\n";
   }
   if (SupportsRelayRetry(full))
@@ -138,6 +153,7 @@ inline std::string PreserveUdpPunchCapability(const std::string& full,
   if (SupportsUdpPunchStablePair(full))
     result += std::string(kUdpPunchStablePairAttribute) + "\n";
   if (SupportsLateCheck(full)) result += std::string(kLateCheckAttribute) + "\n";
+  if (SupportsDirectRecheck(full)) result += std::string(kDirectRecheckAttribute) + "\n";
   return result;
 }
 

@@ -127,11 +127,12 @@ bool Replace(std::vector<File>& files) {
   return true;
 }
 
-bool Restore(const std::vector<File>& files) {
+bool Restore(std::vector<File>& files, DWORD timeout_ms) {
   bool restored = true;
-  for (const auto& file : files) {
-    if (file.installed && !Move(file.target, file.staged, kRestoreTimeoutMs))
-      restored = false;
+  for (auto& file : files) {
+    if (!file.installed) continue;
+    if (Move(file.target, file.staged, timeout_ms)) file.installed = false;
+    else restored = false;
   }
   for (size_t index = files.size(); index-- > 0;) {
     // Leave the old GUI in the backup if a dependency could not be restored.
@@ -139,15 +140,21 @@ bool Restore(const std::vector<File>& files) {
       Log(L"Restore skipped GUI because a dependency could not be restored");
       break;
     }
-    const auto& file = files[index];
-    if (file.saved && !Move(file.backup, file.target, kRestoreTimeoutMs))
-      restored = false;
+    auto& file = files[index];
+    if (!file.saved || file.installed) continue;
+    if (Move(file.backup, file.target, timeout_ms)) file.saved = false;
+    else restored = false;
   }
   return restored;
 }
 
 int Install(const fs::path& payload, const fs::path& root) {
   Log(L"Install start: root=" + root.wstring() + L" payload=" + payload.wstring());
+  const auto microphone = payload / L"VBCABLE_Driver_Pack46.zip";
+  if (!fs::is_regular_file(microphone) || !fs::file_size(microphone)) {
+    Log(L"Missing or empty VB-CABLE driver archive");
+    return kInstallFailed;
+  }
   GUID id{};
   wchar_t uuid[40]{};
   if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, uuid, 40)) {
@@ -184,20 +191,37 @@ int Install(const fs::path& payload, const fs::path& root) {
   }
   int result = 0;
   for (const auto& file : files) {
-    if (!CopyFileW(file.source.c_str(), file.staged.c_str(), TRUE)) {
-      Report(L"Cannot stage", file.target, GetLastError());
+    const auto deadline = GetTickCount64() + kMoveTimeoutMs;
+    while (!CopyFileW(file.source.c_str(), file.staged.c_str(), TRUE)) {
+      const DWORD error = GetLastError();
+      if (Retryable(error) && GetTickCount64() < deadline) {
+        Sleep(100);
+        continue;
+      }
+      Report(L"Cannot stage", file.target, error);
       result = kInstallFailed;
       break;
     }
+    if (result) break;
   }
-  if (!result && (!Preflight(files) || !Replace(files))) {
-    Log(L"Replacement failed, restoring " + std::to_wstring(files.size()) + L" files");
-    if (!Restore(files)) {
-      Log(L"Restore failed, recovery files: " + work.wstring());
-      std::wcerr << L"Installation recovery files: " << work << L'\n';
+  if (!result && !Preflight(files)) result = kInstallFailed;
+  if (!result) {
+    // Once a rename has begun, an unexpected exception must never be
+    // reported as a safe preflight failure. Keep recovery files on disk.
+    try {
+      if (!Replace(files)) {
+        Log(L"Replacement failed, restoring originals from " + work.wstring());
+        // Restore unlocked dependencies first. The second sweep only
+        // touches outstanding files. Publish the old GUI last.
+        if (!Restore(files, 0) && !Restore(files, kRestoreTimeoutMs)) {
+          Log(L"Restore failed, recovery files: " + work.wstring());
+          return kRestoreFailed;
+        }
+        result = kInstallFailed;
+      }
+    } catch (...) {
       return kRestoreFailed;
     }
-    result = kInstallFailed;
   }
   for (const auto& file : files) {
     if (file.saved && !result) DeleteFileW(file.backup.c_str());

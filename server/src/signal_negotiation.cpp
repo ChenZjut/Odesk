@@ -400,6 +400,8 @@ void SignalNegotiation::RegisterDevice(
 
 void SignalNegotiation::AddLoginCapabilities(websocketpp::connection_hdl hdl,
     const json& request, json& reply) {
+  if (request.contains("relay_budget_version") && request["relay_budget_version"] == 1)
+    reply["relay_budget_version"] = 1;
   if (request.contains("heartbeat_version") && request["heartbeat_version"] == 1) {
     const auto profile = request.find("heartbeat_profile");
     reply["heartbeat_seconds"] = profile != request.end() && *profile == "desktop" ? 60 : 20;

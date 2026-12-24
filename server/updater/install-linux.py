@@ -57,8 +57,7 @@ def unit_arg(value):
 def compose_settings(directory):
     config = json.loads(output("docker", "compose", "--env-file", ".env", "config", "--format", "json"))
     service = config["services"]["odesk-server"]
-    if not re.fullmatch(r"odesk/odesk-server:v\d+\.\d+\.\d+(?:@sha256:[0-9a-f]{64})?", service["image"]):
-        raise ValueError("Pin ODESK_IMAGE in .env to the installed official release")
+    runpy.run_path(str(BUNDLE / "odesk-update.py"))["image_repository"](service["image"])
     # The worker edits this exact line to pin the platform digest on upgrade.
     if (directory / ".env").read_text().splitlines().count("ODESK_IMAGE=" + service["image"]) != 1:
         raise ValueError("Expected one matching ODESK_IMAGE line in .env")

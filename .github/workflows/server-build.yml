@@ -2,7 +2,7 @@ name: Build Odesk Server
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ci/real-device-*"]
     tags: ["server-v*"]
     paths:
       - "server/**"
@@ -41,6 +41,10 @@ jobs:
         run: |
           for script in docker/*.sh; do bash -n "$script"; done
           docker compose --env-file .env.example config --quiet
+          python3 tests/updater_release_test.py
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 -c 'import os, runpy, sys; sys.exit(0 if runpy.run_path("updater/odesk-update.py")["SERVER_TAG"].fullmatch(os.environ["GITHUB_REF_NAME"]) else "Expected server-vX.Y.Z")'
+          fi
 
   build:
     runs-on: ${{ matrix.runner }}
@@ -132,9 +136,31 @@ jobs:
           file: server/docker/dockerfile
           platforms: linux/amd64
           push: false
+          load: ${{ startsWith(github.ref, 'refs/heads/ci/real-device-') }}
           tags: odesk/odesk-server:ci
           cache-from: type=gha,scope=odesk-server-amd64
           cache-to: type=gha,scope=odesk-server-amd64,mode=max
+
+      - name: Export offline test image for small hosts
+        if: startsWith(github.ref, 'refs/heads/ci/real-device-')
+        shell: bash
+        run: |
+          set -eo pipefail
+          docker tag odesk/odesk-server:ci "odesk/odesk-server:ci-${GITHUB_SHA}"
+          docker save "odesk/odesk-server:ci-${GITHUB_SHA}" | gzip -1 > dist/odesk-server-amd64.tar.gz
+          cd dist
+          sha256sum odesk-server-amd64.tar.gz > SHA256SUMS
+
+      - name: Upload offline server image
+        if: startsWith(github.ref, 'refs/heads/ci/real-device-')
+        uses: actions/upload-artifact@v6
+        with:
+          name: odesk-server-docker-amd64-${{ github.sha }}
+          path: |
+            server/dist/odesk-server-amd64.tar.gz
+            server/dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
 
   docker-test:
     if: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref_name == github.event.repository.default_branch }}
@@ -378,6 +404,9 @@ jobs:
           ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.ref_name }}
           EOF
 
+      - name: Package native and Compose updates and verify native contents
+        run: python3 updater/package-release.py
+
       - name: Check release compliance
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/check_release_compliance.py" \
           --component server --artifacts dist --strict --report dist/release-compliance.txt
@@ -385,9 +414,17 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          make_latest: "false"
+          fail_on_unmatched_files: true
           files: |
             server/dist/odesk_server-linux-amd64
             server/dist/odesk_server-linux-arm64
+            server/dist/odesk_server-linux-amd64.zip
+            server/dist/odesk_server-linux-arm64.zip
+            server/dist/odesk-compose.zip
+            server/dist/odesk-update.py
+            server/dist/install-linux.py
+            server/compose.update.yaml
             server/dist/compose.yaml
             server/dist/env.example
             server/dist/SERVER-LICENSE

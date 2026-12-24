@@ -1,4 +1,5 @@
 #include "updater/update_core.h"
+#include "updater/download_policy.h"
 
 #include "common/private_file.h"
 #include "network/https_request.h"
@@ -17,42 +18,9 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 constexpr std::uint64_t kMiB = 1024 * 1024;
-constexpr auto kTimeout = std::chrono::seconds(30min);
-constexpr std::size_t kInitialConcurrency = 4;
-constexpr std::size_t kMaxConcurrency = 8;
+constexpr auto kMaxRetryDelay = 30min;
 constexpr unsigned kMaxRetries = 2;
 constexpr auto kPoll = 100ms;
-
-// Compare whole two-second windows, including bytes from unfinished ranges.
-// Once a probe loses throughput, stay at the last useful concurrency.
-struct Concurrency {
-  std::size_t limit = kInitialConcurrency;
-  Clock::time_point since = Clock::now();
-  std::uint64_t previous_bytes = 0;
-  double baseline = 0;
-  bool settled = false;
-
-  void Observe(Clock::time_point now, std::uint64_t bytes, std::uint64_t remaining) {
-    if (settled || now - since < 2s) return;
-    const double rate =
-        (bytes - previous_bytes) / std::chrono::duration<double>(now - since).count();
-    previous_bytes = bytes;
-    since = now;
-    if (baseline > 0 && rate < baseline * 1.10) {
-      limit -= 2;
-      settled = true;
-      return;
-    }
-    if (limit == kMaxConcurrency || (baseline > 0 && rate <= baseline * 1.20) ||
-        remaining < rate * 3) {
-      settled = true;
-      return;
-    }
-    if (limit == kInitialConcurrency && rate < 1.6 * kMiB) return;
-    baseline = rate;
-    limit += 2;
-  }
-};
 
 struct Part {
   std::uint64_t offset, length;
@@ -256,13 +224,14 @@ class Download {
     }
     PublishProgress(completed_);
 
-    // Probe with the first real part. Start its peers as soon as the first
-    // bytes confirm range support, without downloading multiple full bodies.
+    // The first real part confirms range support. Only fast paths probe up.
     bool confirmed = false;
     while (!pending_.empty() || !active_.empty()) {
       const auto now = Clock::now();
       if (cancel_) throw std::runtime_error("Update cancelled");
       if (now >= deadline_) throw TransientDownloadError("Update download timed out");
+      const bool busy = callbacks_.session_active && callbacks_.session_active();
+      if (busy) UseSingleConnection();
       const auto limit = confirmed ? concurrency_.limit : 1;
       while (!pending_.empty() && active_.size() < limit && now >= resume_) {
         throttled_ = false;
@@ -273,6 +242,15 @@ class Download {
         std::this_thread::sleep_for(kPoll);
         continue;
       }
+      const auto cap = DownloadPolicy::BackgroundRate(busy, active_.size());
+      if (cap != applied_cap_) {
+        for (const auto& entry : active_) {
+          if (curl_easy_setopt(entry.first, CURLOPT_MAX_RECV_SPEED_LARGE,
+                               static_cast<curl_off_t>(cap)) != CURLE_OK)
+            throw std::runtime_error("Cannot set background download rate");
+        }
+        applied_cap_ = cap;
+      }
       int running = 0;
       Check(curl_multi_perform(multi_.get(), &running));
       int queued = 0;
@@ -282,7 +260,8 @@ class Download {
       }
       auto bytes = completed_;
       for (const auto& entry : active_) bytes += entry.second.received;
-      if (!ranges) PublishProgress(bytes);
+      // In-flight bytes are for the UI only. Resume still uses verified ranges.
+      PublishProgress(bytes);
       if (ranges && bytes) {
         confirmed = true;
         concurrency_.Observe(Clock::now(), bytes, artifact_.size - bytes);
@@ -309,13 +288,14 @@ class Download {
   }
 
   void UseSingleConnection() {
-    concurrency_.limit = 1;
-    concurrency_.settled = true;
+    concurrency_.Single();
   }
 
   void Start(Part part, bool ranges) {
+    applied_cap_ = 0;
+    const auto timeout = DownloadPolicy::Timeout(part.length);
     auto request =
-        MakeHttpsRequest(proxy_, artifact_.url, false, static_cast<long>(kTimeout.count()));
+        MakeHttpsRequest(proxy_, artifact_.url, false, static_cast<long>(timeout.count()));
     auto* c = request.get();
     if (!c) throw std::runtime_error("Cannot initialize update request");
     auto& t =
@@ -391,7 +371,7 @@ class Download {
     curl_easy_getinfo(t.request.get(), CURLINFO_RETRY_AFTER, &retry_after);
     // Carry the longest outstanding server delay across whole-package retries.
     const auto delay = std::max(std::chrono::seconds(retry_after), 1s * (1 << t.part.retries));
-    if (t.part.retries >= kMaxRetries || delay >= kTimeout || now + delay >= deadline_) {
+    if (t.part.retries >= kMaxRetries || delay >= kMaxRetryDelay || now + delay >= deadline_) {
       const auto remaining = std::chrono::ceil<std::chrono::seconds>(resume_ - now);
       throw TransientDownloadError(
           status >= 400 ? "Update download failed: HTTP " + std::to_string(status)
@@ -420,7 +400,8 @@ class Download {
   Clock::time_point deadline_, resume_{};
   PartialPackage& partial_;
   const DownloadCallbacks& callbacks_;
-  Concurrency concurrency_;
+  DownloadPolicy concurrency_;
+  std::uint64_t applied_cap_ = 0;
   unsigned failures_ = 0;
   bool throttled_ = false;
   std::unique_ptr<CURLM, decltype(&curl_multi_cleanup)> multi_{curl_multi_init(),
@@ -440,9 +421,12 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
       artifact.url != std::string(kDownloadOrigin) + "/" + artifact.filename)
     throw std::runtime_error("Invalid update request");
   if (!InitializeCurl()) throw std::runtime_error("Cannot initialize update download");
-  const auto deadline = Clock::now() + kTimeout;
+  const auto timeout = DownloadPolicy::Timeout(artifact.size);
   PartialPackage partial(destination, artifact, callbacks);
   const auto run = [&](bool ranges) {
+    // A ranged request may fail late. The one permitted whole-file fallback
+    // starts from byte zero and therefore needs its own full allowance.
+    const auto deadline = Clock::now() + timeout;
     return Download(artifact, proxy, progress, cancel, deadline, partial, callbacks).Run(ranges);
   };
   try {

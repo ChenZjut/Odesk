@@ -11,6 +11,34 @@
 #include <regex>
 #include <stdexcept>
 
+nlohmann::json IceServerConfigIssuer::DeploymentServers(const std::string& override_json,
+    const std::string& coturn_endpoint, bool with_turn, const std::string& extra_stun_json) {
+  using nlohmann::json;
+  // An explicit list (including []) owns the whole configuration.
+  if (!override_json.empty()) return json::parse(override_json, nullptr, false);
+  auto servers = json::array();
+  auto stun = json::array();
+  if (!coturn_endpoint.empty()) stun.push_back("stun:" + coturn_endpoint);
+  if (!extra_stun_json.empty()) {
+    const auto extra = json::parse(extra_stun_json, nullptr, false);
+    if (!extra.is_array() || extra.size() > 8)
+      throw std::invalid_argument("ODESK_EXTRA_STUN_URLS must be an array of up to 8 STUN URLs");
+    for (const auto& url : extra) {
+      if (!url.is_string() || url.get_ref<const std::string&>().rfind("stun:", 0) != 0)
+        throw std::invalid_argument("ODESK_EXTRA_STUN_URLS accepts only stun: URLs");
+      // The issuer applies canonicalization, port checks and the combined
+      // eight-endpoint limit before this configuration can be published.
+      stun.push_back(url);
+    }
+  }
+  if (!stun.empty()) servers.push_back({{"urls", stun}});
+  if (with_turn && !coturn_endpoint.empty()) {
+    servers.push_back({{"urls", {"turn:" + coturn_endpoint + "?transport=udp",
+                                  "turn:" + coturn_endpoint + "?transport=tcp"}}});
+  }
+  return servers;
+}
+
 IceServerConfigIssuer::IceServerConfigIssuer(const nlohmann::json& servers,
                                              const std::string& default_secret,
                                              uint32_t ttl_seconds,

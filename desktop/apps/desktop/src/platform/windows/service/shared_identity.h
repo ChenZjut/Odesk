@@ -18,11 +18,14 @@ namespace odesk {
 
 // Credential snapshots live in the administrator/SYSTEM-only machine root.
 // Each process imports them into its own user-only identity store. Only SYSTEM
-// takes the exclusive network lease. The GUI marker records frontend presence.
+// imports the host profile. An elevated portable process can reserve the
+// network lease without importing anything. The GUI marker records presence.
 class SharedHostIdentity {
  public:
   ~SharedHostIdentity();
   static bool Configured();
+  static std::shared_ptr<void> ReservePortableHost();
+  static bool NetworkOwnerBusy();
   static bool GuiPresent();
   static std::filesystem::path LanDirectory();
   static std::shared_ptr<void> ClaimLanListeners();

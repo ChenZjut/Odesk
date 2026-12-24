@@ -263,6 +263,8 @@ int WgcSessionImpl::StartCaptureLocked(bool show_cursor) {
   } catch (const winrt::hresult_error& error) {
     LOG_ERROR("WGC: start capture failed, hr=0x{:08X}, thread={}",
               static_cast<uint32_t>(error.code().value), GetCurrentThreadId());
+    if (error.code().value == HRESULT_FROM_WIN32(ERROR_SERVICE_DOES_NOT_EXIST))
+      return ERROR_SERVICE_DOES_NOT_EXIST;
     return 86;
   } catch (...) {
     LOG_ERROR("AE_WGC_CREATE_CAPTURER_FAILED");
@@ -292,6 +294,11 @@ int WgcSessionImpl::StartLocked(bool show_cursor) {
     return 0;
   }
 
+  if (ret == ERROR_SERVICE_DOES_NOT_EXIST) {
+    CleanUpLocked();
+    is_paused_ = was_paused;
+    return ret;
+  }
   LOG_WARN("WGC: start capture failed, rebuilding capture item");
   CleanUpLocked();
   is_paused_ = was_paused;

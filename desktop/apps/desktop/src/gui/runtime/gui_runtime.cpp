@@ -111,6 +111,10 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool pr
     return props && props->peer_ && !props->closing_ &&
            props->connection_status_ == MiniRtcConnectionStatus::MiniRtcConnectionConnected;
   };
+#ifdef __APPLE__
+  const bool alt_pressed = action.type == ControlType::keyboard &&
+                           action.k.flag == KeyFlag::key_down && keyboard_.AltPressed();
+#endif
   std::shared_lock lock(remote_sessions_mutex_);
   const auto source = remote_sessions_.find(target_id);
   if (source != remote_sessions_.end() && source->second && source->second->view_only_) return;
@@ -164,15 +168,56 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool pr
       message = scaled.to_json();
     }
     std::string remapped_message;
-    if (MacosModifierSwap::kSupported && keyboard) {
+    auto& legacy = props->legacy_display_input_;
+    const bool legacy_display = legacy.Target() >= 0 && !props->display_input_supported_;
+    // Select the DeskHub display before any modifier prefix and its shortcut.
+    if (legacy_display && !focus_on_stream_window_ && !releasing)
+      legacy.Select(props->peer_, props->selected_display_);
+#ifdef __APPLE__
+    const bool resolve_control = mouse && !mouse_move && !releasing;
+#else
+    constexpr bool resolve_control = false;
+#endif
+    if (MacosModifierSwap::kSupported && (keyboard || resolve_control)) {
       RemoteAction remapped = action;
       bool changed;
+#ifdef __APPLE__
+      std::vector<Key> prefix;
+#endif
       {
         std::lock_guard version_lock(props->remote_version_mutex_);
-        changed = props->modifier_swap_.Apply(remapped,
-            swap_macos_ctrl_cmd &&
-                MacosModifierSwap::AppliesTo(props->remote_platform_));
+        const bool swap = swap_macos_ctrl_cmd &&
+                          MacosModifierSwap::AppliesTo(props->remote_platform_);
+#ifdef __APPLE__
+        if (props->remote_platform_ == HostPlatform::Windows) {
+          if (!props->modifier_swap_.RouteWindowsShortcut(
+                  remapped, swap, keyboard_.ReleasingPressedKeys(), prefix, alt_pressed)) continue;
+          changed = keyboard;  // Keep the recipient-specific scaled wheel payload.
+        } else
+#endif
+        {
+          changed = props->modifier_swap_.Apply(remapped, swap);
+        }
       }
+#ifdef __APPLE__
+      bool sent = true;
+      for (const auto& edge : prefix) {
+        RemoteAction modifier{};
+        modifier.type = ControlType::keyboard;
+        modifier.k = edge;
+        const auto bytes = modifier.to_json();
+        const int result = legacy_display
+            ? legacy.Send(props->peer_, bytes, false, false)
+            : MiniRtcSendReliableDataFrame(props->peer_, bytes.data(), bytes.size(),
+                                           props->keyboard_label_.c_str());
+        if (result != 0) {
+          LOG_WARN("Skipping shortcut after a failed modifier send, ret={}", result);
+          sent = false;
+          break;
+        }
+      }
+      if (!sent) continue;
+#endif
       if (changed) remapped_message = remapped.to_json();
     }
     const std::string& payload =
@@ -184,11 +229,7 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool pr
     // Keep Shift transitions, clicks and wheel gestures in the same reliable
     // order. Relative deltas are additive, so keep them ordered with button
     // edges as well. Only absolute hover can be superseded by a later move.
-    auto& legacy = props->legacy_display_input_;
-    if (legacy.Target() >= 0 && !props->display_input_supported_) {
-      // DeskHub shows the main stream, including when a group follower
-      // previously had a detached window in the foreground.
-      if (!focus_on_stream_window_ && !releasing) legacy.Select(props->peer_, props->selected_display_);
+    if (legacy_display) {
       // Older X11 and macOS hosts scroll at the current pointer location.
       if (wheel && !action.m.relative) {
         RemoteAction position{};
@@ -556,16 +597,21 @@ int GuiRuntime::CreateConnectionPeer() {
       if (!local_host_) local_host_ = std::make_shared<LocalHostChannel>(false);
       std::weak_ptr<LocalHostChannel> channel = local_host_;
       BindLocalPeer(peer_, [this, channel](nlohmann::json message) {
+        const auto connection = channel.lock();
+        if (!connection) return false;
+        const auto attachment = connection->Generation();
+        if (!attachment || !connection->Ready()) return false;
         if (message.contains("id")) {
           std::lock_guard lock(local_host_state_mutex_);
           const auto found = mirrored_controllers_.find(message.at("id").get<std::string>());
           if (found == mirrored_controllers_.end()) return false;
           message["epoch"] = found->second;
         }
-        const auto connection = channel.lock();
-        return connection && connection->Send(message);
+        return connection->Send(message, attachment);
       });
-      SendLocalHostHello();
+      // A recreated peer on an existing pipe also needs a full snapshot.
+      local_hello_pending_ = true;
+      next_local_hello_ = 0;
       LOG_INFO("GUI waiting for persistent host status");
       return 0;
     }

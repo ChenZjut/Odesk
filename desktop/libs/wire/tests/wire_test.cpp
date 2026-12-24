@@ -60,6 +60,9 @@ int main() {
   unknown_action.type = static_cast<odesk::ControlType>(999);
   ok &= Expect(unknown_action.to_json().empty(),
                "unknown RemoteAction type should not be serialized");
+  ok &= Expect(!parsed_invalid.from_json(R"({"type":999})") &&
+                   !parsed_invalid.from_json(R"({"type":-2147483648})"),
+               "unknown integer control tags should be rejected");
 
   odesk::RemoteAction mouse{};
   mouse.type = odesk::ControlType::mouse;

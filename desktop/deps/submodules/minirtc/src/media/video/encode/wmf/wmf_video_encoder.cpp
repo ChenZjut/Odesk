@@ -20,6 +20,8 @@
 #include <tuple>
 
 #include "amd_hevc_adapter.h"
+#include "capture_retry_policy.h"
+#include <string_view>
 #ifdef MINIRTC_USE_AMF
 #include "amf/amf_video_encoder.h"
 #endif
@@ -455,11 +457,16 @@ class WmfVideoEncoder::Impl : public WmfTransform {
   HRESULT Configure(IMFActivate* activation, ID3D11Device* encoder_device,
                     bool configure_buffer,
                     bool* applied_tuning = nullptr,
-                    bool* applied_reference_limit = nullptr) {
+                    bool* applied_reference_limit = nullptr,
+                    bool compatibility_rate = false) {
+    configure_stage_ = "activate";
+    amd_compat_fps_ = compatibility_rate ? 30 : 0;
     WCHAR vendor[32]{};
     const bool has_vendor = SUCCEEDED(activation->GetString(
         MFT_ENUM_HARDWARE_VENDOR_ID_Attribute, vendor, ARRAYSIZE(vendor), nullptr));
     const bool is_quick_sync = has_vendor && _wcsicmp(vendor, L"VEN_8086") == 0;
+    amd_mft_ = capture_vendor_ == kAmdAdapterVendorId ||
+               (has_vendor && _wcsicmp(vendor, L"VEN_1002") == 0);
     const bool screen_content =
         config_.video_content_type == MiniRtcVideoContentTypeScreenContent;
     quick_sync_desktop_ = is_quick_sync && screen_content &&
@@ -484,6 +491,7 @@ class WmfVideoEncoder::Impl : public WmfTransform {
       if (!event_reader_) return E_OUTOFMEMORY;
     }
     if (encoder_device) {
+      configure_stage_ = "d3d11";
       if (!MFGetAttributeUINT32(attributes.Get(), MF_SA_D3D11_AWARE, FALSE))
         return MF_E_UNSUPPORTED_D3D_TYPE;
       if (encoder_device->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED)
@@ -502,6 +510,7 @@ class WmfVideoEncoder::Impl : public WmfTransform {
       if (FAILED(hr)) return hr;
       encoder_device_ = encoder_device;
     }
+    configure_stage_ = "stream";
     DWORD inputs = 0, outputs = 0;
     hr = encoder_->GetStreamCount(&inputs, &outputs);
     if (FAILED(hr) || inputs != 1 || outputs != 1) return E_UNEXPECTED;
@@ -510,6 +519,7 @@ class WmfVideoEncoder::Impl : public WmfTransform {
     if (FAILED(hr) && hr != E_NOTIMPL) return hr;
     hr = encoder_.As(&api_);
     if (FAILED(hr)) return hr;
+    configure_stage_ = "rate_control";
     hr = SetUint(api_.Get(), CODECAPI_AVEncCommonRateControlMode,
                  eAVEncCommonRateControlMode_CBR);
     if (FAILED(hr)) return hr;
@@ -593,11 +603,13 @@ class WmfVideoEncoder::Impl : public WmfTransform {
     }
     const int fps = codec_ == VideoCodecType::AV1
         ? config_.av1_level.FrameRate(config_.init_width, config_.init_height, config_.max_frame_rate)
-        : FrameRateCeiling();
+        : (amd_compat_fps_ ? amd_compat_fps_ : FrameRateCeiling());
     MFSetAttributeRatio(output.Get(), MF_MT_FRAME_RATE, fps, 1);
     MFSetAttributeRatio(output.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+    configure_stage_ = "output_type";
     hr = encoder_->SetOutputType(output_id_, output.Get(), 0);
     if (FAILED(hr)) return hr;
+    configure_stage_ = "input_media";
     hr = MFCreateMediaType(&input);
     if (FAILED(hr)) return hr;
     output->CopyAllItems(input.Get());
@@ -606,8 +618,10 @@ class WmfVideoEncoder::Impl : public WmfTransform {
     input->DeleteItem(MF_MT_MPEG2_LEVEL);
     input->DeleteItem(MF_MT_AVG_BITRATE);
     input->SetUINT32(MF_MT_DEFAULT_STRIDE, config_.init_width);
+    configure_stage_ = "input_type";
     hr = encoder_->SetInputType(input_id_, input.Get(), 0);
     if (FAILED(hr)) return hr;
+    configure_stage_ = "allocator";
     if (capture_device_) {
       hr = MFCreateVideoSampleAllocatorEx(IID_PPV_ARGS(&surface_allocator_));
       if (SUCCEEDED(hr)) hr = surface_allocator_->SetDirectXManager(device_manager_.Get());
@@ -615,6 +629,7 @@ class WmfVideoEncoder::Impl : public WmfTransform {
           2, 8, nullptr, input.Get());
       if (FAILED(hr)) return hr;
     }
+    configure_stage_ = "bitrate";
     if (speed_hr != S_OK) speed_hr = set_quality_vs_speed();
     if (limit_references && !*applied_reference_limit) set_reference_limit();
     hr = SetUint(api_.Get(), CODECAPI_AVEncCommonMeanBitRate,
@@ -642,13 +657,12 @@ class WmfVideoEncoder::Impl : public WmfTransform {
                 bytes, config_.init_bitrate, static_cast<uint32_t>(status));
     }
     ConfigureBufferControl("types_ready", true);
+    configure_stage_ = "start";
     hr = encoder_->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
     if (FAILED(hr)) return hr;
     hr = encoder_->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
     if (FAILED(hr)) return hr;
-    const bool is_amd = capture_vendor_ == kAmdAdapterVendorId ||
-                        (has_vendor && _wcsicmp(vendor, L"VEN_1002") == 0);
-    if (!event_reader_ && is_amd) {
+    if (!event_reader_ && amd_mft_) {
       output_poll_timer_.Attach(CreateWaitableTimerExW(
           nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
           TIMER_MODIFY_STATE | SYNCHRONIZE));
@@ -702,6 +716,9 @@ class WmfVideoEncoder::Impl : public WmfTransform {
   }
 
   HRESULT OpenCandidate(const wmf::EncoderCandidate& candidate) {
+    configure_stage_ = "device";
+    amd_mft_ = false;
+    amd_compat_fps_ = 0;
     auto* activation = candidate.activation.Get();
     ComPtr<ID3D11Device> encoder_device = capture_device_;
     if (capture_vendor_ == kIntelAdapterVendorId &&
@@ -731,11 +748,14 @@ class WmfVideoEncoder::Impl : public WmfTransform {
     }
     bool applied_tuning = false;
     bool applied_reference_limit = false;
-    const auto retry = [&](bool configure_buffer, bool* tuning = nullptr) {
+    const auto retry = [&](bool configure_buffer, bool* tuning = nullptr,
+                           bool compatibility_rate = false) {
       Reset();
+      configure_stage_ = "shutdown";
       const HRESULT shutdown_hr = activation->ShutdownObject();
       return FAILED(shutdown_hr) ? shutdown_hr
-                                 : Configure(activation, encoder_device.Get(), configure_buffer, tuning);
+          : Configure(activation, encoder_device.Get(), configure_buffer, tuning,
+                      nullptr, compatibility_rate);
     };
     HRESULT hr = Configure(activation, encoder_device.Get(), !use_driver_buffer_,
                            &applied_tuning, &applied_reference_limit);
@@ -755,6 +775,20 @@ class WmfVideoEncoder::Impl : public WmfTransform {
                 "initialization_status=0x{:08x}",
                 static_cast<uint32_t>(hr));
       hr = retry(false);
+    }
+    // Older AMD transforms may reject the display's nominal 60/120 Hz.
+    // Keep the negotiated AVC profile, dimensions and CBR allocation.
+    const bool rejected_type = (hr == MF_E_INVALIDMEDIATYPE || hr == E_INVALIDARG) &&
+        (std::string_view(configure_stage_) == "input_type" ||
+         std::string_view(configure_stage_) == "output_type");
+    if (!abandoned_ && wmf::RetryAmdAvcAt30(amd_mft_,
+            IsDesktopH26x() && codec_ == VideoCodecType::H264,
+            config_.max_frame_rate, rejected_type)) {
+      LOG_WARN("AMD AVC rejected {}x{} at {} fps, stage={} hr=0x{:08x}, retrying 30 fps",
+               config_.init_width, config_.init_height, config_.max_frame_rate,
+               configure_stage_, static_cast<uint32_t>(hr));
+      hr = retry(false, nullptr, true);
+      if (SUCCEEDED(hr)) LOG_INFO("AMD AVC accepted 30 fps compatibility mode");
     }
     if (FAILED(hr)) {
       Reset();
@@ -795,6 +829,9 @@ class WmfVideoEncoder::Impl : public WmfTransform {
     IMFActivate** activations = nullptr;
     UINT32 count = 0;
     HRESULT hr = EnumerateEncoders(codec_, &activations, &count, capture_device_.Get());
+    if (FAILED(hr) || !count)
+      LOG_WARN("WMF {} enumeration: capture={} candidates={} hr=0x{:08x}",
+               CodecName(), capture_device_.Get() != nullptr, count, static_cast<uint32_t>(hr));
     if (FAILED(hr)) return hr;
     std::vector<wmf::EncoderCandidate> candidates(count);
     for (UINT32 i = 0; i < count; ++i) candidates[i].activation.Attach(activations[i]);
@@ -814,8 +851,11 @@ class WmfVideoEncoder::Impl : public WmfTransform {
       if (SUCCEEDED(hr)) return hr;
       format_rejected |= hr == MF_E_INVALIDMEDIATYPE || hr == E_INVALIDARG ||
                          hr == E_OUTOFMEMORY;
-      LOG_DEBUG("Hardware {} MFT initialization failed: 0x{:08x}",
-                CodecName(), static_cast<uint32_t>(hr));
+      LOG_WARN("WMF {} initialization failed: capture={} amd={} size={}x{} fps={} "
+               "stage={} hr=0x{:08x}", CodecName(), capture_device_.Get() != nullptr,
+               amd_mft_, config_.init_width, config_.init_height,
+               amd_compat_fps_ ? amd_compat_fps_ : config_.max_frame_rate,
+               configure_stage_, static_cast<uint32_t>(hr));
     }
     // An unavailable adapter must not mask a size rejection on another GPU.
     return format_rejected ? MF_E_INVALIDMEDIATYPE : hr;
@@ -1530,6 +1570,7 @@ class WmfVideoEncoder::Impl : public WmfTransform {
         RecentDeltasFit(std::min(config_.init_bitrate, streaming_bitrate_),
                         update_fps))
       submission_fps = update_fps;
+    if (amd_compat_fps_) submission_fps = amd_compat_fps_;
     const int sample_fps = std::min(
         input_frame_rate_, submission_fps > 0 ? submission_fps : config_.max_frame_rate);
     const auto timing = sample_clock_.Next(raw.CapturedTimestamp(), clock_->CurrentTimeUs(),
@@ -1782,6 +1823,9 @@ class WmfVideoEncoder::Impl : public WmfTransform {
   int streaming_bitrate_ = 0;
   int streaming_fps_ = 0, candidate_fps_ = 0;
   int quality_fps_limit_ = 0;
+  int amd_compat_fps_ = 0;
+  bool amd_mft_ = false;
+  const char* configure_stage_ = "device";
   VideoFrameCadence quality_cadence_;
   int64_t candidate_since_ms_ = 0, last_fps_hint_ms_ = -1;
   int64_t recovery_window_ms_ = 0;

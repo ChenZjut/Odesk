@@ -10,6 +10,7 @@
 #include <Windows.h>
 
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <future>
@@ -90,6 +91,9 @@ class ScreenCapturerWin : public ScreenCapturer {
   // Revoke its callbacks before transferring ownership to the cleanup task.
   struct BackendDelivery {
     std::mutex mutex;
+    std::condition_variable ready;
+    bool has_frame = false;
+    bool invalidated = false;
     std::atomic<bool> committed{false};
   };
   std::shared_ptr<BackendDelivery> dxgi_delivery_;
@@ -135,9 +139,8 @@ class ScreenCapturerWin : public ScreenCapturer {
   PrivacyOutputState last_privacy_output_ = PrivacyOutputState::inactive;
   ULONGLONG last_capture_retry_tick_ = 0;
   // Management thread only. Never alternate backends on cursor blinks.
-  bool cursor_fallback_active_ = false;
-  bool cursor_retry_used_ = false;
-  ULONGLONG cursor_safe_since_ = 0;
+  CursorFallbackRecovery cursor_recovery_;
+  GdiRecovery gdi_recovery_;
   HeadlessRecovery headless_recovery_;
   bool prefer_closed_panel_gdi_ = false;
   DisplayReturnRecovery display_return_recovery_;
@@ -191,7 +194,7 @@ class ScreenCapturerWin : public ScreenCapturer {
   void RestoreMonitor(int monitor_index);
   void ApplyDxgiFallback(ScreenCaptureMethod method);
   bool PrepareBackend(std::unique_ptr<ScreenCapturer> candidate,
-                      int monitor_index, bool start_capture);
+                      int monitor_index, bool start_capture, bool probe = false);
   bool StartPreferredBackend(int monitor_index,
       ScreenCaptureMethod after = ScreenCaptureMethod::Auto);
   void ResetPostSecureDesktopState(bool secure = false);

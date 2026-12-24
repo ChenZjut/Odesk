@@ -28,7 +28,8 @@ class CongestionControl {
                              bool disable_receiver_padding_probing = true,
                              RelayQosConfig relay_config =
                                  RelayQosConfig::FromEnvironment(),
-                             int max_network_bps = kDefaultMaxNetworkBitrateBps);
+                             int max_network_bps = kDefaultMaxNetworkBitrateBps,
+                             int relay_budget_bps = RelayNetworkBudgetBps());
   ~CongestionControl();
 
  public:
@@ -84,6 +85,8 @@ class CongestionControl {
 
  private:
   const RelayQosConfig relay_config_;
+  const int configured_max_bps_;
+  const int relay_budget_bps_;
   const std::unique_ptr<ProbeController> probe_controller_;
 
   std::unique_ptr<SendSideBandwidthEstimation> bandwidth_estimation_;

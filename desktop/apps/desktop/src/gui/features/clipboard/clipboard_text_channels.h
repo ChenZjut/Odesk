@@ -25,6 +25,13 @@ class ClipboardTextChannels {
  public:
   static constexpr size_t kMaxTextBytes = 4 * 1024 * 1024;
   static constexpr auto kWriteTimeout = std::chrono::milliseconds(750);
+  static constexpr std::chrono::milliseconds PasteTimeout(size_t bytes) {
+    using namespace std::chrono;
+    // Allow ~1 Mbit/s for text alongside video on a 3 Mbit/s relay. This
+    // bounds the wait for a receipt, never the time to hold the OS clipboard.
+    if (bytes > kMaxClipboardBytes) return seconds(5);
+    return kWriteTimeout + milliseconds(500 + (bytes * 1000) / (128 * 1024));
+  }
 
   enum class WriteState { Pending, Applied, Rejected, TimedOut };
   struct Receipt {

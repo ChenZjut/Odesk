@@ -1,11 +1,11 @@
 # Odesk Server
 
-为 [Odesk](https://github.com/ZUFE-EMC/Odesk) 提供设备注册、在线状态、远程会话信令与临时 TURN 凭据，内置 Web 管理后台。信令使用 WSS，设备资料、在线状态与活动会话使用 SQLite 持久化。
+为 [Odesk](https://github.com/ChenZjut/Odesk) 提供设备注册、在线状态、远程会话信令与临时 TURN 凭据，内置 Web 管理后台。信令使用 WSS，设备资料、在线状态与活动会话使用 SQLite 持久化。
 
-[English](README_EN.md) · [下载发布配置](https://github.com/ZUFE-EMC/Odesk/releases) · [Docker 镜像](https://hub.docker.com/r/odesk/odesk-server/tags) · [客户端](https://github.com/ZUFE-EMC/Odesk) · [Web 客户端](https://github.com/ZUFE-EMC/Odesk/tree/main/web)
+[English](README_EN.md) · [下载发布配置](https://github.com/ChenZjut/Odesk/releases) · [Docker 镜像](https://hub.docker.com/r/odesk/odesk-server/tags) · [客户端](https://github.com/ChenZjut/Odesk) · [Web 客户端](https://github.com/ChenZjut/Odesk/tree/main/web)
 
-[![Build](https://github.com/ZUFE-EMC/Odesk/actions/badge.svg)](https://github.com/ZUFE-EMC/Odesk/actions)
-[![Release](https://img.shields.io/github/v/release/ZUFE-EMC/Odesk)](https://github.com/ZUFE-EMC/Odesk/releases)
+[![Build](https://github.com/ChenZjut/Odesk/actions/workflows/server-build.yml/badge.svg)](https://github.com/ChenZjut/Odesk/actions/workflows/server-build.yml)
+[服务端发布流程](../.github/workflows/server-build.yml)
 [![Docker Pulls](https://img.shields.io/docker/pulls/odesk/odesk-server)](https://hub.docker.com/r/odesk/odesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
@@ -28,16 +28,16 @@
 | SQLite | 保存设备记录、在线状态及活动会话信息 |
 | Web 管理后台 | 在线与日活指标、客户端与会话管理，设备数据查询 / 导出 / 清理 |
 
-客户端优先尝试 P2P 直连，必要时通过 TURN 中继。当前 [Compose](compose.yaml) 和 [CI](.github/workflows/build.yml) 面向 **Linux amd64 / arm64**；发布镜像以 Ubuntu 22.04 为运行环境。
+客户端优先尝试 P2P 直连，必要时通过 TURN 中继。当前 [Compose](compose.yaml) 和 [CI](../.github/workflows/server-build.yml) 面向 **Linux amd64 / arm64**；发布镜像以 Ubuntu 22.04 为运行环境。
 
 <a id="运行服务"></a>
 
 ## 快速部署
 
-准备安装了 Docker Engine 与 Compose 插件的 **Linux amd64 / arm64** 服务器，部署使用 host 网络。从**同一 [Release](https://github.com/ZUFE-EMC/Odesk/releases)** 下载 `compose.yaml` 和 `env.example` 到独立部署目录，执行：
+准备安装 Docker Engine 与 Compose 插件的 **Linux amd64 / arm64** 服务器，使用 host 网络。新建源码部署在 `server/` 中执行下列命令，固定匹配的镜像。若有 `server-v*` [服务端发布版本](https://github.com/ChenZjut/Odesk/releases)，使用配套的 `compose.yaml`，第一行改为 `cp env.example .env`。
 
 ```sh
-cp env.example .env
+cp .env.example .env
 openssl rand -hex 32
 openssl rand -hex 32
 ```
@@ -72,7 +72,7 @@ sudo docker compose ps
 
 自动生成的证书只覆盖 `EXTERNAL_IP`。将本次部署的 `${ODESK_DATA_DIR}/certs/signal.odesk.online_root.crt` 导入各客户端信任库；使用域名时需提供匹配的证书链和私钥。修改 `.env` 的 IP 不会重新生成已有证书。
 
-桌面端打开 **设置 → 常规 → 自建服务配置**，填写主机和信令端口，确认返回后勾选启用并**保存**；两端必须使用同一服务器，TURN 地址由服务端下发。Web 的 WSS 地址与浏览器证书信任见 [Web 部署指南](https://github.com/ZUFE-EMC/Odesk/blob/main/web/docs/DEPLOYMENT.md#configuration)。
+桌面端打开 **设置 → 常规 → 自建服务配置**，填写主机和信令端口，确认返回后勾选启用并**保存**；两端必须使用同一服务器，TURN 地址由服务端下发。Web 的 WSS 地址与浏览器证书信任见 [Web 部署指南](../web/README.md)。
 
 [证书文件、各系统信任命令与客户端配置](docs/DEPLOYMENT.md#clients)
 
@@ -122,4 +122,4 @@ curl --fail --cacert /var/lib/odesk/certs/signal.odesk.online_root.crt \
 
 ## 反馈与许可
 
-[提交问题](https://github.com/ZUFE-EMC/Odesk/issues)时请附上服务端 tag、两端客户端版本、部署方式及脱敏日志。Odesk Server 使用 [LGPL-3.0](LICENSE) 许可。
+[提交问题](https://github.com/ChenZjut/Odesk/issues)时请附上服务端 tag、两端客户端版本、部署方式及脱敏日志。Odesk Server 使用 [LGPL-3.0](LICENSE) 许可。

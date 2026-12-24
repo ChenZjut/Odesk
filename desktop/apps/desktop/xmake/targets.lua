@@ -196,6 +196,15 @@ function setup_targets()
         add_files("apps/desktop/tests/macos_keyboard_modifier_state_test.cpp")
 
     if is_os("macosx") then
+        target("macos_video_shutdown_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_includedirs("apps/desktop/src")
+            add_files("apps/desktop/tests/macos_video_shutdown_test.mm",
+                "apps/desktop/src/platform/macos/gui/video_frame_scheduler.mm")
+            add_frameworks("Foundation")
+
         target("macos_keyboard_capturer_test")
             set_kind("binary")
             set_default(false)
@@ -206,6 +215,40 @@ function setup_targets()
                 "apps/desktop/src/platform/macos/input/keyboard/extended_keys.mm")
             add_frameworks("AppKit", "ApplicationServices")
     end
+
+    target("file_transfer_pacing_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("odesk_wire")
+        add_includedirs("libs/controller/include")
+        add_files("apps/desktop/tests/file_transfer_pacing_test.cpp")
+
+    target("mac_windows_input_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("odesk_wire")
+        add_includedirs("apps/desktop/src")
+        add_files("apps/desktop/tests/mac_windows_input_test.cpp")
+
+    target("clipboard_session_test")
+        set_kind("binary")
+        set_default(false)
+        add_includedirs("apps/desktop/src", "libs/wire/include")
+        add_files("apps/desktop/tests/clipboard_session_test.cpp")
+
+    target("portable_host_policy_test")
+        set_kind("binary")
+        set_default(false)
+        add_includedirs("apps/desktop/src")
+        add_files("apps/desktop/tests/portable_host_policy_test.cpp")
+
+    target("capture_backend_policy_test")
+        set_kind("binary")
+        set_default(false)
+        add_includedirs("apps/desktop/src", "apps/desktop/src/screen_capturer")
+        add_files("apps/desktop/tests/capture_backend_policy_test.cpp")
 
     target("cursor_position_test")
         set_kind("binary")
@@ -872,10 +915,16 @@ function setup_targets()
         end
 
     if is_os("windows") then
+        target("update_exit_timeout_test")
+            set_kind("binary")
+            set_default(false)
+            add_includedirs("apps/desktop/src")
+            add_files("apps/desktop/tests/update_exit_timeout_test.cpp")
+
         target("windows_hdr_capture")
             set_kind("static")
             add_files("apps/desktop/src/platform/windows/screen_capturer/hdr_capture.cpp")
-            add_includedirs("apps/desktop/src/platform/windows/screen_capturer", {public = true})
+            add_includedirs("apps/desktop/src/platform/windows/screen_capturer")
             add_syslinks("d3dcompiler", "d3d11", "dxgi", "user32", {public = true})
 
         target("wgc_plugin")

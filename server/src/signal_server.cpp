@@ -133,6 +133,8 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
   credential_worker_count_ = EnvMillis("ODESK_AUTH_WORKERS", 2, 1, 32);
   const auto retention = RetentionPolicy::FromEnvironment();
   auto routes = std::make_shared<SessionRoutes>();
+  relay_pool_bps_ = EnvMillis("ODESK_RELAY_POOL_BPS", 0, 300000, 20000000);
+  session_routes_ = routes;
   device_db_manager_ = std::make_unique<DeviceDBManager>(
       db_path, DeviceDBManager::OpenMode::ReadWrite, routes);
   runtime_settings_ = std::make_unique<RuntimeSettings>(*device_db_manager_, retention);
@@ -1351,11 +1353,29 @@ void SignalServer::ScheduleMaintenance() {
     if (now >= heartbeat_grace_until_ &&
         now - due < std::chrono::milliseconds(check_interval_ms_)) {
       size_t expired = 0;
+      const auto relays = relay_pool_bps_ ? session_routes_->CurrentRelays()
+                                          : SessionRoutes::RelayLoad{};
+      const int share = relays.Share(relay_pool_bps_);
       for (const auto& entry : connections_) {
         const auto& state = entry.second;
         if (!state->alive) continue;
         websocketpp::lib::error_code state_error;
         auto con = server_.get_con_from_hdl(entry.first, state_error);
+        if (relay_pool_bps_ && state->authenticated && state->relay_budget_v1 &&
+            !state_error && con && con->get_state() == websocketpp::session::state::open &&
+            con->get_buffered_amount() < 4096) {
+          // Drop advisory traffic on busy sockets. The next 5 s tick refreshes
+          // it, and clients expire old values if signaling is interrupted.
+          const bool active = relays.participants.count(state->device_id) != 0;
+          if (active || state->relay_hint_sent) {
+            const auto hint = json{{"type", "relay_budget"}, {"version", 1},
+                                   {"share_bps", active ? share : 0}}.dump();
+            if (!con->send(hint, websocketpp::frame::opcode::text)) {
+              state->relay_hint_sent = active;
+              signaling_payload_bytes_ += hint.size();
+            }
+          }
+        }
         if (state->opened && !state_error &&
             con->get_state() != websocketpp::session::state::open) {
           // The peer may have completed WebSocket close while TLS shutdown is
@@ -1656,6 +1676,7 @@ void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message,
           if (reconnected) ++diagnostics_.reconnect_success;
           it->second->device_id = login_id;
           it->second->authenticated = true;
+          it->second->relay_budget_v1 = reply.contains("relay_budget_version");
           if (reply.contains("heartbeat_seconds")) {
             auto& state = *it->second;
             const auto failure = idle_failures_.find({login_id, state.source_address});

@@ -30,7 +30,7 @@ const check = (label, actual, expected) => {
 
 // 1. RemoteAction.type (ControlType enum)
 const controlHeader = read("remote_action.h");
-const enumBody = controlHeader.match(/enum ControlType\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+const enumBody = controlHeader.match(/enum ControlType\s*:\s*int\s*\{([\s\S]*?)\}/)?.[1] ?? "";
 const cppControl = {};
 for (const m of enumBody.matchAll(/(\w+)\s*=\s*(-?\d+)/g)) {
   cppControl[m[1]] = Number(m[2]);

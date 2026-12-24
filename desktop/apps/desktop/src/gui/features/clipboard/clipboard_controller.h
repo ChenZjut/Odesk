@@ -119,6 +119,8 @@ private:
   void ReportTextError(size_t bytes, size_t limit);
   struct PendingSend {
     std::chrono::steady_clock::time_point retry_at{};
+    std::weak_ptr<gui_detail::RemoteSession> retry_session;
+    std::weak_ptr<PeerEventHandler> retry_peer;
     bool failed = false;
   };
   using TextDevices = std::unordered_map<std::string, PendingSend>;

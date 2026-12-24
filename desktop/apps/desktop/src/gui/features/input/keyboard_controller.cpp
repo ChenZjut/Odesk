@@ -201,6 +201,7 @@ void KeyboardController::SendText(const std::string& text, const std::string& re
 }
 
 void KeyboardController::ForceReleasePressedKeys() {
+  releasing_pressed_keys_ = true;
   auto cancelled = std::exchange(paste_queue_, {});
   paste_receipt_.reset();
   suppressed_paste_key_ = 0;
@@ -228,6 +229,7 @@ void KeyboardController::ForceReleasePressedKeys() {
                 key.preserve_metadata});
   }
   SendHeartbeat(true);
+  releasing_pressed_keys_ = false;
 }
 
 void KeyboardController::RecoverCapturedState(const CapturedKeyboardQueue::Batch& batch) {
@@ -459,18 +461,26 @@ bool KeyboardController::HandleGameModeEnter(bool down, bool extended) {
 
 bool KeyboardController::IsPasteShortcut(int key_code) {
   if (key_code != 'V' && key_code != 0x2d) return false;
+  if (AltPressed()) return false;  // Ctrl+Alt and AltGr may select a layout character.
   const auto session = owner_.FindRemoteSession(owner_.controlled_remote_id_);
-  if (!session || !session->CanSyncClipboard()) return false;
+  if (!session) return false;
+  const bool meta = IsKeyPressed(0x5b) || IsKeyPressed(0x5c);
+  const bool ctrl = IsKeyPressed(0x11) || IsKeyPressed(0xa2) || IsKeyPressed(0xa3);
   bool mac, swapped;
   {
     std::lock_guard lock(session->remote_version_mutex_);
     mac = session->remote_platform_ == HostPlatform::MacOS;
+#ifdef __APPLE__
+    if (key_code == 'V' && ctrl && !meta && session->remote_platform_ == HostPlatform::Windows) {
+      session->modifier_swap_.PreferClipboardControl();
+      return session->CanSyncClipboard();
+    }
+#endif
     swapped = session->modifier_swap_.SwapsCurrentChord();
   }
+  if (!session->CanSyncClipboard()) return false;
   if (key_code == 0x2d)  // Shift+Insert on Windows and Linux
     return !mac && (IsKeyPressed(0x10) || IsKeyPressed(0xa0) || IsKeyPressed(0xa1));
-  const bool meta = IsKeyPressed(0x5b) || IsKeyPressed(0x5c);
-  const bool ctrl = IsKeyPressed(0x11) || IsKeyPressed(0xa2) || IsKeyPressed(0xa3);
   // Use the mapping locked in when the modifier went down. Win+V on
   // Windows opens clipboard history and must remain a normal shortcut.
   return mac != swapped ? meta && !ctrl : ctrl && !meta;
@@ -521,9 +531,7 @@ void KeyboardController::FlushPendingPaste() {
   if (!superseded && (sample.reading || state == State::Pending)) {
     // Allow the Windows write retry window plus a round trip. Large copies
     // can still be in transit on a slow connection when the user pastes.
-    const auto wait = sample.bytes > kMaxClipboardBytes
-        ? std::chrono::seconds(5)
-        : ClipboardTextChannels::kWriteTimeout + std::chrono::milliseconds(500);
+    const auto wait = ClipboardTextChannels::PasteTimeout(sample.bytes);
     if (std::chrono::steady_clock::now() - paste_started_ < wait) return;
     // Do not restart the full wait on every key repeat or subsequent paste.
     // A late ACK for this exact copy can still enable a future paste.

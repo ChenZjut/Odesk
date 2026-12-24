@@ -19,12 +19,13 @@ inline bool UsesCaptureAdapterMft(UINT vendor_id) {
   return vendor_id == kAmdAdapterVendorId || vendor_id == kIntelAdapterVendorId;
 }
 
-inline UINT D3D11AdapterVendorId(ID3D11Device* device) {
+inline UINT D3D11AdapterVendorId(ID3D11Device* device, LUID* id = nullptr) {
   Microsoft::WRL::ComPtr<IDXGIDevice> dxgi;
   Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
   DXGI_ADAPTER_DESC desc{};
   if (device && SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dxgi))) &&
       SUCCEEDED(dxgi->GetAdapter(&adapter)) && SUCCEEDED(adapter->GetDesc(&desc))) {
+    if (id) *id = desc.AdapterLuid;
     return desc.VendorId;
   }
   return 0;

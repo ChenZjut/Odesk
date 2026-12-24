@@ -98,17 +98,24 @@ void GuiApplication::CheckPortableWindowsService() {
   portable_service_prompt_checked_ = true;
   const auto executable_path = GetCurrentExecutablePath();
   DWORD error = ERROR_SUCCESS;
+  bool same_directory = false;
   const auto registration = QueryOdeskServiceRegistration(
       executable_path.empty() ? std::wstring{}
                               : (executable_path.parent_path() /
                                  L"odesk_service.exe").wstring(),
-      &error);
+      &error, nullptr, &same_directory);
   portable_service_installed_ = registration == ServiceRegistrationState::current;
   portable_service_needs_repair_ =
       registration == ServiceRegistrationState::repair_required ||
       registration == ServiceRegistrationState::query_failed;
   if (registration == ServiceRegistrationState::query_failed) {
     LOG_WARN("Could not validate portable service registration, error={}", error);
+  }
+  // Another installation is not a broken portable helper. Leave relocation
+  // available explicitly from Settings, but never prompt for it at startup.
+  if (portable_service_needs_repair_ && !same_directory) {
+    LOG_INFO("Skipping automatic service repair prompt: registration is not verified as local");
+    return;
   }
   // Suppressing an optional first-install prompt must never hide a broken
   // registration left behind by a portable upgrade.

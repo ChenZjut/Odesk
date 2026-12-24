@@ -3,8 +3,10 @@
 > 本文记录「中继场景下画面糊/卡」这一问题的完整研究过程：已落地改动、实测数据、
 > 根因判定、待实施方案与验收标准。问题清单见 `ODESK-ISSUES.md`，网络与直连规划见
 > `ODESK-NET-PLAN.md`。
+>
+> **阅读顺序**　先看 §10 的真机结果和 §11 的 3 Mbps 发布参数。§0～7 为早期样本与研究假设。`21a614d` 记录下载已回退至同一 ECS，测中继前先记录下载流量。当前工作区另有共享网络预算，见[版本分界](ODESK-ISSUES.md#版本和工作区的分界)。
 
-## 0. 结论摘要（TL;DR）
+## 0. 12 月 23 日早期样本和假设（后续证据见 §10、11）
 
 1. **是带宽不足，但瓶颈是「目标高于出口」，不是「出口太小要扩十倍」**。
    ECS 公网带宽为 **3 Mbps 固定带宽**（控制台确认，按固定带宽计费），而编码目标是
@@ -71,7 +73,7 @@ relay-ip=172.26.44.16
 external-ip=121.40.139.130/172.26.44.16
 min-port=50000
 max-port=60000
-max-bps=3000000          # 单会话 3 Mbps 硬上限
+max-bps=3000000          # 当时配置，单位 B/s，约合 24 Mbps。后续调整见 §8
 ```
 
 服务端下发（`/etc/odesk/server.env` 键名）：`EXTERNAL_IP`、`COTURN_PUBLIC_HOST=121.40.139.130`、
@@ -170,7 +172,7 @@ ping -n 60 -l 1400 121.40.139.130
 
 有丢包 → 被控上行链路问题；0 丢包 → 中间设备（深信服 aTrust 等）对 UDP 大包有区别策略。
 
-## 5. 待实施方案（三项，按健壮性设计）
+## 5. 早期方案与验证设计（已实施部分以 §8、10、11 为准）
 
 > 原则：每项独立开关、独立可观测、独立可回滚；参数集中配置，禁止散落魔法数；
 > 先写验收场景再写代码，用 netem 注入而非真机试运气。
@@ -258,13 +260,10 @@ by the instant upper bound"*——**上游取向是"有丢包就压上限"，与
 
 1. **pacer 突发倍数**：中继路径由 2.5 降为 **1.2**（`qos/congestion_control.cpp`
    `kRelayPaceMultiplier`）。1.2 Mbps 的下限目标 × 2.5 = 3 Mbps，正好压在限速线上。
-2. **编码目标上限**：中继路径压到 **2.6 Mbps**（`transport/ice_transport_controller.cpp`
-   `RelayTargetBitrateCap()`，留约 13% 给协议开销与突发），`MINIRTC_RELAY_MAX_BPS`
-   可覆盖，设 `0` 关闭。峰值约 2.6 × 1.2 = 3.1 Mbps，基本落在 3 Mbps 出口以内。
-3. **日志**：中继切换时输出 `Relay caps active: max_fps= max_bps=`。
+2. **编码目标上限**　原生中继的 `RelayTargetBitrateCap()` 默认 2.6 Mbps，限制 FEC 分配后的每路视频。`MINIRTC_RELAY_MAX_BPS` 可覆盖，设 `0` 关闭。若网络估计为 2.6 Mbps，原生 pacing 乘 1.2 即 3.12 Mbps，已超过 3 Mbps。
+3. **日志**　`Relay caps active` 提供 `max_fps`、`max_bps` 与 `network_bps`。最后一项为可选的单连接网络目标上限，0 表示未启用。
 
-预期：丢包消除 → BWE 稳定在 2.5 Mbps 附近 → 画质比 1.2 Mbps 提升一倍以上。
-直连路径完全不受影响。
+3 Mbps 实验与回退步骤见[问题库](ODESK-ISSUES.md#当前排期与验收)。
 
 验收：播视频 60 秒，ECS 侧 `tx` 峰值 ≤ 3.2 Mbps，主控侧 `fraction_loss` < 1%。
 
@@ -356,7 +355,7 @@ pacer 1.2 倍峰值约 7.8 Mbps，给关键帧突发留余量）。（注：该�
 | 编码统一（§5.3） | 待实施 | 安装版起手 H.264 / 便携版 H.265，属配置分裂 |
 | 回滚临时 CI 改动（§1.1） | **已完成** | `fc974ec`，随 0.4.2 进 main |
 | 重新克隆 `.work/oss/minirtc` | 待办 | 上游对比用 |
-| 方案 A（中继压目标 + pacer 突发） | **已实现并验证** | 见 §10 |
+| 方案 A（中继压目标 + pacer 突发） | 历史测试 | §10 为临时 10 Mbps 环境，§11 为返回 3 Mbps 后的参数 |
 | coturn `max-bps` 放开 | **已完成** | 12-24 改为 `0`（不限），备份 `turnserver.conf.bak-20261224` |
 | 带宽扩容 | **10 Mbps 为临时，12-24 晚已回退 3 Mbps** | 见 §11 |
 | 中继编码目标上限 | **2.6 Mbps（3 Mbps 出口）** | `kRelayDefaultTargetBitrateBps`；10 Mbps 用 `MINIRTC_RELAY_MAX_BPS=6500000` |
@@ -364,11 +363,11 @@ pacer 1.2 倍峰值约 7.8 Mbps，给关键帧突发留余量）。（注：该�
 | 中继路径采集帧率钳制 | **已实现** | 控制器走中继时采集目标帧率 ≤ 30 fps，见 §11 |
 | R4 中继静态降帧 | **已默认关闭** | ALR 判据自锁，见 §10 |
 | 第二节点 / 443 兜底 | 暂不做 | 用户已决定本轮不做 |
-| 双实例抢占 transmission（ISSUES 41） | **已修复待验证** | 便携版按运行状态三选处置（`a6d78cd`），随 0.4.2 发布 |
+| 双实例与周期性断连（ISSUES §36、§41） | **待分别验证** | 已补启动接管和信令空闲恢复，需在同一设备号上对齐两端与服务端日志 |
 
 ## 10. 2026-12-24 真机验证结论
 
-**四项改动全部验证通过**（提交 `7e32113` / `bf9de6d` / `69d6463`）：
+`29c2b21` 记录了 `7e32113`、`bf9de6d` 和 `69d6463` 的四项结果。三项有改善或达到该次目标，R4 双门槛无效。以下数据来自临时 10 Mbps 出口。
 
 | 项 | 改动 | 验证结果 |
 |---|---|---|
@@ -388,34 +387,32 @@ pacer 1.2 倍峰值约 7.8 Mbps，给关键帧突发留余量）。（注：该�
 
 **关键结论**：
 
-1. **带宽扩容值得保留**——编码器吃满 6.5 Mbps 上限，10 Mbps 留 3.5 Mbps 给关键帧突发；退回 3 Mbps 会立刻回到 1 Mbps / 15 fps / 960×540。
-2. **R4 从设计上就是错的**——`static_content_candidate` 源自 ALR，无法区分「画面静止」与「带宽未用满」，低码率必然自锁 10 fps。RustDesk 的做法（`static_refresh.rs`）是「无新帧时重复编码最后一帧、N 次后停」，**从不降低有新帧时的帧率**；DXGI 静态本就不产帧，我们根本不需要静态降帧。
-3. **峰值 12 Mbps 超过 10 Mbps 出口**——超出部分在网关丢弃，若要收紧可降目标上限或 pacer 倍数。
-4. **剩余问题不在画质链路**——周期性掉帧来自双实例抢占（ISSUES 第 41 节），与 QoS 无关。
+1. 6.5 Mbps 是当时的编码目标上限，观察到的稳定值为 4.3–4.9 Mbps。不能由上限推断实际占用，也不能把当时的帧率外推至 3 Mbps。
+2. R4 使用应用受限信号推断静态画面，双门槛没有解除 10 fps 自锁。`69d6463` 已默认关闭，后续不要把静态 10 fps 当作通过条件。
+3. 网卡侧实测峰值 12 Mbps，超过当时的 10 Mbps 出口。需要接收侧数据才能定位损失。
+4. **周期性掉帧需分开归因**。历史日志出现过重新加入和 ICE 初始化。两个设备号同时在线不足以证明会话抢占，未发生重新加入时还应核对采集、编码与发送队列，见 [ISSUES §41](ODESK-ISSUES.md)。
 
-## 11. 2026-12-24 晚回退 3 Mbps 的最优方案与改动
+## 11. 3 Mbps 发布配置和本地共享预算
 
 10 Mbps 实测只换来「更稳」，且 17:27–17:47 日志显示 20 分钟内整场重建 7 次，
 每次 BWE 都从下限 1.2 Mbps 重爬；10 Mbps 出口下 1080p 仍需 3.19 Mbps 才有 24 fps。
-出口回退 3 Mbps 后按出口比例重新定标（目标上限 0.65×、下限 0.4×、起步 0.5×）：
+下表区分 0.4.3（`6082707`、`f03f0b8`）与尚未发布的工作区。媒体目标和网络预算分别约束编码与传输。
 
 | 项 | 值 | 说明 |
 |---|---|---|
 | 中继目标上限 | **2.6 Mbps** | `bitrate_limits.h` 的 `kRelayDefaultTargetBitrateBps`，`ice_transport_controller.cpp` 的 `RelayTargetBitrateCap()` 消费；`MINIRTC_RELAY_MAX_BPS` 可覆盖 |
-| 中继下限 | 1.2 Mbps | `kRelayMinBitrateBps`，保持（0.4×出口），不抬高以免挤占音频/FEC |
-| 中继起步 | 1.5 Mbps | 配置默认；重连命中缓存时用缓存值（clamp 到 [1.2M, 上限]） |
-| pacer 倍数 | 1.2 | 峰值 1.2 × 2.6 = 3.12 Mbps，维持原 3 Mbps 时代验证过的组合 |
+| 原生网络下限 | 0.4.3 为 1.2 Mbps | 本地启用共享预算时取 300 kbps 与当前上限中的较小值。关闭共享预算时恢复旧下限。详见 [SetRelayPath](../desktop/deps/submodules/minirtc/src/qos/congestion_control.cpp) |
+| 中继起步 | 默认 1.5 Mbps | 命中缓存时受当前预算与上下限约束。[缓存逻辑](../desktop/deps/submodules/minirtc/src/transport/ice_transport_controller.cpp) 中的恢复下限也随预算开关变化 |
+| pacer 倍数 | 1.2 | 原生常规发送速率按网络估计乘倍数，另有音频预留和探测，无法从单路媒体上限推算整机峰值 |
 | 采集帧率 | ≤ 30 fps（仅中继） | `SessionDeviceManager::UpdateInteractions`：控制器走中继时采集目标帧率钳到 30，与编码上限一致，避免 60 fps 采样后一半帧被准入丢弃 |
 | 重连保留带宽估计 | 已实现 | ① 会话销毁时缓存该对端最近一次中继目标码率（TTL 45 分钟），下次建连作 `starting_bitrates_.relay_bps`；② 同一会话内中继→中继选路重建沿用当前估计，不退回起步值（对齐 WebRTC ICE restart 保留 BWE） |
 
 明确不做：把编码器媒体码率硬 clamp 到 1.2 Mbps（会超出传输预算约 22%，加重
 `Video admission blocked`）；抬高中继下限。
 
-预期：2.6 Mbps 传输预算扣除音频/控制/FEC/RTX/CWND 回压后媒体码率约 2.1–2.3 Mbps，
-对应 1080p 20–24 fps；核心收益是不再越过 3 Mbps 触发网关丢包，BWE 不再跌回下限，
-且重连后无需 30–60 秒重爬。验证：日志 `Relay caps active: max_fps=30 max_bps=2600000`、
-`Relay QoS: min_bps=1200000`，重连首行出现 `Relay start bitrate restored`，BWE 稳定在
-2.0–2.6 Mbps、无 854k 档。回滚：设置 `MINIRTC_RELAY_MAX_BPS=6500000` 重启即可生效。
+本地未发布的 Odesk 桌面构建默认 `MINIRTC_RELAY_NETWORK_BPS=2200000`，按进程内的活跃中继连接分摊。单台 TURN 服务器的信令进程可配置 `ODESK_RELAY_POOL_BPS=2200000` 协调多个宿主。建议值无法保证整机流量或 1080p 帧率，按 [A～E 分组](ODESK-ISSUES.md#单台-3-mbps-服务器的验证顺序) 检查实际收包、发送队列与服务器出站。回到旧策略时将网络预算和像素开关显式设为 0，再重启发送端。6.5 Mbps 仅适用于曾经的 10 Mbps 测试组。
+
+下载站也在这台 3 Mbps 主机时，可先用 2 Mbps 做[同机出网对照](ODESK-ISSUES.md#下载站与中继共用出口)。各登录连接的份额独立维护，撤销一条不会擦除另一条。下载站每笔 12 KiB/s、最多两笔的配置需要单独启用，当前没有线上压测结果。
 
 ## 9. 复现命令
 
@@ -451,8 +448,8 @@ echo "$u1 $u2" | awk '{printf "In=%d NoPorts=%d InErr=%d Out=%d RcvbufErr=%d Snd
 ping -n 60 -l 1400 121.40.139.130
 ```
 
-影子包验证要点（被控机装便携版）：
+当前复核时记录构建标签、环境变量与实际选路。
 
-- `encoded_fps` 静态时 ≈10（R4）、`pacing_bps` 静态时 <1 Mbps
-- `Relay QoS: min_bps=1200000`、`Relay frame-rate cap active: max_fps=30`
-- `ICE NAT verdict`、`ICE punch ... not-armed reason=mapping-samples`
+- 0.4.3 核对 30 fps 中继上限和单路 2.6 Mbps 媒体目标上限。默认关闭 R4。
+- 新工作区核对 `Relay caps active`、`Native relay share`、`Web relay share` 和 `Relay QoS`。分别记录网络预算、连接份额、视频目标及实收速率。
+- ICE 按 `ready_elapsed_ms`、`direct_recheck` 和 `event=not-armed reason=mapping-samples` 区分各阶段。

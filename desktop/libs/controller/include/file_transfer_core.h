@@ -42,6 +42,7 @@ struct Options {
   size_t max_incoming = 0;
   // Both endpoints must opt in. Some adapters have small callback queues.
   bool large_window = false;
+  size_t chunk_bytes = kFileChunkSize;
 };
 
 enum class Status { Idle, Sending, Completed, Failed, Cancelled };
@@ -109,7 +110,7 @@ class Session {
     if (!file.input) return false;
     file.id = id ? id : NextFileId();
     file.name = name; file.path = path; file.total = size; file.updated = now;
-    if (options_.large_window) file.window = 4 * kFileChunkSize;
+    if (options_.large_window) file.window = 4 * chunk_bytes_;
     state_ = {file.id, size, 0, Status::Sending};
     outgoing_ = std::move(file);
     Notify(name, 0, true, "");
@@ -206,13 +207,13 @@ class Session {
         file.horizon = std::clamp(gap * 2, std::chrono::milliseconds(100),
                                   std::chrono::milliseconds(1000));
       }
-      const auto drain = gap * static_cast<int64_t>(file.window / kFileChunkSize);
+      const auto drain = gap * static_cast<int64_t>(file.window / chunk_bytes_);
       if (gap >= file.horizon * 2) {
-        file.window = 2 * kFileChunkSize;
+        file.window = 2 * chunk_bytes_;
       } else if (drain < file.horizon) {
-        file.window = (std::min<uint64_t>)(file.max_window, file.window + kFileChunkSize);
+        file.window = (std::min<uint64_t>)(file.max_window, file.window + chunk_bytes_);
       } else if (drain > file.horizon * 2) {
-        file.window = (std::max<uint64_t>)(2 * kFileChunkSize, file.window - kFileChunkSize);
+        file.window = (std::max<uint64_t>)(2 * chunk_bytes_, file.window - chunk_bytes_);
       }
     }
     file.acked = ack.acked_offset; file.updated = now;
@@ -305,7 +306,7 @@ class Session {
     if (file.last || in_flight >= file.window) return {};
     std::array<char, kFileChunkSize> payload;
     const auto size = static_cast<uint32_t>((std::min<uint64_t>)(
-        {payload.size(), file.total - file.sent, file.window - in_flight}));
+        {chunk_bytes_, file.total - file.sent, file.window - in_flight}));
     if (size && !file.input.read(payload.data(), size)) {
       state_.failure = "read";
       FinishSend(false);
@@ -650,6 +651,7 @@ class Session {
   Progress progress_;
   ReceiveProgress receive_progress_;
   Options options_;
+  const size_t chunk_bytes_ = std::clamp<size_t>(options_.chunk_bytes, 1, kFileChunkSize);
   const std::chrono::seconds timeout_ = options_.large_window ? kDesktopTimeout : std::chrono::seconds(30);
   bool closed_ = false;
   SendState state_;

@@ -240,8 +240,8 @@ odesk.exe --service-repair
 
 ## 自托管
 
-1. 将 `server/.env.example` 复制为 `.env`，至少填写 `EXTERNAL_IP`、`COTURN_PUBLIC_HOST` 与 `COTURN_AUTH_SECRET`。
-2. 启动服务：`docker compose -f server/compose.yaml up -d --build`。
+1. 在 `server/` 中把 `.env.example` 复制为 `.env`，设置 `EXTERNAL_IP`、`INTERNAL_IP`、`COTURN_AUTH_SECRET` 和 `COTURN_STATELESS_NONCE_SECRET`。`COTURN_PUBLIC_HOST` 留空时使用公网 IP。
+2. 使用匹配的服务端镜像，固定 `ODESK_IMAGE` 版本并按[部署说明](server/docs/DEPLOYMENT.md)启动。在源码目录直接使用 Compose 时先运行 `docker compose config -q`，再运行 `docker compose up -d --no-build`。若需自建镜像，先按[源码构建步骤](server/docs/DEPLOYMENT.md#build)准备对应架构的 `dist/odesk_server`。
 3. 客户端在「设置 → 通用 → 自托管」填入同一服务地址；控制端与被控端必须指向同一套服务。
 4. Web 控制端建议由 nginx 与页面同源反向代理信令；使用自签证书时，需要同时导入当前用户与 `LocalMachine\Root`，否则以 SYSTEM 运行的后台服务无法完成 TLS 握手。
 
@@ -253,12 +253,12 @@ odesk.exe --service-repair
 
 | 限制 | 说明 |
 | --- | --- |
-| 验证平台单一 | 只有 Windows 桌面端做过完整真机验证；Linux / macOS 源码随上游更新，本地未编译运行 |
+| 验证范围 | 主要验证 Windows 桌面端，另有 Web 和手机 Safari 分项验收。各项记录见[提交核对](docs/ODESK-ISSUES.md#已有验收证据) |
 | 10-bit / BT.709 色彩 | CPU 回读路径固定走 BT.601，`ODESK_COLOR_709` 开关实测与默认档无差别，暂不生效 |
 | 浏览器 HEVC 分辨率上限 | 浏览器 HEVC 常见上限为 level 3.1，1080p 会被压到 1320×742，因此默认编码档保持 H.264 |
-| 中继带宽 | 中继模式下画质受 coturn `max-bps` 与公网带宽限制，1080p 需要 8–10 Mbps 以上可用带宽 |
+| 中继带宽 | 0.4.3 原生中继每路视频目标上限 2.6 Mbps。3 Mbps 共用出口还要承担音频、重传和更新下载，实际画质以接收端为准。见[测试方案](docs/ODESK-ISSUES.md#当前排期与验收) |
 | CLI / MCP | 继承自上游，当前不维护，不提供安装包 |
-| 自动更新 | 版本检查与更新入口已关闭，升级需手动替换产物 |
+| 自动更新 | 安装版支持版本检查。应用内安装要求平台和安装路径受支持、构建嵌入公钥且清单验签通过。仅 Windows 支持空闲自动安装，便携版需手动替换。见[升级说明](desktop/docs/UPDATER.md) |
 
 <a id="upstream"></a>
 
@@ -271,9 +271,9 @@ odesk.exe --service-repair
 | 品牌 | 名称、图标、默认信令地址、日志与安装包命名统一为 Odesk |
 | 主题 | UI 走统一的品牌令牌文件，强调色为翡翠绿，支持浅色 / 深色 / 跟随系统 |
 | 编码 | 默认档保持 H.264，避免浏览器 HEVC 的 level 上限把 1080p 压到 1320×742 |
-| 光标 | 关闭主机端帧内光标合成，光标统一走 `cursor_state` 通道由控制端自绘 |
+| 光标 | 按会话选择光标呈现方式。Web 路径标记画面内嵌光标，避免浏览器再绘制一个指针 |
 | Web 输入 | 为 Web 控制流放行 `text_input` 通道，浏览器可输入可打印字符与中文 |
-| 更新入口 | 关闭上游版本检查与赞助、反馈等外链 |
+| 更新入口 | 使用 Odesk 版本清单和下载地址。构建与发布配置见[升级说明](desktop/docs/UPDATER.md) |
 | Web 控制端 | 上游为原生 JavaScript，本仓库为 React + TypeScript 重写，按协议语义实现，不逐文件搬运 |
 
 `web/` 是 Odesk 自研实现，其余组件为上游衍生。

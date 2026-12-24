@@ -20,7 +20,9 @@
 
 namespace odesk {
 
-enum ControlType {
+// Unknown integer tags must reach the serializer/parser's rejection case.
+// An enum with no fixed underlying type cannot represent every int.
+enum ControlType : int {
   invalid = -1,
   mouse = 0,
   keyboard = 1,

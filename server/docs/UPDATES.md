@@ -1,10 +1,14 @@
 # 在管理后台升级 Odesk Server
 
+**本地工作区**　[发布流程](../../.github/workflows/server-build.yml) 按稳定服务端标签 `server-vX.Y.Z` 生成 Linux amd64 / arm64 的原生 ZIP、裸二进制、`odesk-compose.zip`、配置和宿主机脚本。流程需配置原有 Docker Hub 发布凭据。本轮未发版。先确认 [Releases](https://github.com/ChenZjut/Odesk/releases) 中有对应附件，无合适版本时可[源码部署](DEPLOYMENT.md#build)。
+
+[升级器](../updater/odesk-update.py) 识别正在运行的 `server-vX.Y.Z` 与旧 `vX.Y.Z`，只选择数值更高的稳定 `server-vX.Y.Z`。开发版本仍显示 `unversioned`。首次迁移要先在宿主机更新升级脚本。升级服务端进程不会替换宿主机脚本。
+
 [后台管理指南](ADMIN.md) · [English](#english)
 
 在「关于 → 版本升级」中点击「检查更新」，查看目标版本，输入管理员密码并确认安装。下载在服务运行期间进行。切换版本时信令会中断，浏览器重新连接后需要再次登录。新版启动后，升级程序默认在 5 分钟内通过本机 HTTPS `/stats` 重试版本校验。确认目标版本后立即完成升级，超时则进入恢复流程。回滚启动旧版后也使用 5 分钟的校验窗口。可以关闭浏览器，稍后重新登录查看结果。
 
-Compose 部署从 Docker 镜像仓库选择版本号最高的稳定标签 `vX.Y.Z`。Linux 和 Windows 原生部署从项目 GitHub Releases 获取最新稳定版，校验发布包的 SHA-256，并安装同版本的程序和页面。Coturn 单独维护。
+Linux 原生升级按页读取 `ChenZjut/Odesk` 的 GitHub Releases，跳过草稿、预发布和桌面标签。先确认本机架构对应的 ZIP 唯一，记录包名、大小和 SHA-256，安装前重新核对，下载时流式校验。压缩包和解压的部署文件各限 128 MiB，必须包含程序、管理页、样式、脚本和图标。检查失败时不会停服。当前工作流未生成 Windows 服务端包。Coturn 独立维护。
 
 ### 标准部署
 
@@ -12,21 +16,21 @@ Compose 部署从 Docker 镜像仓库选择版本号最高的稳定标签 `vX.Y.
 | --- | --- | --- |
 | [Docker Compose](DEPLOYMENT.md) 的 `odesk-compose.zip` | `sudo python3 install-linux.py compose` | 在宿主机注册 systemd 服务，由 Docker 使用已有镜像仓库或加速器拉取镜像 |
 | [Linux 原生](NATIVE.md) ZIP | `sudo python3 install-linux.py systemd --port 9090` | 注册信令和升级两个 systemd 服务 |
-| [Windows x64](WINDOWS.md) ZIP | `.\Start-Odesk.exe 9090` | 启动器使用内置运行时管理信令进程和升级，计划任务也可直接使用此入口 |
+| [Windows x64](WINDOWS.md) | 需要另行提供同仓库同标签的 `odesk_server-windows-x64.zip` | 下文 Windows 说明仅适用于配套包 |
 
 Linux 安装器使用实际数据目录里的证书核实本机信令端口。Windows 的备份和事务记录位于安装目录的 `updater-state`。在后台启用管理员登录后即可检查和确认升级。
 
 ### 已有部署
 
-已启用升级服务的实例继续使用原服务。较早 Release（包括 `v1.1.47`）使用下方的手动配置。已有标准路径的 Linux 原生服务可用新包的安装器接入，端口填写现有信令端口；已有 Compose 项目需保留原来的 `.env`、数据挂载和覆盖文件，并按下文为旧基础配置加入 `compose.update.yaml`。Windows 从旧启动方式迁移时先停止原信令和旧升级任务，再在同一安装目录使用新包的启动器，保留原证书、数据库、端口和账户。
+首次升级前确认没有未完成的事务，在宿主机部署对应脚本并重启升级服务。已有 Linux 原生服务可沿用其信令端口。Compose 保留原有 `.env`、数据挂载和覆盖文件。直接运行 `docker compose up` 不会注册宿主机升级服务。
 
-Compose 宿主机升级程序依次查询 Docker Engine 配置的 HTTPS 镜像加速器和 Docker Hub 的官方仓库 `odesk/odesk-server`。检查更新时只读取标签和多平台镜像清单。安装前重新核对版本、平台和 SHA-256，再由 Docker 按摘要拉取镜像，并将 `.env` 中的 `ODESK_IMAGE` 固定为 `仓库:版本@sha256:摘要`。所用加速器需要支持匿名读取 Registry V2 标签和清单；版本和摘要以该仓库返回的信息为准。
+Compose 宿主机升级程序依次查询 Docker Engine 配置的 HTTPS 镜像加速器和 Docker Hub 中由当前 `ODESK_IMAGE` 固定的 `发布者/odesk-server` 仓库。检查更新时只读取标签和多平台镜像清单。安装前重新核对仓库、版本、平台和 SHA-256，再由 Docker 按摘要拉取镜像，并将 `.env` 中的 `ODESK_IMAGE` 固定为 `仓库:版本@sha256:摘要`。所用加速器需要支持匿名读取 Registry V2 标签和清单；版本和摘要以该仓库返回的信息为准。
 
 ## Linux 宿主机
 
 需要 Python 3.8 或更高版本。以下命令以 root 执行。从所安装版本的 Release 下载 `odesk-update.py`，并将它放在仅宿主机管理员可修改的位置。
 
-使用 `v1.1.47` 时，请下载该 Release 补发的 `odesk-update-release.py`，在下方安装命令中以它作为源文件。更新已安装的升级程序后，执行 `systemctl restart odesk-updater`。
+从目标服务端标签的 Release 下载 `odesk-update.py`，先核对该附件的 SHA-256。脚本替换完成后重启 `odesk-updater`。
 
 ```sh
 install -D -m 0755 odesk-update.py /usr/local/libexec/odesk-update.py
@@ -36,7 +40,7 @@ install -d -m 0755 /var/lib/odesk-updater/control
 
 **Docker Compose** 使用如下配置。
 
-1. 将同一 Release 的 `compose.update.yaml` 放在部署目录的 `compose.yaml` 旁，在该目录的 `.env` 中设置 `COMPOSE_FILE=compose.yaml:compose.update.yaml`。若已有覆盖文件，将升级文件追加到现有文件列表。保留与运行容器一致的单行 `ODESK_IMAGE` 配置，支持已有的固定版本 tag 和升级程序写入的带摘要版本。
+1. 只有旧部署缺少升级目录挂载时才将同一 Release 的 `compose.update.yaml` 放在部署目录的 `compose.yaml` 旁，在该目录的 `.env` 中设置 `COMPOSE_FILE=compose.yaml:compose.update.yaml`。若已有覆盖文件，将升级文件追加到现有文件列表。保留与运行容器一致的单行 `ODESK_IMAGE` 配置，支持已有的固定版本 tag 和升级程序写入的带摘要版本。
 2. 执行 `install -d -m 0700 /var/lib/odesk-updater/control/requests`。进入部署目录执行 `docker compose config -q && docker compose up -d --no-build odesk-server`。容器读取升级状态并写入请求目录，宿主机执行 Docker 操作。
 3. 使用下面的 systemd 单元。将 `/opt/odesk` 换成包含该项目 `.env` 和 `compose.yaml` 的实际目录。服务需要访问该项目所用的本地 Docker Engine。升级会保留部署覆盖文件。带有基础配置的目标镜像从 `cn.odesk.server.compose-base64` 标签提供官方 `compose.yaml`，升级程序在上游配置变化时更新原版文件。旧镜像没有这个标签，升级时使用宿主机现有配置。若基础文件也有本地修改，将自定义项移入覆盖文件，并使用目标版本的官方基础文件后重试。
 
@@ -92,21 +96,25 @@ python.exe C:\ProgramData\OdeskUpdater\odesk-update.py windows --deployment C:\O
 
 <a id="english"></a>
 
+**Workspace changes.** The [server workflow](../../.github/workflows/server-build.yml) builds Linux ZIPs with the dashboard, standalone binaries, a Compose bundle and worker scripts. Check the actual release assets before deployment. Publication requires the existing Docker Hub credentials. This workflow does not produce a Windows server ZIP.
+
+The [worker](../updater/odesk-update.py) recognizes installed `server-vX.Y.Z` and legacy `vX.Y.Z` versions. It selects only newer stable `server-vX.Y.Z` releases. Native updates scan `ChenZjut/Odesk` releases and pin the architecture-specific ZIP name, size and SHA-256 across check and install. The ZIP and extracted deployment files each have a 128 MiB limit. Missing dashboard assets abort the installation before shutdown.
+
 ## Host updater setup
 
 Install a release that includes the update API and its matching admin assets first. In **About → Server update**, check the latest stable release, enter the administrator password and confirm the restart. Sign in again after the service returns to see the verified result.
 
 After the new server starts, the updater retries the local HTTPS `/stats` version check for up to 5 minutes by default. It completes the update as soon as the expected version responds and enters recovery if the check times out. The same 5-minute window applies after starting the old version during rollback.
 
-With the bundled installers, prepare the deployment configuration and run `sudo python3 install-linux.py compose` for [Compose](DEPLOYMENT_EN.md) or `sudo python3 install-linux.py systemd --port 9090` for [native Linux](NATIVE_EN.md). Both install and enable the host updater. On [Windows](WINDOWS_EN.md), run `Start-Odesk.exe 9090` in the extracted directory. The launcher includes its runtime, supervises signaling and stores recovery data in `updater-state`. Use the same launcher for scheduled startup. Stop any old signaling process and updater task before migrating.
+With the bundled installers, prepare the deployment configuration and run `sudo python3 install-linux.py compose` for [Compose](DEPLOYMENT_EN.md) or `sudo python3 install-linux.py systemd --port 9090` for [native Linux](NATIVE_EN.md). Both install and enable the host updater. A plain Compose startup does not register the worker. Windows instructions require a matching server bundle.
 
-The Compose worker queries the Docker Engine's configured HTTPS mirrors in order, then Docker Hub for the official `odesk/odesk-server` repository. Checks read only tags and the multi-platform manifest for the highest stable `vX.Y.Z` tag. Before installation the worker verifies the version, platform and SHA-256 again. Docker pulls the confirmed manifest and the worker pins `ODESK_IMAGE` as `repository:tag@sha256:digest`. Mirrors must support anonymous Registry V2 tag and manifest reads. The selected registry supplies both the version and digest. Native Linux and Windows deployments use GitHub Releases.
+The Compose worker queries the Docker Engine's configured HTTPS mirrors in order, then Docker Hub for the Docker Hub repository pinned in `ODESK_IMAGE` (`publisher/odesk-server`). Checks read only tags and the multi-platform manifest for the highest stable `server-vX.Y.Z` tag. Before installation the worker verifies the repository, version, platform and SHA-256 again. Docker pulls the confirmed manifest and the worker pins `ODESK_IMAGE` as `repository:tag@sha256:digest`. Mirrors must support anonymous Registry V2 tag and manifest reads. The selected registry supplies both the version and digest. Native Linux and Windows deployments use GitHub Releases.
 
-For `v1.1.47`, download the supplemental `odesk-update-release.py` asset and install it at the worker path shown above. Restart the worker after replacing it.
+For the initial migration, verify the published worker digest and replace the host worker separately when no transaction is pending. Restart the worker before checking for updates.
 
 For older packages or a custom installation, use Python 3.8+ and the matching updater asset. Keep one worker per instance. The example unit above uses the documented deployment paths. Set `--tls-name` to a name or IP on the signaling certificate, `--port` to the signaling port, and `--ca-file` to the private CA if applicable. The worker verifies the local HTTPS endpoint over loopback.
 
-- **Compose** — add the release’s `compose.update.yaml` to the project’s `COMPOSE_FILE` in `.env`, pin the running official image tag, create the host control directories as shown above and recreate the signaling service. Run the worker in `compose` mode with the project directory. The worker reads the official base file from the target image’s `cn.odesk.server.compose-base64` label. Older target images use the existing deployment configuration. Keep local Compose changes in override files. If the base changed both locally and upstream, move customizations into an override and use the target release’s base file before retrying.
+- **Compose** — only if the control mounts are missing, add the release’s `compose.update.yaml` to the project’s `COMPOSE_FILE` in `.env`, pin the running official image tag, create the host control directories as shown above and recreate the signaling service. Run the worker in `compose` mode with the project directory. The worker reads the official base file from the target image’s `cn.odesk.server.compose-base64` label. Older target images use the existing deployment configuration. Keep local Compose changes in override files. If the base changed both locally and upstream, move customizations into an override and use the target release’s base file before retrying.
 - **Linux systemd** — use the paths in the [native deployment guide](NATIVE_EN.md), grant the `odesk` group write access to the requests directory and set `ODESK_UPDATE_DIR=/var/lib/odesk-updater/control` in the signaling environment. Run the example unit with mode `systemd` and the native signaling port.
 - **Windows** — schedule the signaling executable directly, set `ODESK_UPDATE_DIR` to the control directory in the task's persistent environment, and run the Windows command above under the same deployment account. Use a separate startup task for the Python worker and restrict the state directory to the deployment account and administrators.
 

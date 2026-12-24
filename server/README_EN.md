@@ -1,11 +1,11 @@
 # Odesk Server
 
-Device registration, presence, remote-session signaling, and temporary TURN credentials for [Odesk](https://github.com/ZUFE-EMC/Odesk), with a built-in Web admin dashboard. Signaling uses WSS; device records, presence, and active sessions are persisted in SQLite.
+Device registration, presence, remote-session signaling, and temporary TURN credentials for [Odesk](https://github.com/ChenZjut/Odesk), with a built-in Web admin dashboard. Signaling uses WSS; device records, presence, and active sessions are persisted in SQLite.
 
-[中文](README.md) · [Release files](https://github.com/ZUFE-EMC/Odesk/releases) · [Docker images](https://hub.docker.com/r/odesk/odesk-server/tags) · [Desktop client](https://github.com/ZUFE-EMC/Odesk) · [Web client](https://github.com/ZUFE-EMC/Odesk/tree/main/web)
+[中文](README.md) · [Release files](https://github.com/ChenZjut/Odesk/releases) · [Docker images](https://hub.docker.com/r/odesk/odesk-server/tags) · [Desktop client](https://github.com/ChenZjut/Odesk) · [Web client](https://github.com/ChenZjut/Odesk/tree/main/web)
 
-[![Build](https://github.com/ZUFE-EMC/Odesk/actions/badge.svg)](https://github.com/ZUFE-EMC/Odesk/actions)
-[![Release](https://img.shields.io/github/v/release/ZUFE-EMC/Odesk)](https://github.com/ZUFE-EMC/Odesk/releases)
+[![Build](https://github.com/ChenZjut/Odesk/actions/workflows/server-build.yml/badge.svg)](https://github.com/ChenZjut/Odesk/actions/workflows/server-build.yml)
+[Server release workflow](../.github/workflows/server-build.yml)
 [![Docker Pulls](https://img.shields.io/docker/pulls/odesk/odesk-server)](https://hub.docker.com/r/odesk/odesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
@@ -28,16 +28,16 @@ If your AI assistant can read this repository, copy the prompt below and replace
 | SQLite | Stores device records, presence, and active session information |
 | Web admin dashboard | Online/daily activity metrics, client/session management, device-data queries, export, and cleanup |
 
-Clients try P2P connections and use TURN when needed. The current [Compose deployment](compose.yaml) and [CI](.github/workflows/build.yml) target **Linux amd64 / arm64**. Release images use Ubuntu 22.04 as their runtime environment.
+Clients try P2P connections and use TURN when needed. The current [Compose deployment](compose.yaml) and [CI](../.github/workflows/server-build.yml) target **Linux amd64 / arm64**. Release images use Ubuntu 22.04 as their runtime environment.
 
 <a id="run-services"></a>
 
 ## Quick deployment
 
-Use a **Linux amd64 / arm64** server with Docker Engine and the Compose plugin. The deployment uses host networking. Download `compose.yaml` and `env.example` from the **same [Release](https://github.com/ZUFE-EMC/Odesk/releases)** into a dedicated directory, then run:
+Use a **Linux amd64 / arm64** server with Docker Engine, the Compose plugin and host networking. For a new source deployment, run these commands in `server/` and pin a matching image. If using assets from a `server-v*` [release](https://github.com/ChenZjut/Odesk/releases), use `cp env.example .env` instead with its matching `compose.yaml`.
 
 ```sh
-cp env.example .env
+cp .env.example .env
 openssl rand -hex 32
 openssl rand -hex 32
 ```
@@ -71,7 +71,7 @@ The one-shot `odesk-init` task prepares directories, generates or reuses certifi
 
 The generated certificate covers only `EXTERNAL_IP`. Import your deployment's root certificate from `${ODESK_DATA_DIR}/certs/signal.odesk.online_root.crt` into each client's trust store. For a custom domain, supply a matching certificate chain and key. Changing the IP in `.env` does not regenerate existing certificates.
 
-In the desktop client, open **Settings → General → Self-Hosted Config**, enter the host and signaling port, confirm, enable the checkbox, and **Save**. Both peers must use the same server. TURN endpoints are supplied by the server. For Web, configure the WSS endpoint and browser certificate trust using the [Web guide](https://github.com/ZUFE-EMC/Odesk/blob/main/web/docs/DEPLOYMENT_EN.md#configuration).
+In the desktop client, open **Settings → General → Self-Hosted Config**, enter the host and signaling port, confirm, enable the checkbox, and **Save**. Both peers must use the same server. TURN endpoints are supplied by the server. For Web, configure the WSS endpoint and browser certificate trust using the [Web guide](../web/README.md).
 
 [Certificate files, trust commands, and platform setup](docs/DEPLOYMENT_EN.md#clients)
 
@@ -121,4 +121,4 @@ Use Git, a C++17 compiler, and Xmake. The release baseline is Ubuntu 22.04 on am
 
 ## Feedback and license
 
-[Report issues](https://github.com/ZUFE-EMC/Odesk/issues) with the server tag, both client versions, deployment method, and sanitized logs. Odesk Server uses [LGPL-3.0](LICENSE).
+[Report issues](https://github.com/ChenZjut/Odesk/issues) with the server tag, both client versions, deployment method, and sanitized logs. Odesk Server uses [LGPL-3.0](LICENSE).

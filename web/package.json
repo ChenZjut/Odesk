@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 5180",
-    "check:wire": "node scripts/check-wire-contract.mjs"
+    "check:wire": "node scripts/check-wire-contract.mjs",
+    "test": "npm run check:wire && node --test scripts/remote-session.test.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",

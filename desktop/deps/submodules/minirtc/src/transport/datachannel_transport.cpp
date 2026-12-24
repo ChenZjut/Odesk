@@ -7,6 +7,7 @@
 #include <sstream>
 #include <vector>
 
+#include "../common/bitrate_limits.h"
 #include "log.h"
 #include "native_video_frame.h"
 #include "nlohmann/json.hpp"
@@ -285,7 +286,7 @@ int DataChannelTransport::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
 
   std::weak_ptr<DataChannelTransport> weak_self = shared_from_this();
   std::weak_ptr<::rtc::Track> weak_track = track;
-  const bool should_force_i_frame =
+  bool should_force_i_frame =
       media_handler_->TakeKeyFrameRequest(stream->ssrc_) || force_i_frame ||
       force_stream_i_frame;
 
@@ -320,10 +321,22 @@ int DataChannelTransport::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
         raw_frame.Width(), raw_frame.Height(), keep_resolution);
     const auto preference = self->media_config_.video_degradation_preference;
     self->resolution_adapter_->SetPreferences(self->video_quality_, fps_limit, preference);
+    int max_pixels = self->resolution_adapter_->GetMaxPixelsForQuality();
+    const bool bounded_relay = budget.relay_share_bps > 0;
+    if (LowBandwidthLimitEnabled(bounded_relay) && keep_resolution &&
+        self->media_config_.video_content_type == MiniRtcVideoContentTypeScreenContent) {
+      const bool healthy = budget.feedback_age_ms < 1500 && budget.loss_ratio <= 0.02 &&
+          budget.decode_scale >= 0.95;
+      stream->low_bandwidth_.Update(budget.video_bps, now_ms, bounded_relay, healthy,
+                                    self->media_handler_->QueueDelayMs() >= 20);
+      max_pixels = stream->low_bandwidth_.Limit(max_pixels);
+    } else {
+      stream->low_bandwidth_ = {};
+    }
     // Price the largest frame this stream can display at its cadence floor.
     const auto budget_size = stream->video_limits_.Resolution(
         raw_frame.Width(), raw_frame.Height(), 1, codec->GetEncoderResolutionLimits(),
-        self->resolution_adapter_->GetMaxPixelsForQuality());
+        max_pixels);
     const int network_fps = self->resolution_adapter_->FrameRateForBudget(
         budget.video_bps, budget_size.first, budget_size.second,
         stream->network_frame_rate_);
@@ -346,7 +359,7 @@ int DataChannelTransport::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
     const auto [source_width, source_height] = stream->video_limits_.Resolution(
         raw_frame.Width(), raw_frame.Height(), effective_fps,
         codec->GetEncoderResolutionLimits(),
-        self->resolution_adapter_->GetMaxPixelsForQuality());
+        max_pixels);
     int target_width = source_width, target_height = source_height;
     self->resolution_adapter_->GetResolution(
         std::max(16000,
@@ -409,13 +422,18 @@ int DataChannelTransport::SendVideoFrame(const MiniRtcVideoFrame* video_frame,
           (pipeline_pressure || bandwidth_downscale || keyframe_recovery) &&
           now_ms - stream->last_resize_ms_ >= 1000) ||
          (upscale && now_ms - stream->last_resize_ms_ >= 5000))) {
+      if (current_pixels && (target_width != stream->adapted_width_ ||
+                             target_height != stream->adapted_height_))
+        should_force_i_frame = true;
       LOG_INFO(
           "Web video adaptation: stream={} {}x{} -> {}x{} video_bps={} fps={} "
           "scale={} reason={}",
           stream_id, stream->adapted_width_, stream->adapted_height_,
           target_width, target_height, budget.video_bps, effective_fps,
           budget.decode_scale,
-          new_source || !current_pixels ? "startup"
+          !current_pixels               ? "startup"
+          : new_source && stream->low_bandwidth_.active() ? "low_bandwidth"
+          : new_source                  ? "source_or_limit_change"
           : upscale                     ? "bandwidth_recovery"
           : keyframe_recovery           ? "queue_capacity"
           : pipeline_pressure           ? "pipeline_pressure"
@@ -589,6 +607,11 @@ int DataChannelTransport::SendDataFrame(const char* data, size_t size,
   }
 
   try {
+    // Small cancellation messages and the separate ACK channel must be able
+    // to make progress even when the data window is full.
+    if (stream_id == "file" && size > 31 &&
+        !media_handler_->AdmitFile(size, data_channel->bufferedAmount()))
+      return MiniRtcSendWouldBlock;
     data_channel->send(reinterpret_cast<const std::byte*>(data), size);
   } catch (const std::exception& error) {
     LOG_WARN("DataChannel send failed on {}: {}", stream_id, error.what());
@@ -605,7 +628,7 @@ void DataChannelTransport::AddVideoStream(std::string stream_id,
 }
 
 void DataChannelTransport::ReportSelectedRoute() {
-  if (!on_selected_route_ || shutdown_.load()) return;
+  if (shutdown_.load()) return;
   ::rtc::Candidate local, remote;
   if (peer_connection_->getSelectedCandidatePair(&local, &remote))
     ReportSelectedRoute(local, remote);
@@ -613,11 +636,13 @@ void DataChannelTransport::ReportSelectedRoute() {
 
 void DataChannelTransport::ReportSelectedRoute(const ::rtc::Candidate& local,
                                                const ::rtc::Candidate& remote) {
-  if (!on_selected_route_) return;
+  if (shutdown_.load()) return;
   using Type = ::rtc::Candidate::Type;
   const bool relay = local.type() == Type::Relayed || remote.type() == Type::Relayed;
-  if (relay || (local.type() != Type::Unknown && remote.type() != Type::Unknown))
-    on_selected_route_(relay);
+  if (relay || (local.type() != Type::Unknown && remote.type() != Type::Unknown)) {
+    media_handler_->SetRelayPath(relay);
+    if (on_selected_route_) on_selected_route_(relay);
+  }
 }
 
 void DataChannelTransport::ProcessBrowserFeedback(const std::string& message) {
@@ -647,6 +672,7 @@ void DataChannelTransport::ProcessBrowserFeedback(const std::string& message) {
                                      decode_ms, fps, frozen && refresh.empty(),
                                      report.value("received_bps", 0)))
       return;
+    media_handler_->ReportUpload(report.value("upload_active", false));
     if (!refresh.empty() && frozen &&
         (last_frame_refresh_ms_ < 0 || now - last_frame_refresh_ms_ >= 1000)) {
       std::shared_lock streams_lock(video_streams_mutex_);
@@ -692,6 +718,9 @@ void DataChannelTransport::ProcessBrowserFeedback(const std::string& message) {
           {"type", "web_qos_status"},
           {"version", 1},
           {"network_bps", budget.network_bps},
+          {"relay_share_bps", budget.relay_share_bps},
+          {"relay_budget_disabled", RelayNetworkBudgetBps() == 0},
+          {"file_bps", budget.file_bps},
           {"video_bps", budget.video_bps},
           {"max_fps", std::min(frame_rate_limit, budget.max_fps)},
           {"frame_rate_limit", frame_rate_limit},

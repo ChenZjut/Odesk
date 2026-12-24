@@ -19,12 +19,29 @@ using webrtc::Timestamp;
 }  // namespace
 
 WebQosController::WebQosController(int64_t now_ms, int max_network_bps)
-    : max_network_bps_(max_network_bps),
+    : configured_max_bps_(max_network_bps), max_network_bps_(max_network_bps),
       started_ms_(now_ms), last_feedback_ms_(now_ms), last_update_ms_(now_ms) {
   estimator_.SetBitrates(DataRate::BitsPerSec(budget_.network_bps),
                          DataRate::BitsPerSec(kMinNetworkBps),
                          DataRate::BitsPerSec(max_network_bps_),
                          Timestamp::Millis(now_ms));
+}
+
+WebQosController::Budget WebQosController::SetRelayPath(bool relay, int64_t now_ms,
+                                                        int relay_bps) {
+  const int limit = relay && relay_bps > 0
+                        ? std::clamp(relay_bps, kMinNetworkBps, configured_max_bps_)
+                        : configured_max_bps_;
+  // Candidate pairs are also reported during periodic telemetry.
+  if (limit == max_network_bps_) return budget_;
+  max_network_bps_ = limit;
+  ResetProbe();
+  pre_stale_bps_ = 0;
+  budget_.network_bps = std::min(budget_.network_bps, limit);
+  estimator_.SetBitrates(DataRate::BitsPerSec(budget_.network_bps),
+                         DataRate::BitsPerSec(kMinNetworkBps),
+                         DataRate::BitsPerSec(limit), Timestamp::Millis(now_ms));
+  return Update(now_ms, 0);
 }
 
 void WebQosController::Start(int64_t now_ms) {

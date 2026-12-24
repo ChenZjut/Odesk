@@ -20,6 +20,23 @@ int main() {
     }
   };
 
+  {
+    SessionRoutes routes;
+    const std::string generation(32, 'a');
+    routes.Begin("one", "guest", "host", generation);
+    routes.Report("one", "guest", "host", generation, "relay");
+    routes.Report("one", "host", "guest", generation, "relay");
+    routes.Begin("two", "guest2", "host2", generation);
+    routes.Report("two", "host2", "guest2", generation, "relay");
+    const auto load = routes.CurrentRelays();
+    expect(load.sessions == 2 && load.participants.size() == 4 &&
+           load.Share(2200000) == 1100000, "Count relay sessions once across hosts");
+    routes.Report("one", "host", "guest", generation, "direct");
+    expect(routes.CurrentRelays().Share(2200000) == 2200000, "Release a direct route");
+    routes.End("two", "guest2");
+    expect(routes.CurrentRelays().Share(2200000) == 0, "Release the last relay");
+  }
+
   const auto db_path =
       std::filesystem::temp_directory_path() /
       ("odesk_signal_negotiation_test_" +

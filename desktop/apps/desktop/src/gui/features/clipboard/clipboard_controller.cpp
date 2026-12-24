@@ -111,6 +111,7 @@ void ClipboardController::ResetLocalSamples(bool enabled) {
   excluded_text_changes_.clear();
   next_poll_ = {};
   last_text_.clear();
+  oversized_text_bytes_ = 0;
   pending_text_devices_.clear();
   last_files_.clear();
   local_files_ = false;
@@ -257,8 +258,7 @@ void ClipboardController::ReceiveWeb(const char* data, size_t size,
   const auto events = owner_.ControllerEvents(remote_id);
   if (!events || events.get() != source || !events->DataAllowed()) return;
   const auto kind = clip::Read32(data), request = clip::Read32(data + 4);
-  const bool hello = kind == clip::kHello && !request && size == clip::kHeaderBytes &&
-                     clip::Read32(data + 8) == clip::kVersion && !clip::Read32(data + 12);
+  const bool hello = clip::IsHello(data, size);
   std::shared_ptr<WebSession> session;
   std::string message;
   LocalVersion local;
@@ -625,6 +625,7 @@ void ClipboardController::RecordLocalText(std::string text, uint64_t sequence) {
   paused_text_ = {};
   excluded_text_changes_.clear();
   last_text_ = std::move(text);
+  oversized_text_bytes_ = 0;
   ++clipboard_revision_;
   last_files_.clear(); local_files_ = false;
   deferred_file_session_.reset();
@@ -817,15 +818,23 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
   const size_t bytes = text.size();
   sampled_change_ = change;
   if (bytes > ClipboardTextChannels::kMaxTextBytes) {
-    if (!baseline && (new_copy || bytes != oversized_text_bytes_)) {
+    if (copied_while_paused || (!baseline && (new_copy || bytes != oversized_text_bytes_))) {
       ++clipboard_revision_;
-      for (const auto& id : owner_.ConnectedControllers())
-        if (owner_.IsAuthorizedController(id)) ProtectUnsentText(id);
+      if (!baseline) {
+        for (const auto& id : owner_.ConnectedControllers())
+          if (owner_.IsAuthorizedController(id)) ProtectUnsentText(id);
+      }
+      // Without a failed send marker, Ctrl+V would paste the previous
+      // remote contents even though this copy could never be transmitted.
+      pending_text_devices_ = copied_while_paused && !paused.devices.empty()
+          ? std::move(paused.devices) : TextViewerDevices();
+      for (auto& [device, pending] : pending_text_devices_) pending.failed = true;
+      for (const auto& [device, sequence] : excluded)
+        if (sequence == change) pending_text_devices_.erase(device);
       ReportTextError(bytes, ClipboardTextChannels::kMaxTextBytes);
     }
     oversized_text_bytes_ = bytes;
     last_text_.clear();
-    pending_text_devices_.clear();
     return;
   }
   oversized_text_bytes_ = 0;
@@ -895,6 +904,13 @@ void ClipboardController::SendPendingViewerText() {
     }
     const bool first = retry == std::chrono::steady_clock::time_point{};
     if (!first) {
+      // A device key can be reused by a new connection during the delay.
+      if (pending->second.retry_session.lock() != session ||
+          !session->peer_events_ || pending->second.retry_peer.lock() != session->peer_events_) {
+        pending->second.failed = true;
+        ReportTextError(last_text_.size(), 0);
+        continue;
+      }
       // The UI samples before applying incoming writes. Do not race a
       // newer host copy queued for this same tick.
       std::lock_guard pending_lock(pending_mutex_);
@@ -905,6 +921,8 @@ void ClipboardController::SendPendingViewerText() {
     if (result == SendResult::Sent) {
       pending_text_devices_.erase(pending);
     } else if (first && result == SendResult::Failed) {
+      pending->second.retry_session = session;
+      pending->second.retry_peer = session->peer_events_;
       retry = now + std::chrono::milliseconds(40);
       next_poll_ = std::min(next_poll_, retry);
     } else {

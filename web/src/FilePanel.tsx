@@ -258,6 +258,14 @@ export default function FilePanel({
   const [feedback, setFeedback] = useState({ text: "", error: false });
   // 与上游一致：有任务时自动展开，之后尊重用户的折叠选择。
   const [expanded, setExpanded] = useState<boolean | null>(null);
+  const showRates = expanded === true && transfers.some(item => item.status === "running");
+  const [sampleTime, setSampleTime] = useState(() => performance.now());
+  useEffect(() => {
+    if (!showRates) return;
+    setSampleTime(performance.now());
+    const timer = window.setInterval(() => setSampleTime(performance.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [showRates]);
   const [context, setContext] = useState<{
     side: Side;
     path: string;
@@ -1381,6 +1389,14 @@ export default function FilePanel({
                 >
                   {transfers.map((item, index) => {
                     const active = running(item);
+                    const elapsed = (sampleTime - (item.startedAtMs ?? sampleTime)) / 1000;
+                    const rate = item.status === "running" && elapsed >= 1 && item.bytes
+                      ? item.bytes / elapsed : 0;
+                    const seconds = rate ? Math.ceil((item.size - item.bytes) / rate) : 0;
+                    const estimate = seconds >= 60
+                      ? `${Math.ceil(seconds / 60)} 分钟` : `${seconds} 秒`;
+                    const speed = rate && seconds > 0
+                      ? `平均 ${formatSize(Math.round(rate))}/s · 约剩 ${estimate}` : "";
                     const value =
                       item.status === "completed"
                         ? 1
@@ -1397,8 +1413,9 @@ export default function FilePanel({
                           <span className="fm-task-direction">
                             {directionText(item)}
                           </span>
-                          <span className="fm-task-name" title={item.name}>
+                          <span className="fm-task-name" title={speed ? item.name + "\n" + speed : item.name}>
                             {item.name}
+                            {speed && <small className="fm-task-speed">{speed}</small>}
                           </span>
                           <span className="fm-task-size">
                             {formatSize(item.size)}

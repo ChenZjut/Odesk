@@ -85,7 +85,7 @@ UDP 范围包含两个端点，容器内外的 UDP 端口号须一一相同。�
 2. 打开 [Web 客户端](https://console.odesk.online/)，输入 **远程设备 ID** 和 **密码**，点击“连接”。
 3. 连接后使用页面提供的显示器、鼠标模式和键盘控件操作远端；手机和平板也可通过浏览器访问。
 
-如果使用自建服务器，需要让控制端与被控端接入同一服务；Web 部署配置见 [Odesk Web Client](https://github.com/ZUFE-EMC/Odesk)。
+如果使用自建服务器，需要让控制端与被控端接入同一服务；Web 部署配置见 [Odesk Web Client](../../web/README.md)。
 
 <p align="center">
   <img src="images/web-client.png" width="800" alt="Web 客户端连接首页" />
@@ -374,8 +374,8 @@ foreach ($serviceAction in '--service-stop', '--service-install', '--service-sta
 可自行部署信令服务与 TURN 中继，并在桌面客户端 **☰ → 设置 → 常规 → 自托管配置** 中填写连接信息。控制端与被控端都需要启用同一套配置。
 
 - [自托管指南](SELF_HOSTING.md)：当前 Compose 部署入口、客户端设置、证书信任与排查。
-- [Odesk Server](https://github.com/ZUFE-EMC/Odesk)：服务端源码与发布配置。
-- [Odesk Web Client](https://github.com/ZUFE-EMC/Odesk)：浏览器端源码与自托管说明。
+- [Odesk Server](../../server/README.md)：服务端源码与发布配置。
+- [Odesk Web Client](../../web/README.md)：浏览器端源码与自托管说明。
 
 <p align="center">
   <img src="images/desktop-self-hosted-zh.png" width="720" alt="自托管服务器设置" />

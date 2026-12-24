@@ -36,10 +36,13 @@ class WebQosController {
     double loss_ratio = 0;
     int rtt_ms = 0;
     int64_t feedback_age_ms = 0;
+    int relay_share_bps = 0;
+    int file_bps = 0;
   };
 
   explicit WebQosController(int64_t now_ms, int max_network_bps = kDefaultMaxNetworkBitrateBps);
   void Start(int64_t now_ms);
+  Budget SetRelayPath(bool relay, int64_t now_ms, int relay_bps = RelayNetworkBudgetBps());
   void OnPacketSent(size_t bytes);
   void OnReceiverEstimate(int bitrate_bps, int64_t now_ms);
   void OnReceiverReport(int64_t lost, int64_t expected, int rtt_ms,
@@ -56,7 +59,8 @@ class WebQosController {
   void BackOff(double factor, int64_t now_ms);
   void ApplyReceiverLimit(int64_t now_ms);
   webrtc::SendSideBandwidthEstimation estimator_;
-  const int max_network_bps_;
+  const int configured_max_bps_;
+  int max_network_bps_;
   Budget budget_;
   int64_t started_ms_;
   int64_t last_feedback_ms_;

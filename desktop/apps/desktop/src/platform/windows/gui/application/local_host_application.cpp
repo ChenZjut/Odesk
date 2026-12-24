@@ -13,6 +13,7 @@
 #include "localization.h"
 #include "rd_log.h"
 #include "platform/windows/screen_capturer/dxgi_cursor_state.h"
+#include "platform/windows/service/portable_host_policy.h"
 #if ODESK_HAS_UPDATER
 #include "updater/update_platform.h"
 #endif
@@ -47,12 +48,17 @@ void GuiRuntime::SendLocalHostHello() {
           {"privacy_requested", privacy_.Requested() || config_center_->IsEnablePrivacyScreen()}})) {
     reported_lan_controller_ = lan_controller;
     reported_clipboard_sync_ = clipboard_sync;
+    local_hello_pending_ = false;
+  } else {
+    if (!next_local_hello_) LOG_WARN("Frontend hello not queued; retrying on the current pipe");
+    next_local_hello_ = GetTickCount64() + 500;
   }
 }
 
 bool GuiRuntime::ForwardUserSessionData(const std::string& id,
     const std::string& stream, const char* data, size_t size, bool trusted) {
   if (!trusted && stream != control_data_label_) return true;
+  const auto attachment = local_host_ ? local_host_->Generation() : 0;
   const bool user_stream = stream == file_label_ || stream == file_feedback_label_ ||
       stream == clipboard_label_ || stream == web_clipboard::kStream ||
       stream == kClipboardFilesStream;
@@ -86,23 +92,37 @@ bool GuiRuntime::ForwardUserSessionData(const std::string& id,
     }
     epoch = found->second.at("epoch");
     connected_at = found->second.value("connected_at", int64_t{0});
+    // A browser's SCTP channel can outlive the Windows GUI. Retain only the
+    // protocol marker for this admission, never text, requests or fragments.
+    if (stream == web_clipboard::kStream && web_clipboard::IsHello(data, size))
+      found->second["web_clipboard_v1"] = true;
     if (host_info) found->second["host_info"] = action;
     if (preview) found->second["preview"] = action;
   }
-  if (local_gui_ready_ && local_host_ &&
+  const bool ready = attachment && local_gui_ready_ && local_host_->Ready() &&
+                     local_host_->Current(attachment);
+  if (trusted && (stream == clipboard_label_ || stream == web_clipboard::kStream ||
+                  stream == kClipboardFilesStream) && (!ready || !frontend_clipboard_sync_)) {
+    const auto now = SDL_GetTicks();
+    auto next = next_clipboard_forward_warning_ms_.load();
+    if (now >= next && next_clipboard_forward_warning_ms_.compare_exchange_strong(next, now + 5000))
+      LOG_WARN("Clipboard IPC: frontend_ready={} sync_enabled={} stream={} bytes={}",
+               ready, frontend_clipboard_sync_.load(), stream, size);
+  }
+  if (ready &&
       (user_stream || user_control || host_info || preview || audio)) {
     // IPC uses the native label; the Web alias belongs to the SCTP boundary.
     const auto& forwarded_stream = stream == kWebControlStream ? control_data_label_ : stream;
     if (!local_host_->Send({{"op", "data"}, {"id", id}, {"epoch", epoch},
         {"connected_at", connected_at}, {"stream", forwarded_stream},
-        {"bytes", Json::binary(std::vector<uint8_t>(data, data + size))}})) {
+        {"bytes", Json::binary(std::vector<uint8_t>(data, data + size))}}, attachment)) {
+      if (!local_host_->Current(attachment)) return user_stream || user_control;
       LOG_WARN(
           "Cannot forward user-session data on {}; reconnecting local frontend",
           stream);
-      local_gui_ready_ = false;
       // Reset the mirrored sessions so an incomplete reliable stream fails
       // explicitly. Never fall through to file/clipboard handling as SYSTEM.
-      local_host_->Reconnect();
+      local_host_->Reconnect(attachment);
     }
   }
   return user_stream || user_control;
@@ -206,11 +226,26 @@ void GuiApplication::PollHostPresence(uint64_t now) {
   }
   if (now >= next_host_presence_query_) {
     host_presence_worker_->RequestStatus();
-    next_host_presence_query_ = now + 2000;
+    next_host_presence_query_ = now + (managed_host_frontend_ ? 2000 : 10000);
   }
 }
 
 void GuiApplication::TickLocalHost() {
+#if ODESK_PORTABLE
+  if (portable_host::watch_service && !unattended_host_ && !managed_host_frontend_) {
+    PollHostPresence(GetTickCount64());
+    if (signal_connected_ && service_host_online_.value_or(false) && !show_offline_warning_window_) {
+      // Do not interrupt an existing session, or stop a service that another
+      // user explicitly started. The presence response contains no secrets.
+      LOG_WARN("Another online Windows host detected while the portable instance is connected");
+      offline_warning_text_ = localization::Literal(
+          "安装版宿主已重新上线。请在会话结束后退出便携版，以免出现两个设备号。",
+          localization_language_index_);
+      show_offline_warning_window_ = true;
+      portable_host::watch_service = false;
+    }
+  }
+#endif
   if (!local_host_) return;
   const auto error = [this](const std::string& message) {
     if (unattended_host_) local_host_->Send({{"op", "error"}, {"message", message}});
@@ -221,6 +256,10 @@ void GuiApplication::TickLocalHost() {
   };
   const auto deliver = [this](const std::string& id, const std::string& stream,
                               const char* bytes, size_t size) {
+    if (stream == web_clipboard::kStream && web_clipboard::IsHello(bytes, size)) {
+      std::lock_guard lock(local_host_state_mutex_);
+      local_controller_info_[id]["web_clipboard_v1"] = true;
+    }
     PeerEventHandler::OnReceiveDataBuffer(bytes, size, id.data(), id.size(),
         stream.data(), stream.size(), peer_events_.get());
   };
@@ -259,17 +298,20 @@ void GuiApplication::TickLocalHost() {
     peer_events_->ApplyConnectionStatus(MiniRtcConnectionConnected, id, connected_at);
     return true;
   };
-  for (auto& message : local_host_->Receive()) {
+  uint64_t attachment = 0;
+  for (auto& message : local_host_->Receive(attachment)) {
     try {
       const auto op = message.at("op").get<std::string>();
+      if (op != "detached" && !local_host_->Current(attachment)) continue;
       if (op == "attached" || op == "detached" || (unattended_host_ && op == "hello")) {
         local_host_status_.Reset();
         local_host_profile_dirty_ = true;
       }
       if (unattended_host_) {
         if (op == "attached" || op == "hello" || op == "detached") {
+          if (op == "hello" && !local_host_->AcceptFrontend()) continue;
           frontend_clipboard_sync_ = op == "hello" && message.value("clipboard_sync", false);
-          local_gui_ready_ = op != "detached";
+          local_gui_ready_ = op == "hello";
           // Wait for the frontend to report whether it already owns a LAN session.
           frontend_lan_controller_ = op == "attached" || (op == "hello" && message.value("lan_controller", false));
           if (op == "detached") {
@@ -292,6 +334,9 @@ void GuiApplication::TickLocalHost() {
             devices_.SetNativeCursorPolicy(message.value("privacy_on_connect", true),
                 message.value("privacy_requested", true));
           }
+          // A physical attach has no clipboard policy yet. Do not advertise a
+          // transient disabled state or forward user data before hello.
+          if (op == "attached") continue;
           PublishLocalHostStatus();
           RefreshHostCapabilities();
           LOG_INFO("User-session frontend {}; RTC host remains running",
@@ -378,7 +423,15 @@ void GuiApplication::TickLocalHost() {
                 }
               }
             }
-            SendControllerData(id, reinterpret_cast<const char*>(bytes.data()), bytes.size(), stream.c_str());
+            const auto sent = SendControllerData(
+                id, reinterpret_cast<const char*>(bytes.data()), bytes.size(), stream.c_str());
+            if (sent != 0 && (stream == clipboard_label_ || stream == web_clipboard::kStream ||
+                              stream == kClipboardFilesStream)) {
+              const auto now = SDL_GetTicks();
+              auto next = next_clipboard_forward_warning_ms_.load();
+              if (now >= next && next_clipboard_forward_warning_ms_.compare_exchange_strong(next, now + 5000))
+                LOG_WARN("Clipboard IPC: send failed stream={} bytes={} result={}", stream, bytes.size(), sent);
+            }
           }
         } else if (op == "signal") {
           const auto text = message.at("message").get<std::string>();
@@ -494,9 +547,12 @@ void GuiApplication::TickLocalHost() {
         service_host_in_other_session_ = false;
         next_host_presence_query_ = 0;
         local_status_deadline_ = op == "attached" ? GetTickCount64() + 15000 : 0;
+        local_hello_pending_ = op == "attached";
+        next_local_hello_ = 0;
         SharedDxgiCursorState().SetExternalControllerAvailable(op == "attached");
         local_config_sent_ = false;
         reported_clipboard_sync_.reset();
+        reported_lan_controller_.reset();
         local_cursor_hidden_sent_.reset();
         local_cursor_request_sent_.reset();
         local_display_off_pending_sent_.reset();
@@ -504,10 +560,6 @@ void GuiApplication::TickLocalHost() {
       }
       if (op == "attached") {
         LOG_INFO("GUI connected to the persistent host channel");
-        SendLocalHostHello();
-        if (local_reconnect_on_attach_ && GetTickCount64() < local_reconnect_deadline_)
-          local_reconnect_on_attach_ = !local_host_->Send(
-              {{"op", "reconnect"}, {"request", local_reconnect_request_}});
       } else if (op == "detached") {
         SharedDxgiCursorState().SetExternalCursorHidden(false);
         signal_connected_ = false;
@@ -621,6 +673,22 @@ void GuiApplication::TickLocalHost() {
               trust.events = peer_events_.get();
               trust.verified = ReadDevice(info.at("verified"));
             }
+            if (info.value("web_clipboard_v1", false)) {
+              bool restore;
+              {
+                std::lock_guard lock(local_host_state_mutex_);
+                const auto previous = local_controller_info_.find(id);
+                restore = previous == local_controller_info_.end() ||
+                          !previous->second.contains("web_clipboard_v1");
+              }
+              // Live HELLOs must still replace a session. A status delta must
+              // never reset a reassembly already started on the current GUI.
+              if (restore) {
+                const auto hello = web_clipboard::Frame(web_clipboard::kHello, 0,
+                                                        web_clipboard::kVersion);
+                deliver(id, web_clipboard::kStream, hello.data(), hello.size());
+              }
+            }
             for (const char* field : {"host_info", "preview"}) {
               if (!info.contains(field)) continue;
               bool changed = false;
@@ -694,7 +762,13 @@ void GuiApplication::TickLocalHost() {
       LOG_WARN("Ignored malformed local host message");
     }
   }
-  if (managed_host_frontend_ && local_host_->Connected()) {
+  if (managed_host_frontend_ && local_host_->Connected() && local_status_deadline_ &&
+      local_hello_pending_ && GetTickCount64() >= next_local_hello_)
+    SendLocalHostHello();
+  if (managed_host_frontend_ && local_host_->Ready() && !local_hello_pending_) {
+    if (local_reconnect_on_attach_ && GetTickCount64() < local_reconnect_deadline_)
+      local_reconnect_on_attach_ = !local_host_->Send(
+          {{"op", "reconnect"}, {"request", local_reconnect_request_}});
     const bool clipboard_sync = clipboard_.SyncEnabled();
     if (reported_clipboard_sync_ != clipboard_sync &&
         local_host_->Send({{"op", "clipboard_sync"}, {"enabled", clipboard_sync}}))
@@ -708,7 +782,8 @@ void GuiApplication::TickLocalHost() {
         local_host_->Send({{"op", "lan_controller"}, {"connected", has_lan_controller}}))
       reported_lan_controller_ = has_lan_controller;
   }
-  if (managed_host_frontend_ && !pending_local_config_.is_null() && !local_config_sent_)
+  if (managed_host_frontend_ && !local_hello_pending_ &&
+      !pending_local_config_.is_null() && !local_config_sent_)
     local_config_sent_ = local_host_->Send(pending_local_config_);
   if (managed_host_frontend_) {
     const auto now = GetTickCount64();

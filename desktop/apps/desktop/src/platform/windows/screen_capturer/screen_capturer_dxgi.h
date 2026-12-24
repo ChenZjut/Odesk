@@ -47,6 +47,8 @@ class ScreenCapturerDxgi : public ScreenCapturer {
   int Start(bool show_cursor) override;
   int Stop() override;
   void SetPointerRefresh(bool enabled) { refresh_pointer_.store(enabled); }
+  // Before Start, only for a cursor-aware viewer after WGC failed.
+  void AllowEmbeddedCursor() { allow_embedded_cursor_ = true; }
   void SetCursorCapture(bool enabled) {
     show_cursor_.store(enabled, std::memory_order_relaxed);
   }
@@ -116,6 +118,7 @@ class ScreenCapturerDxgi : public ScreenCapturer {
   std::unique_ptr<HdrToneMapper> hdr_tone_mapper_;
   float hdr_white_scale_ = 0;
   std::atomic<bool> cursor_fallback_{false};
+  bool allow_embedded_cursor_ = false;
   std::atomic<ScreenCaptureMethod> requested_fallback_{ScreenCaptureMethod::Auto};
   Microsoft::WRL::ComPtr<WmfCaptureDemand> wmf_demand_;
   DXGI_MODE_ROTATION rotation_ = DXGI_MODE_ROTATION_IDENTITY;

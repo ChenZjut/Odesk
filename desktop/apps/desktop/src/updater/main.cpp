@@ -47,7 +47,7 @@ int Install(const fs::path& job) {
   if (!IsPrivileged()) return 2;
   fs::path stage;
 #ifdef _WIN32
-  int result = 1;
+  int result = windows_install::preparation;
   bool restore_services = true;
 #else
   auto result = InstallResult::kNotStarted;
@@ -79,10 +79,14 @@ int Install(const fs::path& job) {
           if (!fs::exists(job / "commit"))
             throw std::runtime_error("Application did not commit the update");
 #endif
+#ifdef _WIN32
+          result = windows_install::process_scan;
+#endif
           WaitForApplicationExit(request.application);
         },
         [&] {
 #ifdef _WIN32
+          result = windows_install::launch;
           InstallPackage(package, request.application);
 #else
           // No exception after this point can imply that the old files are intact.
@@ -92,10 +96,13 @@ int Install(const fs::path& job) {
         }});
 #ifdef _WIN32
     result = 0;
+  } catch (const ApplicationExitTimeout& error) {
+    result = error.exit_code;
   } catch (const FileInstallFailure& error) {
     std::cerr << error.what() << '\n';
     result = error.exit_code;
-    restore_services = result != FileInstallFailure::restore_failed;
+    restore_services = result != FileInstallFailure::restore_failed &&
+                       result != windows_install::unknown_result;
   } catch (const ServiceUpgradeIncomplete& error) {
     std::cerr << error.what() << '\n';
     result = ServiceUpgradeIncomplete::exit_code;
@@ -104,7 +111,8 @@ int Install(const fs::path& job) {
     std::cerr << error.what() << '\n';
   }
 #ifdef _WIN32
-  if (restore_services) RestoreServices();
+  if (restore_services)
+    result = windows_install::WithServiceResult(result, RestoreServices());
 #endif
   if (!stage.empty()) {
     std::error_code ignored;
@@ -124,6 +132,7 @@ int Coordinate(const fs::path& job) {
   platform::SingleInstanceGuard launcher;
 #ifdef _WIN32
   std::unique_ptr<MaintenanceLock> maintenance;
+  bool service_restore_failed = false;
 #else
   std::future<int> elevated;
   bool installation_requested = false;
@@ -171,12 +180,20 @@ int Coordinate(const fs::path& job) {
 #ifdef _WIN32
       can_restart = true;
       // This relocated copy is held read-only across UAC and installation.
-      const int code = RunElevated(ExecutablePath(), job);
+      const int raw = RunElevated(ExecutablePath(), job);
+      service_restore_failed = raw >= 0 && (raw & windows_install::restore_error) != 0;
+      const int code = service_restore_failed ? raw & ~windows_install::restore_error : raw;
+      if (ApplicationExitTimeout::Matches(code))
+        throw std::runtime_error(ApplicationExitTimeout::Describe(code, PathUtf8(application)));
       if (code == FileInstallFailure::install_failed || code == FileInstallFailure::restore_failed)
         throw FileInstallFailure(code);
       if (code == ServiceUpgradeIncomplete::exit_code) throw ServiceUpgradeIncomplete(application);
-      if (code != 0) throw std::runtime_error("Installation failed or authorization was cancelled (code " +
-                                              std::to_string(code) + ")");
+      if (code != 0) {
+        can_restart = code == 2 || (code >= windows_install::preparation &&
+                                    code <= windows_install::launch);
+        throw std::runtime_error(windows_install::Failure(code));
+      }
+      if (service_restore_failed) throw ServiceUpgradeIncomplete(application);
 #else
       // Hold the initiating user's launch guards through the result receipt, even
       // after the privileged installer exits and releases the machine-wide lock.
@@ -207,6 +224,10 @@ int Coordinate(const fs::path& job) {
     if (failure.exit_code == FileInstallFailure::restore_failed) can_restart = false;
 #endif
   } catch (const std::exception& exception) { error = exception.what(); }
+#ifdef _WIN32
+  if (service_restore_failed)
+    error += " OdeskService did not return to the running state. Check Windows Services.";
+#endif
 #ifndef _WIN32
   if (elevated.valid()) {
     try { WriteText(job / "cancel", "cancel\n"); } catch (const std::exception&) {}

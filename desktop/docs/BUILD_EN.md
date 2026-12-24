@@ -4,7 +4,7 @@
 
 Build dependencies, configuration, packaging, and signing are organized by platform below. Prebuilt packages are available from [downloads](../README.md#download).
 
-After cloning, run build and packaging commands from the repository root. The [Xmake options](../apps/desktop/xmake/options.lua) and [CI workflow](../.github/workflows/build.yml) define the build configuration. `1.4.3` is an example version for local builds; change both the configuration value and packaging argument together so the app and package versions match.
+After cloning, run build and packaging commands from the `desktop/` directory. The [Xmake options](../apps/desktop/xmake/options.lua) and [CI workflow](../../.github/workflows/desktop-build.yml) define the build configuration. `1.4.3` is an example version for local builds; change both the configuration value and packaging argument together so the app and package versions match.
 
 ## Build requirements
 
@@ -20,8 +20,8 @@ The default configuration builds the desktop client. Use `--ODESK_BUILD_DESKTOP=
 Install Visual Studio 2022 with the **Desktop development with C++** workload, Windows SDK, and **C++ Clang Compiler for Windows** component, plus Xmake. Windows x64 builds use clang-cl for libyuv to enable SIMD conversion and scaling; the application still uses MSVC. In a developer PowerShell, run:
 
 ```powershell
-git clone --recurse-submodules https://github.com/ZUFE-EMC/Odesk.git
-cd odesk
+git clone https://github.com/ChenZjut/Odesk.git
+cd Odesk/desktop
 xmake f -c -p windows -a x64 -m release --ODESK_VERSION=1.4.3 --USE_CUDA=false -y
 xmake b -vy odesk
 xmake r odesk
@@ -35,21 +35,21 @@ Installer packaging also uses NSIS. Copy the repository's [nsProcess.dll](../app
 .\apps\desktop\scripts\windows\pkg_x64.ps1 1.4.3
 ```
 
-See the [Windows packaging script](../apps/desktop/scripts/windows/pkg_x64.ps1) and [CI workflow](../.github/workflows/build.yml) for the full process. Manual deployment must retain the runtime libraries, both service helpers and the `usbmmidd_v2` driver folder (copied into the output directory by xmake after the build); see [Windows Service](../README.md#windows-service).
+See the [Windows packaging script](../apps/desktop/scripts/windows/pkg_x64.ps1) and [CI workflow](../../.github/workflows/desktop-build.yml) for the full process. Manual deployment must retain the runtime libraries, both service helpers and the `usbmmidd_v2` driver folder (copied into the output directory by xmake after the build); see [Windows Service](../README.md#windows-service). Keep `VBCABLE_Driver_Pack46.zip` beside the executable for microphone forwarding. The [packaging check](../apps/desktop/scripts/windows/verify_vb_cable.ps1) verifies the driver archive and embedded script.
 
 ## macOS
 
 Install Xcode and its command-line tools, plus Xmake, then run:
 
 ```bash
-git clone --recurse-submodules https://github.com/ZUFE-EMC/Odesk.git
-cd odesk
+git clone https://github.com/ChenZjut/Odesk.git
+cd Odesk/desktop
 xmake f -c -m release --target_minver=14.0 --ODESK_VERSION=1.4.3 --USE_CUDA=false -y
 xmake b -vy odesk
 xmake r odesk
 ```
 
-The current CI sets macOS 14.0 as the minimum target for both Intel and Apple Silicon. Check the [workflow](../.github/workflows/build.yml) for its Xcode/SDK versions. Package with the script matching your architecture:
+The current CI sets macOS 14.0 as the minimum target for both Intel and Apple Silicon. Check the [workflow](../../.github/workflows/desktop-build.yml) for its Xcode/SDK versions. Package with the script matching your architecture:
 
 ```bash
 # Apple Silicon
@@ -97,7 +97,7 @@ Set `ODESK_MACOS_KEYCHAIN` to use a custom keychain containing both signing iden
 
 ### Signing and notarization in GitHub Actions
 
-The [Build and Release workflow](../.github/workflows/build.yml) automatically signs, notarizes and staples macOS installers for `v*` release tags. Manual runs can enable `sign_macos`; ordinary branch pushes and unchecked manual runs retain ad-hoc signing. Each architecture is processed on its own runner. Signed builds upload their normal artifacts only after notarization and Gatekeeper verification succeed; missing secrets or notarization failures block publication.
+The [Build and Release workflow](../../.github/workflows/desktop-build.yml) automatically signs, notarizes and staples macOS installers for `v*` release tags. Manual runs can enable `sign_macos`; ordinary branch pushes and unchecked manual runs retain ad-hoc signing. Each architecture is processed on its own runner. Signed builds upload their normal artifacts only after notarization and Gatekeeper verification succeed; missing secrets or notarization failures block publication.
 
 In **Keychain Access → My Certificates**, export the `Developer ID Application` and `Developer ID Installer` identities **with their private keys** into two `.p12` files, using the same export password for both. A `.cer` file alone is insufficient. Keep these files outside the repository, for example `~/Downloads/odesk-application.p12` and `~/Downloads/odesk-installer.p12`.
 
@@ -153,14 +153,11 @@ Ubuntu 20.04's default GCC 9 lacks parts of the C++20 standard library needed
 by Slint's C++ API, so the commands above install GCC 10 and the configuration
 below selects it explicitly.
 
-Clone the submodules and build a release binary:
+Build the release binary in `desktop/`. The repository includes the MiniRTC snapshot.
 
 ```bash
-git clone --recurse-submodules https://github.com/ZUFE-EMC/Odesk.git
-cd odesk
-
-# Run this when the repository has already been cloned
-git submodule update --init --recursive
+git clone https://github.com/ChenZjut/Odesk.git
+cd Odesk/desktop
 
 xmake f -c -m release --ODESK_VERSION=1.4.3 --USE_CUDA=false --toolchain=gcc-10 -y
 xmake b -vy odesk

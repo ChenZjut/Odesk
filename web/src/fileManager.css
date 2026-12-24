@@ -560,9 +560,20 @@
   min-width: 0;
 }
 #file-manager .fm-task-name {
+  min-width: 0;
+  line-height: 17px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#file-manager .fm-task-speed {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--fm-muted);
+  font-variant-numeric: tabular-nums;
 }
 #file-manager .fm-task-direction,
 #file-manager .fm-task-size,
