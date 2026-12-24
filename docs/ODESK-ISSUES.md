@@ -1658,3 +1658,19 @@ RTT，不是 P2P 延时。它「稳」来自三点：① 443 穿透深信服/企
 - `version.json` 已用 `.runtime/update` 的 Ed25519 私钥签名并上传 `version.odesk.online`，`latest_version = 0.4.2-20261224`，旧版备份为 `version.json.bak-20261224`。
 - 管理后台公告已发布（id 7，`v0.4.2-20261224 更新公告`）。
 - GitHub `latest` tag 已移动到 `2bf7199`，`latest` Release 只保留说明并指向 `download.odesk.online`，旧 0.4.1 资产已从 latest 清掉以免误下（版本化 Release 仍保留）。
+
+## 44. v0.4.3-20261224 发版与下载站回退 ECS（2026-12-24）
+
+**版本与产物**
+
+- tag `v0.4.3-20261224`，commit `f03f0b8`（3 Mbps 中继 QoS：上限 2.6 Mbps、重连保留 BWE、中继采集钳 30 fps）；CI run `51599938178` 四端构建与 Publish Release 全绿。
+- GitHub Release `v0.4.3-20261224`（prerelease，14 个资产）已生成，全部资产带 sha256 digest。
+- `version.json` 已用 Ed25519 私钥重新生成并上传 ECS，`latest_version = 0.4.3-20261224`；旧版备份为 `/var/www/html/version/version.json.bak-20261224-2248`。
+- 管理后台公告已发布（id 8，`v0.4.3-20261224 更新公告`）。
+- GitHub `latest` tag 已移动到 `f03f0b8`，`latest` Release 更新为 0.4.3 说明且不挂资产（仅作备份通道）。
+
+**OSS / CDN 欠费与回退**
+
+- OSS 桶 `odesk-downloads-2026` 访问返回 `403 UserDisable`，CDN 域名 `download.odesk.online` 状态 `offline` 且 DNS 已指向 `offline.specialcdnstatus.com`，自动更新链路中断。
+- 已把云解析 `download` 记录从 CNAME（`download.odesk.online.w.kunlunea.com`）改回 **A `121.40.139.130`**（TTL 600），回退到 ECS 直连；ECS nginx `odesk-updates.online.conf` 与证书（SAN 含 `download`、`version`，2027-03-24 到期）均保留，无需改客户端。
+- 8 个安装包已在 ECS `/var/www/html/downloads` 就位并经 sha256 校验（`FAILURES=0`），`version.json` 中 7 个下载 URL 逐个返回 `206`。ECS 出口与中继共享带宽，后续需要评估是否迁到免费/低价对象存储或清理历史包。
