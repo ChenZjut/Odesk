@@ -1,20 +1,23 @@
 {
   "zh-CN": [
-    "连接：修复升级到 0.4.0 后一直显示“未连接服务器”的问题。服务器证书只包含域名时，使用 IP 地址连接不再被判定为证书不匹配，后台服务可正常重连。",
-    "界面：补齐设置页“主题”行、最近连接“主控/被控”切换、关于页诊断按钮等缺失文案，不再出现空白或只有白底的条目。",
-    "本地化：恢复 0.4.0 中丢失的 89 条界面文案与 18 个命名项，临时密码、自动解锁、游戏模式等对话框的提示文字同步恢复。",
-    "兼容：已经临时改用域名连接的用户可以继续使用，也可以改回原来的 IP 地址，两种方式均可正常连接。"
+    "中继画质：修复远程画面卡在 10 fps、音画不同步的问题。中继下不再默认把静止画面压到 10 帧，帧率与音画同步恢复正常。",
+    "中继带宽：编码目标上限按 10 Mbps 出口重新标定为 6.5 Mbps，发送突发收紧到 1.2 倍，减少公网网关丢包造成的画质回落。",
+    "编码器：修复硬件编码器切换退避失效。硬编失败后不再每几秒重建一次编码器并强制关键帧；60 秒内切换超过 3 次会锁定默认编码器 5 分钟，消除周期性码率尖峰与丢包。",
+    "双实例冲突：便携版启动时若检测到安装版后台服务正在运行，会提供三个选项——先停止安装版服务再用便携版、两个版本同时运行（仅对比测试）、退出改用已安装版本，避免同一台机器注册两个设备号、远程连接被反复抢占而每 2–3 分钟掉帧重连。",
+    "诊断：中继切换日志补充帧率与码率上限，NAT 判定和打洞未启动的原因可以直接查看。"
   ],
   "zh-Hant": [
-    "連線：修正升級到 0.4.0 後一直顯示「未連線伺服器」的問題。伺服器憑證只包含網域時，使用 IP 位址連線不再被判為憑證不符，背景服務可正常重新連線。",
-    "介面：補齊設定頁「主題」列、最近連線「主控/被控」切換、關於頁診斷按鈕等缺少文案，不再出現空白或只有白底的項目。",
-    "在地化：還原 0.4.0 中遺失的 89 條介面文案與 18 個命名項目，臨時密碼、自動解鎖、遊戲模式等對話框的提示文字同步還原。",
-    "相容：已暫時改用網域連線的使用者可以繼續使用，也可以改回原本的 IP 位址，兩種方式皆可正常連線。"
+    "中繼畫質：修正遠端畫面卡在 10 fps、影音不同步的問題。中繼下不再預設把靜止畫面壓到 10 格，影格率與影音同步恢復正常。",
+    "中繼頻寬：編碼目標上限依 10 Mbps 出口重新標定為 6.5 Mbps，傳送突發收緊到 1.2 倍，減少公網閘道丟包造成的畫質回落。",
+    "編碼器：修正硬體編碼器切換退避失效。硬編失敗後不再每隔幾秒重建一次編碼器並強制關鍵影格；60 秒內切換超過 3 次會鎖定預設編碼器 5 分鐘，消除週期性碼率尖峰與丟包。",
+    "雙實例衝突：可攜版啟動時若偵測到安裝版背景服務正在執行，會提供三個選項——先停止安裝版服務再用可攜版、兩個版本同時執行（僅對比測試）、結束並改用已安裝版本，避免同一台機器註冊兩個裝置號、遠端連線被反覆搶佔而每 2–3 分鐘掉格重連。",
+    "診斷：中繼切換日誌補上影格率與碼率上限，NAT 判定與打洞未啟動的原因可直接查看。"
   ],
   "en-US": [
-    "Connection: fixed the permanent \"not connected to server\" state after upgrading to 0.4.0. When the server certificate only names a domain, connecting by IP address is no longer rejected as a certificate mismatch, so the background host reconnects normally.",
-    "Interface: restored the missing Theme row, the incoming/outgoing switch in Recent Connections, and the diagnostics rows in About, so no panel renders as blank white space.",
-    "Localization: recovered 89 interface strings and 18 named entries lost in 0.4.0, including the temporary password, automatic unlock, and game mode dialogs.",
-    "Compatibility: anyone who switched to the domain name temporarily can keep using it, and switching back to the original IP address also works."
+    "Relay quality: fixed the remote desktop freezing at 10 fps with audio and video out of sync. Relay sessions no longer drop static screens to 10 fps by default, and frame rate and audio/video sync recover normally.",
+    "Relay bandwidth: the encoder target cap is re-tuned for a 10 Mbps uplink at 6.5 Mbps, and the send burst is tightened to 1.2x to avoid drops at the public gateway that pulled quality back down.",
+    "Encoder: fixed the broken backoff when switching hardware encoders. A failing hardware encoder no longer rebuilds every few seconds and forces keyframes; more than three switches in 60 seconds locks the default encoder for five minutes, removing the periodic bitrate spikes and packet loss.",
+    "Dual-instance conflict: when the portable build finds the installed background service running, it now offers three choices: stop the installed service and continue, run both (testing only), or quit and use the installed version. This avoids registering two device IDs on one machine and the connection being taken over every 2-3 minutes, which caused repeated stutter and reconnects.",
+    "Diagnostics: relay switch logs now include the frame rate and bitrate caps, and the NAT verdict plus the reason punching was not armed is visible directly."
   ]
 }
