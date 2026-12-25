@@ -3,7 +3,7 @@
 > 建立 2026-12-23
 > 原计划范围为提升直连率和改善中继体验。当前 3 Mbps 桌面配置与可选的服务端带宽建议见 [排期与验收](ODESK-ISSUES.md#当前排期与验收)。新增信令按登录能力协商，Web 复用现有 QoS 消息的可选字段。
 > 纪律：
-> 1. `6082707` 已将 0.4.3 原生中继视频目标上限调至 2.6 Mbps。进程共享 2.2 Mbps 网络预算与独立直连复查属于未发布工作区。`MINIRTC_ICE_DIRECT_RECHECK=0` 恢复旧协商，额外 STUN 与跨宿主建议默认关闭。
+> 1. `6082707` 已将 0.4.3 原生中继视频目标上限调至 2.6 Mbps。进程共享 2.2 Mbps 网络预算与独立直连复查属于测试提交 `c5b64ad`。`MINIRTC_ICE_DIRECT_RECHECK=0` 恢复旧协商，额外 STUN 与跨宿主建议默认关闭。
 > 2. **先加观测，再改行为**——没有日志证明的事不做；
 > 3. 每条都写明参考来源，**没有可靠参考的项标注"通用做法，需先观测"**，不冒充移植；
 > 4. 改动只做"增加候选 / 增加并行路径 / 调整优先级"，不删除现有可用路径（见 §6 风险控制）。
@@ -36,7 +36,7 @@
 
 - 0.1 `Selected local TURN transport` 在有值/直连时分别输出（`ice_transport.cpp::OnNewSelectedPair`）；
 - 0.2/0.3 `gathering candidate` 逐条输出 type/transport/address/base —— `address` 与 `base` 不同即说明经过一次地址映射（UPnP 或 NAT），虚拟网卡与 IPv6 也可直接看出；
-- 0.4 [ICE 日志](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp) 已改用 `ready_elapsed_ms`，工作区另有 `direct_recheck` 与 `late_check`。
+- 0.4 [ICE 日志](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp) 已改用 `ready_elapsed_ms`，测试分支另有 `direct_recheck` 与 `late_check`。
 - 同时把 `Selected ICE addresses` 从 DEBUG 提为 INFO，并补 `base` 地址，便于判断对端看到的映射结果。
 
 **源码管理**　MiniRTC 在本仓库是普通目录快照，随主仓库提交。上游基线和本地补丁见 [UPSTREAM.md](../desktop/deps/submodules/minirtc/UPSTREAM.md)。
@@ -69,7 +69,7 @@
 
 | # | 改法 | 参考 | 落点 | 风险 |
 |---|---|---|---|---|
-| 2.1 | 原生网络下限 | 0.4.3 中继下限为 1.2 Mbps，工作区启用共享预算时下限取 300 kbps 与上限中的较小值 | [congestion_control.cpp](../desktop/deps/submodules/minirtc/src/qos/congestion_control.cpp) | 低 |
+| 2.1 | 原生网络下限 | 0.4.3 中继下限为 1.2 Mbps，测试分支启用共享预算时下限取 300 kbps 与上限中的较小值 | [congestion_control.cpp](../desktop/deps/submodules/minirtc/src/qos/congestion_control.cpp) | 低 |
 | 2.2 | 中继帧率 | `6082707` 已将中继采集上限调至 30 fps，R4 静态 10 fps 默认关闭 | [研究记录](ODESK-RELAY-QUALITY-RESEARCH.md) | 低 |
 | 2.3 | 修 BWE 低估（`drain_large_queues` 关闭、delay 虚高） | 我们自己的日志：`Estimated available bandwidth 240 kbps` | pacer + BWE | 中 |
 | 2.4 | coturn 参数与内核缓冲 | coturn 官方 manpage：`total-quota` / `relay-threads` / `--relay-port` 共享 socket / `--udp-recvmmsg` | 服务端 `/etc/turnserver.conf` + sysctl | 低（配置可回滚） |
