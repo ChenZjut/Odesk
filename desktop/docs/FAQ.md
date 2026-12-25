@@ -49,7 +49,7 @@ Wayland 画面捕获依赖启用了 Wayland 支持的构建、宿主系统 PipeW
 
 ## Windows 锁屏后无法操作
 
-在被控电脑检查 Odesk Service 是否安装、是否运行，并保持 Odesk 客户端运行。便携版可在“设置 → 锁屏控制服务”安装。服务状态检查命令见 [Windows 服务说明](../README_ZH.md#windows-service)。
+在被控电脑检查 Odesk Service 是否安装、是否运行，并保持 Odesk 客户端运行。便携版可在“设置 → 锁屏控制服务”安装。服务状态检查命令见 [Windows 服务说明](USER_GUIDE.md#windows-service)。
 
 “断开连接后自动锁屏”可用不代表锁屏控制服务可用：锁屏由客户端调用系统功能，输入登录密码则需要服务。
 
@@ -99,7 +99,7 @@ Odesk 会自动选择可用的采集方式，并尝试使用随 Windows 安装�
 | Black screen / no input on macOS | Grant Screen Recording and Accessibility, then reopen the app. Release updates with compatible signing identities normally retain permissions. For migration or stale grants, see [macOS permission repair](#repair-macos-permissions). |
 | No capture on Linux Wayland | Check the Wayland build option, host PipeWire 0.3, and desktop portal permission. Compare with an X11 session. See [Linux build instructions](BUILD_EN.md#linux). |
 | Linux host has no monitor or graphical session | Start Odesk normally to automatically discover and select your existing desktop, preserving its Dock and apps; no display number is needed. A bare Xvfb shows only Odesk on a black background; use an existing session or install Xfce and specify `--headless-session startxfce4`. See [Linux headless operation](HEADLESS_EN.md). |
-| Cannot control a Windows lock screen | Install/start Odesk Service and keep the host client running. See [service commands](../README.md#windows-service). |
+| Cannot control a Windows lock screen | Install/start Odesk Service and keep the host client running. See [service commands](USER_GUIDE.md#windows-service). |
 | Mac host has no monitor attached | In a signed-in session with Screen Recording permission, **Create a virtual display when no monitor is connected** is on by default. When only the macOS placeholder or no output is available, Odesk creates a virtual display at 1920×1080. During a connection, select **Settings → Resolution** in the control bar to switch to 2560×1440 or 3840×2160 (4K). Odesk reuses existing displays, including Snug. The managed display remains available between connections and is released when idle after a monitor is attached or the setting is disabled. |
 | Windows host has no monitor attached | Odesk automatically selects a capture method and tries the bundled virtual display. Check that Odesk Service is installed and running. Unattended mode prefers a saved resolution, otherwise 1920×1080. If the driver is unavailable, resolution and frame rate may be limited. Reconnect after attaching a physical monitor to check recovery. |
 | Removing the bundled virtual display driver | The installer removes a driver installed by Odesk. For a portable build, uninstall “USB Mobile Monitor Virtual Display” in Device Manager when it is no longer needed. |

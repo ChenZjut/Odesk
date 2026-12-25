@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [中文](BUILD.md)
 
-Build dependencies, configuration, packaging, and signing are organized by platform below. Prebuilt packages are available from [downloads](../README.md#download).
+Build dependencies, configuration, packaging, and signing are organized by platform below. Prebuilt packages are available from [downloads](../../README.md#platforms).
 
 After cloning, run build and packaging commands from the `desktop/` directory. The [Xmake options](../apps/desktop/xmake/options.lua) and [CI workflow](../../.github/workflows/desktop-build.yml) define the build configuration. `1.4.3` is an example version for local builds; change both the configuration value and packaging argument together so the app and package versions match.
 
@@ -35,7 +35,7 @@ Installer packaging also uses NSIS. Copy the repository's [nsProcess.dll](../app
 .\apps\desktop\scripts\windows\pkg_x64.ps1 1.4.3
 ```
 
-See the [Windows packaging script](../apps/desktop/scripts/windows/pkg_x64.ps1) and [CI workflow](../../.github/workflows/desktop-build.yml) for the full process. Manual deployment must retain the runtime libraries, both service helpers and the `usbmmidd_v2` driver folder (copied into the output directory by xmake after the build); see [Windows Service](../README.md#windows-service). Keep `VBCABLE_Driver_Pack46.zip` beside the executable for microphone forwarding. The [packaging check](../apps/desktop/scripts/windows/verify_vb_cable.ps1) verifies the driver archive and embedded script.
+See the [Windows packaging script](../apps/desktop/scripts/windows/pkg_x64.ps1) and [CI workflow](../../.github/workflows/desktop-build.yml) for the full process. Manual deployment must retain the runtime libraries, both service helpers and the `usbmmidd_v2` driver folder (copied into the output directory by xmake after the build); see [Windows Service](USER_GUIDE_EN.md#windows-service). Keep `VBCABLE_Driver_Pack46.zip` beside the executable for microphone forwarding. The [packaging check](../apps/desktop/scripts/windows/verify_vb_cable.ps1) verifies the driver archive and embedded script.
 
 ## macOS
 
@@ -339,4 +339,4 @@ For more information, please refer to the [official Xmake documentation](https:/
 
 ## Refreshing screenshots
 
-Desktop README images are rendered directly from the current Slint UI. See [Regenerating screenshots](images/REGENERATE.md) for the commands.
+Desktop README images are rendered directly from the current Slint UI. See [Regenerating screenshots](images/README.md) for the commands.

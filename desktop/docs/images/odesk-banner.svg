@@ -7,7 +7,12 @@
       <stop offset="1" stop-color="#0b9668"/>
     </linearGradient>
   </defs>
-  <rect width="480" height="112" fill="#ffffff"/>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      g[fill="#047857"] { fill: #a7f3d0; }
+      g[fill="#10b981"] { fill: #34d399; }
+    }
+  </style>
   <g>
     <rect x="96.72" y="20.00" width="72.00" height="72.00" rx="17.28" fill="url(#tile)"/>
     <circle cx="132.72" cy="56.00" r="16.92" fill="none" stroke="#ffffff" stroke-width="10.01"/>

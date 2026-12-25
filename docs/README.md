@@ -1,31 +1,30 @@
-# Odesk 文档索引
+# Odesk 文档
 
-> 唯一入口。按用途查，不要按文件名猜。新增文档前先看这张表：**能并入现有文档就不新建**。
+[返回项目首页](../README.md) · [下载桌面端](https://github.com/ChenZjut/Odesk/releases) · [打开 Web](https://odesk.online/) · [当前测试排期](ODESK-ISSUES.md)
 
-## 当前有效（按使用频率）
+## 连接与日常使用
 
-| 文档 | 用途 | 何时读 |
-|---|---|---|
-| [ODESK-ISSUES.md](ODESK-ISSUES.md#按提交核对的进度) | 34 个反馈 ID、44 节记录，含历史验收、版本和测试分支增量 | 先看[测试包与 ECS 切换](ODESK-ISSUES.md#测试包与阿里云-ecs-切换)、[8 项处理与待验条件](ODESK-ISSUES.md#当前代码风险复核)，再看[下载站限速](ODESK-ISSUES.md#下载站与中继共用出口)和[回归排期](ODESK-ISSUES.md#当前排期与验收) |
-| `ODESK-PLAN.md` | 本地私有主计划，由 Git 忽略 | 第 1.3 节 T01–T36 基本已测，见[原计划真机测试进度](ODESK-ISSUES.md#原计划真机测试进度) |
-| [ODESK-RELAY-QUALITY-RESEARCH.md](ODESK-RELAY-QUALITY-RESEARCH.md) | 中继画质研究进度（含 12-24 复测及配置回退） | 改 QoS / 画质 / BWE |
-| [ODESK-NET-PLAN.md](ODESK-NET-PLAN.md) | 直连率与中继改造计划 | 动 ICE / NAT / 中继 |
-| [ODESK-OSS-PARITY.md](ODESK-OSS-PARITY.md) | 开源远控能力逐条对照 | 查与竞品的差距 |
-| [ODESK-OSS-COMPARISON.md](ODESK-OSS-COMPARISON.md) | 技术路线：办公级 → 游戏级 | 定技术方向 |
-| [ODESK-WEB-DESIGN-SPEC.md](ODESK-WEB-DESIGN-SPEC.md) | Web 端视觉与文案规范 | 做 Web 端界面 |
+| 我想做什么 | 从这里开始 |
+| --- | --- |
+| 第一次连上电脑 | [安装与权限](../desktop/docs/USER_GUIDE.md#installation) · [按 ID 连接](../desktop/docs/USER_GUIDE.md#quick-start) · [局域网 IP 连接](../desktop/docs/USER_GUIDE.md#lan-direct) |
+| 管理长期在线的电脑 | [可信设备](../desktop/docs/CONNECTIONS.md#trusted-devices) · [Windows 后台服务](../desktop/docs/USER_GUIDE.md#windows-service) · [Linux 虚拟桌面](../desktop/docs/HEADLESS.md) |
+| 查看多台电脑或传文件 | [桌面墙](../desktop/docs/USER_GUIDE.md#deskhub) · [会话操作](../desktop/docs/USER_GUIDE.md#session) |
+| 排查黑屏、权限或更新问题 | [常见问题](../desktop/docs/FAQ.md) · [客户端更新](../desktop/docs/UPDATER.md) |
 
-当前发布代码、测试分支与未提交工作区分开记录。新增结论时注明对应提交、测试环境、验证范围和未覆盖场景。发布流水线通过、真机通过、一次恢复分别记录。
+## 自托管
 
-## 历史存档（已完成，仅追溯时读）
+1. [用 Docker Compose 部署](../server/docs/DEPLOYMENT.md)，也可选择 [Linux 原生服务](../server/docs/NATIVE.md)或 [Windows 服务端](../server/docs/WINDOWS.md)。
+2. [让两端连接自建服务](../desktop/docs/SELF_HOSTING.md)。需要浏览器控制时，再[部署 Web 与信令代理](../web/README.md)。
+3. [查看管理后台](../server/docs/ADMIN.md) · [日常运维](../server/docs/OPERATIONS.md) · [升级与回滚](../server/docs/UPDATES.md)
 
-| 文档 | 说明 |
-|---|---|
-| [ODESK-HANDOFF.md](ODESK-HANDOFF.md) | 2026-12-03 合并交接，已完成 |
-| [ODESK-MERGE-ANALYSIS.md](ODESK-MERGE-ANALYSIS.md) | 2026-12-04 合并分析，已完成 |
-| [ODESK-CLIENT-BRANDING-2026-12-09.md](ODESK-CLIENT-BRANDING-2026-12-09.md) | 品牌链接清理变更记录（一次性） |
+## 开发与验证
 
-## 约定
+| 主题 | 文档 |
+| --- | --- |
+| 构建与发布 | [桌面端](../desktop/docs/BUILD.md) · [Web](../web/README.md#本地开发) · [服务端](../server/docs/DEPLOYMENT.md#build) · [许可与发布约束](ARCHITECTURE.md) |
+| 界面与交互 | [桌面 GUI](../desktop/docs/gui-architecture.md) · [Web 设计](engineering/web-design.md) · [配图维护](../desktop/docs/images/README.md) |
+| 连接与画质 | [会话流程](../desktop/docs/connection-architecture.md) · [直连计划](engineering/network.md) · [中继实测](engineering/relay-quality.md) |
+| 本轮真机 | [八项回归与排期](ODESK-ISSUES.md) · [3 Mbps ECS 切换与采样](testing/ecs.md) |
+| 查历史结论 | [反馈编号、T01–T36 与版本记录](testing/history.md) · [历次诊断与旧方案](archive/README.md) |
 
-1. **一次性记录**（变更日志、交接、临时分析）写完后留在原文件，不新建、不删除。
-2. **专题研究**（如中继画质）单独成文，并在 `ODESK-ISSUES.md` 末尾加索引节指向它。
-3. **进度与结论**只写在 `ODESK-PLAN.md`（计划）和 `ODESK-ISSUES.md`（问题）两处，避免多处重复。
+日常操作以对应组件的指南为准。正在处理的问题只更新[测试排期](ODESK-ISSUES.md)，验收后将版本、环境和结果记入[历史记录](testing/history.md)。

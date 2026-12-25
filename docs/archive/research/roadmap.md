@@ -1,8 +1,8 @@
 # Odesk 技术路线：从办公可用到游戏级（含开源对标）
 
 > 建立 2026-12-22，修订 2026-12-22（合并 ODESK-ISSUES 已知问题与 ODESK-PLAN 游戏地基）
-> 方法：阅读公开源码，非反编译。闭源 ToDesk 只做公开资料与黑盒参数面对比（见 [ODESK-ISSUES.md](./ODESK-ISSUES.md) 第 33、34 节）
-> 本文是 12 月 22 日的路线设计，产品档位为提案。按[版本核对表](ODESK-ISSUES.md#版本和工作区的分界)判断已实现的能力，按[能力对照](ODESK-OSS-PARITY.md)查原始落点。私有主计划不随仓库提供。
+> 方法：阅读公开源码，非反编译。闭源 ToDesk 只做公开资料与黑盒参数面对比（见 [历史诊断](../issues/26-35.md) 第 33、34 节）
+> 本文是 12 月 22 日的路线设计，产品档位为提案。按[版本核对表](../../testing/history.md#版本和工作区的分界)判断已实现的能力，按[能力对照](feature-matrix.md)查原始落点。私有主计划不随仓库提供。
 
 ## 0. 先回答那个问题：能不能做到"打游戏很顺畅"
 
@@ -59,18 +59,18 @@ NVENC 侧（[nvenc_base.cpp:260-L280](https://github.com/LizardByte/Sunshine/blo
 
 ## 3. 12 月 22 日差距矩阵（实施状态见问题库）
 
-这张表是本轮核心。左侧全部来自 [ODESK-ISSUES.md](./ODESK-ISSUES.md)，中间是对标依据，右侧是我们要改的地方。
+这张表是本轮核心。左侧全部来自 [ODESK-ISSUES.md](../../ODESK-ISSUES.md)，中间是对标依据，右侧是我们要改的地方。
 
 | # | 我们的问题（ISSUES/PLAN） | 开源参照 | 具体改法 | 落点 |
 |---|---|---|---|---|
-| 1 | 问题 28/33：可用带宽被估到 240 kbps，低于 min 300，而中继实际未被占满 | RustDesk 用相对基线判定，不用绝对阈值 | BWE 周期日志（delay/loss/acked/pacer 队列/RTT）+ 把中继档 min bitrate 从 300 kbps 抬到能撑 1080p 的量级（≥800 kbps） | [congestion_control.cpp](../desktop/deps/submodules/minirtc/src/qos/congestion_control.cpp)、[ice_transport_controller.cpp](../desktop/deps/submodules/minirtc/src/transport/ice_transport_controller.cpp) |
-| 2 | 问题 25/33：静态保持 1000 ms 进 / 3000 ms 出，约 6 秒一次抖动；`loss>2%` 或 `RTT>150ms` 直接失格 | RustDesk 连续 3 坏样本 + 回滚守卫；判据是相对基线 | 判据改相对基线（`delay - rtt` 与窗口最小值比较）；迟滞改成"3 次坏样本进入" | [video_adaptation_policy.h:38-L44](../desktop/deps/submodules/minirtc/src/media/resolution_adapter/video_adaptation_policy.h#L38-L44)、[:183-L191](../desktop/deps/submodules/minirtc/src/media/resolution_adapter/video_adaptation_policy.h#L183-L191) |
+| 1 | 问题 28/33：可用带宽被估到 240 kbps，低于 min 300，而中继实际未被占满 | RustDesk 用相对基线判定，不用绝对阈值 | BWE 周期日志（delay/loss/acked/pacer 队列/RTT）+ 把中继档 min bitrate 从 300 kbps 抬到能撑 1080p 的量级（≥800 kbps） | [congestion_control.cpp](../../../desktop/deps/submodules/minirtc/src/qos/congestion_control.cpp)、[ice_transport_controller.cpp](../../../desktop/deps/submodules/minirtc/src/transport/ice_transport_controller.cpp) |
+| 2 | 问题 25/33：静态保持 1000 ms 进 / 3000 ms 出，约 6 秒一次抖动；`loss>2%` 或 `RTT>150ms` 直接失格 | RustDesk 连续 3 坏样本 + 回滚守卫；判据是相对基线 | 判据改相对基线（`delay - rtt` 与窗口最小值比较）；迟滞改成"3 次坏样本进入" | [video_adaptation_policy.h:38-L44](../../../desktop/deps/submodules/minirtc/src/media/resolution_adapter/video_adaptation_policy.h#L38-L44)、[:183-L191](../../../desktop/deps/submodules/minirtc/src/media/resolution_adapter/video_adaptation_policy.h#L183-L191) |
 | 3 | 问题 14/21/33：先降分辨率导致"1080p 但整屏糊" | RustDesk 先降码率、fps 有下限、分辨率最后 | 改成码率先行；fps 地板 5–10；分辨率作为最后一档 | 同上 + 降档调用处 |
 | 4 | 问题 26/31：硬编 MF/AMD 全失败退 OpenH264，且每 10 秒重试一次打断编码 | Sunshine 有明确的编码器选择与失败日志 | 失败打印 HRESULT、指数退避、退避期间不再重建编码器 | 编码器工厂 + WMF/AMF 封装 |
 | 5 | 问题 24/28：自动升级 `code 1`、孤儿宿主进程 | 与本主题无关，仅记录 | 见 ISSUES 行动清单 | `updater/` |
-| 6 | 问题 29/34：文件传输只有几十 KB/s，BulkPacer 把文件当从属流量 | 无开源可直接抄（RustDesk 文件走独立通道，不与视频共享配额） | 文件计入 `priority_bps`、地板抬到 512 KB/s–1 MB/s、传文件时视频同步降一档、补每秒吞吐日志 | [bulk_data_channel.h](../desktop/deps/submodules/minirtc/src/transport/channel/bulk_data_channel.h) |
+| 6 | 问题 29/34：文件传输只有几十 KB/s，BulkPacer 把文件当从属流量 | 无开源可直接抄（RustDesk 文件走独立通道，不与视频共享配额） | 文件计入 `priority_bps`、地板抬到 512 KB/s–1 MB/s、传文件时视频同步降一档、补每秒吞吐日志 | [bulk_data_channel.h](../../../desktop/deps/submodules/minirtc/src/transport/channel/bulk_data_channel.h) |
 | 7 | 问题 15/27/32：跨网几乎必然中继（对称 NAT + 虚拟网卡候选 + 无 IPv6） | GoDesk/Sunshine 都是直连优先，中继只兜底 | 全局 IPv6 候选、过滤虚拟网卡候选、打洞 3–5 秒快速回退 | ICE 候选收集与配对 |
-| 8 | 丢包后请求整帧 IDR，1080p 单帧就能顶满中继 | Sunshine `enableIntraRefresh` 渐进刷新 | 开 intra refresh，配合现有 NACK/RTX | [nvidia_video_encoder.cpp:199-L205](../desktop/deps/submodules/minirtc/src/media/video/encode/nvcodec/nvidia_video_encoder.cpp#L199-L205) |
+| 8 | 丢包后请求整帧 IDR，1080p 单帧就能顶满中继 | Sunshine `enableIntraRefresh` 渐进刷新 | 开 intra refresh，配合现有 NACK/RTX | [nvidia_video_encoder.cpp:199-L205](../../../desktop/deps/submodules/minirtc/src/media/video/encode/nvcodec/nvidia_video_encoder.cpp#L199-L205) |
 | 9 | `vbvBufferSize = 0`，单帧峰值无约束 | Sunshine 设为 `bitrate/fps` | 改成一帧缓冲 | 同上 |
 | 10 | 游戏地基缺口（PLAN §3 M3/M4）：相对鼠标完成度、全屏窗口 | 上游已有实现，Sunshine 有 VSync 相位锁定做法 | 按 PLAN 逐项移植，不重复造 | `gui/ui/stream_window.slint`、输入层 |
 | 11 | 已有直连与中继起始码率差异，`6082707` 另设中继上限 | Moonlight 按网络场景分档 | 区分现有路径策略和第 5 节四档提案 | 配置层与会话启动 |
@@ -80,16 +80,16 @@ NVENC 侧（[nvenc_base.cpp:260-L280](https://github.com/LizardByte/Sunshine/blo
 
 上一版文档把"采集无节拍"列为差距，**这一条不准确，已修正**。实际我们已有：
 
-- 采集帧节奏器：高精度可等待定时器、分数帧周期、漂移补偿、慢帧后不补发：[capture_frame_pacer.h](../desktop/apps/desktop/src/platform/windows/screen_capturer/capture_frame_pacer.h)
-- DXGI 侧按 `live_frame_rate_` 与 `display_refresh_hz_` 计算节奏计划（`kFullFrame` / `kMinInterval`），空闲时让 `AcquireNextFrame` 阻塞以相位锁定 DWM VSync：[screen_capturer_dxgi.cpp:668-L689](../desktop/apps/desktop/src/platform/windows/screen_capturer/screen_capturer_dxgi.cpp#L668-L689)
-- 编码器已用 P1 预设 + `ULTRA_LOW_LATENCY`、`frameIntervalP = 1`、CBR、`enableLookahead = 0`、AQ、`minQP/maxQP` 双向夹紧：[nvidia_video_encoder.cpp:87-L90](../desktop/deps/submodules/minirtc/src/media/video/encode/nvcodec/nvidia_video_encoder.cpp#L87-L90)、[:170-L205](../desktop/deps/submodules/minirtc/src/media/video/encode/nvcodec/nvidia_video_encoder.cpp#L170-L205)
+- 采集帧节奏器：高精度可等待定时器、分数帧周期、漂移补偿、慢帧后不补发：[capture_frame_pacer.h](../../../desktop/apps/desktop/src/platform/windows/screen_capturer/capture_frame_pacer.h)
+- DXGI 侧按 `live_frame_rate_` 与 `display_refresh_hz_` 计算节奏计划（`kFullFrame` / `kMinInterval`），空闲时让 `AcquireNextFrame` 阻塞以相位锁定 DWM VSync：[screen_capturer_dxgi.cpp:668-L689](../../../desktop/apps/desktop/src/platform/windows/screen_capturer/screen_capturer_dxgi.cpp#L668-L689)
+- 编码器已用 P1 预设 + `ULTRA_LOW_LATENCY`、`frameIntervalP = 1`、CBR、`enableLookahead = 0`、AQ、`minQP/maxQP` 双向夹紧：[nvidia_video_encoder.cpp:87-L90](../../../desktop/deps/submodules/minirtc/src/media/video/encode/nvcodec/nvidia_video_encoder.cpp#L87-L90)、[:170-L205](../../../desktop/deps/submodules/minirtc/src/media/video/encode/nvcodec/nvidia_video_encoder.cpp#L170-L205)
 - 屏幕内容编码模式已启用（OpenH264 `SCREEN_CONTENT_REAL_TIME`、SVT-AV1 `screen_content_mode`）
 
 **结论：采集和编码的"地基"是够的，真正的短板在①自适应决策 ②中继容量 ③直连率 ④游戏档产品化（相对鼠标/全屏/多档）。**
 
 ## 5. 四档产品参数设计
 
-四档是对原办公与游戏时延目标的设计拆分。实际运行参数见[中继研究 §11](ODESK-RELAY-QUALITY-RESEARCH.md)。
+四档是对原办公与游戏时延目标的设计拆分。实际运行参数见[中继研究 §11](../../engineering/relay-quality.md)。
 
 | 档位 | 场景 | 分辨率 / 帧率 | 码率 | 网络前提 | 编码 | 备注 |
 |---|---|---|---|---|---|---|
@@ -151,7 +151,7 @@ NVENC 侧（[nvenc_base.cpp:260-L280](https://github.com/LizardByte/Sunshine/blo
 
 | # | 改法 | 依据 | 落点 |
 |---|---|---|---|
-| 1 | 中继会话按档位给 `min bitrate`（现在 min 300 kbps 等于"允许糊到底"） | RustDesk 用质量比例控码率、fps 有地板 | [congestion_control.cpp](../desktop/deps/submodules/minirtc/src/qos/congestion_control.cpp) |
+| 1 | 中继会话按档位给 `min bitrate`（现在 min 300 kbps 等于"允许糊到底"） | RustDesk 用质量比例控码率、fps 有地板 | [congestion_control.cpp](../../../desktop/deps/submodules/minirtc/src/qos/congestion_control.cpp) |
 | 2 | 中继下钳制 60fps 请求，帧率跟随链路 | ISSUES 行动清单已有此条 | 会话参数 |
 | 3 | 开 `drain_large_queues` / 加压探测，修 BWE 低估 | RustDesk 的 ALR/探测思路 | pacer + BWE |
 | 4 | 中继会话直接推 D 档（720p60 或 1080p30），不等 BWE 掉到底 | Moonlight 远程档位思想 | profile 层 |
@@ -203,8 +203,8 @@ NVENC 侧（[nvenc_base.cpp:260-L280](https://github.com/LizardByte/Sunshine/blo
 
 可落地的四条（按收益排序）：
 
-1. **多 STUN 视点并行**——我们代码里目前是降级实现：`libnice lacks multi-STUN support; using first endpoint`（[ice_agent.cpp:415-L417](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L415-L417)）；
-2. **UDP / TCP / v4 / v6 多路径并行**——现在是 `ice-tcp = FALSE`（[ice_agent.cpp:373](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L373)）；
+1. **多 STUN 视点并行**——我们代码里目前是降级实现：`libnice lacks multi-STUN support; using first endpoint`（[ice_agent.cpp:415-L417](../../../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L415-L417)）；
+2. **UDP / TCP / v4 / v6 多路径并行**——现在是 `ice-tcp = FALSE`（[ice_agent.cpp:373](../../../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L373)）；
 3. **路径缓存**——记住上次成功的候选对，重连优先重试；
 4. **私有中继固定端点**（moon 思路）——第二节点既兜底又当第二视点。
 
@@ -269,4 +269,4 @@ git clone --depth 1 --filter=blob:none https://github.com/tangoui/godesk.git
 - GoDesk 跨网服务部署：https://tangoui.github.io/godesk/deploy/server.html
 - BilldDesk 开源仓库：https://gitee.com/qimincow/billd-desk
 - Sunshine 配置文档：https://docs.lizardbyte.dev/projects/sunshine/v2026.213.34323/md_docs_2configuration.html
-- ToDesk 公开技术资料（对照用，不逆向）：见 [ODESK-ISSUES.md](./ODESK-ISSUES.md) 第 33 节
+- ToDesk 公开技术资料（对照用，不逆向）：见 [历史诊断](../issues/26-35.md) 第 33 节

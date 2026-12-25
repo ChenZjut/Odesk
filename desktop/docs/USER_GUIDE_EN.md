@@ -1,8 +1,8 @@
 # Odesk user guide
 
-[Project overview](../README.md) · [中文](USER_GUIDE.md)
+[Project overview](../../README.md) · [中文](USER_GUIDE.md)
 
-Start with [download and installation](../README.md#download). This guide covers connections and everyday controls. Some new features may not be included in released packages; check the notes for your version.
+Start with [download and installation](../../README.md#platforms). This guide covers connections and everyday controls. Some new features may not be included in released packages; check the notes for your version.
 
 [Installation and permissions](#installation) · [Quick start](#quick-start) · [Direct IP](#lan-direct) · [Trusted devices](#trusted-devices) · [DeskHub](#deskhub) · [Session controls](#session) · [Settings and updates](#settings) · [Windows unattended access](#windows-service) · [Self-hosting](#self-hosting)
 
@@ -61,10 +61,6 @@ The regular Windows, macOS, and Linux desktop clients can initiate and accept di
 
 For hostname connections, recent entries retain the hostname and port and bind a saved password to the host’s TLS public key. If the address changes, reconnect through the same entry. If the key changes, verify the fingerprints before entering the password again. On the host, run `openssl x509 -in certificate.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256` in the direct connection configuration directory to verify the fingerprint.
 
-<p align="center">
-  <img src="images/desktop-lan-password-en.png" width="720" alt="Direct IP password dialog with Remember password and demonstration LAN devices in the background" />
-</p>
-
 **Addresses and ports:** use **Switch IP** to choose the displayed address and **Edit port** to change its port. By default all interfaces share one port. When **Listen on all IP interfaces** is disabled, the app listens on available physical-interface IPv4 and IPv6 addresses simultaneously and saves a separate port for each IP. Selecting a displayed address keeps the others listening. The first port assignment for an IP tries **52888**; if busy, it allocates and saves an available port. A conflict on an already saved port is reported and requires a manual change. Valid ports are **1–65535**; failed changes preserve the previous settings. Connect using the actual port displayed on the host. The LAN firewall must allow Odesk's TCP negotiation connection and UDP remote-control traffic.
 
 **Hosting a desktop in Docker bridge mode.** Start Odesk in the container with `MINIRTC_DIRECT_UDP_PORT_RANGE=47570-47601`. If the desktop shows TCP port `52888`, publish `-p 21118:52888/tcp -p 47570-47601:47570-47601/udp` and connect to `HOST_IP:21118`. Allow the controller through the firewall on those ports and use builds with Docker address translation support on both ends.
@@ -82,7 +78,7 @@ The UDP range includes both endpoints. Publish each UDP port under the same numb
 ### Connect from a browser
 
 1. Keep Odesk running and connected to the server on the host computer.
-2. Open the [Web Client](https://console.odesk.online/), enter the **Remote Device ID** and **Password**, and click **Connect**.
+2. Open the [Web Client](https://odesk.online/), choose **设备 ID** (Device ID), enter the **Remote Device ID** and **Password**, and click **Connect**.
 3. Use the page's display, mouse-mode, and keyboard controls during the session. Phone and tablet browsers can also connect.
 
 For self-hosting, connect both sides to the same service. Browser deployment is documented in [Odesk Web Client](../../web/README.md).
@@ -101,10 +97,6 @@ Click **DeskHub** at the top left of the main window to open a separate window. 
 2. **Arrange the view.** Switch from **All devices** to a group, drag grid dividers to resize all previews, or drag a device onto another to swap positions. **Compact** hides device names and management controls; fullscreen provides more viewing space. Changing pages keeps connections open.
 3. **Enlarge and control.** Click a preview to open a read-only enlarged view. Switch devices with the thumbnails above it, and drag the divider to resize the two areas. Click **Control** to send keyboard and mouse input. Click **Release** or press **Ctrl / ⌘ + Shift + Esc** to release; switching devices or losing window focus also releases control.
 4. **Apply batch actions.** Click **Select**, choose devices or **Select all**, and connect, disconnect with **Close**, or use **More** to mute / unmute or send a file. **Select all** includes every page in the current group; switching groups clears the selection.
-
-<p align="center">
-  <img src="images/desktop-deskhub-focus-en.png" width="960" alt="DeskHub enlarged view with thumbnails above the main preview and View only status, Group control, and Control buttons; screens are illustrative" />
-</p>
 
 **Group control:** click **Group control** in the enlarged view to mirror input from the current device to **all connected devices**, including other groups, pages, and connections not displayed in the wall. The scope is independent of the batch selection. Devices receive the same coordinates and keys without additional scaling for different screen sizes. Releasing control also ends group control.
 
@@ -161,11 +153,7 @@ Network statistics show the host encoder and controller decoder actually in use,
 
 Open the folder button in the session toolbar to view local and remote file lists side by side. Enter a path, go to the parent directory, filter by name, select files or folders, then click **Send to remote** / **Send to local**, or drag between panes. The destination directory must exist; conflicting names are saved under an alternate name. Remote directory browsing requires a compatible host.
 
-The task list shows transfer status and progress, with controls to cancel unfinished tasks and clear completed records. Paths, filenames, and completion states in the image are illustrative.
-
-<p align="center">
-  <img src="images/desktop-files-en.png" width="960" alt="File transfer window with local and remote file lists, transfer direction, and task status; all data is illustrative" />
-</p>
+The task list shows transfer status and progress, with controls to cancel unfinished tasks and clear completed records.
 
 ### Adjust video during a session
 
@@ -177,10 +165,6 @@ Adjust horizontal and vertical scrolling under **Video settings → Scroll sensi
 
 For Windows, macOS, and Linux X11 hosts, **Video settings → Resolution** also lists supported desktop resolutions for the selected monitor. Changes take effect without reconnecting; when the last controller disconnects, the display mode from before the first change is restored. Linux requires X11 capture and a RandR-capable display server. Wayland, XWayland, and custom scaling or panning configurations are not supported. Choices come from the monitor or virtual display server; no additional modes are created for virtual screens that expose only one mode.
 
-<p align="center">
-  <img src="images/desktop-stream-video-settings-en.png" width="800" alt="Current session video menu with resolution, quality, capture frame rate, and video preference; the background is a public page used for demonstration" />
-</p>
-
 Desktop controllers remember confirmed resolutions per remote device and display. On reconnection, a saved mode is requested again if still supported. The host still restores the original mode when the last controller disconnects.
 
 <a id="settings"></a>
@@ -188,10 +172,6 @@ Desktop controllers remember confirmed resolutions per remote device and display
 ## Client settings and updates
 
 Open **☰ → Settings** in the top-right corner, choose **General / DeskHub**, and click **Save** to apply changes. Switching tabs preserves pending changes; **Cancel** discards them. General settings are grouped into interface, video, networking, and further sections available by scrolling. Configure codecs and connections before connecting; some settings are disabled during an active session. Adjust ordinary session quality, frame rate, and video preference from its toolbar.
-
-<p align="center">
-  <img src="images/desktop-settings-en.png" width="720" alt="Updated General settings with General and DeskHub tabs, language, video codec, and networking options" />
-</p>
 
 | Setting | Purpose |
 | --- | --- |
@@ -210,10 +190,6 @@ Open **☰ → Settings** in the top-right corner, choose **General / DeskHub**,
 | File Save Path | Choose where received files are saved |
 
 The direct IP switch in the Network group is independent of the relay settings used for ID connections:
-
-<p align="center">
-  <img src="images/desktop-settings-network-en.png" width="720" alt="Network settings with Enable direct IP and an explanation of what happens when disabled" />
-</p>
 
 <details>
 <summary>Advanced: adjust initial connection bandwidth</summary>
@@ -249,10 +225,6 @@ Use **Settings → DeskHub** to configure wall sessions together. Saving applies
 | Frame rate | Follow device settings, or choose 15 / 30 / 60 / 120 / 144 FPS |
 | Video budget | Defaults to 20 Mbps; choose 2 / 5 / 10 / 20 / 50 / 100 Mbps, shared by compatible DeskHub sessions with priority for enlarged views. Audio, file transfers, and ordinary connections are excluded; this is not a hard limit on instantaneous traffic |
 
-<p align="center">
-  <img src="images/desktop-settings-deskhub-en.png" width="720" alt="DeskHub video settings with Auto resolution, Follow device settings frame rate, and a 20 Mbps video budget" />
-</p>
-
 Devices supporting preview subscriptions can pause video while their views are hidden and resume when visible. Older hosts fall back according to their capabilities, so not every resolution, frame-rate, or bandwidth setting will apply.
 
 ### Check for updates
@@ -267,10 +239,6 @@ Open **☰ → Feedback & suggestions → Export diagnostic logs** in the main w
 
 The archive contains unredacted logs. Review them before selecting **Give feedback on GitHub**. Include the time of the issue, both operating systems and versions, and the connection mode in your report.
 
-<p align="center">
-  <img src="images/desktop-feedback-en.png" width="720" alt="Feedback and suggestions with GitHub feedback and diagnostic log export buttons" />
-</p>
-
 <a id="trusted-devices"></a>
 
 ## Trusted devices and pairing
@@ -278,6 +246,12 @@ The archive contains unredacted logs. Review them before selecting **Give feedba
 If the computer enables **Only allow trusted devices**, first copy the controller’s pairing information, add it to the computer’s trusted list, and compare fingerprints. On desktop, open **Settings → General → Privacy → Manage trusted devices**. The connection password is still required.
 
 Check that every controller you intend to use supports pairing before enabling the restriction. The current CLI and MCP, which uses the CLI to connect, cannot access a host with this restriction enabled. See the [pairing and migration guide](CONNECTIONS.md#trusted-devices) (Chinese).
+
+<a id="linux-x11-login"></a>
+
+## Linux X11 sign-in screen
+
+On installations that support X11 sign-in, enable **Settings → General → Auto Start**. Use the host ID and connection password to access the sign-in screen after boot. Reconnect using the same ID after signing in. For a separate virtual desktop, see [Headless Linux](HEADLESS_EN.md).
 
 <a id="windows-service"></a>
 
@@ -368,7 +342,3 @@ Host your own signaling and TURN services, then enter their connection details u
 - [Self-hosting guide](SELF_HOSTING_EN.md): current Compose deployment, client settings, certificate trust, and troubleshooting.
 - [Odesk Server](../../server/README_EN.md): server source and release configuration.
 - [Odesk Web Client](../../web/README.md): browser source and deployment instructions.
-
-<p align="center">
-  <img src="images/desktop-self-hosted-en.png" width="720" alt="Self-hosted server settings" />
-</p>

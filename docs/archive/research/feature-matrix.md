@@ -3,7 +3,7 @@
 > 建立 2026-12-22
 > 用途：把 RustDesk / Sunshine+Moonlight / GoDesk / BilldDesk 的能力**一条条**摊开，对照 Odesk 现状，判断"能不能直接用、怎么改造后用到我们项目里"
 > 原则：**基于现有实现增量改造**，不推倒重来；每条都给落点文件
-> 本表保留 12 月 22 日的竞品比较和产品提案。实现状态按[版本核对表](ODESK-ISSUES.md#版本和工作区的分界)复核。另见[路线设计](ODESK-OSS-COMPARISON.md)。
+> 本表保留 12 月 22 日的竞品比较和产品提案。实现状态按[版本核对表](../../testing/history.md#版本和工作区的分界)复核。另见[路线设计](roadmap.md)。
 
 ## 图例
 
@@ -40,7 +40,7 @@ UI 层面我们已经不缺：会话内画质三档、帧率、适应策略、�
 | 打洞失败快速回退 | GoDesk "WebRTC 能直连就直连，打不通走自己的 TURN" | 🟡 回退慢（问题 27/32） | 改造后采用：3–5 秒快速回退 | ICE 控制器 |
 | 自部署服务器 | RustDesk 完全自托管；GoDesk 一台 `godesk-server` | ✅ 有自部署 + 自建 coturn | 直接采用（保留） | — |
 | 强制中继（企业白名单场景） | RustDesk `Always connect via relay` | ✅ 有 | 保留 | — |
-| 中继按档位配额 | 商业方案按套餐限速 | 🟡 0.4.3 有原生视频上限，测试分支新增共享预算与可选跨宿主建议 | 套餐分级另行评估 | [ISSUES](ODESK-ISSUES.md#当前代码风险复核) |
+| 中继按档位配额 | 商业方案按套餐限速 | 🟡 0.4.3 有原生视频上限，测试分支新增共享预算与可选跨宿主建议 | 套餐分级另行评估 | [ISSUES](../../ODESK-ISSUES.md#当前代码风险复核) |
 | 连接质量自检 | RustDesk 中继失败会给原因提示 | 🟡 诊断包有日志，界面无 | 改造后采用：诊断页给出"为什么走中继" | 诊断导出 + 设置页 |
 
 ---
@@ -49,20 +49,20 @@ UI 层面我们已经不缺：会话内画质三档、帧率、适应策略、�
 
 | 能力 | 对方做法 | 我们现状 | 判断 | 落点 |
 |---|---|---|---|---|
-| 画质三档 | RustDesk 三档质量 → 码率比例（0.5 / 0.67 / 1.5）：[codec.rs:893-L895](https://github.com/rustdesk/rustdesk/blob/a43ac78/libs/scrap/src/common/codec.rs#L893-L895) | ✅ 低/中/高：[stream_window.slint:50-L52](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L50-L52) | 保留 | — |
-| 帧率选择 | Moonlight 10–240 可选，默认 60 | ✅ "Capture frame rate" | 保留，**补推荐值** | [stream_window.slint:48](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L48) |
-| 适应策略（保帧率/保画质/平衡） | RustDesk 内部自动，不暴露 | ✅ 我们直接暴露给用户：[stream_window.slint:49-L55](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L49-L55) | **保留并加强**（这是我们的差异点） | — |
+| 画质三档 | RustDesk 三档质量 → 码率比例（0.5 / 0.67 / 1.5）：[codec.rs:893-L895](https://github.com/rustdesk/rustdesk/blob/a43ac78/libs/scrap/src/common/codec.rs#L893-L895) | ✅ 低/中/高：[stream_window.slint:50-L52](../../../desktop/apps/desktop/src/gui/ui/stream_window.slint#L50-L52) | 保留 | — |
+| 帧率选择 | Moonlight 10–240 可选，默认 60 | ✅ "Capture frame rate" | 保留，**补推荐值** | [stream_window.slint:48](../../../desktop/apps/desktop/src/gui/ui/stream_window.slint#L48) |
+| 适应策略（保帧率/保画质/平衡） | RustDesk 内部自动，不暴露 | ✅ 我们直接暴露给用户：[stream_window.slint:49-L55](../../../desktop/apps/desktop/src/gui/ui/stream_window.slint#L49-L55) | **保留并加强**（这是我们的差异点） | — |
 | 分辨率显示/选择 | Moonlight 连接前选；RustDesk 会话内看 | ✅ 显示 Res；🟡 不可选 | 改造后采用：加"锁定原始分辨率"开关 | 会话设置 |
-| 实时统计面板 | Moonlight 有叠加层（网络/解码延迟、丢帧）；RustDesk 有连接状态 | ✅ 已有 In/Out/丢包/实际 FPS/目标 FPS/分辨率/视频延迟/RTT/模式/端点/采集方式/编码器：[stream_window.slint:94-L108](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L94-L108) | **保留**，我们比多数开源项目更细 | — |
+| 实时统计面板 | Moonlight 有叠加层（网络/解码延迟、丢帧）；RustDesk 有连接状态 | ✅ 已有 In/Out/丢包/实际 FPS/目标 FPS/分辨率/视频延迟/RTT/模式/端点/采集方式/编码器：[stream_window.slint:94-L108](../../../desktop/apps/desktop/src/gui/ui/stream_window.slint#L94-L108) | **保留**，我们比多数开源项目更细 | — |
 | 码率可见 | 少见，商业产品才有 | ❌ 只有日志里的 `Estimated available bandwidth` | **改造后采用**：统计面板加"当前/目标码率"两行 | 统计面板 + QoS 回调 |
 | 码率可调 | Moonlight 500–200000 Kbps 可调 | ❌ 只能选三档 | **改造后采用**：三档之上加"自定义上限"（放在高级设置，避免干扰普通用户） | 设置页 + 编码器 |
 | 降档原因可见 | 商业产品提示"网络不佳已降低画质" | ❌ 静默降档 | **改造后采用**：状态胶囊显示"当前档位/降档原因" | 控制栏 |
-| 多屏独立窗口 | RustDesk 有 display tabs + 独立窗口 | ✅ "Open in separate window"：[stream_window.slint:57-L59](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L57-L59) | 保留 | — |
+| 多屏独立窗口 | RustDesk 有 display tabs + 独立窗口 | ✅ "Open in separate window"：[stream_window.slint:57-L59](../../../desktop/apps/desktop/src/gui/ui/stream_window.slint#L57-L59) | 保留 | — |
 | 全屏 | 全都有 | ✅ | 保留 | — |
 | 分辨率锁定（游戏必备） | Sunshine 由客户端请求固定分辨率与帧率 | 🟡 有"适应策略"，无"锁分辨率优先帧率"的独立语义 | 改造后采用：适应策略里补 `MaintainResolution` 的显式命名与文案 | 策略枚举 |
 | HDR | Sunshine 支持 | ❌ | **不采用**（PLAN 已列明确不跟） | — |
 | 会话录制 | RustDesk 支持自动录制入/出会话、快捷键开关：[template.rs:361-L366](https://github.com/rustdesk/rustdesk/blob/a43ac78/src/lang/template.rs#L361-L366) | ❌ | 改造后采用（P2）：录制对客诉取证有用，但要先想清存储与隐私告知 | 录制模块（新建） |
-| 远程更新提醒 | RustDesk 有 | ✅ 有 `remote-update-title` 提示：[stream_window.slint:34-L36](../desktop/apps/desktop/src/gui/ui/stream_window.slint#L34-L36) | 保留 | — |
+| 远程更新提醒 | RustDesk 有 | ✅ 有 `remote-update-title` 提示：[stream_window.slint:34-L36](../../../desktop/apps/desktop/src/gui/ui/stream_window.slint#L34-L36) | 保留 | — |
 
 ---
 
@@ -88,12 +88,12 @@ UI 层面我们已经不缺：会话内画质三档、帧率、适应策略、�
 
 | 能力 | 对方做法 | 我们现状 | 判断 | 落点 |
 |---|---|---|---|---|
-| 双栏文件浏览 | GoDesk 双栏 + SHA-256 逐文件校验；RustDesk 双栏 | ✅ 本地/远端双栏：[file_browser.slint:495-L531](../desktop/apps/desktop/src/gui/ui/file_browser.slint#L495-L531) | 保留 | — |
+| 双栏文件浏览 | GoDesk 双栏 + SHA-256 逐文件校验；RustDesk 双栏 | ✅ 本地/远端双栏：[file_browser.slint:495-L531](../../../desktop/apps/desktop/src/gui/ui/file_browser.slint#L495-L531) | 保留 | — |
 | 拖拽传输 | RustDesk/GoDesk 都支持 | ✅ 有 drop 处理 | 保留 | — |
 | 排序/过滤/隐藏文件 | 常见 | ✅ 有 | 保留 | — |
 | 传输进度与取消 | 常见 | ✅ 有（progress/active/failed/can-cancel） | 保留 | — |
 | **传输吞吐显示** | 商业产品有速度与剩余时间 | ❌ 只有进度 | **改造后采用**：加 KB/s 与预计剩余时间 | 文件面板 + 吞吐日志 |
-| **文件传输优先级** | RustDesk 走独立通道 | 🟡 测试分支新增原生与 Web 文件预算 | 验证双向传输和路径切换时的配额 | [ISSUES](ODESK-ISSUES.md#当前代码风险复核) |
+| **文件传输优先级** | RustDesk 走独立通道 | 🟡 测试分支新增原生与 Web 文件预算 | 验证双向传输和路径切换时的配额 | [ISSUES](../../ODESK-ISSUES.md#当前代码风险复核) |
 | 断点续传 | RustDesk 支持 | 🟡 待核实 | 改造后采用（若缺） | 文件传输层 |
 | 剪贴板开关（全局/单设备） | RustDesk 全局 + 每设备开关 | ✅ 全局 + 会话内开关 | 保留 | — |
 | 剪贴板文件 | RustDesk 支持 | 🟡 `clipboard_files` 通道存在 | 保留，验证可用性 | — |

@@ -442,7 +442,7 @@
 
 ### 4.15 移动端下拉刷新 `PullToRefresh`
 
-- **范围**：仅在 `isMobile` 时挂载，监听主内容滚动容器（[App.tsx](frontend/src/App.tsx) 的 `main`），桌面端继续用顶栏刷新按钮。
+- **范围**：仅在 `isMobile` 时挂载，监听主内容滚动容器（App.tsx（历史路径 `frontend/src/App.tsx`） 的 `main`），桌面端继续用顶栏刷新按钮。
 - **手势**：容器 `scrollTop === 0`、单指、纵向向下且横向位移不超过 12px 才接管；纵向位移经 0.5 阻尼后最大下移 56px，手指位移 ≥ 64px 判定可刷新；向上滑、横向滑动、弹窗打开（`body` 锁滚动）时不触发。容器加 `overscroll-behavior-y: contain`，避免与浏览器原生回弹叠加。
 - **手感（跟手 + 回弹）**：下拉时整个路由内容区随手指 `translate3d` 下移（与指示器同步、阻尼 0.5、上限 56px，仅改 style 不重渲染）；松手无论是否触发刷新都先让页面上弹：从当前位置用 Web Animations 播放 420ms、`cubic-bezier(0.22, 0.61, 0.36, 1)`，过冲 **-6px** 后归位；`prefers-reduced-motion` 改为 200ms 直接归位。
 - **指示器**：顶部居中的 36px 半透明胶囊（`bg-white/90` + `backdrop-blur`，深色 `slate-800/90`），**只有图标不带文案**：下拉为 `ArrowDown`，过阈值旋转 180°；刷新中停在内容上方 8px 换成品牌色 `Loader2` 旋转，结束后 200ms 淡出收起。

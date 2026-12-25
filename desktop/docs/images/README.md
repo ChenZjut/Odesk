@@ -1,30 +1,29 @@
-# Odesk 界面配图 / Interface images
+# 界面配图
 
-[中文 README](../../README_ZH.md) · [English README](../../README.md) · [中文使用指南](../USER_GUIDE.md) · [English user guide](../USER_GUIDE_EN.md)
+[项目首页](../../../README.md) · [使用指南](../USER_GUIDE.md) · [桌面构建](../BUILD.md)
 
-## 文件 / Files
-
-| 文件（`zh` / `en`） | 页面 | PNG 尺寸 |
+| 场景 | 当前素材 | 来源 |
 | --- | --- | --- |
-| `desktop-main-*.png` | ID 连接模式 / ID mode | 1280 × 944 |
-| `desktop-lan-*.png`（不含 `password`） | IP 直连模式 / Direct IP mode | 1280 × 944 |
-| `desktop-lan-password-*.png` | IP 直连密码与记住密码 / Direct IP password dialog | 1280 × 944 |
-| `desktop-settings-network-*.png` | IP 直连开关与网络设置 / Direct IP switch and Network settings | 1280 × 944 |
-| `desktop-deskhub-*.png`（不含 `focus`） | 六设备桌面墙 / Six-device DeskHub grid | 1888 × 1362 |
-| `desktop-deskhub-focus-*.png` | 桌面墙放大视图 / Enlarged DeskHub view | 1888 × 1362 |
-| `desktop-settings-zh.png` / `desktop-settings-en.png` | 常规设置 / General settings | 1280 × 944 |
-| `desktop-settings-deskhub-*.png` | 桌面墙传输设置 / DeskHub video settings | 1280 × 944 |
-| `desktop-self-hosted-*.png` | 自托管设置 / Self-hosting | 1280 × 944 |
-| `desktop-stream-video-settings-*.png` | 会话工具栏与画面设置 / Session video settings | 1920 × 1200 |
-| `desktop-about-*.png` | 关于与检查更新 / About and update check | 1280 × 944 |
-| `desktop-files-*.png` | 双栏文件传输 / Dual-pane file transfer | 1920 × 1304 |
-| `desktop-feedback-*.png` | 反馈与诊断日志入口 / Feedback and diagnostic log export | 1280 × 944 |
-| `web-client.png`（中文） | Web 连接首页 / Web connection page | 1280 × 720 |
-| `cli-ansi-overview.png` | CLI ANSI 四象限全景 / ANSI quadrant overview | 1280 × 800 |
-| `cli-kitty-overview.png` | CLI Kitty 协议像素全景 / Kitty protocol pixel overview | 1280 × 800 |
+| ID 连接 | [浅色](desktop-main-zh.png) · [深色](desktop-main-dark-zh.png) | 桌面端 `5a9b55a` 的 MainWindow |
+| IP 连接 | [局域网示例](desktop-lan-zh.png) | 同一组件切换至 IP 模式 |
+| 桌面墙 | [四设备预览](desktop-deskhub-zh.png) | 同一组件的桌面墙模式，设备画面使用本地演示素材 |
+| Web 控制端 | [浅色](web-client.png) · [深色](web-client-dark.png) | Web `c5b64ad` 的 CI 产物，浏览器离线加载，未获取线上下载清单 |
 
-当前桌面截图只包含 Odesk 应用内容，不包含 macOS/Windows 原生标题栏，因此高度比旧图小。
+桌面截图由 Slint 1.19.1 直接加载[当前界面](../../apps/desktop/src/gui/ui/odesk_ui.slint)，使用仓库的中文文案、图标字体及虚构的设备信息。截图展示控件布局，不代表连接、驱动或多会话性能测试结果。
 
-## 重新生成 / Regenerate
+## 更新方法
 
-[更新文档配图](REGENERATE.md)
+1. 先更新 Web。在空白浏览器配置中打开构建产物，选择「设备 ID」。清空表单和历史记录，分别截取浅色与深色的页面内容。当前视口为 1120 × 614，像素比为 1.5。
+2. 再更新桌面端。按[捕获测试](../../apps/desktop/tests/slint_ui_smoke_test.cpp)准备演示数据，或在 Slint 预览器加载同一组件。窗口缩放为 2 倍，不含系统边框。主窗口以 640 × 472 为基准，桌面墙为 740 × 580。切换主题时保持设备列表和窗口尺寸一致。
+3. 使用已有桌面构建环境时，可以在 `desktop/` 下执行以下命令获取主窗口参考帧。切换 `ODESK_UI_CAPTURE_PAGE` 为 `lan` 或 `gallery` 可检查其他页面。导出的是 PPM，需检查字体、设备数量、遮罩和个人信息，再按上表文件名保存 PNG。
+
+```powershell
+$env:ODESK_UI_CAPTURE = "1"
+$env:ODESK_UI_CAPTURE_PAGE = "main"
+$env:ODESK_UI_CAPTURE_LANGUAGE = "0"
+$env:ODESK_UI_CAPTURE_DEMO_ASSETS = (Resolve-Path docs/images).Path
+$env:ODESK_UI_CAPTURE_SNAPSHOT = Join-Path $env:TEMP "odesk-main.ppm"
+xmake run slint_ui_smoke_test
+```
+
+[演示素材](fixtures/) 由捕获测试读取。`web-client.png` 也用作桌面缩略图，请保留该路径。[旧版截图及历史脚本](legacy/) 仅供对照。

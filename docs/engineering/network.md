@@ -1,7 +1,7 @@
 # 直连率与中继改造计划（分步、可回滚）
 
 > 建立 2026-12-23
-> 原计划范围为提升直连率和改善中继体验。当前 3 Mbps 桌面配置与可选的服务端带宽建议见 [排期与验收](ODESK-ISSUES.md#当前排期与验收)。新增信令按登录能力协商，Web 复用现有 QoS 消息的可选字段。
+> 原计划范围为提升直连率和改善中继体验。当前 3 Mbps 桌面配置与可选的服务端带宽建议见 [排期与验收](../ODESK-ISSUES.md#当前排期与验收)。新增信令按登录能力协商，Web 复用现有 QoS 消息的可选字段。
 > 纪律：
 > 1. `6082707` 已将 0.4.3 原生中继视频目标上限调至 2.6 Mbps。进程共享 2.2 Mbps 网络预算与独立直连复查属于测试提交 `c5b64ad`。`MINIRTC_ICE_DIRECT_RECHECK=0` 恢复旧协商，额外 STUN 与跨宿主建议默认关闭。
 > 2. **先加观测，再改行为**——没有日志证明的事不做；
@@ -13,12 +13,12 @@
 | 事实 | 证据 |
 |---|---|
 | 中继走的是 UDP，不是 TCP | 日志 `relay/udp/121.40.139.130:50xxx`，`TURN mode [auto_udp_tcp]` |
-| 服务器带宽与 coturn 限制分开 | 12 月 24 日记录 coturn `max-bps=0`，临时 10 Mbps 已退回 3 Mbps，下载重新共用 ECS。部署记录见 [§44](ODESK-ISSUES.md) |
-| 多 STUN 能力取决于 libnice 构建 | [ice_agent.cpp](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L397-L420) 检查属性，缺少支持时回退到第一个端点。即使支持也需实际配置多视点 |
-| 显式关闭 ICE-TCP 有范围限制 | [ice_agent.cpp](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L350-L378) 仅在 `direct_policy_.enabled()` 分支设置。普通会话需查实际候选 |
-| UPnP 属性已接，但无映射结果日志 | [ice_agent.cpp:427-L432](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L427-L432)，`upnp-timeout=3000ms` |
+| 服务器带宽与 coturn 限制分开 | 12 月 24 日记录 coturn `max-bps=0`，临时 10 Mbps 已退回 3 Mbps，下载重新共用 ECS。部署记录见 [§44](../archive/issues/36-44.md#issue-44) |
+| 多 STUN 能力取决于 libnice 构建 | [ice_agent.cpp](../../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L397-L420) 检查属性，缺少支持时回退到第一个端点。即使支持也需实际配置多视点 |
+| 显式关闭 ICE-TCP 有范围限制 | [ice_agent.cpp](../../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L350-L378) 仅在 `direct_policy_.enabled()` 分支设置。普通会话需查实际候选 |
+| UPnP 属性已接，但无映射结果日志 | [ice_agent.cpp:427-L432](../../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L427-L432)，`upnp-timeout=3000ms` |
 | 一次后台复查未升级 | 此次日志为 `background_direct={state=IN_PROGRESS valid=0}`，不能代表所有连接 |
-| 连接质量统计已实现 | `4925eab`、`f1bb2a9`，参见 [SessionRoutes](../server/src/device_db_manager/session_routes.h) 与 [管理说明](../server/docs/ADMIN.md) |
+| 连接质量统计已实现 | `4925eab`、`f1bb2a9`，参见 [SessionRoutes](../../server/src/device_db_manager/session_routes.h) 与 [管理说明](../../server/docs/ADMIN.md) |
 | 本机无全局 IPv6 | 日志 `excluded 1 IPv6 link-local addresses; retained 1 addresses` |
 
 ## 1. 阶段 0：只加观测（零行为变更）
@@ -26,7 +26,7 @@
 | # | 内容 | 参考 | 落点 | 风险 |
 |---|---|---|---|---|
 | 0.1 | 补全"最终选中传输"日志：现在 `Selected local TURN transport:` 打印为空 | 我们自己的日志缺陷 | `ice_transport.cpp` 约 645 行 | 无 |
-| 0.2 | UPnP 映射结果日志：是否成功、外部端口、IGD 名称、失败原因 | 属性已存在（[ice_agent.cpp:427-L432](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L427-L432)），仅补日志 | `ice_agent.cpp` | 无 |
+| 0.2 | UPnP 映射结果日志：是否成功、外部端口、IGD 名称、失败原因 | 属性已存在（[ice_agent.cpp:427-L432](../../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp#L427-L432)），仅补日志 | `ice_agent.cpp` | 无 |
 | 0.3 | 候选清单日志：接口名、是否虚拟网卡、是否有全局 IPv6 | 我们日志里已能看出 `2.0.0.1`、`172.18.68.x` 污染 | `ice_agent.cpp` | 无 |
 | 0.4 | 打洞时间线：开始打洞 → 首次成功 check → 提名 → 选中 / 升级 | 上游 `e758ebb` 的统计口径 | `ice_agent.cpp` | 无 |
 
@@ -36,10 +36,10 @@
 
 - 0.1 `Selected local TURN transport` 在有值/直连时分别输出（`ice_transport.cpp::OnNewSelectedPair`）；
 - 0.2/0.3 `gathering candidate` 逐条输出 type/transport/address/base —— `address` 与 `base` 不同即说明经过一次地址映射（UPnP 或 NAT），虚拟网卡与 IPv6 也可直接看出；
-- 0.4 [ICE 日志](../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp) 已改用 `ready_elapsed_ms`，测试分支另有 `direct_recheck` 与 `late_check`。
+- 0.4 [ICE 日志](../../desktop/deps/submodules/minirtc/src/ice/ice_agent.cpp) 已改用 `ready_elapsed_ms`，测试分支另有 `direct_recheck` 与 `late_check`。
 - 同时把 `Selected ICE addresses` 从 DEBUG 提为 INFO，并补 `base` 地址，便于判断对端看到的映射结果。
 
-**源码管理**　MiniRTC 在本仓库是普通目录快照，随主仓库提交。上游基线和本地补丁见 [UPSTREAM.md](../desktop/deps/submodules/minirtc/UPSTREAM.md)。
+**源码管理**　MiniRTC 在本仓库是普通目录快照，随主仓库提交。上游基线和本地补丁见 [UPSTREAM.md](../../desktop/deps/submodules/minirtc/UPSTREAM.md)。
 
 ## 2. 阶段 1：提升直连率（每项独立开关）
 
@@ -54,9 +54,9 @@
 
 **本轮进度（代码已改，待统一测试）**
 
-- 1.1 默认仍用现有 coturn。信令服务可通过 `ODESK_EXTRA_STUN_URLS` 追加受信任的独立 STUN。已有多端点实现继续并行收集，旧版单端点实现按连接轮换。完整配置与部署步骤见 [部署说明](../server/docs/DEPLOYMENT.md)。
+- 1.1 默认仍用现有 coturn。信令服务可通过 `ODESK_EXTRA_STUN_URLS` 追加受信任的独立 STUN。已有多端点实现继续并行收集，旧版单端点实现按连接轮换。完整配置与部署步骤见 [部署说明](../../server/docs/DEPLOYMENT.md)。
 - 1.2、1.3、1.5 在收集结束时汇总主机 TCP、非链路本地 IPv6 与 UDP 映射候选，按同一本地套接字比较映射。未增加虚拟网卡过滤规则。
-- 1.6 新版原生两端可独立协商复查现有直连候选，首次选中中继后约 35～40 秒和有进展时的 90～95 秒。沿用现有单进程预算及路径切换机制。对照测试见 [问题清单 §38](ODESK-ISSUES.md)。
+- 1.6 新版原生两端可独立协商复查现有直连候选，首次选中中继后约 35～40 秒和有进展时的 90～95 秒。沿用现有单进程预算及路径切换机制。对照测试见 [问题清单 §38](../archive/issues/36-44.md#issue-38)。
 
 **1.6 原设计中仍需单独验证的切换条件**
 - 只在"当前帧已解码、无输入积压"的窗口切换；
@@ -69,8 +69,8 @@
 
 | # | 改法 | 参考 | 落点 | 风险 |
 |---|---|---|---|---|
-| 2.1 | 原生网络下限 | 0.4.3 中继下限为 1.2 Mbps，测试分支启用共享预算时下限取 300 kbps 与上限中的较小值 | [congestion_control.cpp](../desktop/deps/submodules/minirtc/src/qos/congestion_control.cpp) | 低 |
-| 2.2 | 中继帧率 | `6082707` 已将中继采集上限调至 30 fps，R4 静态 10 fps 默认关闭 | [研究记录](ODESK-RELAY-QUALITY-RESEARCH.md) | 低 |
+| 2.1 | 原生网络下限 | 0.4.3 中继下限为 1.2 Mbps，测试分支启用共享预算时下限取 300 kbps 与上限中的较小值 | [congestion_control.cpp](../../desktop/deps/submodules/minirtc/src/qos/congestion_control.cpp) | 低 |
+| 2.2 | 中继帧率 | `6082707` 已将中继采集上限调至 30 fps，R4 静态 10 fps 默认关闭 | [研究记录](relay-quality.md) | 低 |
 | 2.3 | 修 BWE 低估（`drain_large_queues` 关闭、delay 虚高） | 我们自己的日志：`Estimated available bandwidth 240 kbps` | pacer + BWE | 中 |
 | 2.4 | coturn 参数与内核缓冲 | coturn 官方 manpage：`total-quota` / `relay-threads` / `--relay-port` 共享 socket / `--udp-recvmmsg` | 服务端 `/etc/turnserver.conf` + sysctl | 低（配置可回滚） |
 | 2.5 | 第二节点 + 就近选择 | ZeroTier moon（私有根/中继固定端点）思路；RustDesk 多 `relay-servers` | 运维 | 需预算 |
@@ -95,7 +95,7 @@
 
 ## 6. 风险控制（防"改坏"）
 
-单台服务器按[当前排期与验收](ODESK-ISSUES.md#当前排期与验收)依次验证中继网络预算、弱网像素上限和文件共享。
+单台服务器按[当前排期与验收](../ODESK-ISSUES.md#当前排期与验收)依次验证中继网络预算、弱网像素上限和文件共享。
 
 1. **只增不减**：新增候选/路径默认全部参与，但**不删除**任何现有候选；过滤类改动只降优先级。
 2. 客户端设置 `MINIRTC_RELAY_NETWORK_BPS=0` 与 `MINIRTC_LOW_BANDWIDTH_PIXELS=0` 可关闭共享预算和临时像素限制。服务端 `ODESK_RELAY_POOL_BPS=0` 可关闭跨宿主建议。改后重启对应进程。

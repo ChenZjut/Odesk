@@ -156,7 +156,7 @@ encode 15.7ms, capture 6~11ms
 
 ### 9.1 需要带过去的东西
 
-- 本文件 `ODESK-HANDOFF.md`。
+- 本文件 `handoff.md`。
 - Odesk 源码（在另一台电脑上，需提供路径）。
 - **不要**带 `credentials.json`、`device_key.json`、日志、含明文密码的配置。
 
@@ -194,7 +194,7 @@ xmake b -vy crossdesk
 ## 10. 给另一台电脑 agent 的启动指令（直接复制）
 
 ```text
-你在 Windows 上协助我做 Odesk 远程桌面项目的代码合并分析。先读 D:\Code\Odesk\ODESK-HANDOFF.md，
+你在 Windows 上协助我做 Odesk 远程桌面项目的代码合并分析。先读 D:\Code\Odesk\handoff.md，
 它是上一轮分析的结论，不要重新论证路线，直接在此基础上工作。
 
 背景：

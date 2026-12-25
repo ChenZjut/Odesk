@@ -1,6 +1,6 @@
 # Odesk × CrossDesk 合并分析
 
-> 交付对象：`ODESK-HANDOFF.md` 第 10 节启动指令的 7 项产出。
+> 交付对象：`handoff.md` 第 10 节启动指令的 7 项产出。
 > 生成时间：2026-12-03
 > 分析范围（只读，未改任何代码）：
 > - Odesk 源码：`D:\code\remote-desktop`
@@ -485,7 +485,7 @@
 
 | 文档 | 用途 |
 |---|---|
-| `D:\code\Odesk\docs\ODESK-HANDOFF.md` | 上游决策与第 10 节要求 |
+| `D:\code\Odesk\docs\handoff.md` | 上游决策与第 10 节要求 |
 | `D:\code\remote-desktop\docs\08-功能对齐与复现计划.md` | 逐项协议对照、差距编号（G01–G53）、阶段计划（P0–P7） |
 | `D:\code\remote-desktop\docs\03-CrossDesk差距分析.md` | 功能差距与历史实现说明 |
 | `D:\code\remote-desktop\docs\00-项目状态.md` | Odesk 当前形态（部分描述已过时，见第 1.4 节） |
@@ -504,4 +504,3 @@
 8. 远程画面以后由 CrossDesk 原生渲染，WebView2 只做“浏览器模式”。
 9. 现在不要把时间花在继续改 Odesk 客户端上，那部分会被替换。
 10. 域名先不急：开发期继续用自签证书；要做公开网页/手机端前再申请。
-

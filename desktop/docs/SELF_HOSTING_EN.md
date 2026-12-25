@@ -1,6 +1,6 @@
 # Self-hosting
 
-[Back to README](../README.md) · [中文](SELF_HOSTING.md)
+[Back to README](../../README.md) · [中文](SELF_HOSTING.md)
 
 This repository includes [Odesk Server](../../server/README_EN.md) for signaling and TURN. Keep deployment files and the server image at matching versions.
 
@@ -49,10 +49,6 @@ For a self-signed deployment, complete the [certificate trust steps](#3-trust-th
 3. Enter **Server Address** and **Signal Service Port**, then confirm. The address accepts a hostname or IP (such as `my-server.example.com`), a signaling path (such as `my-server.example.com/signal-path`), or an `https://` / `wss://` URL. An explicit URL port takes precedence; otherwise the separate signaling port is used. Connections always use WSS. Paths must be routed to the signaling WebSocket service by your reverse proxy; an ordinary web page is not a signaling endpoint.
 4. Enable the switch beside **Self-Hosted Config**, then click **Save** in the parent settings window.
 5. Configure both the controller and host this way. Once both report a server connection, connect using the host's currently displayed ID.
-
-<p align="center">
-  <img src="images/desktop-self-hosted-en.png" width="720" alt="Current Slint self-hosting dialog for server address and signaling port" />
-</p>
 
 Recheck the device ID after changing servers. Device identities belong to their server; do not assume an old ID carries over.
 

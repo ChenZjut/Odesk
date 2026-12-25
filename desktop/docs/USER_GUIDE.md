@@ -1,8 +1,8 @@
 # Odesk 使用指南
 
-[返回项目首页](../README_ZH.md) · [English](USER_GUIDE_EN.md)
+[返回项目首页](../../README.md) · [English](USER_GUIDE_EN.md)
 
-首次使用请先查看 [下载与安装](../README_ZH.md#download)。本文按安装、连接和日常操作介绍客户端；部分新功能可能尚未包含在已发布安装包中，请同时查看对应版本说明。
+首次使用请先查看 [下载与安装](../../README.md#platforms)。本文按安装、连接和日常操作介绍客户端；部分新功能可能尚未包含在已发布安装包中，请同时查看对应版本说明。
 
 [安装与权限](#installation) · [快速连接](#quick-start) · [IP 直连](#lan-direct) · [可信设备](#trusted-devices) · [桌面墙](#deskhub) · [会话操作](#session) · [设置与更新](#settings) · [Windows 无人值守](#windows-service) · [自托管](#self-hosting)
 
@@ -41,6 +41,8 @@ sudo apt install "./odesk-virtual-desktop-xfce-linux-amd64-<version>.deb"
 
 ### 通过设备 ID 从另一台电脑连接
 
+<p align="center"><img src="images/desktop-main-zh.png" width="650" alt="左侧查看本机 ID，右侧连接对端，下方为近期连接。图中为演示数据。" /></p>
+
 1. **准备被控电脑。** 安装并运行 Odesk，切换至 ID 连接模式，等待底部显示“已连接服务器”。在左侧“本桌面”查看 **本机 ID** 和 **密码**，提供给控制端。
 2. **输入对端 ID。** 在控制端右侧“远程桌面 → 对端 ID”输入被控电脑的 **9 位 ID**，点击 **连接**。
 3. **完成密码验证。** 按弹窗输入被控电脑当前的连接密码，确认后等待远程画面出现。需要保存密码时勾选“记住密码”。
@@ -54,7 +56,7 @@ sudo apt install "./odesk-virtual-desktop-xfce-linux-amd64-<version>.deb"
 
 Windows、macOS、Linux 普通桌面客户端可以发起或接受 IP 直连。控制端和电脑的 IPv4 或 IPv6 地址需要互相可达，连接可在无外网时建立。
 
-1. **启用并切换。** 桌面客户端在 **设置 → 常规 → 网络连接** 中启用 **IP 直连** 并保存（默认开启），再用主窗口左上角按钮切换到 **IP 直连模式**。
+1. **启用并切换。** 桌面客户端在 **设置 → 常规 → 网络连接** 中启用 **IP 直连** 并保存（默认开启），再用主窗口左上角按钮切换到 **IP 连接**。
 2. **获取对方地址。** 被控端在“本机 IP / 端口”查看地址，复制按钮会复制完整的 `IP:端口`。有多个地址时，选择控制端能够访问的地址。
 3. **连接并验证。** 控制端在“远端 IP 或域名”输入例如 `192.168.1.20:52888` 或 `[2001:db8::20]:52888`，点击“连接”，再输入被控端此模式下的六位密码。省略端口时使用 **52888**。也可输入 `home.example.net` 或 `home.example.net:55001`。仅有 AAAA 记录的公网 IPv6 DDNS 名称可以直接输入，公网防火墙需放行协商 TCP 端口和实际使用的 UDP 路径。在同一局域网中，可输入被控端发布的名称，例如 `mini.local`。Windows 和 Linux 桌面控制端支持通过局域网组播查找此类名称。
 4. **保存与重连。** 密码弹窗可勾选“记住密码”。桌面端近期连接按 ID / IP 模式分别显示；不勾选也会保存设备记录，下次连接需重新输入密码。可从卡片重连、修改别名或删除记录。
@@ -62,7 +64,7 @@ Windows、macOS、Linux 普通桌面客户端可以发起或接受 IP 直连。�
 使用域名时，近期记录保留域名和端口。保存密码时也保存被控端 TLS 公钥指纹。域名解析到新 IP 后沿用同一记录，遇到公钥变化时先核对指纹，再手输密码。可在被控端直连配置目录中使用 `openssl x509 -in certificate.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256` 核对指纹。
 
 <p align="center">
-  <img src="images/desktop-lan-password-zh.png" width="720" alt="IP 直连密码弹窗与记住密码选项，背景为演示局域网设备" />
+  <img src="images/desktop-lan-zh.png" width="650" alt="IP 连接模式下的本机地址与对端输入框，使用演示地址" />
 </p>
 
 **地址和端口：** 点击“切换 IP”选择展示与分享的地址，点击“修改端口”编辑该 IP 的端口。默认所有接口共用一个端口；关闭“监听所有 IP 接口”后，程序同时监听可用物理网卡上的 IPv4 和 IPv6，每个 IP 单独保存端口。切换展示地址不会停用其他地址。首次为某个 IP 分配端口时优先使用 **52888**，被占用时自动分配并保存可用端口。已有配置的端口发生冲突时会提示，需手动修改。端口范围为 **1–65535**，修改失败会保留原设置；连接方需要使用界面显示的实际端口。局域网防火墙需允许 Odesk 的 TCP 协商连接和 UDP 远控流量。
@@ -82,7 +84,7 @@ UDP 范围包含两个端点，容器内外的 UDP 端口号须一一相同。�
 ### 从浏览器连接
 
 1. 保持被控电脑上的 Odesk 运行，并确认已连接服务器。
-2. 打开 [Web 客户端](https://console.odesk.online/)，输入 **远程设备 ID** 和 **密码**，点击“连接”。
+2. 打开 [Web 客户端](https://odesk.online/)，切换到 **设备 ID**，输入 **远程设备 ID** 和 **密码**，点击“连接”。
 3. 连接后使用页面提供的显示器、鼠标模式和键盘控件操作远端；手机和平板也可通过浏览器访问。
 
 如果使用自建服务器，需要让控制端与被控端接入同一服务；Web 部署配置见 [Odesk Web Client](../../web/README.md)。
@@ -103,7 +105,7 @@ UDP 范围包含两个端点，容器内外的 UDP 端口号须一一相同。�
 4. **批量操作。** 点击 **选择**，勾选设备或“全选”，执行连接、断开，或从“更多”中静音 / 取消静音、分发文件。“全选”覆盖当前分组的全部分页；切换分组会清空选择。
 
 <p align="center">
-  <img src="images/desktop-deskhub-focus-zh.png" width="960" alt="桌面墙放大视图：上方设备缩略图、下方主画面，以及只读预览、开启群控和接管操控入口；画面为演示" />
+  <img src="images/desktop-deskhub-zh.png" width="760" alt="桌面墙中的四台演示设备" />
 </p>
 
 **群控：** 在放大视图点击“开启群控”，将当前设备的键鼠操作同步到 **所有已连接设备**，包含其他分组、分页及未显示在墙内的连接；范围不受批量勾选限制。各设备接收相同坐标与按键，屏幕尺寸不同时不会另做比例适配。释放操控会同时结束群控。
@@ -161,11 +163,7 @@ H.265 在 Windows 上可使用 Media Foundation 或启用 CUDA 的 NVIDIA 编解
 
 点击会话工具栏中的文件夹按钮，同时查看本机和远端文件列表。可输入路径、返回上级目录、按名称筛选、选择多个文件或文件夹，再点击 **发送到远端** / **发送到本机**，也可在两栏之间拖放。目标目录需已存在，同名文件按冲突命名规则另存；远端目录浏览需要兼容的被控端。
 
-底部任务列表显示传输状态和进度，支持取消未完成任务与清除已完成记录。图中的路径、文件名和完成状态均为演示数据。
-
-<p align="center">
-  <img src="images/desktop-files-zh.png" width="960" alt="文件传输窗口：本机和远端文件列表、发送方向与任务状态；数据为演示" />
-</p>
+底部任务列表显示传输状态和进度，支持取消未完成任务与清除已完成记录。
 
 ### 在会话中调整画面
 
@@ -177,10 +175,6 @@ H.265 在 Windows 上可使用 Media Foundation 或启用 CUDA 的 NVIDIA 编解
 
 被控端为 Windows、macOS 或 Linux X11 时，还可在 **画面设置 → 分辨率** 中选择当前显示器支持的桌面分辨率。调整无需重连，最后一个控制端断开后会恢复连接期间首次调整前的显示模式。Linux 需要使用 X11 采集及支持 RandR 的显示服务器；Wayland、XWayland 和使用自定义缩放或平移的显示配置暂不支持。可选分辨率由显示器或虚拟显示服务器提供，仅提供一个模式的虚拟屏不会额外生成模式。
 
-<p align="center">
-  <img src="images/desktop-stream-video-settings-zh.png" width="800" alt="当前远程会话的画面设置菜单：分辨率、画面质量、采集帧率与画面偏好；背景为公开页面演示图" />
-</p>
-
 桌面端会按远端设备及显示器记住已确认成功的分辨率。再次连接时，若该显示器仍支持保存的模式，会重新请求应用；被控端在最后一个控制端断开时恢复原显示模式的行为不变。
 
 <a id="settings"></a>
@@ -188,10 +182,6 @@ H.265 在 Windows 上可使用 Media Foundation 或启用 CUDA 的 NVIDIA 编解
 ## 客户端设置与更新
 
 点击主窗口右上角 **☰ → 设置**，顶部切换 **常规 / 桌面墙**，修改后点击 **保存**。切换选项卡会保留未保存的修改，点击“取消”放弃修改。“常规”按界面、视频、网络连接等类别组织选项，可向下滚动查看其余设置。编码与连接选项建议在建立连接前调整；会话进行中部分选项不可修改。普通会话的画质、帧率和画面偏好在远程会话工具栏中调整。
-
-<p align="center">
-  <img src="images/desktop-settings-zh.png" width="720" alt="新版常规设置：常规与桌面墙选项卡、语言、视频编码及网络连接设置" />
-</p>
 
 | 设置 | 说明 |
 | --- | --- |
@@ -210,10 +200,6 @@ H.265 在 Windows 上可使用 Media Foundation 或启用 CUDA 的 NVIDIA 编解
 | 文件保存路径 | 选择接收文件的目录 |
 
 网络连接分组中的 IP 直连开关独立于 ID 连接使用的中继设置：
-
-<p align="center">
-  <img src="images/desktop-settings-network-zh.png" width="720" alt="常规设置的网络连接分组：启用 IP 直连开关及关闭后的行为说明" />
-</p>
 
 <details>
 <summary>进阶：手动调整连接起始带宽</summary>
@@ -249,19 +235,11 @@ Windows 已配置后台主机时，以 `%ProgramData%\OdeskUnattended\shared-ide
 | 帧率 | 跟随设备设置，或指定 15 / 30 / 60 / 120 / 144 FPS |
 | 视频总带宽 | 默认 20 Mbps，可选 2 / 5 / 10 / 20 / 50 / 100 Mbps；由支持该能力的桌面墙会话共享，放大画面优先分配，不包含音频、文件传输与普通连接，也不是瞬时流量的硬上限 |
 
-<p align="center">
-  <img src="images/desktop-settings-deskhub-zh.png" width="720" alt="桌面墙传输设置：自动分辨率、跟随设备帧率和 20 Mbps 视频总带宽" />
-</p>
-
 支持预览订阅的设备在不可见时可暂停视频传输，重新可见时恢复；旧版被控端按其能力回退，不保证所有分辨率、帧率或带宽选项都生效。
 
 ### 检查更新
 
 客户端启动后会检查版本，有新版本时显示提示。也可打开 **☰ → 关于 → 检查更新** 手动检查，点击 **更新日志** 查看说明。按界面提示选择安装更新或下载；安装前保存工作并等待文件传输完成。具体步骤与失败处理见 [更新指南](UPDATER.md)。
-
-<p align="center">
-  <img src="images/desktop-about-zh.png" width="720" alt="关于窗口与检查更新按钮，development 为演示版本，未执行在线版本检查" />
-</p>
 
 <a id="feedback"></a>
 
@@ -271,10 +249,6 @@ Windows 已配置后台主机时，以 `%ProgramData%\OdeskUnattended\shared-ide
 
 日志按原文导出。通过 **前往 GitHub 反馈** 提交前，检查日志中是否含有个人信息，并在问题中注明故障时间、两端版本、系统和连接方式。
 
-<p align="center">
-  <img src="images/desktop-feedback-zh.png" width="720" alt="反馈与建议：GitHub 反馈入口和导出诊断日志按钮" />
-</p>
-
 <a id="trusted-devices"></a>
 
 ## 可信设备与配对
@@ -282,6 +256,12 @@ Windows 已配置后台主机时，以 `%ProgramData%\OdeskUnattended\shared-ide
 如果电脑开启了“仅允许可信设备控制”，先在控制端复制配对信息，再到电脑的可信名单中添加并核对指纹。桌面端入口是 **设置 → 常规 → 隐私保护 → 管理可信设备**。配对后仍需验证连接密码。
 
 开启限制前请确认控制端支持配对。终端 CLI 和使用它建立会话的 MCP 均无法连接开启此限制的电脑。完整步骤和重装迁移说明见 [可信设备指南](CONNECTIONS.md#trusted-devices)。
+
+<a id="linux-x11-login"></a>
+
+## Linux X11 登录界面
+
+在支持 X11 登录界面远控的安装版中，打开「设置 → 常规 → 开机自启」。开机后可用本机 ID 与连接密码进入登录界面。完成系统登录后，用同一 ID 重新连接桌面。需要独立的虚拟桌面时请参阅 [Linux 无头运行](HEADLESS.md)。
 
 <a id="windows-service"></a>
 
@@ -376,7 +356,3 @@ foreach ($serviceAction in '--service-stop', '--service-install', '--service-sta
 - [自托管指南](SELF_HOSTING.md)：当前 Compose 部署入口、客户端设置、证书信任与排查。
 - [Odesk Server](../../server/README.md)：服务端源码与发布配置。
 - [Odesk Web Client](../../web/README.md)：浏览器端源码与自托管说明。
-
-<p align="center">
-  <img src="images/desktop-self-hosted-zh.png" width="720" alt="自托管服务器设置" />
-</p>

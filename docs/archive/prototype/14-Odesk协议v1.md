@@ -480,7 +480,7 @@ TURN 凭据（可选，服务端在协商前下发）：
 ```
 
 > 与上游差异：上游用 `type` + 数字枚举（`ControlType`），v1 改为字符串 `t`，可读性优先；素材参考见
-> [remote_action.h](file:///D:/code/remote-desktop/.work/reference/libs/wire/include/remote_action.h)。
+> remote_action.h（旧仓库路径）。
 
 ### 7.1 输入
 
@@ -725,7 +725,7 @@ M1 只要求 `text` 与 `mouse/key` 可用，其余通道按能力协商后开�
 | websocketpp / asio | BSD-3-Clause | 随包附声明 |
 | nlohmann/json | MIT | 随包附声明 |
 | Slint | GPLv3 或商业许可 | 被控端按开源方式使用；闭源商用需购买商业许可 |
-| 参考实现 | GPL / LGPL | 仅对齐行为与接口，不复制实现；细节见 [16](../03-参考实现差距分析.md) |
+| 参考实现 | GPL / LGPL | 仅对齐行为与接口，不复制实现；细节见 [16](../research/03-参考实现差距分析.md) |
 
 对应行动：
 

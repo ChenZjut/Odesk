@@ -1,35 +1,32 @@
-# Odesk 桌面客户端
+# Odesk 桌面端
 
-本目录是 Odesk 的桌面端，控制端与被控端同体：同一份程序既可以把本机桌面共享出去，也可以连接别的机器。
+[下载](https://github.com/ChenZjut/Odesk/releases) · [使用指南](docs/USER_GUIDE.md) · [English guide](docs/USER_GUIDE_EN.md) · [开发文档](docs/README.md) · [项目首页](../README.md)
 
-## 上游与改动
+同一份桌面客户端既能共享本机，也能连接其他电脑。主窗口左侧显示本机信息，右侧发起连接。局域网可用 [IP 连接](docs/USER_GUIDE.md#lan-direct)，多台设备可在[桌面墙](docs/USER_GUIDE.md#deskhub)集中查看。
 
-- 基座为 [CrossDesk](https://github.com/kunkundi/crossdesk) v1.7.10，按 **GPL-3.0-only** 分发；上游版权与衍生说明见 [LICENSE](LICENSE)（含 GPLv3 全文）。
-- Odesk 自有改动集中在：品牌与文案、主题令牌（[brand_style.slint](apps/desktop/src/gui/ui/brand_style.slint)）、默认编码档保持 H.264、为 Web 控制流放行 `text_input` 通道、关闭主机端帧内光标合成（光标统一走独立 `cursor_state` 通道由控制端自绘）。
+## 本地构建
 
-## 目录
-
-| 路径 | 内容 |
-| --- | --- |
-| `apps/desktop/` | 主程序：GUI（Slint）、会话、采集、编码、输入注入、配置中心 |
-| `libs/` | 公共库，含 `wire` 协议层与 `controller` 控制会话 |
-| `deps/submodules/minirtc/` | 媒体引擎，已随仓库提供，无需初始化子模块 |
-| `localization/` | 多语言文案 |
-| `scripts/`、`xmake/` | 构建与打包脚本 |
-| `apps/cli`、`apps/mcp` | 上游继承的终端与 MCP 代码，当前不维护 |
-
-## 构建
-
-需要 Xmake 3.1.1 或更新版本与对应平台工具链；Windows 另需 Visual Studio 2022 桌面 C++ 工作负载。
+按[构建指南](docs/BUILD.md)准备 Xmake 3.1.1 或更新版本及对应平台的工具链。在本目录执行以下命令。
 
 ```sh
-cd desktop
 xmake f -y
-xmake -y
+xmake b -y odesk
 ```
 
-Linux / macOS 的源码随上游保留，本仓库未做编译验证。
+[桌面构建工作流](../.github/workflows/desktop-build.yml)覆盖 Windows x64、macOS Apple Silicon 和 Linux amd64 / arm64。安装方式、系统权限与无人值守能力因平台而异，见[安装说明](docs/USER_GUIDE.md#installation)。
 
-## 许可
+## 代码入口
 
-GPL-3.0-only。分发二进制时必须同时提供对应源码并保留版权声明；发布构建还需遵守 MiniRTC 的 LGPL-3.0-only 义务（动态链接并随包提供可替换的动态库）。
+| 目录 | 内容 |
+| --- | --- |
+| [apps/desktop](apps/desktop/) | Slint 界面、平台服务、采集、输入和更新 |
+| [libs](libs/) | 连接控制与消息协议 |
+| [deps/submodules/minirtc](deps/submodules/minirtc/) | 媒体和传输引擎，源码随仓库提供 |
+| [localization](localization/) | 多语言资源 |
+| [scripts](scripts/) · [应用构建配置](apps/desktop/xmake/) | 版本管理、依赖与构建目标 |
+
+CLI 和 MCP 保留上游代码，当前桌面安装包不包含这两个组件。
+
+## 来源与许可
+
+桌面端基于 JUNKUN DI 的 [CrossDesk](https://github.com/kunkundi/crossdesk) v1.7.10，按 [GPL-3.0-only](LICENSE) 分发。Odesk 修改了品牌与主题、Web 互通、会话恢复、画面调度和更新流程。分发时须提供对应源码并保留版权声明，另见 [MiniRTC 与第三方组件的发布要求](../docs/ARCHITECTURE.md)。

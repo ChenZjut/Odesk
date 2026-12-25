@@ -1,6 +1,6 @@
 # 自托管服务器
 
-[返回 README](../README_ZH.md) · [English](SELF_HOSTING_EN.md)
+[返回 README](../../README.md) · [English](SELF_HOSTING_EN.md)
 
 同一仓库的 [Odesk Server](../../server/README.md) 提供信令与 TURN 部署文件。配置文件和服务端镜像应来自同一版本。
 
@@ -51,10 +51,6 @@ sudo docker compose ps
 5. 在控制端和被控端执行相同配置。等待两端都显示“已连接服务器”，再使用被控端当前显示的 ID 发起连接。
 
 地址与端口在最后确认设置时一起保存；格式无效或保存失败时会保留输入并显示错误。
-
-<p align="center">
-  <img src="images/desktop-self-hosted-zh.png" width="720" alt="当前 Slint 客户端自托管设置：服务器地址与信令端口" />
-</p>
 
 切换服务器后请重新核对本机 ID；设备身份与服务端相关，旧服务上的 ID 不应直接套用。
 
