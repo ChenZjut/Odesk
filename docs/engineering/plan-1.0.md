@@ -1,6 +1,6 @@
 # Odesk 1.0 开发排期
 
-**当前进度　08C 本地自动验证通过 · 下一项 09A 编码协商 · 研发完成 9 / 25 轮，R1 待真机。** [08C 结果与缺口](#08c-status) · [08B 结果与缺口](#08b-status) · [08A 结果与缺口](#08a-status) · [07C 结果与缺口](#07c-status) · [07B 结果与缺口](#07b-status) · [07A 结果与缺口](#07a-status) · [06C 结果与缺口](#06c-status) · [06B 结果与缺口](#06b-status) · [06A 结果与缺口](#06a-status) · [05C 结果与缺口](#05c-status) · [05B 结果与缺口](#05b-status) · [05A 结果与缺口](#05a-status) · [04C 结果与缺口](#04c-status) · [04B 结果与缺口](#04b-status) · [04A 结果与缺口](#04a-status) · [03C 记录与证据](#03c-status) · [03B 消息契约](#03b-status) · [03A 原生 CI](#03a-status) · [复现命令](../../next/README.md)
+**当前进度　08A–08C 本地与四平台 CI 通过 · 下一项 09A 编码协商 · 研发完成 9 / 25 轮，R1 待真机。** [08C 结果与缺口](#08c-status) · [08B 结果与缺口](#08b-status) · [08A 结果与缺口](#08a-status) · [07C 结果与缺口](#07c-status) · [07B 结果与缺口](#07b-status) · [07A 结果与缺口](#07a-status) · [06C 结果与缺口](#06c-status) · [06B 结果与缺口](#06b-status) · [06A 结果与缺口](#06a-status) · [05C 结果与缺口](#05c-status) · [05B 结果与缺口](#05b-status) · [05A 结果与缺口](#05a-status) · [04C 结果与缺口](#04c-status) · [04B 结果与缺口](#04b-status) · [04A 结果与缺口](#04a-status) · [03C 记录与证据](#03c-status) · [03B 消息契约](#03b-status) · [03A 原生 CI](#03a-status) · [复现命令](../../next/README.md)
 
 [产品设计](#product) · [时间与依赖](#schedule) · [R0 设计](#r0) · [R1 首次可控](#r1) · [R2 性能](#r2) · [R3 完整产品](#r3) · [R4 发布](#r4) · [验收口径](#metrics) · [下一步与记录](#next)
 
@@ -505,7 +505,7 @@
 
 ### 08A · 资源分配
 
-**Windows x64 本地自动验证通过，四平台 CI 和目标 ECS 待验。** [实现与预算表](resources-1.0.md) · [测试命令](../../next/README.md#resources08a)。08A 原估 3 人日，未采集实际工时。第 08 轮汇总见 [08C](#08c-status)。R1 仍需真机。
+**本地与四平台 CI 通过，目标 ECS 待验。** [实现与预算表](resources-1.0.md) · [测试命令](../../next/README.md#resources08a)。08A 原估 3 人日，未采集实际工时。第 08 轮汇总见 [08C](#08c-status)。R1 仍需真机。
 
 | 检查 | 本地证据 | 待补 |
 | --- | --- | --- |
@@ -517,7 +517,7 @@
 
 ### 08B · 每路帧率
 
-**Windows x64 本地自动验证通过，四平台 CI 和 M4 真机待验。** [规则与样本](resources-1.0.md#cadence08b) · [测试命令](../../next/README.md#cadence08b)。08B 原估 3 人日，未采集实际工时。第 08 轮汇总见 [08C](#08c-status)。R1 仍需真机。
+**本地与四平台 CI 通过，M4 真机待验。** [规则与样本](resources-1.0.md#cadence08b) · [测试命令](../../next/README.md#cadence08b)。08B 原估 3 人日，未采集实际工时。第 08 轮汇总见 [08C](#08c-status)。R1 仍需真机。
 
 | 检查 | 本地证据 | 待补 |
 | --- | --- | --- |
@@ -529,7 +529,9 @@
 
 ### 08C · 发送队列
 
-**Windows x64 本地自动验证通过，四平台 CI 和目标 ECS 待验。** [调度与证据](resources-1.0.md#queue08c) · [测试命令与日志](../../next/README.md#queue08c)。第 08 轮原估 3 + 3 + 2 人日，未采集实际工时。研发完成 9 / 25 轮。R1 仍需真机。
+**本地与四平台 CI 通过，目标 ECS 待验。** [调度与证据](resources-1.0.md#queue08c) · [测试命令与日志](../../next/README.md#queue08c)。第 08 轮原估 3 + 3 + 2 人日，未采集实际工时。研发完成 9 / 25 轮。R1 仍需真机。
+
+[第 08 轮非发布 CI](https://github.com/ChenZjut/Odesk/actions/runs/52189024211) 在 `dev/1.0` 合并验证 08A `15a9157`、08B `7a5e793`、08C `ae2fa6f`。模块边界、Windows x64、Linux x64、Linux ARM64、macOS ARM64 常规与 macOS 13 兼容配置共 6 项通过。两组 macOS 均在 macOS 15 构建机执行，仍需 macOS 13 设备验证。没有发布或部署。
 
 | 检查 | 自动验证 | 待补 |
 | --- | --- | --- |
@@ -630,6 +632,6 @@ R0 决定保留 50 个工作周原计划。前三轮之后，基础工作量剩 
 | 07A | 自动验证通过 | [结果与缺口](#07a-status) · [自建、代理与选路](routing-1.0.md) | 四平台 CI 通过，待 N2/N3 双机、公网 coturn 与目标 ECS 复测 |
 | 07B | 自动验证通过 | [结果与缺口](#07b-status) · [连接恢复](recovery-1.0.md) | 四平台 CI 通过，待 N6、双机真实换网与 ECS 复测 |
 | 07C | 自动验证通过 | [结果与缺口](#07c-status) · [连接统计](metering-1.0.md) | 四平台 CI 通过，待跨网对账和目标 ECS 测量 |
-| 08A | 自动验证通过 | [结果与缺口](#08a-status) · [共享带宽与回收](resources-1.0.md) | 已加入非发布检查，待四平台 CI、真实多宿主、N3 和 ECS 混合负载 |
-| 08B | 自动验证通过 | [结果与缺口](#08b-status) · [帧率与恢复](resources-1.0.md#cadence08b) | 已加入非发布检查，待四平台 CI、真实同屏多控、N3/N5 与 M4 |
-| 08C | 自动验证通过 | [结果与缺口](#08c-status) · [发送队列](resources-1.0.md#queue08c) | 已加入非发布检查，待四平台 CI、真实输入、RTP 和 M4/M5 |
+| 08A | 自动验证通过 | [结果与缺口](#08a-status) · [共享带宽与回收](resources-1.0.md) | 四平台 CI 通过，待真实多宿主、N3 和 ECS 混合负载 |
+| 08B | 自动验证通过 | [结果与缺口](#08b-status) · [帧率与恢复](resources-1.0.md#cadence08b) | 四平台 CI 通过，待真实同屏多控、N3/N5 与 M4 |
+| 08C | 自动验证通过 | [结果与缺口](#08c-status) · [发送队列](resources-1.0.md#queue08c) | 四平台 CI 通过，待真实输入、RTP 和 M4/M5 |
