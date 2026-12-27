@@ -1,0 +1,51 @@
+{
+  "major": 1, "minor": 1, "maxPayload": 4096,
+  "roles": {"desktop":1, "web":2, "tool":3, "host":4, "service":5},
+  "capabilities": {
+    "binding":[0,0], "approval":[1,0], "readOnly":[2,0], "receipts":[3,0],
+    "control":[4,0], "motion":[5,0], "display":[6,0], "file":[7,0],
+    "clipboard":[8,0], "video":[9,0], "route":[10,0], "paste":[11,1], "wake":[12,1]
+  },
+  "mandatory":["binding","approval","readOnly","receipts"],
+  "correlation":"a s g p q d layout stream r t content focus writeQ binding",
+  "hostOnly":["admit","inputReady","firstFrame","closed","revoke"],
+  "phases":{"received":1,"accepted":2,"completed":3,"rejected":4,"cancelled":5,"unknown":6},
+  "reasons":{"ok":0,"unsupported":1,"stale":2,"denied":3,"expired":4,"conflict":5,"full":6,"gap":7,"busy":8,"unverified":9},
+  "fields": {
+    "source":[8,1], "target":[8,1], "role":[1,1,5], "major":[1,0],
+    "floor":[1,0], "ceiling":[1,0], "required":[4,0], "optional":[4,0],
+    "a":[8,1], "s":[8,1], "g":[4,1], "p":[4,1], "q":[8,1],
+    "d":[8,1], "layout":[4,1], "stream":[4,1], "r":[4,1], "t":[8,1],
+    "control":[1,0,1], "down":[1,0,1], "key":[2,1], "x":[2,0], "y":[2,0],
+    "mode":[1,0,2], "width":[2,1,16384], "height":[2,1,16384],
+    "offset":[8,0], "directory":[8,1], "content":[8,1], "focus":[8,1],
+    "writeQ":[8,1], "binding":[8,1], "rate":[4,0], "ref":[1,1], "phase":[1,1,6], "reason":[1,0,9]
+  },
+  "groups":{
+    "session":"s g p", "screen":"d layout stream"
+  },
+  "messages":{
+    "hello":[1,"binding","event","role major floor ceiling required optional"],
+    "join":[2,"approval","once","a q control"],
+    "cancel":[3,"approval","terminal","a q"],
+    "admit":[4,"approval","event","a session screen control"],
+    "inputReady":[5,"control","event","a session screen"],
+    "firstFrame":[6,"binding","event","a session screen"],
+    "closed":[7,"binding","event","a session screen"],
+    "stop":[8,"binding","terminal","session q"],
+    "revoke":[9,"approval","terminal","session q"],
+    "key":[16,"control","ordered","session q key down"],
+    "move":[17,"motion","sample","session q screen x y"],
+    "video":[18,"video","latest","session q screen mode"],
+    "display":[19,"display","latest","session q screen width height"],
+    "route":[20,"route","sample","session q r rate"],
+    "fileList":[32,"file","ordered","session q t directory"],
+    "fileBlock":[33,"file","ordered","session q t offset","bytes"],
+    "fileCancel":[34,"file","terminal","session q t"],
+    "clipWrite":[40,"clipboard","latest","session q content focus","utf8"],
+    "paste":[41,"paste","ordered","session q content focus writeQ"],
+    "wake":[48,"wake","once","t q binding"],
+    "wakeCancel":[49,"wake","terminal","t q binding"],
+    "receipt":[63,"receipts","event","ref phase reason"]
+  }
+}

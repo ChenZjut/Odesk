@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3 和 C++20 工具链。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
+命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22+（仅互测需要）。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
 
 ```sh
 python tools/check.py
@@ -28,22 +28,42 @@ xmake -y
 python tools/verify.py --run build/mingw-x86_64/release --target windows-x64
 ```
 
-- `empty` 为体积对照。桌面目标 `desktop` 输出初始视图。服务端 `server` 仅自检后退出。单独执行 `xmake web` 生成 `web/index.html`，不依赖 npm 和外部服务。尚无 Slint 窗口、视频或实际连接。
-- `replay` 输出匿名事件。验证器重启两次，逐字节比对轨迹，再加 `--inject-stale-write`。反例必须以 1 退出并命中写历史次数断言，普通崩溃不能算通过。证据在同目录的 `summary.json` 和 `*.log`。
+- `empty` 为体积对照。桌面目标 `desktop` 输出初始视图。服务端 `server` 仅自检后退出。单独执行 `xmake web` 生成 `web/index.html`、`wire.mjs` 和 `schema.mjs`，不依赖 npm 和外部服务。尚无 Slint 窗口、视频或实际连接。
+- `replay` 输出匿名事件。验证器重启两次，逐字节比对轨迹并核对 03A 的固定摘要，再加 `--inject-stale-write`。反例必须以 1 退出并命中写历史次数断言，普通崩溃不能算通过。证据在同目录的 `summary.json` 和 `*.log`。
 - `python tools/cross.py` 用 Zig 补四个架构的编译和链接，结果在 `build/cross/`。单个平台可加 `--target aarch64-macos.13.0`。交叉验证只读文件头，不能证明可在该系统启动。目标机器可用 `--run` 验证原生 xmake 输出。
+
+## 03B 消息契约
+
+[兼容矩阵、回执与去重边界](../docs/engineering/protocol-1.0.md) · [唯一消息表](wire/schema.json) · [原生用例](tests/contract.cpp) · [跨端用例](tests/contract.mjs)
+
+`verify.py --run` 自动执行以下检查。只排查契约时，在完成构建后可单独运行。
+
+```sh
+python tools/wire.py
+out=build/linux-x86_64/release
+"$out/desktop" --hello 1 2
+"$out/tool" --hello 1 2
+"$out/contract"
+node tests/contract.mjs "$out"
+```
+
+两个 `--hello` 参数是来源和目标的十进制实例号。输出为十六进制，便于本地对照。Node 直接导入构建目录的浏览器模块，和原生进程通过管道交换二进制帧的十六进制文本。启动页面仍离线，工具只有协议探针。检查 `contract.log`、`contract-js.log`、`replay.log` 和 `summary.json`。全程无需 npm 包或在线服务。
+
+修改契约先评估主次版本、权限与旧端行为，补固定字节用例，再运行 `python tools/wire.py --write`。生成器只更新绑定。契约变更会触发摘要检查失败，复核差异后单独更新 [冻结摘要](tests/contract.sha256)，重跑 `tools/check.py`、构建和互测。不要为消除失败自动改摘要。
 
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
 | --- | --- | --- |
-| [桌面视图](desktop/view.cpp) | 仅 [View](session/view.hpp) | 无活动会话时不可控制。Web 只生成离线页 |
+| [桌面视图](desktop/view.cpp) | 仅 [View](session/view.hpp) | 无活动会话时不可控制。Web 页面保持离线 |
+| [消息层](wire/protocol.hpp) | 仅自身及基础系统头，由组装入口和测试调用 | 版本、字段、权限前置、去重和顺序。视图、会话、服务端不直接依赖字节格式 |
 | [最小协调器](session/coordinator.cpp) | 会话状态与[抽象端口](ports/ports.hpp) | 仅当前尝试和当前 S/G/P/D 能提交结果，停止先封闭回调再清资源 |
 | [回放驱动](tests/replay.cpp) | 模拟机主、传输、虚拟时钟、只读观察 | [B01](../docs/engineering/session-1.0.md#sim) 的两支各测 H1 与同名 H2，附加失效和乱序断言 |
 | [原生运行时](adapters/webrtc/runtime.cpp) | 仅适配器包含 SDK 头，向组装入口暴露 C 调用 | 独立进程初始化 SSL、绑定当前线程、解除和释放，重复两轮。拒绝重复取得或释放 |
 | [组装入口](apps/) | 选择实现 | `native` 只验证运行时生命周期。04C 才接真实通道 |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
-[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 7 个反例，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。正式超时、退避与恢复留给 04B 和 07B。
+[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 9 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。正式超时、退避与恢复留给 04B 和 07B。
 
 ## 原生库与非发布验证
 
@@ -86,4 +106,4 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 本轮证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 本地结果](../docs/engineering/plan-1.0.md#03b-status)

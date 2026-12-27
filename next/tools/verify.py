@@ -43,6 +43,11 @@ def smoke(out, binaries):
         return proc.stdout, proc.stderr
 
     run("empty")
+    require(b"03B passed" in run("contract")[0], "native contract checks failed")
+    js = subprocess.run(["node", str(ROOT / "tests/contract.mjs"), str(out)],
+                        capture_output=True, timeout=60)
+    (out / "contract-js.log").write_bytes(js.stdout + js.stderr)
+    require(js.returncode == 0 and b"03B passed" in js.stdout, f"see {out / 'contract-js.log'}")
     for name in ["desktop", "server"]:
         require((name + " | offline").encode() in run(name)[0], f"{name} failed to start")
     trace = run("replay")[0]
@@ -74,7 +79,7 @@ def main():
         target = system + "-" + machine
     else:
         target = args.target
-    names = ["empty", "desktop", "server", "replay"]
+    names = ["empty", "desktop", "server", "replay", "contract", "tool"]
     if args.rtc:
         names.append("native")
     if args.h264:
@@ -93,7 +98,12 @@ def main():
         html = (out / "web/index.html").read_bytes()
         require(html == (ROOT / "web/index.html").read_bytes(), "web output changed")
         result["web_sha256"] = hashlib.sha256(html).hexdigest()
+        for name in ("wire.mjs", "schema.mjs"):
+            require((out / "web" / name).read_bytes() == (ROOT / "web" / name).read_bytes(), name)
         result["trace_sha256"] = smoke(out, binaries)
+        require(result["trace_sha256"] == "058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f",
+                "B01 trace changed from 03A")
+        result["contract"] = (out / "contract-js.log").read_text(encoding="utf-8").strip()
         if args.h264:
             test = subprocess.run([str(binaries["h264"])], capture_output=True, timeout=30)
             (out / "h264.log").write_bytes(test.stdout + test.stderr)

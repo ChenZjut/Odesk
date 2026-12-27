@@ -47,8 +47,23 @@ target("empty")
     set_kind("binary")
     add_files("apps/empty.cpp")
 
+target("wire")
+    set_kind("static")
+    add_files("wire/protocol.cpp", "wire/delivery.cpp")
+
+target("contract")
+    set_kind("binary")
+    add_deps("wire")
+    add_files("tests/contract.cpp")
+
+target("tool")
+    set_kind("binary")
+    add_deps("wire")
+    add_files("apps/tool.cpp")
+
 target("desktop")
     set_kind("binary")
+    add_deps("wire")
     add_files("apps/desktop.cpp", "desktop/view.cpp")
 
 target("server")
@@ -61,7 +76,7 @@ target("session")
 
 target("replay")
     set_kind("binary")
-    add_deps("session")
+    add_deps("session", "wire")
     add_files("tests/replay.cpp", "desktop/view.cpp")
 
 target("web")
@@ -69,6 +84,8 @@ target("web")
     on_build(function (target)
         os.mkdir(target:targetdir() .. "/web")
         os.cp("web/index.html", target:targetdir() .. "/web/index.html")
+        os.cp("web/wire.mjs", target:targetdir() .. "/web/wire.mjs")
+        os.cp("web/schema.mjs", target:targetdir() .. "/web/schema.mjs")
     end)
 
 if get_config("rtc_sdk") and get_config("rtc_sdk") ~= "" then

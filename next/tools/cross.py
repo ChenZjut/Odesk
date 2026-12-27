@@ -12,9 +12,11 @@ rtc_targets = {"x86_64-linux-gnu.2.31": "linux-x64", "aarch64-linux-gnu.2.31": "
                "aarch64-macos.14.0": "macos-arm64"}
 programs = {
     "empty": ["apps/empty.cpp"],
-    "desktop": ["apps/desktop.cpp", "desktop/view.cpp"],
+    "desktop": ["apps/desktop.cpp", "desktop/view.cpp", "wire/protocol.cpp"],
+    "tool": ["apps/tool.cpp", "wire/protocol.cpp"],
+    "contract": ["tests/contract.cpp", "wire/protocol.cpp", "wire/delivery.cpp"],
     "server": ["server/main.cpp"],
-    "replay": ["tests/replay.cpp", "session/coordinator.cpp", "desktop/view.cpp"],
+    "replay": ["tests/replay.cpp", "session/coordinator.cpp", "desktop/view.cpp", "wire/protocol.cpp"],
 }
 
 
@@ -24,7 +26,7 @@ def build(target, rtc):
     with (out / "build.log").open("w", encoding="utf-8") as log:
         for name, sources in programs.items():
             output = out / (name + (".exe" if "windows" in target else ""))
-            # No standard C++ runtime dependencies in the 03A shell or replay.
+            # The offline binaries have no standard C++ runtime dependencies.
             cmd = ["zig", "cc", "-target", target, "-std=c++20", "-DNDEBUG", "-O2",
                    "-fno-exceptions", "-fno-rtti", "-I.", *sources, "-o", str(output)]
             print(" ".join(cmd), file=log, flush=True)

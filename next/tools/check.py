@@ -1,21 +1,23 @@
-"""03A structural checks and 02C-v1 deterministic sample verification."""
+"""03A boundaries, 03B message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path
 import re
 import struct
+import wire
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
 # Only composition roots and tests connect multiple layers.
 ALLOW = {
-    "apps": {"desktop", "session", "adapters"},
+    "apps": {"desktop", "session", "adapters", "wire"},
+    "wire": set(),
     "desktop": {"session/view.hpp"},
     "session": {"ports"},
     "ports": set(),
     "adapters": {"ports"},
     "server": set(),
-    "tests": {"session", "ports", "desktop"},
+    "tests": {"session", "ports", "desktop", "wire"},
 }
 SYSTEM = {"stdint.h", "stdio.h", "string.h", "stddef.h"}
 SOURCES = {".h", ".hpp", ".hh", ".hxx", ".c", ".cc", ".cpp", ".cxx", ".mm", ".inl"}
@@ -32,7 +34,7 @@ def violation(file, text):
         return "unclassified source"
     # Disallow path traversal, macro includes and direct SDK use in business code.
     code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text.replace("\\\n", ""), flags=re.S)
-    if layer in ("session", "ports", "desktop") and re.search(
+    if layer in ("session", "ports", "desktop", "wire") and re.search(
             r"\b(?:webrtc|slint|rtc)\s*::|\b(?:HWND|ID3D\w+|IOSurfaceRef|CVPixelBufferRef|wl_surface)\b", code):
         return "foreign type"
     for line in code.splitlines():
@@ -67,14 +69,14 @@ def boundaries():
         if path.suffix.lower() in SOURCES:
             error = violation(rel, path.read_text(encoding="utf-8"))
             require(not error, f"{rel}: {error}")
-        if path.suffix in (".lua", ".html", ".js", ".ts"):
+        if path.suffix in (".lua", ".html", ".js", ".ts", ".mjs"):
             text = path.read_text(encoding="utf-8")
             require(not re.search(r"business[/\\]|minirtc|\.\./(?:desktop|server|web)/", text, re.I), rel)
             if rel.parts[0] == "web":
                 require(not re.search(r"\.\.[/\\]|webrtc\.lib|libwebrtc|slint", text, re.I), rel)
             if path.suffix == ".lua":
                 for target, rules in re.findall(r'^target\("([^"]+)"\)(.*?)(?=^target\(|^if |\Z)', text, re.M | re.S):
-                    if target in ("desktop", "session", "server", "web"):
+                    if target in ("desktop", "session", "server", "web", "wire", "tool"):
                         require(not re.search(r"adapters/|webrtc|rtc_sdk|add_(?:links|linkdirs|packages)\(", rules), target)
     for file, bad in [
         ("desktop/view.cpp", '#include "adapters/webrtc/runtime.h"'),
@@ -84,9 +86,11 @@ def boundaries():
         ("session/view.hpp", "slint::Window *window;"),
         ("ports/ports.hpp", "HWND window;"),
         ("server/main.cpp", '#include "desktop/view.hpp"'),
+        ("wire/protocol.cpp", '#include "session/coordinator.hpp"'),
+        ("desktop/view.cpp", '#include "wire/protocol.hpp"'),
     ]:
         require(violation(Path(file), bad), f"missed illegal dependency {file}: {bad}")
-    print("Module boundaries and 7 negative checks passed")
+    print("Module boundaries and 9 negative checks passed")
 
 
 def block(name, i):
@@ -117,5 +121,6 @@ def fixtures():
 
 
 if __name__ == "__main__":
+    wire.main()
     boundaries()
     fixtures()

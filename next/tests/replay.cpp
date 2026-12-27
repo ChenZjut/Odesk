@@ -1,5 +1,6 @@
 #include "session/coordinator.hpp"
 #include "desktop/view.hpp"
+#include "wire/protocol.hpp"
 #include <stdio.h>
 #include <string.h>
 
@@ -7,17 +8,18 @@ using namespace odesk;
 
 namespace {
 constexpr Owner a1{1, 1, 1, 1, 1}, a2{2, 2, 1, 1, 1};
-enum class Kind { begin, admit, input, frame, cancel, closed };
+using wire::Kind;
+using wire::F;
 struct Event {
     int ms;
     Kind kind;
     Owner owner;
 };
 constexpr Event b01[] = {
-    {0, Kind::begin, a1}, {50, Kind::admit, a1}, {100, Kind::cancel, a1},
-    {150, Kind::closed, a1}, {200, Kind::begin, a2}, {300, Kind::admit, a2},
-    {400, Kind::input, a2}, {500, Kind::frame, a2}, {600, Kind::admit, a1},
-    {700, Kind::frame, a1}, {800, Kind::closed, a1}
+    {0, Kind::join, a1}, {50, Kind::admit, a1}, {100, Kind::cancel, a1},
+    {150, Kind::closed, a1}, {200, Kind::join, a2}, {300, Kind::admit, a2},
+    {400, Kind::inputReady, a2}, {500, Kind::firstFrame, a2}, {600, Kind::admit, a1},
+    {700, Kind::firstFrame, a1}, {800, Kind::closed, a1}
 };
 
 struct Probe final : Transport, Host {
@@ -83,24 +85,45 @@ bool replay(bool accepted_first, bool change_target, bool inject_stale_write) {
     Coordinator session(probe, probe);
     int successes = 0;
     const int expected = accepted_first ? 2 : 1;
-    for (auto [ms, kind, source] : b01) {
+    for (auto [ms, kind, original] : b01) {
         if (!accepted_first && (ms == 50 || ms == 150)) continue;
         CHECK(clock.advance(ms));
+        const Id target = original == a2 && change_target ? 2 : 1;
+        const bool to_host = kind == Kind::join || kind == Kind::cancel;
+        wire::Frame input{kind};
+        input[F::source] = to_host ? 10 : target;
+        input[F::target] = to_host ? target : 10;
+        input[F::a] = original.attempt;
+        if (kind == Kind::join || kind == Kind::admit) input[F::control] = 1;
+        if (to_host) input[F::q] = 1;
+        else {
+            input[F::s] = original.session;
+            input[F::g] = original.generation;
+            input[F::p] = original.permission;
+            input[F::d] = original.display;
+            input[F::layout] = input[F::stream] = 1;
+        }
+        wire::Packet packet;
+        wire::Frame message;
+        CHECK(wire::encode(input, packet) == wire::Error::ok);
+        CHECK(wire::decode(packet.bytes, packet.size, message) == wire::Error::ok);
+        const Owner source{message[F::a], message[F::s], message[F::g], message[F::p], message[F::d]};
         const View before = session.view();
         const auto previous = session.active();
         bool applied = false;
-        switch (kind) {
-        case Kind::begin:
-            applied = session.begin(source.attempt, source == a2 && change_target ? 2 : 1);
+        switch (message.kind) {
+        case Kind::join:
+            applied = session.begin(source.attempt, message[F::target]);
             break;
         case Kind::admit: applied = session.admit(source); break;
-        case Kind::input: applied = session.input_ready(source); break;
-        case Kind::frame: applied = session.presented(source); break;
+        case Kind::inputReady: applied = session.input_ready(source); break;
+        case Kind::firstFrame: applied = session.presented(source); break;
         case Kind::cancel: applied = session.stop(source.attempt); break;
         case Kind::closed:
             probe.complete(source);
             applied = session.closed(source);
             break;
+        default: return false;
         }
         // Fault in the test adapter only, never a production bypass.
         if (inject_stale_write && ms == 600) probe.record_success(source);
