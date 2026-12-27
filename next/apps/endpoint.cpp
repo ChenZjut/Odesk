@@ -2,6 +2,9 @@
 // All session traffic (including hello, Join, approvals and input) goes over SCTP.
 #include "adapters/channel/channel.hpp"
 #include "signaling/client.hpp"
+#ifdef ODESK_SCREEN
+#include "apps/screen.hpp"
+#endif
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -65,7 +68,11 @@ bool description(channel::Channel& rtc, bool offer, bool send) {
         rtc.remote(offer, sdp);
 }
 bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const char* relay) {
-    if (!rtc.create(bind_address, relay) || !description(rtc, true, !host) ||
+    if (!rtc.create(bind_address, relay)) return false;
+#ifdef ODESK_SCREEN
+    if (!rtc.add_screen()) return false;
+#endif
+    if (!description(rtc, true, !host) ||
         !description(rtc, false, host)) return false;
     const auto end = now()+10000;
     while (now() < end) {
@@ -76,6 +83,11 @@ bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const 
     return false;
 }
 
+#ifdef ODESK_SCREEN
+using Effects = screen::Host;
+constexpr Access request = Access::view;
+#else
+constexpr Access request = Access::control;
 struct Effects final : Local, Transport {
     unsigned cards = 0, notices = 0, streams = 0, frames = 0, keys = 0;
     bool prompt(const Card&) override { ++cards; return true; }
@@ -92,6 +104,7 @@ struct Effects final : Local, Transport {
     bool key(Owner, uint16_t, bool) override { ++keys; return true; }
     bool clean() const { return !cards && !streams && !notices; }
 };
+#endif
 
 struct Endpoint {
     channel::Channel& rtc;
@@ -151,7 +164,7 @@ struct Endpoint {
         if (!send(own) || !receive(peer, echo) || echo ||
             wire::negotiate(own, peer, expected, link) != wire::Error::ok) return false;
         if (host) {
-            Number id = broker.issue({who.device, Visit::ordinary, Access::control, now()+90000,
+            Number id = broker.issue({who.device, Visit::ordinary, request, now()+90000,
                                       now()+180000, 1, false}, now());
             if (id != claim.credential) return false;
         }
@@ -173,6 +186,15 @@ struct Endpoint {
         join = client.begin(login, target, policy, devices::Review::confirmed, now(), Number(time(nullptr)));
         return join.kind == Kind::join;
     }
+#ifdef ODESK_SCREEN
+    bool pump() {
+        puts("authenticated");
+        fflush(stdout);
+        char start[40]{};
+        if (!line(start, sizeof(start))) return false;
+        return screen::run(rtc, effects, broker, handle, client, join, link, host, start);
+    }
+#else
     Status status() { return host ? broker.status(handle, now()) : client.status(); }
     Frame command(Kind kind, Number q) {
         Frame m{kind, link.minor};
@@ -337,6 +359,7 @@ struct Endpoint {
         }
         return false;
     }
+#endif
 };
 int attempt(bool host) {
     char address[260]{}, locator[260]{}, realm[12]{};
@@ -364,7 +387,7 @@ int attempt(bool host) {
     else if (!strcmp(actor, "linux")) origin = Origin::linux;
     else return 5;
     const devices::Device visitor{service, client, origin, devices::Direction::incoming};
-    Claim c{{visitor, ci}, server, hi, Visit::ordinary, Access::control, 1, a};
+    Claim c{{visitor, ci}, server, hi, Visit::ordinary, request, 1, a};
     c.channel = binding;
     Endpoint app(rtc, host, c);
     if (!app.authenticate(target)) return 6;

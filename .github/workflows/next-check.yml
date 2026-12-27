@@ -87,6 +87,7 @@ jobs:
           exec > >(tee build/channel.log) 2>&1
           channel=$(python tools/channel.py)
           channel=${channel%$'\r'}
+          printf '%s' "$channel" >build/channel-path.txt
           flags=()
           if [ "$PLAT" = macosx ]; then
             flags+=(--target_minver=13.0)
@@ -121,6 +122,14 @@ jobs:
           xmake -j 3 -y h264
           python tools/verify.py --run "build/$PLAT-$ARCH/release" --target "$TARGET" --h264
           cp "build/$PLAT-$ARCH/release/summary.json" build/codec.json
+      - name: Build Windows sender and exercise authenticated synthetic video
+        if: ${{ matrix.target == 'windows-x64' }}
+        run: |
+          exec > >(tee build/screen.log) 2>&1
+          xmake f -p "$PLAT" -a "$ARCH" -m release --h264_probe=y --screen_probe=y --channel_sdk="$(cat build/channel-path.txt)" -y
+          xmake -j 3 -y screen
+          xmake -j 3 -y screen_test
+          node tests/screen.mjs "build/$PLAT-$ARCH/release"
       - name: Check SDK digest, link and release WebRTC runtime twice
         if: ${{ !cancelled() && steps.offline.outcome == 'success' }}
         run: |
@@ -132,7 +141,7 @@ jobs:
           flags=()
           if [ "$PROFILE" = mac13 ]; then flags+=(--target_minver=13.0)
           elif [ "$PLAT" = macosx ]; then flags+=(--target_minver=14.0); fi
-          xmake f -p "$PLAT" -a "$ARCH" -m release "${flags[@]}" --h264_probe=n --rtc_sdk="$sdk" -y -v
+          xmake f -p "$PLAT" -a "$ARCH" -m release "${flags[@]}" --screen_probe=n --h264_probe=n --rtc_sdk="$sdk" -y -v
           xmake -rv -y
           python tools/verify.py --run "build/$PLAT-$ARCH/release" --target "$TARGET" --rtc "${variant[@]}"
           cat "build/$PLAT-$ARCH/release/summary.json"

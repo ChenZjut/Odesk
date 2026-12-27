@@ -89,6 +89,31 @@ bool Channel::create(const char* address, const char* udp_relay) {
     if (dc < 0) { close(); return false; }
     return true;
 }
+bool Channel::add_screen() {
+    if (pc < 0 || video >= 0) return false;
+    rtcDataChannelInit init{};
+    init.negotiated = init.manualStream = true;
+    init.stream = 2;
+    init.protocol = "odesk.screen.h264.v1";
+    video = rtcCreateDataChannelEx(pc, "screen", &init);
+    return video >= 0;
+}
+bool Channel::screen_open() const {
+    return video >= 0 && dc >= 0 && rtcIsOpen(dc) && rtcIsOpen(video);
+}
+int Channel::write_screen(const uint8_t* data, size_t n) {
+    if (!screen_open() || !data || !n || n > max_packet) return -1;
+    const int queued = rtcGetBufferedAmount(video);
+    if (queued < 0) return -1;
+    if (size_t(queued)+n > 65536) return 0;
+    return rtcSendMessage(video, reinterpret_cast<const char*>(data), int(n)) == 0 ? 1 : -1;
+}
+int Channel::read_screen(uint8_t* data, int capacity) {
+    if (!screen_open() || !data || capacity <= 0) return -1;
+    const int ret = rtcReceiveMessage(video, reinterpret_cast<char*>(data), &capacity);
+    if (ret == RTC_ERR_NOT_AVAIL) return 0;
+    return ret || capacity <= 0 || capacity > max_packet ? -1 : capacity;
+}
 bool Channel::local(bool offer, char (&sdp)[max_sdp]) {
     if (pc < 0 || rtcSetLocalDescription(pc, offer ? "offer" : "answer") < 0) return false;
     const auto deadline = now() + 7000;
@@ -128,6 +153,7 @@ int Channel::read(uint8_t* bytes, int capacity) {
     return ret || capacity <= 0 || capacity > max_packet ? -1 : capacity;
 }
 void Channel::close() {
+    if (video >= 0) { rtcDeleteDataChannel(video); video = -1; }
     if (dc >= 0) { rtcDeleteDataChannel(dc); dc = -1; }
     if (pc >= 0) { rtcDeletePeerConnection(pc); pc = -1; }
 }

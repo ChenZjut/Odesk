@@ -1,28 +1,14 @@
 import assert from "node:assert/strict";
-import {generateKeyPairSync, randomBytes} from "node:crypto";
-import {execFileSync} from "node:child_process";
-import {mkdtempSync,writeFileSync,readFileSync,rmSync} from "node:fs";
+import {randomBytes} from "node:crypto";
 import {resolve,join} from "node:path";
-import {pathToFileURL} from "node:url";
-import {identity, Endpoint, directory, hostListener, connectById, connectByIP} from "../tools/path.mjs";
+import {fixture} from "../tools/fixture.mjs";
+import {Endpoint, directory, hostListener, connectById, connectByIP} from "../tools/path.mjs";
 
 const out = resolve(process.argv[2]);
-const {signLogin} = await import(pathToFileURL(join(out,"web/login.mjs")));
 const hostIP = process.env.ODESK_TEST_ADDRESS || "127.0.0.1";
 const offline = process.env.ODESK_OFFLINE_ONLY === "1";
 const binary = join(out, process.platform === "win32" ? "endpoint.exe" : "endpoint");
-async function fixture(label) {
-  const tmp = mkdtempSync(join(out,"identity-"));
-  try {
-    const pem = generateKeyPairSync("ec",{namedCurve:"prime256v1"}).privateKey.export({type:"pkcs8",format:"pem"});
-    writeFileSync(join(tmp,"key"), pem,{mode:0o600});
-    writeFileSync(join(tmp,"req.cnf"),"[req]\ndistinguished_name=dn\n[dn]\nCN=Odesk\n");
-    execFileSync("openssl", ["req","-config","req.cnf","-new","-x509","-key","key","-out","cert","-days","1","-subj","/CN="+label],
-                 {cwd:tmp,stdio:"pipe"});
-    return await identity(readFileSync(join(tmp,"cert")),pem,signLogin);
-  } finally { rmSync(tmp,{recursive:true,force:true}); }
-}
-const client = await fixture("controller"), host = await fixture("device");
+const client = await fixture("controller",out), host = await fixture("device",out);
 client.address = process.env.ODESK_TEST_CLIENT || hostIP;
 const pub = ({cert,pin}) => ({cert,pin});
 const ip = {mode:"ip",actor:process.platform,pin:randomBytes(32),client:pub(client),host:pub(host)};
@@ -139,7 +125,7 @@ async function cycle(connect, scenario) {
 let device, site;
 try {
   if (!offline) {
-    const service = await fixture("site");
+    const service = await fixture("site",out);
     const id = {...ip,mode:"id",id:"001234567",pin:service.pin};
     device = await hostListener(hostIP,h,host,id);
     site = await directory(hostIP,service,[{...id,to:device}]);

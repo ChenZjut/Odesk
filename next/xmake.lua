@@ -23,6 +23,12 @@ option("channel_sdk")
     set_description("04C DataChannel C ABI probe prepared by tools/channel.py")
 option_end()
 
+option("screen_probe")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Build 05A sender and synthetic tests with channel_sdk and h264_probe")
+option_end()
+
 if has_config("h264_probe") then
     local src = "build/openh264/codec/"
     for _, part in ipairs({"decoder", "encoder", "processing", "common"}) do
@@ -120,6 +126,40 @@ if get_config("channel_sdk") and get_config("channel_sdk") ~= "" then
         else
             add_rpathdirs(path.join(channel, "lib"))
         end
+end
+
+if has_config("screen_probe") and has_config("h264_probe") and
+   get_config("channel_sdk") and get_config("channel_sdk") ~= "" then
+    local channel = get_config("channel_sdk")
+    for _, name in ipairs({"screen_test", "screen"}) do
+        if name == "screen_test" or is_plat("windows", "mingw") then
+            target(name)
+                set_kind("binary")
+                add_defines("ODESK_SCREEN")
+                add_deps("signaling", "oh_encoder", "oh_decoder", "oh_processing", "oh_common")
+                add_files("apps/endpoint.cpp", "apps/screen.cpp", "adapters/channel/channel.cpp",
+                          "adapters/screen/codec.cpp")
+                add_sysincludedirs(path.join(channel, "include"), "build/openh264/codec/api/wels")
+                add_linkdirs(path.join(channel, "lib"))
+                add_links("datachannel")
+                if name == "screen_test" then
+                    add_files("tests/screen_source.cpp")
+                else
+                    add_files("adapters/screen/windows.cpp", "adapters/screen/dxgi.cpp")
+                    add_syslinks("user32", "gdi32", "d3d11", "dxgi", "dxguid", "wtsapi32", "dwmapi")
+                    if is_plat("windows") then add_cxflags("/utf-8") end
+                end
+                if is_plat("windows", "mingw") then
+                    after_build(function (target)
+                        os.cp(path.join(channel, "bin/datachannel.dll"), target:targetdir())
+                    end)
+                else
+                    add_rpathdirs(path.join(channel, "lib"))
+                    if is_plat("linux") then add_syslinks("pthread", "m") end
+                end
+            target_end()
+        end
+    end
 end
 
 target("trace")

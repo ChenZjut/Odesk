@@ -18,6 +18,9 @@ function rawKey(cert) {
   if (key.kty !== "EC" || key.crv !== "P-256") fail("unexpected key type");
   return Buffer.concat([Buffer.from([4]), Buffer.from(key.x,"base64url"), Buffer.from(key.y,"base64url")]);
 }
+export function peerIdentity(cert) {
+  return {cert,pin:digest(rawKey(cert))};
+}
 export async function identity(cert, key, signLogin) {
   const raw = rawKey(cert);
   const signer = await crypto.subtle.importKey("pkcs8", createPrivateKey(key).export({type:"pkcs8",format:"der"}),
@@ -52,11 +55,11 @@ function lines(input, output) {
       if (ended || value.length > 40000 || /[\r\n]/.test(value)) fail("closed or oversized setup");
       output.write(value+"\n");
     },
-    async read() {
+    async read(timeout = 15000) {
       if (queue.length) return queue.shift();
       if (waiting || ended) fail("setup closed");
       const value = await new Promise(resolve => {
-        const timer = setTimeout(stop, 15000);
+        const timer = setTimeout(stop, timeout);
         waiting = v => { waiting = null; clearTimeout(timer); resolve(v); };
       });
       if (value === null) fail("setup interrupted");
@@ -125,7 +128,7 @@ async function signature(self, msg, expected) {
 function scope(record, binding) {
   const actor = {win32:0, darwin:1, linux:2}[record.actor];
   return {channel:binding, service:record.pin, host:record.host.pin, client:record.client.pin,
-    realm:record.mode === "ip" ? 2 : 1, actor, visit:0, access:2, credential:1n,
+    realm:record.mode === "ip" ? 2 : 1, actor, visit:0, access:record.viewOnly ? 1 : 2, credential:1n,
     hostInstance:binding.readBigUInt64BE(0), instance:binding.readBigUInt64BE(8),
     attempt:binding.readBigUInt64BE(16), session:0n, generation:0, permission:0, minor:1, caps:8191};
 }
@@ -260,13 +263,13 @@ async function handshake(ep, tls, socket, self, record, locator, serviceIO) {
 }
 
 export const ipLocator = to => (isIP(to.address) === 6 ? "["+to.address+"]" : to.address)+":"+to.port;
-export function hostListener(address, ep, self, record) {
+export function hostListener(address, ep, self, record, onBound) {
   let pending;
   return listen(address,self,[record.client],async (io,socket) => {
     if (pending) fail("occupied");
     const locator = record.mode === "ip" ? ipLocator({address,port:socket.localPort}) : record.id;
     pending = negotiate(ep,io,socket,self,record,locator);
-    try { await pending; } finally { pending = null; }
+    try { await pending; onBound?.(); } finally { pending = null; }
   }).then(listener => ({
     ...listener,
     async settled() { if (pending) await pending.catch(() => {}); },

@@ -1,4 +1,4 @@
-"""03A–04C boundaries, message bindings and 02C-v1 deterministic samples."""
+"""03A–05A boundaries, message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path
@@ -54,6 +54,15 @@ def violation(file, text):
                 "rtc/rtc.h", "windows.h", "time.h"):
             continue
         if file.as_posix() == "apps/endpoint.cpp" and name == "time.h":
+            continue
+        if file.as_posix() == "tests/screen_source.cpp" and name in ("adapters/screen/platform.hpp", "stdlib.h"):
+            continue
+        if file.as_posix() == "apps/screen.cpp" and name == "stdlib.h":
+            continue
+        if file.as_posix() == "adapters/screen/codec.cpp" and name in ("codec_api.h", "stdlib.h"):
+            continue
+        if file.as_posix() in ("adapters/screen/windows.cpp", "adapters/screen/dxgi.cpp") and name in (
+                "windows.h", "dwmapi.h", "wtsapi32.h", "d3d11.h", "dxgi1_2.h", "stdlib.h", "new", "atomic", "wchar.h"):
             continue
         if file.as_posix() == "devices/target.cpp" and name in ("winsock2.h", "ws2tcpip.h", "arpa/inet.h"):
             continue
@@ -112,9 +121,13 @@ def boundaries():
         ("wire/protocol.cpp", '#include "signaling/login.hpp"'),
         ("signaling/broker.cpp", '#include <rtc/rtc.h>'),
         ("adapters/channel/channel.cpp", '#include "signaling/broker.hpp"'),
+        ("signaling/broker.cpp", '#include "adapters/screen/codec.hpp"'),
+        ("ports/ports.hpp", '#include <d3d11.h>'),
+        ("adapters/screen/dxgi.cpp", '#include "signaling/client.hpp"'),
+        ("apps/screen.cpp", '#include "codec_api.h"'),
     ]:
         require(violation(Path(file), bad), f"missed illegal dependency {file}: {bad}")
-    print("Module boundaries and 18 negative checks passed")
+    print("Module boundaries and 22 negative checks passed")
 
 
 def block(name, i):

@@ -18,6 +18,10 @@ public:
     Channel& operator=(const Channel&) = delete;
     ~Channel() { close(); }
     bool create(const char* bind_address, const char* udp_relay = nullptr);
+    bool add_screen();
+    bool screen_open() const;
+    int write_screen(const uint8_t*, size_t); // 1 accepted, 0 backpressure, -1 closed
+    int read_screen(uint8_t*, int capacity);
     bool local(bool offer, char (&sdp)[max_sdp]);
     bool remote(bool offer, const char* sdp);
     bool selected();
@@ -26,7 +30,7 @@ public:
     int read(uint8_t* bytes, int capacity); // 0 if nothing is pending, negative on failure
     void close();
 private:
-    int pc = -1, dc = -1;
+    int pc = -1, dc = -1, video = -1;
     bool relay = false;
     char local_socket[96]{}, remote_socket[96]{};
     const char* stage = "open";

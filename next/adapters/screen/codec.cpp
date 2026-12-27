@@ -1,0 +1,159 @@
+#include "adapters/screen/codec.hpp"
+#include "codec_api.h"
+#include <stdlib.h>
+#include <string.h>
+
+namespace odesk::screen {
+void Codec::reset() {
+    if (encoder) {
+        auto* e = static_cast<ISVCEncoder*>(encoder);
+        e->Uninitialize();
+        WelsDestroySVCEncoder(e);
+        encoder = nullptr;
+    }
+    if (decoder) {
+        auto* d = static_cast<ISVCDecoder*>(decoder);
+        d->Uninitialize();
+        WelsDestroyDecoder(d);
+        decoder = nullptr;
+    }
+    free(pixels);
+    pixels = nullptr;
+    width = height = 0;
+    encoded = 0;
+}
+
+bool Codec::configure(unsigned w, unsigned h) {
+    reset();
+    ISVCEncoder* e = nullptr;
+    if (WelsCreateSVCEncoder(&e) || !e) return false;
+    encoder = e;
+    SEncParamExt cfg{};
+    if (e->GetDefaultParams(&cfg)) return false;
+    cfg.iUsageType = CAMERA_VIDEO_REAL_TIME;
+    cfg.iPicWidth = int(w);
+    cfg.iPicHeight = int(h);
+    cfg.iRCMode = RC_BITRATE_MODE;
+    cfg.iTargetBitrate = 1800000;
+    cfg.fMaxFrameRate = 15;
+    cfg.iMultipleThreadIdc = 1;
+    cfg.iSpatialLayerNum = cfg.iTemporalLayerNum = 1;
+    cfg.bEnableFrameSkip = true;
+    cfg.bEnableSceneChangeDetect = false;
+    cfg.uiIntraPeriod = 60;
+    auto& layer = cfg.sSpatialLayers[0];
+    layer.iVideoWidth = int(w);
+    layer.iVideoHeight = int(h);
+    layer.fFrameRate = cfg.fMaxFrameRate;
+    layer.iSpatialBitrate = cfg.iTargetBitrate;
+    layer.uiProfileIdc = PRO_BASELINE;
+    if (e->InitializeExt(&cfg)) return false;
+    pixels = static_cast<uint8_t*>(malloc(w*h*3/2));
+    if (!pixels) return false;
+    width = w;
+    height = h;
+    return true;
+}
+
+bool Codec::convert(const Image& src) {
+    if (!src.bgra || !dimensions(src.width,src.height) || src.pitch < 4*src.width ||
+        src.pitch > 65536) return false;
+    const unsigned w = (src.width+1) & ~1u, h = (src.height+1) & ~1u;
+    if ((w != width || h != height) && !configure(w,h)) return false;
+    // Limited-range BT.601, 2x2 chroma averaging. Replicate an odd last column or row.
+    auto* u = pixels+w*h;
+    auto* v = u+w*h/4;
+    for (unsigned y = 0; y < h; y += 2) {
+        const auto* row = src.bgra+y*src.pitch;
+        const auto* next = y+1 < src.height ? row+src.pitch : row;
+        for (unsigned x = 0; x < w; x += 2) {
+            const unsigned i = x*4, j = x+1 < src.width ? i+4 : i;
+            int r = 0, g = 0, b = 0;
+            auto luma = [&](const uint8_t* p) {
+                b += p[0]; g += p[1]; r += p[2];
+                return uint8_t(16+((66*p[2]+129*p[1]+25*p[0]+128)>>8));
+            };
+            auto* dst = pixels+y*w+x;
+            dst[0] = luma(row+i);
+            dst[1] = luma(row+j);
+            dst[w] = luma(next+i);
+            dst[w+1] = luma(next+j);
+            *u++ = uint8_t(128+((-38*r-74*g+112*b+512)>>10));
+            *v++ = uint8_t(128+((112*r-94*g-18*b+512)>>10));
+        }
+    }
+    return true;
+}
+
+bool Codec::encode(Unit& out, uint64_t encoder_ms) {
+    auto* e = static_cast<ISVCEncoder*>(encoder);
+    if (!e || !pixels || !out.bytes) return false;
+    SSourcePicture src{};
+    src.iColorFormat = videoFormatI420;
+    src.iPicWidth = src.iStride[0] = int(width);
+    src.iPicHeight = int(height);
+    src.iStride[1] = src.iStride[2] = int(width/2);
+    src.pData[0] = pixels;
+    src.pData[1] = pixels+width*height;
+    src.pData[2] = pixels+width*height*5/4;
+    src.uiTimeStamp = static_cast<long long>(encoder_ms);
+    if (!encoded && e->ForceIntraFrame(true)) return false;
+    SFrameBSInfo info{};
+    if (e->EncodeFrame(&src,&info)) return false;
+    if (info.eFrameType == videoFrameTypeSkip && encoded) {
+        out.size = 0;
+        return true;
+    }
+    if (info.iFrameSizeInBytes <= 0 || info.iFrameSizeInBytes > int(max_bytes)) return false;
+    out.width = width; out.height = height;
+    out.size = 0;
+    bool sps = false, pps = false, idr = false;
+    for (int l = 0; l < info.iLayerNum; ++l) {
+        const auto& layer = info.sLayerInfo[l];
+        const auto* p = layer.pBsBuf;
+        for (int n = 0; n < layer.iNalCount; ++n) {
+            const int len = layer.pNalLengthInByte[n];
+            if (!p || len < 5 || len > int(max_bytes-out.size)) return false;
+            const unsigned prefix = p[2] == 1 ? 3 : 4;
+            if (p[0] || p[1] || p[prefix-1] != 1) return false;
+            const auto kind = p[prefix]&31;
+            sps |= kind == 7;
+            pps |= kind == 8;
+            idr |= kind == 5;
+            memcpy(out.bytes+out.size,p,size_t(len));
+            out.size += unsigned(len);
+            p += len;
+        }
+    }
+    if (int(out.size) != info.iFrameSizeInBytes || (!encoded && !(sps && pps && idr))) return false;
+    out.key = idr;
+    ++encoded;
+    return true;
+}
+
+bool Codec::decode(const Unit& in, bool restart, Picture& picture) {
+    if (!in.bytes || !in.size || in.size > max_bytes || !dimensions(in.width,in.height) ||
+        ((in.width|in.height)&1)) return false;
+    if (restart) {
+        reset();
+        ISVCDecoder* d = nullptr;
+        if (!in.key || WelsCreateDecoder(&d) || !d) return false;
+        decoder = d;
+        SDecodingParam p{};
+        p.sVideoProperty.eVideoBsType = VIDEO_BITSTREAM_AVC;
+        if (d->Initialize(&p)) return false;
+        width = in.width;
+        height = in.height;
+    }
+    if (!decoder || width != in.width || height != in.height) return false;
+    unsigned char* planes[3]{};
+    SBufferInfo info{};
+    if (static_cast<ISVCDecoder*>(decoder)->DecodeFrameNoDelay(in.bytes,int(in.size),planes,&info) != dsErrorFree ||
+        info.iBufferStatus != 1 || !planes[0] || !planes[1] || !planes[2]) return false;
+    const auto& b = info.UsrData.sSystemBuffer;
+    if (b.iWidth != int(width) || b.iHeight != int(height) ||
+        b.iStride[0] < int(width) || b.iStride[1] < int(width/2)) return false;
+    picture = {planes[0],planes[1],planes[2],width,height,unsigned(b.iStride[0]),unsigned(b.iStride[1])};
+    return true;
+}
+} // namespace odesk::screen

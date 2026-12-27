@@ -117,6 +117,42 @@ ODESK_OFFLINE_ONLY=1 node tests/path.mjs "$out"
 
 首次准备依赖需要网络，也可传 `python tools/channel.py --archive 本地归档路径`。macOS 离线准备另加 `--openssl-archive openssl-3.5.10.tar.gz`。联测只打开本地临时端口。冷启动只创建 IP 身份，手动复测 N0 时先断公网，设置本机可用的 `ODESK_TEST_ADDRESS` 和 `ODESK_TEST_CLIENT`。Linux 的[隔离网络命令](../.github/workflows/next-check.yml)在单独的网络命名空间运行。详见[04C 证据边界](../docs/engineering/path-1.0.md)。
 
+<a id="screen05"></a>
+
+## 05A Windows 主屏共享
+
+独立研发样例，只允许本机现场批准观看。需要 Windows 10/11 交互式控制台、Node 22+、Python、OpenSSL 命令行、xmake 与 MSVC。以下命令在 `next/` 用 PowerShell 执行。两项依赖均可用 `--archive` 指定已校验的本地归档。
+
+```powershell
+python tools/openh264.py
+$sdk = (python tools/channel.py).Trim()
+xmake f -p windows -a x64 -m release --h264_probe=y --screen_probe=y --channel_sdk="$sdk" -y
+xmake -y web
+xmake -j 3 -y screen
+xmake -j 3 -y screen_test
+$out = "build/windows-x64/release"
+node tests/screen.mjs $out
+```
+
+本地 Zig 验证用 `-p mingw -a x86_64 --toolchain=zigcc`，输出目录换成 `build/mingw-x86_64/release`。测试只启动 `screen_test`，使用临时身份和合成画面。真实程序只接受观看请求，不提供脚本批准。手动运行 `node tools/screen.mjs $out --local` 可在同一台 Windows 上用两个进程预览。需机主用本机鼠标同意。初次测试请先关闭敏感内容。
+
+### 两台 Windows 断公网复测
+
+两台机器各自完成构建并设好 `$out`，准备独立的一次性身份目录。使用当前用户私有目录，避免同步或把密钥写入仓库。示例地址替换为被控端实际局域网 IPv4。
+
+```powershell
+$identity = Join-Path $env:LOCALAPPDATA "Odesk-05A-test"
+node tools/screen.mjs $out --prepare $identity
+```
+
+双方通过可信方式交换各自的 **public.crt**，把收到的对方证书命名为 `peer.crt`，放在各自的 `$identity` 目录。只交换公钥证书，禁止发送 `private.pem`。证书有效期 1 天，重新准备时选新目录，程序不会覆盖原目录。试验结束后清理两端测试身份。局域网需允许指定地址的临时 TCP 监听和两端直接 UDP 通信，不需公网映射。
+
+1. 被控端运行 `node tools/screen.mjs $out --host $identity 192.168.1.20`。记下显示的临时端口，90 秒内发起连接。
+2. 观看端运行 `node tools/screen.mjs $out --view $identity 192.168.1.20 52888`，把示例端口换成被控端这次输出的端口。
+3. 机主核对观看端准备时显示的公钥指纹前 12 个十六进制字符。点「拒绝」或超时应结束且没有画面。重新启动双方命令后再试「仅允许本次观看」，确认有持续提示和停止按钮。按[真机表](../docs/engineering/sender-1.0.md)测试切换和断开。一次启动只接受一场，最长约 3 分钟。
+
+结束时 `opens` 表示发端尝试打开采集的次数，`frames` 分别为发端确认数和收端呈现数，`packets` 为视频分片数，`keys` 和 `changes` 分别为关键帧数和视频代次数。真实内容不会写入日志。被拒绝的会话不能以「程序正常退出」代替出画验收。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -129,9 +165,10 @@ ODESK_OFFLINE_ONLY=1 node tests/path.mjs "$out"
 | [回放驱动](tests/replay.cpp) | 模拟机主、传输、虚拟时钟、只读观察 | [B01](../docs/engineering/session-1.0.md#sim) 的两支各测 H1 与同名 H2，附加失效和乱序断言 |
 | [原生运行时](adapters/webrtc/runtime.cpp) | 仅适配器包含 SDK 头，向组装入口暴露 C 调用 | 独立进程初始化 SSL、绑定当前线程、解除和释放，重复两轮。拒绝重复取得或释放 |
 | [组装入口](apps/) | 选择实现 | `native` 只验证运行时生命周期。`endpoint` 单独接入[有序通道](adapters/channel/channel.cpp) |
+| [05A 共享](apps/screen.cpp) | 复用现有信令和通道，采集与编码在[适配器](adapters/screen/) | 真实 Windows 与合成测试分别链接，测试程序不接触桌面 |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
-[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 18 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。
+[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 22 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。
 
 ## 原生库与非发布验证
 
@@ -170,8 +207,8 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [测试](tests/h264.cpp)以 OpenH264 2.7.0 自建 86 个 C++ 源文件，关闭汇编路径，单线程编码合成的 160 × 96 I420 图像。检查受限基线 SPS、PPS、IDR、帧间片、解码尺寸与三帧亮度误差。该程序独立链接，测试结果不作为协商能力上报。桌面、服务端和 Web 不加载 OpenH264，CI 不上传编码器二进制。
 
-[非发布工作流](../.github/workflows/next-check.yml)响应 `dev/1.0` 相关变更和以该分支为目标的 PR。四个平台、五组任务，依次验证无 SDK、H.264 和原生运行时。失败保留独立日志。诊断包包含三份测量、依赖摘要及许可原文，保留 7 天。没有 SDK、可执行文件和安装包。旧工作流不变。
+[非发布工作流](../.github/workflows/next-check.yml)响应 `dev/1.0` 相关变更和以该分支为目标的 PR。四个平台、五组任务，依次验证无 SDK、04C 双端、H.264 和原生运行时。Windows 另构建 05A 发端并执行合成画面双端测试。失败保留独立日志。诊断包包含三份测量、依赖摘要及许可原文，保留 7 天。没有 SDK、可执行文件和安装包。旧工作流不变。
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status)

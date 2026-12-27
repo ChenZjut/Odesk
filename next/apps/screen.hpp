@@ -1,0 +1,40 @@
+#pragma once
+#include "adapters/channel/channel.hpp"
+#include "adapters/screen/codec.hpp"
+#include "signaling/client.hpp"
+
+namespace odesk::screen {
+struct Stream {
+    Codec codec;
+    Unit unit{};
+    Owner owner{};
+    unsigned epoch = 0, serial = 0, offset = 0;
+    bool create(Owner);
+    void clear();
+    ~Stream() { clear(); }
+    unsigned frames = 0, packets = 0, keys = 0, changes = 0;
+};
+struct Host final : signaling::Local, Transport {
+    Platform platform;
+    Stream stream;
+    signaling::Card card{};
+    Owner notice{};
+    unsigned opens = 0;
+    bool prompting = false, captured = false;
+    signaling::Surface surface() const override;
+    bool prompt(const signaling::Card&) override;
+    void dismiss(Id) override;
+    bool attach(Owner, devices::Access) override;
+    bool attached(Owner) const override;
+    void detach(Owner) override;
+    bool open(Owner) override;
+    void close(Owner) override;
+    bool publish(Owner) override;
+    void record_success(Owner) override {}
+    void release_inputs(Owner) override {}
+    bool key(Owner, uint16_t, bool) override { return false; }
+};
+
+bool run(channel::Channel&, Host&, signaling::Broker&, Id, signaling::Client&,
+         const wire::Frame&, const wire::Link&, bool host, const char* mode);
+} // namespace odesk::screen
