@@ -7,6 +7,7 @@ import platform
 import struct
 import subprocess
 from macos import inspect
+from test_measurements import verify as verify_observations
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -101,6 +102,8 @@ def main():
         for name in ("wire.mjs", "schema.mjs"):
             require((out / "web" / name).read_bytes() == (ROOT / "web" / name).read_bytes(), name)
         result["trace_sha256"] = smoke(out, binaries)
+        result["observations"] = verify_observations(binaries["replay"], out)
+        print("03C passed", result["observations"]["totals"])
         require(result["trace_sha256"] == "058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f",
                 "B01 trace changed from 03A")
         result["contract"] = (out / "contract-js.log").read_text(encoding="utf-8").strip()

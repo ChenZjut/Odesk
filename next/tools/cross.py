@@ -16,7 +16,8 @@ programs = {
     "tool": ["apps/tool.cpp", "wire/protocol.cpp"],
     "contract": ["tests/contract.cpp", "wire/protocol.cpp", "wire/delivery.cpp"],
     "server": ["server/main.cpp"],
-    "replay": ["tests/replay.cpp", "session/coordinator.cpp", "desktop/view.cpp", "wire/protocol.cpp"],
+    "replay": ["tests/replay.cpp", "tests/observations.cpp", "trace/recorder.cpp",
+               "session/coordinator.cpp", "desktop/view.cpp", "wire/protocol.cpp", "wire/delivery.cpp"],
 }
 
 

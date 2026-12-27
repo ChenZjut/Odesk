@@ -6,6 +6,7 @@ on:
     paths: &inputs
       - "next/**"
       - "docs/testing/fixtures-1.0.md"
+      - "docs/testing/acceptance-1.0.md"
       - "desktop/docs/images/fixtures/**"
       - ".github/workflows/next-check.yml"
       - ".github/scripts/check_license_boundary.py"
@@ -123,3 +124,7 @@ jobs:
             next/build/sdk/*/sdk.json
             next/build/*/release/*.log
             next/build/*/release/summary.json
+            next/build/*/release/observations/batch.json
+            next/build/*/release/observations/runs.csv
+            next/build/*/release/observations/events.csv
+            next/build/*/release/observations/seconds.csv

@@ -51,6 +51,24 @@ node tests/contract.mjs "$out"
 
 修改契约先评估主次版本、权限与旧端行为，补固定字节用例，再运行 `python tools/wire.py --write`。生成器只更新绑定。契约变更会触发摘要检查失败，复核差异后单独更新 [冻结摘要](tests/contract.sha256)，重跑 `tools/check.py`、构建和互测。不要为消除失败自动改摘要。
 
+<a id="trace03c"></a>
+
+## 03C 匿名回放与诊断
+
+`tools/verify.py --run` 同时检查旧版 B01 输出、03B 互测和 03C 导出。在 `next/` 下也能只运行观测测试。其他平台替换成上表对应的可执行文件。
+
+```sh
+python tools/test_measurements.py build/linux-x86_64/release/replay
+```
+
+```powershell
+python tools/test_measurements.py build/mingw-x86_64/release/replay.exe
+```
+
+查看可执行文件旁的 `observations/`。[记录口径](../docs/testing/acceptance-1.0.md#trace03c)和[示例结果](../docs/engineering/plan-1.0.md#03c-status)均使用虚拟时间。查一次连接时，先看 `runs.csv` 的 run、reason 和 verdict，再按 run 查 `events.csv` 的 Q、input_id 与 source_frame。阶段耗时在 `batch.json` 的 stages，队列和预算在 `seconds.csv`。原生 `replay --events` 只供测试脚本读取。
+
+[会话观察端口](ports/observation.hpp)不依赖协议、UI 或文件系统。[组装适配器](apps/observed_operation.hpp)只传递操作关联和裁决结果。[采集器](trace/recorder.hpp)在内存中保存有界匿名样本，[离线汇总](tools/measurements.py)生成报表。四份输出逐字节核对[冻结摘要](tests/observations.sha256)，修改样本前先审查口径和隐私边界。CI 只归档通过校验的回放报表，勿接入真实用户日志。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -63,7 +81,7 @@ node tests/contract.mjs "$out"
 | [组装入口](apps/) | 选择实现 | `native` 只验证运行时生命周期。04C 才接真实通道 |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
-[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 9 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。正式超时、退避与恢复留给 04B 和 07B。
+[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 11 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。正式超时、退避与恢复留给 04B 和 07B。
 
 ## 原生库与非发布验证
 
@@ -106,4 +124,4 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 本地结果](../docs/engineering/plan-1.0.md#03b-status)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status)

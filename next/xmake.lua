@@ -74,10 +74,14 @@ target("session")
     set_kind("static")
     add_files("session/coordinator.cpp")
 
+target("trace")
+    set_kind("static")
+    add_files("trace/recorder.cpp")
+
 target("replay")
     set_kind("binary")
-    add_deps("session", "wire")
-    add_files("tests/replay.cpp", "desktop/view.cpp")
+    add_deps("session", "wire", "trace")
+    add_files("tests/replay.cpp", "tests/observations.cpp", "desktop/view.cpp")
 
 target("web")
     set_kind("phony")
