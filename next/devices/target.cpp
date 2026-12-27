@@ -19,12 +19,31 @@ int nibble(char c) {
     return -1;
 }
 
+// Do not delegate leading zeroes or shortened addresses to a platform resolver.
+// Only four unambiguous decimal octets need no further normalization.
+bool decimal_ipv4(const char* p) {
+    for (int part = 0; part < 4; ++part) {
+        if (!digit(*p) || (*p == '0' && digit(p[1]))) return false;
+        unsigned value = 0;
+        while (digit(*p)) {
+            value = value * 10 + unsigned(*p++ - '0');
+            if (value > 255) return false;
+        }
+        if (part < 3 && *p++ != '.') return false;
+    }
+    return !*p;
+}
+
 bool normalize(char* host, bool ipv6) {
-    uint8_t addr[16]{};
-    const int family = ipv6 ? AF_INET6 : AF_INET;
-    if (inet_pton(family, host, addr) == 1)
-        return inet_ntop(family, addr, host, 254) != nullptr;
-    if (ipv6) return false;
+    if (ipv6) {
+        const auto* suffix = strrchr(host, ':');
+        if (!suffix || strstr(host, ":::") || host[strspn(host, "0123456789abcdefABCDEF:.")] ||
+            (strchr(host, '.') && !decimal_ipv4(suffix+1))) return false;
+        uint8_t addr[16]{};
+        return inet_pton(AF_INET6, host, addr) == 1 &&
+               inet_ntop(AF_INET6, addr, host, 254) != nullptr;
+    }
+    if (!host[strspn(host, "0123456789.")]) return decimal_ipv4(host);
     // Reject ambiguous shortened or octal IPv4 and numeric resolver aliases.
     size_t size = strlen(host);
     if (size && host[size-1] == '.') host[--size] = 0;

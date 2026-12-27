@@ -37,6 +37,8 @@ bool targets() {
     CHECK(parse(lan, "[2001:db8:0:0::a]:65535", t) && t.port == 65535);
     CHECK(address(lan, "::1") == address(lan, "[0:0:0:0:0:0:0:1]:52888"));
     CHECK(parse(lan, "192.0.2.1:1", t) && t.port == 1);
+    CHECK(canonical(address(lan, "0.10.100.255")));
+    CHECK(canonical(address(lan, "[::ffff:192.0.2.1]:52888")));
     CHECK(route(t, Origin::linux, Network::both, true) == Route::direct_only);
     CHECK(route(t, Origin::web, Network::both) == Route::blocked);
     CHECK(route(t, Origin::windows, Network::id_only) == Route::blocked);
@@ -44,8 +46,15 @@ bool targets() {
     CHECK(route(address(site), Origin::mac, Network::both, true) == Route::relay_only);
     const char* bad_hosts[] = {"", "123456789", "host:0", "host:", "a:65536", "bad@host",
         "host:-9", "a/xx", "[::1", "[::1]x", "[]:443", ":::3", "[example]:55", "bad..local",
-        "999.2.3.4", "192.168.000.001", "0x7f000001", "127.1", " x y", "-host", "a\nb"};
-    for (auto host : bad_hosts) CHECK(!parse(lan, host, t) && !canonical(t));
+        "999.2.3.4", "192.168.000.001", "0x7f000001", "127.1", " x y", "-host", "a\nb",
+        "01.2.3.4", "1.02.3.4", "1.2.03.4", "1.2.3.04", "1.2.3.4.", "1.2.3.256",
+        "1..2.3", "1.2.3.4.5", "[::ffff:192.0.002.1]", "[192.0.2.1]"};
+    for (size_t i = 0; i < sizeof(bad_hosts)/sizeof(*bad_hosts); ++i) {
+        if (parse(lan, bad_hosts[i], t) || canonical(t)) {
+            fprintf(stderr, "04A invalid address case %u accepted\n", unsigned(i));
+            return false;
+        }
+    }
     Fingerprint key{};
     CHECK(!fingerprint("short", key));
     CHECK(fingerprint("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", key));
