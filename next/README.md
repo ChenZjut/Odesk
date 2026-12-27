@@ -95,6 +95,28 @@ node tests/signaling.mjs build/mingw-x86_64/release
 
 Mac 和 Linux 的 Zig 交叉检查没有目标系统验签库，`ODESK_CROSS_INSPECT` 构建拒绝签发挑战和接受登录，只供检查目标架构。原生构建必须链接系统验签实现并完整执行上面的测试。详见[登录与断线处理](../docs/engineering/signaling-1.0.md)。
 
+<a id="path04"></a>
+
+## 04C 原生双端联测
+
+先完成页首无 SDK 构建，保留同一输出目录的 `web/login.mjs`。在 `next/` 用 Bash 执行以下命令。Windows 默认使用 Git Bash 和 MSVC，macOS 和 Linux 按注释改平台。安装 Node 22+、OpenSSL 命令行，非 Windows 还需 CMake、OpenSSL 开发文件和 C++ 编译器。macOS 使用 Homebrew 的 `openssl@3`。
+
+```bash
+plat=windows arch=x64
+# plat=linux arch=x86_64  或  plat=linux arch=arm64
+# plat=macosx arch=arm64
+sdk=$(python tools/channel.py) && sdk=${sdk%$'\r'}
+flags=()
+if [ "$plat" = macosx ]; then flags+=(--target_minver=13.0); fi
+xmake f -p "$plat" -a "$arch" -m release "${flags[@]}" --channel_sdk="$sdk" -y
+xmake -j 3 -y endpoint
+out="build/$plat-$arch/release"
+node tests/path.mjs "$out"
+ODESK_OFFLINE_ONLY=1 node tests/path.mjs "$out"
+```
+
+首次准备依赖需要网络，也可传 `python tools/channel.py --archive 本地归档路径`。联测只打开本地临时端口。冷启动只创建 IP 身份，手动复测 N0 时先断公网，设置本机可用的 `ODESK_TEST_ADDRESS` 和 `ODESK_TEST_CLIENT`。Linux 的[隔离网络命令](../.github/workflows/next-check.yml)在单独的网络命名空间运行。详见[04C 证据边界](../docs/engineering/path-1.0.md)。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -106,10 +128,10 @@ Mac 和 Linux 的 Zig 交叉检查没有目标系统验签库，`ODESK_CROSS_INS
 | [最小协调器](session/coordinator.cpp) | 会话状态与[抽象端口](ports/ports.hpp) | 仅当前尝试和当前 S/G/P/D 能提交结果，停止先封闭回调再清资源 |
 | [回放驱动](tests/replay.cpp) | 模拟机主、传输、虚拟时钟、只读观察 | [B01](../docs/engineering/session-1.0.md#sim) 的两支各测 H1 与同名 H2，附加失效和乱序断言 |
 | [原生运行时](adapters/webrtc/runtime.cpp) | 仅适配器包含 SDK 头，向组装入口暴露 C 调用 | 独立进程初始化 SSL、绑定当前线程、解除和释放，重复两轮。拒绝重复取得或释放 |
-| [组装入口](apps/) | 选择实现 | `native` 只验证运行时生命周期。04C 才接真实通道 |
+| [组装入口](apps/) | 选择实现 | `native` 只验证运行时生命周期。`endpoint` 单独接入[有序通道](adapters/channel/channel.cpp) |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
-[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 16 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。
+[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 18 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。
 
 ## 原生库与非发布验证
 
@@ -152,4 +174,4 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status)

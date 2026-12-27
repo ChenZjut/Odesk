@@ -17,6 +17,12 @@ option("h264_probe")
     set_description("Build isolated OpenH264 test from tools/openh264.py")
 option_end()
 
+option("channel_sdk")
+    set_default("")
+    set_showmenu(true)
+    set_description("04C DataChannel C ABI probe prepared by tools/channel.py")
+option_end()
+
 if has_config("h264_probe") then
     local src = "build/openh264/codec/"
     for _, part in ipairs({"decoder", "encoder", "processing", "common"}) do
@@ -97,6 +103,24 @@ target("signal_test")
     set_kind("binary")
     add_deps("signaling")
     add_files("tests/signaling.cpp")
+
+if get_config("channel_sdk") and get_config("channel_sdk") ~= "" then
+    local channel = get_config("channel_sdk")
+    target("endpoint")
+        set_kind("binary")
+        add_deps("signaling")
+        add_files("apps/endpoint.cpp", "adapters/channel/channel.cpp")
+        add_sysincludedirs(path.join(channel, "include"))
+        add_linkdirs(path.join(channel, "lib"))
+        add_links("datachannel")
+        if is_plat("windows", "mingw") then
+            after_build(function (target)
+                os.cp(path.join(channel, "bin/datachannel.dll"), target:targetdir())
+            end)
+        else
+            add_rpathdirs(path.join(channel, "lib"))
+        end
+end
 
 target("trace")
     set_kind("static")

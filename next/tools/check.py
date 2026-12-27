@@ -1,4 +1,4 @@
-"""03A–04B boundaries, message bindings and 02C-v1 deterministic samples."""
+"""03A–04C boundaries, message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path
@@ -49,6 +49,11 @@ def violation(file, text):
             return "unresolved import " + line
         name = match[1]
         if name in SYSTEM:
+            continue
+        if file.as_posix() == "adapters/channel/channel.cpp" and name in (
+                "rtc/rtc.h", "windows.h", "time.h"):
+            continue
+        if file.as_posix() == "apps/endpoint.cpp" and name == "time.h":
             continue
         if file.as_posix() == "devices/target.cpp" and name in ("winsock2.h", "ws2tcpip.h", "arpa/inet.h"):
             continue
@@ -105,9 +110,11 @@ def boundaries():
         ("signaling/login.cpp", '#include <bcrypt.h>'),
         ("signaling/broker.cpp", '#include "desktop/view.hpp"'),
         ("wire/protocol.cpp", '#include "signaling/login.hpp"'),
+        ("signaling/broker.cpp", '#include <rtc/rtc.h>'),
+        ("adapters/channel/channel.cpp", '#include "signaling/broker.hpp"'),
     ]:
         require(violation(Path(file), bad), f"missed illegal dependency {file}: {bad}")
-    print("Module boundaries and 16 negative checks passed")
+    print("Module boundaries and 18 negative checks passed")
 
 
 def block(name, i):

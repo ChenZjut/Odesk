@@ -82,6 +82,32 @@ jobs:
           xmake -v -y
           python tools/verify.py --run "build/$PLAT-$ARCH/release" --target "$TARGET"
           cp "build/$PLAT-$ARCH/release/summary.json" build/without-sdk.json
+      - name: Exercise native ID and offline IP DataChannels
+        run: |
+          exec > >(tee build/channel.log) 2>&1
+          channel=$(python tools/channel.py)
+          channel=${channel%$'\r'}
+          flags=()
+          if [ "$PLAT" = macosx ]; then
+            flags+=(--target_minver=13.0)
+            export DYLD_LIBRARY_PATH="$channel/lib"
+          fi
+          xmake f -p "$PLAT" -a "$ARCH" -m release "${flags[@]}" --channel_sdk="$channel" -y
+          xmake -j 3 -y endpoint
+          out="build/$PLAT-$ARCH/release"
+          node tests/path.mjs "$out"
+          if [ "$PLAT" = linux ]; then
+            # Cold start with two local addresses, no external interface, route or directory.
+            sudo -n unshare --net -- bash -euc '
+              ip link set lo up
+              ip addr add 192.0.2.10/32 dev lo
+              ip addr add 192.0.2.11/32 dev lo
+              test -z "$(ip route show default)"
+              test -z "$(ip -6 route show default)"
+              exec setpriv --reuid="$1" --regid="$2" --clear-groups env ODESK_OFFLINE_ONLY=1 \
+                ODESK_TEST_ADDRESS=192.0.2.10 ODESK_TEST_CLIENT=192.0.2.11 "$3" tests/path.mjs "$4"
+            ' _ "$(id -u)" "$(id -g)" "$(command -v node)" "$out"
+          fi
       - name: Build source-only OpenH264 and verify synthetic frames
         run: |
           exec > >(tee build/codec.log) 2>&1

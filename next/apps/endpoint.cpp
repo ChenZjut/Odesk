@@ -1,0 +1,389 @@
+// Native 04C endpoint. Only the local harness owns stdin. No socket feeds these commands.
+// All session traffic (including hello, Join, approvals and input) goes over SCTP.
+#include "adapters/channel/channel.hpp"
+#include "signaling/client.hpp"
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+namespace {
+using namespace odesk;
+using namespace odesk::signaling;
+using wire::Kind;
+using wire::F;
+using wire::Phase;
+using channel::now;
+using devices::Origin;
+using devices::Realm;
+constexpr size_t max_line = 2 * channel::Channel::max_sdp + 32;
+bool line(char* out, int capacity) {
+    if (!fgets(out, capacity, stdin)) return false;
+    size_t n = strcspn(out, "\r\n");
+    if (!out[n]) return false;
+    out[n] = 0;
+    return true;
+}
+int digit(char c) {
+    if (c >= '0' && c <= '9') return c-'0';
+    if (c >= 'a' && c <= 'f') return c-'a'+10;
+    return -1;
+}
+bool unhex(const char* src, uint8_t* dest, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
+        int a = digit(src[i*2]), b = digit(src[i*2+1]);
+        if (a < 0 || b < 0) return false;
+        dest[i] = uint8_t(a*16+b);
+    }
+    return true;
+}
+void hex(const uint8_t* data, size_t length) {
+    for (size_t i = 0; i < length; ++i) printf("%02x", unsigned(data[i]));
+    puts("");
+    fflush(stdout);
+}
+bool read_key(Fingerprint& key) {
+    char text[68]{};
+    return line(text, sizeof(text)) && devices::fingerprint(text, key);
+}
+Number number(const uint8_t* bytes) {
+    Number n = 0;
+    for (int i = 0; i < 8; ++i) n = (n << 8) | bytes[i];
+    return n;
+}
+bool description(channel::Channel& rtc, bool offer, bool send) {
+    char sdp[channel::Channel::max_sdp]{};
+    if (send) {
+        if (!rtc.local(offer, sdp)) return false;
+        hex(reinterpret_cast<const uint8_t*>(sdp), strlen(sdp));
+        return true;
+    }
+    char text[max_line]{};
+    if (!line(text, sizeof(text))) return false;
+    const auto n = strlen(text);
+    return n && !(n % 2) && n/2 < sizeof(sdp) &&
+        unhex(text, reinterpret_cast<uint8_t*>(sdp), n/2) && strlen(sdp) == n/2 &&
+        rtc.remote(offer, sdp);
+}
+bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const char* relay) {
+    if (!rtc.create(bind_address, relay) || !description(rtc, true, !host) ||
+        !description(rtc, false, host)) return false;
+    const auto end = now()+10000;
+    while (now() < end) {
+        if (rtc.selected()) return true;
+        channel::pause();
+    }
+    return false;
+}
+
+struct Effects final : Local, Transport {
+    unsigned cards = 0, notices = 0, streams = 0, frames = 0, keys = 0;
+    bool prompt(const Card&) override { ++cards; return true; }
+    void dismiss(Number) override { --cards; }
+    Surface surface() const override { return {1, 1, true, false, true, true, true, true}; }
+    bool attach(Owner, Access) override { ++notices; return true; }
+    bool attached(Owner) const override { return notices == 1; }
+    void detach(Owner) override { --notices; }
+    bool open(Owner) override { ++streams; return notices == 1; }
+    void close(Owner) override { --streams; }
+    void release_inputs(Owner) override {}
+    void record_success(Owner) override {}
+    bool publish(Owner) override { ++frames; return true; }
+    bool key(Owner, uint16_t, bool) override { ++keys; return true; }
+    bool clean() const { return !cards && !streams && !notices; }
+};
+
+struct Endpoint {
+    channel::Channel& rtc;
+    const bool host;
+    Claim claim{};
+    devices::Directory directory;
+    Effects effects;
+    Broker broker;
+    Client client;
+    Number handle = 0, sent_q = 0, ack_q = 0;
+    Frame join{}, sample{}, cancellation{};
+    wire::Packet packet{};
+    wire::Link link{};
+    bool stamped = false;
+
+    Endpoint(channel::Channel& rtc, bool is_host, Claim c)
+        : rtc(rtc), host(is_host), claim(c),
+          directory({1, c.visitor.device.actor, is_host ? c.host : c.visitor.device.peer}, c.attempt),
+          broker(directory, c.host_instance, effects, effects), client(directory) {}
+
+    bool send(const Frame& m, bool presented = false) {
+        wire::Packet p;
+        if (wire::encode(m, p) != wire::Error::ok) return false;
+        if (presented) {
+            // Local test extension. Preserve the complete versioned wire packet.
+            if (p.size == sizeof(p.bytes)) return false;
+            memmove(p.bytes+1, p.bytes, p.size);
+            p.bytes[0] = 'P';
+            ++p.size;
+        }
+        return rtc.send(p.bytes, p.size);
+    }
+    bool receive(Frame& m, bool& echo) {
+        const auto deadline = now()+6000;
+        while (now() < deadline) {
+            int n = rtc.read(packet.bytes, sizeof(packet.bytes));
+            if (n < 0) return false;
+            if (!n) { channel::pause(); continue; }
+            echo = packet.bytes[0] == 'P';
+            if (echo) {
+                wire::Packet pending;
+                return host && stamped && wire::encode(sample, pending) == wire::Error::ok &&
+                    size_t(n) == pending.size+1 && !memcmp(packet.bytes+1, pending.bytes, pending.size);
+            }
+            return wire::decode(packet.bytes, size_t(n), m) == wire::Error::ok;
+        }
+        return false;
+    }
+    bool authenticate(const devices::Target& target) {
+        const auto& who = claim.visitor;
+        auto role = host ? wire::Role::host : wire::Role::desktop;
+        auto expected = host ? wire::Role::desktop : wire::Role::host;
+        Frame own = wire::hello(role, host ? claim.host_instance : who.instance,
+                               host ? who.instance : claim.host_instance);
+        Frame peer{};
+        bool echo = false;
+        if (!send(own) || !receive(peer, echo) || echo ||
+            wire::negotiate(own, peer, expected, link) != wire::Error::ok) return false;
+        if (host) {
+            Number id = broker.issue({who.device, Visit::ordinary, Access::control, now()+90000,
+                                      now()+180000, 1, false}, now());
+            if (id != claim.credential) return false;
+        }
+        Login login;
+        Challenge challenge{};
+        if (!login.begin(claim, host ? own : peer, host ? peer : own, now(), challenge)) return false;
+        hex(challenge.bytes, challenge.length);
+        Proofs proofs{};
+        char encoded[780]{};
+        if (!line(encoded, sizeof(encoded)) || strlen(encoded) != 774) return false;
+        Signature* fields[] = {&proofs.service, &proofs.host, &proofs.client};
+        for (unsigned i = 0; i < 3; ++i) {
+            const char* pos = encoded + i*258;
+            if (!unhex(pos, fields[i]->key, 65) || !unhex(pos+130, fields[i]->signature, 64)) return false;
+        }
+        if (!login.finish(proofs, now())) return false;
+        if (host) return (handle = broker.login(login, now())) != 0;
+        const auto policy = target.service.realm == Realm::lan ? devices::Network::ip_only : devices::Network::id_only;
+        join = client.begin(login, target, policy, devices::Review::confirmed, now(), Number(time(nullptr)));
+        return join.kind == Kind::join;
+    }
+    Status status() { return host ? broker.status(handle, now()) : client.status(); }
+    Frame command(Kind kind, Number q) {
+        Frame m{kind, link.minor};
+        const auto o = status().owner;
+        m[F::source] = link.local; m[F::target] = link.remote;
+        m[F::s] = o.session; m[F::g] = o.generation; m[F::p] = o.permission; m[F::q] = q;
+        if (kind == Kind::display || kind == Kind::move) {
+            m[F::d] = o.display; m[F::layout] = m[F::stream] = 1;
+        }
+        if (kind == Kind::key) { m[F::key] = 45; m[F::down] = q % 2; }
+        return m;
+    }
+    bool host_read(const Frame& m, bool echo) {
+        if (echo) {
+            stamped = false;
+            return broker.presented(handle, status().owner, now());
+        }
+        if (wire::incoming(link, m) != wire::Error::ok) return false;
+        if (m.kind == Kind::receipt) {
+            broker.receive(handle, m, now());
+            return !broker.termination(handle)[F::source];
+        }
+        if (m.kind == Kind::move) {
+            const auto s = status();
+            return s.state == State::ready && m[F::s] == s.owner.session &&
+                m[F::g] == s.owner.generation && m[F::p] == s.owner.permission &&
+                m[F::d] == s.owner.display && m[F::layout] == 1 && m[F::stream] == 1;
+        }
+        if (m.kind == Kind::display || m.kind == Kind::fileList || m.kind == Kind::clipWrite)
+            return send(wire::receipt(m, Phase::rejected, wire::Reason::denied));
+        auto reply = broker.receive(handle, m, now());
+        return reply.kind == Kind::receipt && send(reply);
+    }
+    bool client_read(const Frame& m) {
+        if (wire::incoming(link, m) != wire::Error::ok) return false;
+        const auto o = status().owner;
+        // Approval, input or frame may have crossed the cancellation in flight.
+        if (status().state == State::ended && m[F::a] == claim.attempt &&
+            (m.kind == Kind::admit || m.kind == Kind::inputReady || m.kind == Kind::firstFrame))
+            return true;
+        if (m.kind == Kind::firstFrame) {
+            if (m[F::a] != o.attempt || m[F::s] != o.session || m[F::g] != o.generation ||
+                m[F::p] != o.permission || m[F::d] != o.display || m[F::stream] != 1 ||
+                m[F::layout] != 1 || stamped || status().state != State::connecting) return false;
+            sample = m;
+            stamped = true;
+            return true;
+        }
+        if (m.kind == Kind::revoke) return send(client.revoke(m, claim.attempt));
+        if (m.kind == Kind::receipt) {
+            auto kind = Kind(m[F::ref]);
+            if (kind == Kind::cancel) return wire::matches(cancellation, m) && m[F::phase] == unsigned(Phase::completed);
+            if (kind == Kind::key) {
+                if (ack_q && wire::matches(command(kind, ack_q), m) && m[F::phase] == unsigned(Phase::completed))
+                    return true;
+                const auto q = ack_q+1;
+                if (q > sent_q || !wire::matches(command(kind, q), m) || m[F::phase] != unsigned(Phase::completed))
+                    return false;
+                ack_q = q;
+                return true;
+            }
+            if (kind == Kind::display || kind == Kind::fileList || kind == Kind::clipWrite)
+                return m[F::s] == o.session && m[F::phase] == unsigned(Phase::rejected) &&
+                    m[F::reason] == unsigned(wire::Reason::denied);
+            if (kind == Kind::join && status().state == State::ended) return wire::matches(join, m);
+        }
+        return client.receive(m);
+    }
+    bool run(const char* cmd) {
+        const auto s = status();
+        if (!strcmp(cmd, "status")) return true;
+        if (!strcmp(cmd, "read")) {
+            Frame m{};
+            bool echo = false;
+            if (!receive(m, echo)) return false;
+            return host ? host_read(m, echo) : client_read(m);
+        }
+        if (host) {
+            if (!strcmp(cmd, "approve") || !strcmp(cmd, "view")) {
+                const auto access = *cmd == 'v' ? Access::view : Access::control;
+                return broker.decide(handle, 1, access, now()) && send(broker.admission(handle, now()));
+            }
+            if (!strcmp(cmd, "deny")) {
+                if (s.state != State::waiting) return false;
+                broker.decide(handle, 1, Access::none, now());
+                return send(broker.termination(handle));
+            }
+            if (!strcmp(cmd, "revoke"))
+                return broker.revoke(claim.visitor.device) && send(broker.termination(handle));
+            if (!strcmp(cmd, "input")) {
+                auto m = broker.admission(handle, now());
+                m.kind = Kind::inputReady; m[F::control] = 0;
+                return broker.input_ready(handle, s.owner, now()) && send(m);
+            }
+            if (!strcmp(cmd, "sample")) {
+                if (stamped || !broker.publish(handle, s.owner, now())) return false;
+                sample = broker.admission(handle, now());
+                sample.kind = Kind::firstFrame; sample[F::control] = 0;
+                stamped = true;
+                return send(sample);
+            }
+            return false;
+        }
+        if (!strcmp(cmd, "join")) return s.state == State::joining && send(join);
+        if (!strcmp(cmd, "cancel")) {
+            if (s.state == State::ended) return false;
+            stamped = false;
+            cancellation = client.cancel();
+            return send(cancellation);
+        }
+        if (!strcmp(cmd, "present")) {
+            if (!stamped || !client.presented(s.owner)) return false;
+            stamped = false;
+            return send(sample, true);
+        }
+        if (s.state != State::ready) return false;
+        if (!strcmp(cmd, "key")) {
+            if (!send(command(Kind::key, sent_q+1))) return false;
+            ++sent_q;
+            return true;
+        }
+        if (!strcmp(cmd, "repeat")) return sent_q && send(command(Kind::key, sent_q));
+        if (!strcmp(cmd, "move")) {
+            auto m = command(Kind::move, 1);
+            m[F::x] = 8; m[F::y] = 9;
+            return send(m);
+        }
+        if (!strcmp(cmd, "display")) {
+            auto m = command(Kind::display, 1);
+            m[F::width] = 1280; m[F::height] = 720;
+            return send(m);
+        }
+        if (!strcmp(cmd, "file")) {
+            auto m = command(Kind::fileList, 1);
+            m[F::t] = 1; m[F::directory] = 1;
+            return send(m);
+        }
+        if (!strcmp(cmd, "clip")) {
+            auto m = command(Kind::clipWrite, 1);
+            m[F::focus] = m[F::content] = 1;
+            m.data = reinterpret_cast<const uint8_t*>("test"); m.size = 4;
+            return send(m);
+        }
+        return false;
+    }
+    bool pump() {
+        char cmd[40]{};
+        puts("authenticated");
+        fflush(stdout);
+        while (line(cmd, sizeof(cmd))) {
+            if (!strcmp(cmd, "close")) {
+                if (host) broker.stop_all();
+                else client.cancel();
+                return effects.clean();
+            }
+            const bool ok = run(cmd);
+            auto s = status();
+            printf("%s %u %u %u %u %u %u %u\n", ok ? "ok" : "blocked", unsigned(s.state),
+                   effects.cards, effects.notices, effects.streams, effects.frames, effects.keys, unsigned(ack_q));
+            fflush(stdout);
+            if (!ok && !strcmp(cmd, "read")) return false;
+        }
+        return false;
+    }
+};
+int attempt(bool host) {
+    char address[260]{}, locator[260]{}, realm[12]{};
+    Fingerprint deployment{}, server{}, client{};
+    if (!line(address, sizeof(address)) || !line(locator, sizeof(locator)) || !line(realm, sizeof(realm)) ||
+        !read_key(deployment) || !read_key(server) || !read_key(client)) return 2;
+    const bool lan = !strcmp(realm, "ip");
+    if (!lan && strcmp(realm, "id")) return 2;
+    const devices::Service service{lan ? Realm::lan : Realm::hosted, deployment};
+    devices::Target target{};
+    if (!devices::parse(service, locator, target)) return 3;
+    channel::Channel rtc;
+    char route[1024]{};
+    if (!line(route, sizeof(route)) || (lan && *route) ||
+        !exchange(rtc, host, address, *route ? route : nullptr)) return 4;
+    Fingerprint binding{};
+    if (!read_key(binding)) return 5;
+    // Instance and attempt identifiers share the channel lifetime. A rebuild changes all three.
+    const Number hi = number(binding.bytes), ci = number(binding.bytes+8), a = number(binding.bytes+16);
+    char actor[12]{};
+    if (!line(actor, sizeof(actor))) return 5;
+    Origin origin;
+    if (!strcmp(actor, "win32")) origin = Origin::windows;
+    else if (!strcmp(actor, "darwin")) origin = Origin::mac;
+    else if (!strcmp(actor, "linux")) origin = Origin::linux;
+    else return 5;
+    const devices::Device visitor{service, client, origin, devices::Direction::incoming};
+    Claim c{{visitor, ci}, server, hi, Visit::ordinary, Access::control, 1, a};
+    c.channel = binding;
+    Endpoint app(rtc, host, c);
+    if (!app.authenticate(target)) return 6;
+    if (!app.pump()) return 7;
+    rtc.close();
+    return 0;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 2 || (strcmp(argv[1],"host") && strcmp(argv[1],"client"))) return 1;
+    odesk::channel::initialize();
+    int result = 0;
+    char cmd[24]{};
+    while (line(cmd, sizeof(cmd)) && !strcmp(cmd, "start")) {
+        result = attempt(!strcmp(argv[1], "host"));
+        if (result) break;
+        puts("closed");
+        fflush(stdout);
+    }
+    odesk::channel::shutdown();
+    return result;
+}
