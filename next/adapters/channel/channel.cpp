@@ -32,6 +32,36 @@ void initialize() {
 }
 void shutdown() { rtcCleanup(); }
 
+namespace {
+// Compare the exact numeric UDP address and port, independent of foundation and priority.
+bool candidate(const char* line, char (&endpoint)[96], bool relay, bool selected) {
+    const char* p = strstr(line, "candidate:");
+    if (!p) return false;
+    for (int i = 0; i < 4; ++i) {
+        size_t n = strcspn(p, " \r\n");
+        if (!n || p[n] != ' ') return false;
+        if (i == 2 && strncmp(p, "UDP ", 4) && strncmp(p, "udp ", 4)) return false;
+        p += n+1;
+    }
+    const char* port = p + strcspn(p, " \r\n");
+    if (*port != ' ' || port == p) return false;
+    const char* type = port+1+strspn(port+1,"0123456789");
+    if (type == port+1 || size_t(type-p) >= sizeof(endpoint) || strncmp(type, " typ ", 5)) return false;
+    type += 5;
+    auto is_type = [type](const char* name) {
+        return strcspn(type," \r\n") == strlen(name) && !strncmp(type,name,strlen(name));
+    };
+    // A check can arrive before the answer. ICE may then label the very same
+    // advertised host socket peer-reflexive. Never accept an unadvertised tuple.
+    if (relay ? !is_type("relay") : !(is_type("host") || (selected && is_type("prflx")))) return false;
+    const size_t n = size_t(type-5-p);
+    if (selected) return strlen(endpoint) == n && !memcmp(endpoint,p,n);
+    memcpy(endpoint,p,n);
+    endpoint[n] = 0;
+    return true;
+}
+} // namespace
+
 bool Channel::create(const char* address, const char* udp_relay) {
     if (pc >= 0 || !address || !*address) return false;
     rtcConfiguration config{};
@@ -64,7 +94,7 @@ bool Channel::local(bool offer, char (&sdp)[max_sdp]) {
     const auto deadline = now() + 7000;
     do {
         if (rtcGetLocalDescription(pc, sdp, max_sdp) > 0 && strstr(sdp, "a=end-of-candidates"))
-            return strstr(sdp, "a=candidate:") && strstr(sdp, "a=fingerprint:");
+            return strstr(sdp, "a=fingerprint:") && candidate(sdp, local_socket, relay, false);
         pause();
     } while (now() < deadline);
     return false;
@@ -72,14 +102,18 @@ bool Channel::local(bool offer, char (&sdp)[max_sdp]) {
 bool Channel::remote(bool offer, const char* sdp) {
     if (pc < 0 || !sdp || strlen(sdp) >= max_sdp || !strstr(sdp, "a=fingerprint:") ||
         !strstr(sdp, "a=candidate:") || strstr(sdp, "m=audio ") || strstr(sdp, "m=video ")) return false;
-    return rtcSetRemoteDescription(pc, sdp, offer ? "offer" : "answer") == 0;
+    return candidate(sdp, remote_socket, relay, false) &&
+           rtcSetRemoteDescription(pc, sdp, offer ? "offer" : "answer") == 0;
 }
 bool Channel::selected() {
     if (pc < 0 || dc < 0 || !rtcIsOpen(dc)) return false;
     char a[1024]{}, b[1024]{};
-    const char* required = relay ? " typ relay" : " typ host";
-    return rtcGetSelectedCandidatePair(pc, a, sizeof(a), b, sizeof(b)) >= 0 &&
-           strstr(a, required) && strstr(b, required);
+    stage = "selected pair";
+    if (rtcGetSelectedCandidatePair(pc, a, sizeof(a), b, sizeof(b)) < 0) return false;
+    stage = "local candidate mismatch";
+    if (!candidate(a, local_socket, relay, true)) return false;
+    stage = "remote candidate mismatch";
+    return candidate(b, remote_socket, relay, true);
 }
 bool Channel::send(const uint8_t* bytes, size_t n) {
     if (dc < 0 || !n || n > max_packet || !rtcIsOpen(dc)) return false;

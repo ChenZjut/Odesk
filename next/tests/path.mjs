@@ -37,6 +37,22 @@ async function step(ep, cmd, expected, ok = true) {
   return {state,cards,markers,streams,frames,keys,acks};
 }
 const blocked = (ep,cmd,state) => step(ep,cmd,state,false);
+async function cancelHandshake(connect) {
+  const abort = new AbortController();
+  const pids = [c.process.pid,h.process.pid];
+  const interrupted = {...client, async signLogin(...args) {
+    // Stop after ICE and hello, before releasing either login proof.
+    abort.abort();
+    return signLogin(...args);
+  }};
+  await assert.rejects(connect(interrupted,abort.signal), {name:"AbortError"});
+  await device.settled();
+  for (const [i,ep] of [c,h].entries()) {
+    assert.equal(ep.state,"idle");
+    assert.notEqual(ep.process.pid,pids[i]);
+    await assert.rejects(ep.command("join"), /unavailable/);
+  }
+}
 async function cycle(connect, scenario) {
   await connect();
   await step(c,"join");
@@ -128,6 +144,7 @@ try {
     const enrolled = {...pub(service),to:site};
     await assert.rejects(connectById(c,client,{...id,id:"123456789"},enrolled));
     await assert.rejects(connectById(c,client,{...id,host:pub(client)},enrolled), /device changed/);
+    await cancelHandshake((self,signal) => connectById(c,self,id,enrolled,signal));
     const byID = () => connectById(c,client,id,enrolled);
     await cycle(byID,"pending");
     await cycle(byID,"control-first");
@@ -137,6 +154,7 @@ try {
   }
   device = await hostListener(hostIP,h,host,ip);
   assert.throws(() => connectByIP(c,client,{...ip,udpRelay:"invalid"},device), /direct IP/);
+  await cancelHandshake((self,signal) => connectByIP(c,self,ip,device,signal));
   const byIP = () => connectByIP(c,client,ip,device);
   for (const name of ["deny","cancel","late","view","frame-first"]) await cycle(byIP,name);
 } finally {
@@ -149,4 +167,4 @@ try {
   }
 }
 if (!process.exitCode) console.log("04C passed:",offline ? "cold offline IP, 5 attempts, 32 keys" :
-  "ID + offline IP, 7 attempts, 64 keys", "host/host ICE, ordered ACKs, duplicate suppressed, clean exit");
+  "ID + offline IP, 7 attempts, 64 keys", "pre-login abort, direct ICE, ordered ACKs, duplicate suppressed, clean exit");

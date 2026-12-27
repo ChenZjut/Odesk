@@ -96,10 +96,11 @@ export async function listen(address, self, peers, serve) {
   };
 }
 
-async function dial(to, self, peer, use) {
+async function dial(to, self, peer, use, signal) {
+  signal?.throwIfAborted();
   if (!isIP(to.address) || !Number.isInteger(to.port) || to.port < 1 || to.port > 65535)
     fail("invalid numeric endpoint");
-  const socket = connect({...tlsOptions(self,[peer]),host:to.address,port:to.port,localAddress:self.address,
+  const socket = connect({...tlsOptions(self,[peer]),host:to.address,port:to.port,localAddress:self.address,signal,
     checkServerIdentity:(_name,cert) => digest(rawKey(cert.raw)).equals(peer.pin) ?
       undefined : new Error("unexpected peer")});
   socket.setTimeout(20000, () => socket.destroy());
@@ -108,7 +109,11 @@ async function dial(to, self, peer, use) {
     await once(socket,"secureConnect");
     if (!socket.authorized || !digest(rawKey(socket.getPeerCertificate().raw)).equals(peer.pin))
       fail("unverified signaling peer");
+    signal?.throwIfAborted();
     return await use(io,socket);
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
   } finally {
     socket.end();
     socket.destroySoon();
@@ -143,7 +148,12 @@ export function directory(address, service, records) {
 export class Endpoint {
   constructor(binary, role) {
     this.role = role;
-    this.process = spawn(binary,[role],{stdio:["pipe","pipe","inherit"]});
+    this.binary = binary;
+    this.open();
+  }
+  open() {
+    this.state = "idle";
+    this.process = spawn(this.binary,[this.role],{stdio:["pipe","pipe","inherit"]});
     this.exit = new Promise((res,rej) => {
       this.process.once("error",rej);
       this.process.once("exit",res);
@@ -151,12 +161,17 @@ export class Endpoint {
     this.io = lines(this.process.stdout,this.process.stdin);
   }
   async command(command) {
+    if (this.state !== "connected") fail("endpoint unavailable");
     this.io.send(command);
-    return this.io.read();
+    const response = await this.io.read();
+    if (command === "close" && response === "closed") this.state = "idle";
+    return response;
   }
   async close() {
-    if (this.process.exitCode === null) this.process.stdin.end();
-    const killer = setTimeout(() => this.process.kill(), 3000);
+    const child = this.process;
+    this.state = "closed";
+    if (child.exitCode === null) child.stdin.end();
+    const killer = setTimeout(() => child.kill(), 3000);
     try { return await this.exit; } finally { clearTimeout(killer); }
   }
 }
@@ -172,7 +187,28 @@ function validateSdp(text, address, relay) {
   })) fail("unexpected network candidate");
   return text;
 }
-async function negotiate(ep, tls, socket, self, record, locator, serviceIO) {
+async function negotiate(ep, tls, socket, self, record, locator, serviceIO, signal) {
+  if (ep.state !== "idle") fail("endpoint occupied");
+  ep.state = "negotiating";
+  // An interrupted worker may be reading SDP or a proof. Never put another start
+  // into its input stream. A fresh worker can only be used after the old one exits.
+  const child = ep.process;
+  const interrupt = () => child.stdin.end();
+  socket.once("close", interrupt);
+  try {
+    await handshake(ep, tls, socket, self, record, locator, serviceIO);
+    signal?.throwIfAborted();
+    ep.state = "connected";
+  } catch (error) {
+    socket.destroy();
+    await ep.close();
+    ep.open();
+    throw error;
+  } finally {
+    socket.off("close", interrupt);
+  }
+}
+async function handshake(ep, tls, socket, self, record, locator, serviceIO) {
   const host = ep.role === "host", native = ep.io;
   const address = socket.localAddress;
   // Only a local 06C fixture may supply a short-lived UDP TURN URI. Never send it to the peer.
@@ -223,17 +259,19 @@ async function negotiate(ep, tls, socket, self, record, locator, serviceIO) {
 
 export const ipLocator = to => (isIP(to.address) === 6 ? "["+to.address+"]" : to.address)+":"+to.port;
 export function hostListener(address, ep, self, record) {
-  let busy = false;
+  let pending;
   return listen(address,self,[record.client],async (io,socket) => {
-    if (busy) fail("occupied");
-    busy = true;
-    try {
-      const locator = record.mode === "ip" ? ipLocator({address,port:socket.localPort}) : record.id;
-      await negotiate(ep,io,socket,self,record,locator);
-    } finally { busy = false; }
-  });
+    if (pending) fail("occupied");
+    const locator = record.mode === "ip" ? ipLocator({address,port:socket.localPort}) : record.id;
+    pending = negotiate(ep,io,socket,self,record,locator);
+    try { await pending; } finally { pending = null; }
+  }).then(listener => ({
+    ...listener,
+    async settled() { if (pending) await pending.catch(() => {}); },
+    async close() { await listener.close(); await this.settled(); }
+  }));
 }
-export function connectById(ep,self,record,service) {
+export function connectById(ep,self,record,service,signal) {
   if (record.mode !== "id" || !/^\d{9}$/.test(record.id) || !record.pin.equals(service.pin))
     fail("wrong service");
   return dial(service.to,self,service,async directoryIO => {
@@ -241,10 +279,10 @@ export function connectById(ep,self,record,service) {
     const [address,port,pin] = JSON.parse(await directoryIO.read());
     if (pin !== hex(record.host.pin)) fail("device changed");
     return dial({address,port}, self, record.host, (io,socket) =>
-      negotiate(ep,io,socket,self,record,record.id,directoryIO));
-  });
+      negotiate(ep,io,socket,self,record,record.id,directoryIO,signal),signal);
+  },signal);
 }
-export function connectByIP(ep,self,record,to) {
+export function connectByIP(ep,self,record,to,signal) {
   if (record.mode !== "ip" || record.udpRelay) fail("direct IP scope required");
-  return dial(to,self,record.host,(io,socket) => negotiate(ep,io,socket,self,record,ipLocator(to)));
+  return dial(to,self,record.host,(io,socket) => negotiate(ep,io,socket,self,record,ipLocator(to),null,signal),signal);
 }

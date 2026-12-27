@@ -72,6 +72,7 @@ bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const 
         if (rtc.selected()) return true;
         channel::pause();
     }
+    fprintf(stderr, "04C timeout during %s\n", rtc.progress());
     return false;
 }
 
@@ -380,7 +381,10 @@ int main(int argc, char** argv) {
     char cmd[24]{};
     while (line(cmd, sizeof(cmd)) && !strcmp(cmd, "start")) {
         result = attempt(!strcmp(argv[1], "host"));
-        if (result) break;
+        if (result) {
+            fprintf(stderr, "04C %s ended at step %d\n", argv[1], result);
+            break;
+        }
         puts("closed");
         fflush(stdout);
     }

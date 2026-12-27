@@ -21,11 +21,14 @@ public:
     bool local(bool offer, char (&sdp)[max_sdp]);
     bool remote(bool offer, const char* sdp);
     bool selected();
+    const char* progress() const { return stage; }
     bool send(const uint8_t*, size_t);
     int read(uint8_t* bytes, int capacity); // 0 if nothing is pending, negative on failure
     void close();
 private:
     int pc = -1, dc = -1;
     bool relay = false;
+    char local_socket[96]{}, remote_socket[96]{};
+    const char* stage = "open";
 };
 } // namespace odesk::channel
