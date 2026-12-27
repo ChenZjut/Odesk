@@ -19,6 +19,7 @@ Frame Client::begin(Login& proof, const devices::Target& target, devices::Networ
         remote.actor == devices::Origin::wall)) return {};
     auto bound = directory.bind(target, {remote, c.host_instance}, network, c.visit, review, utc, binding, now);
     if (bound != devices::Status::ok && bound != devices::Status::temporary) return {};
+    claim = c;
     link = {host.remote, host.local, wire::Role::host, host.minor, host.caps};
     Frame m{Kind::join, link.minor};
     m[F::source] = link.local; m[F::target] = link.remote;
@@ -42,7 +43,8 @@ void Client::ended(Cause cause) {
     view.cause = cause;
     view.hint = Hint::stopped;
     view.access = Access::none;
-    view.online = frame = input = false;
+    view.deadline = 0;
+    view.online = frame = input = replacement = false;
 }
 Frame Client::cancel() {
     if (view.state == State::idle || view.state == State::ended) return {};
@@ -88,11 +90,14 @@ bool Client::receive(const Frame& m) {
     Owner next{m[F::a], m[F::s], m[F::g], m[F::p], m[F::d]};
     if (m.kind == Kind::admit) {
         if (m[F::control] > join.request[F::control]) return false;
+        if (binding.serial && !directory.current(binding)) { ended(Cause::stale); return false; }
         if (view.state == State::recovering) {
-            if (next.session != o.session || next.generation != o.generation+1 ||
+            if (!replacement || next.session != o.session || next.generation != o.generation+1 ||
                 next.permission != o.permission || next.display != o.display ||
                 (view.access == Access::view && m[F::control])) return false;
         } else if (o.session || next.generation != 1) return false;
+        replacement = false;
+        view.deadline = 0;
         o = next;
         view.access = m[F::control] ? Access::control : Access::view;
         view.state = State::connecting;
@@ -108,12 +113,40 @@ bool Client::receive(const Frame& m) {
     progress();
     return true;
 }
-bool Client::lost(Owner owner) {
+bool Client::lost(Owner owner, Number now, Number first_loss) {
     if (!owner.session || owner != view.owner || view.state == State::ended ||
         view.state == State::recovering) return false;
+    if (first_loss == UINT64_MAX) first_loss = now;
+    if (first_loss > now) return false;
+    if (claim.visit != devices::Visit::ordinary &&
+        !(claim.visit == devices::Visit::pairing && claim.visitor.device.actor == devices::Origin::web)) {
+        ended(Cause::network);
+        return true;
+    }
+    lost_at = now;
+    view.deadline = first_loss > UINT64_MAX-45000 ? UINT64_MAX : first_loss+45000;
+    if (now >= view.deadline) { ended(Cause::timeout); return true; }
     view.state = State::recovering;
     view.hint = Hint::waiting;
-    view.online = input = frame = false;
+    view.online = input = frame = replacement = false;
+    return true;
+}
+bool Client::resume(Login& proof, Number now) {
+    Claim c{};
+    wire::Link next{};
+    const bool verified = proof.consume(now,c,next);
+    if (view.state != State::recovering || replacement) return false;
+    if (now >= view.deadline) { ended(Cause::timeout); return false; }
+    if (binding.serial && !directory.current(binding)) { ended(Cause::stale); return false; }
+    const auto& o = view.owner;
+    if (!verified || proof.began < lost_at || c.channel == claim.channel ||
+        c.visitor.device != claim.visitor.device || c.visitor.instance != claim.visitor.instance ||
+        c.host != claim.host || c.host_instance != claim.host_instance || c.visit != claim.visit ||
+        c.credential != claim.credential || c.access != view.access || c.attempt != o.attempt ||
+        c.session != o.session || c.generation != o.generation || c.generation == UINT32_MAX ||
+        c.permission != o.permission || next.minor != link.minor || next.caps != link.caps) return false;
+    claim = c;
+    replacement = true;
     return true;
 }
 bool Client::presented(Owner owner) {

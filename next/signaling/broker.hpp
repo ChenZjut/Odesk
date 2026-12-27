@@ -76,7 +76,12 @@ public:
     bool publish(Number handle, Owner, Number now);
     bool presented(Number handle, Owner, Number now);
     bool input_ready(Number handle, Owner, Number now);
-    bool disconnected(Number handle, Owner, bool signaling_only, Number now);
+    // If silence preceded the confirmed outage, charge both to the same window.
+    bool disconnected(Number handle, Owner, bool signaling_only, Number now,
+                      Number first_loss = UINT64_MAX);
+    // A checked standby channel can replace a healthy desktop link. The old one
+    // remains authoritative until the fresh login proof succeeds.
+    bool migrate(Number handle, Owner, Number now);
     bool issue_ticket(Number handle, Owner, Number now, RecoveryTicket&);
     bool resume(Number handle, Login&, Number now, const RecoveryTicket* = nullptr);
     bool portable_present(Number credential, Number instance, Number now);
@@ -90,16 +95,18 @@ private:
         Entry entry{};
         Number credential = 0, high = 0, handle = 0, join_q = 0;
         Claim claim{};
+        Fingerprint media_channel{};
         wire::Link link{};
         Status status{};
         Owner notice{};
         Number last_proof = 0;
-        Number proof_due = 0, proof_until = 0;
+        Number proof_due = 0, proof_until = 0, switch_end = 0;
         uint16_t last_key = 0;
-        bool last_down = false, executed = false;
+        bool last_down = false, executed = false, first_key_after_loss = false;
         devices::Permission token{};
-        Number desktop = 0, started = 0, lease = 0, renew_at = 0, lost = 0, retry_at = 0;
-        Number signal_at = 0, signal_lost = 0, recovery_end = 0, last_q = 0;
+        Number desktop = 0, requested_display = 0;
+        Number started = 0, lease = 0, renew_at = 0, lost = 0, retry_at = 0;
+        Number signal_at = 0, signal_lost = 0, recovery_end = 0, stable_at = 0, last_q = 0;
         unsigned retries = 0, signal_tries = 0;
         bool prompted = false, attached = false, opened = false, sent = false;
         bool frame = false, input = false, queried = false, checked = false, success = false;
@@ -124,6 +131,7 @@ private:
     void check(Row&);
     void close(Row&, Cause);
     void freeze(Row&);
+    static void end_stability(Row&, Number first_loss);
     void emit(Step, const Row&, Cause = Cause::none);
     void accept(Row&, Access);
     void lease(Row&);

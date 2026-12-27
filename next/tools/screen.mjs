@@ -11,7 +11,7 @@ import {fixture} from "./fixture.mjs";
 
 export async function stream(ep, mode) {
   if (ep.state !== "connected") throw new Error("not connected");
-  ep.io.send(mode);
+  ep.io.send(ep.manage ? "managed "+ep.shareBps+" "+mode : mode);
   let result = (await ep.io.read(200000)).split(" ");
   let probe;
   if (mode.startsWith("bench") && result[0] === "probe") {

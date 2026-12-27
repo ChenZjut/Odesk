@@ -19,6 +19,23 @@ function interfaces() {
   return [...new Set(addresses)].slice(0,4);
 }
 
+// Interface changes can invalidate signaling without invalidating ICE.
+// An explicitly selected NIC must never be replaced by an unselected one.
+function watchNetwork(profile,initial,change) {
+  let last=initial;
+  const timer=setInterval(()=>{
+    let values;
+    try {
+      const local=Object.values(networkInterfaces()).flat().map(n=>n.address);
+      values=profile.addresses ? profile.addresses.filter(ip=>local.includes(ip)):interfaces();
+    } catch { return; }
+    if (JSON.stringify(values)===JSON.stringify(last)) return;
+    change(!values.length?"offline":last.length?"changed":"online",values);
+    last=values;
+  },1000);
+  return ()=>clearInterval(timer);
+}
+
 export async function launch(out,action,file,signal,report=console.log) {
   const profile=JSON.parse(readFileSync(file,"utf8"));
   const root=dirname(resolve(file)),folder=resolve(root,profile.folder??".");
@@ -69,7 +86,7 @@ export async function launch(out,action,file,signal,report=console.log) {
     server:profile.server,addresses:profile.addresses??interfaces(),udpPorts:profile.udpPorts,
     proxy,allow:profile.allow,forceRelay:profile.forceRelay,relayBind:profile.relayBind,
     turnCA:profile.turnCA ? readFileSync(resolve(root,profile.turnCA)):undefined,
-    onRoute:route=>report("route",route)};
+    onRoute:({session,display,permission,...safe})=>report("route",safe)};
   if (action==="check") {
     const settings = new NetworkSettings();
     await settings.apply({...profile,network},()=>probe(opts));
@@ -86,6 +103,8 @@ export async function launch(out,action,file,signal,report=console.log) {
     });
   }
   check(role==="host" ? process.platform==="win32" : process.platform===actor,"unsupported-platform");
+  opts.recovery=true;
+  opts.watch=change=>watchNetwork(profile,opts.addresses,change);
   return connectID(opts,ep=>stream(ep,"watch"));
 }
 

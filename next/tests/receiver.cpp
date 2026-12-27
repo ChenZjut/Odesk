@@ -1,11 +1,20 @@
 #include "adapters/screen/mac_keys.hpp"
 #include "adapters/screen/avcc.hpp"
 #include "session/screen_wait.hpp"
+#include "adapters/channel/pacing.hpp"
 #include <stdio.h>
 using namespace odesk::screen;
 #define CHECK(...) do { if (!(__VA_ARGS__)) { fprintf(stderr,"05B failed line %d\n",__LINE__); return 1; } } while (0)
 
 int main() {
+    odesk::channel::ScreenPacer budget;
+    CHECK(!budget.reset(true,0,0) && !budget.reset(false,2200000,0) && !budget.reset(true,2200001,0));
+    CHECK(budget.reset(true,2200000,0) && budget.allow(0,8192) && !budget.allow(0,1));
+    for (unsigned ms=1; ms<=1000; ++ms) CHECK(budget.allow(ms,220) && !budget.allow(ms,1));
+    CHECK(budget.allow(60000,8192) && !budget.allow(60000,1));
+    CHECK(budget.reset(true,1100000,60000) && budget.allow(60000,8192));
+    CHECK(!budget.allow(60001,111) && budget.allow(60001,110));
+    CHECK(budget.reset(false,0,60001) && budget.allow(60001,8192) && budget.allow(60001,8192));
     Wait first;
     CHECK(first.poll(90000,true) == Action::none);
     first.admit(90000);
@@ -29,15 +38,41 @@ int main() {
     stalled.admit(10);
     stalled.show(20);
     stalled.fragment(1000);
+    CHECK(stalled.poll(3999,false) == Action::none && !stalled.blocked());
     CHECK(stalled.poll(4000,false) == Action::refresh && stalled.blocked());
-    stalled.progress(15999);
+    for (uint64_t t = 5000; t < 16000; t += 1000) {
+        CHECK(stalled.fragment(t) && stalled.progress(t));
+        CHECK(stalled.poll(t,false) == Action::none && stalled.blocked());
+    }
+    CHECK(stalled.progress(15999) && !stalled.show(16000));
     CHECK(stalled.poll(16000,false) == Action::end && stalled.notice == Notice::media_error);
+    CHECK(!stalled.show(16001) && stalled.blocked());
+    Wait stalled_hidden;
+    stalled_hidden.admit(10);
+    CHECK(stalled_hidden.show(20) && stalled_hidden.fragment(1000));
+    stalled_hidden.resume(31050,30000);
+    CHECK(stalled_hidden.poll(33999,false) == Action::none);
+    CHECK(stalled_hidden.poll(34000,false) == Action::refresh && stalled_hidden.blocked());
+    CHECK(stalled_hidden.progress(36000) && stalled_hidden.blocked());
+    CHECK(stalled_hidden.show(38999) && !stalled_hidden.blocked());
+    CHECK(stalled_hidden.poll(43998,false) == Action::none);
+    CHECK(stalled_hidden.poll(43999,false) == Action::refresh && stalled_hidden.blocked());
+    stalled_hidden.admit(45000);
+    CHECK(!stalled_hidden.painted && !stalled_hidden.asked && stalled_hidden.blocked());
+    CHECK(stalled_hidden.poll(49999,false) == Action::none && stalled_hidden.show(49999));
+    CHECK(!stalled_hidden.progress(49998) && stalled_hidden.notice == Notice::interrupted);
+    Wait late;
+    late.admit(0);
+    CHECK(!late.show(20000) && late.notice == Notice::first_timeout);
+    late.admit(25000);
+    CHECK(late.show(25001) && !late.progress(40001) && late.notice == Notice::offline);
     Wait control;
     control.admit(500);
     control.show(800);
     control.progress(5500);
     CHECK(control.poll(5500,true) == Action::check_control && !control.asked);
-    control.progress(20500);
+    // Control readiness is missing, but the peer keeps responding.
+    for (uint64_t t = 6500; t <= 20500; t += 1000) CHECK(control.progress(t));
     CHECK(control.poll(20500,true) == Action::view_only && control.blocked());
     control.show(20501);
     CHECK(control.blocked() && control.notice == Notice::view_only);
@@ -121,5 +156,5 @@ int main() {
     CHECK(avc.parse(u,out,64) && avc.size == 7);
     u.size = 3;
     CHECK(!avc.parse(u,out,64));
-    puts("05B/C viewport, keys, release, Annex B, first picture and liveness clocks passed");
+    puts("05B/C + 07B viewport, keys, release, Annex B, first picture and liveness clocks passed");
 }

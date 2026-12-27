@@ -159,8 +159,8 @@ struct Platform::Impl {
             if (w == VK_ESCAPE) self->halt();
             return 0;
         case WM_DISPLAYCHANGE:
-            if (!self->dxgi.still_primary()) self->halt();
             self->layout_changed.store(true);
+            if (!self->dxgi.still_primary()) self->halt();
             [[fallthrough]];
         case WM_DPICHANGED:
             self->dpi = GetDpiForWindow(hwnd);
@@ -230,7 +230,7 @@ struct Platform::Impl {
             SetForegroundWindow(self.panel);
             UpdateWindow(self.panel);
         }
-        ULONGLONG redraw = 0;
+        ULONGLONG redraw = 0, check_primary = 0;
         while (!self.stopped()) {
             MSG msg{};
             for (unsigned i = 0; i < 48 && PeekMessageW(&msg,nullptr,0,0,PM_REMOVE); ++i) {
@@ -240,6 +240,12 @@ struct Platform::Impl {
             }
             const auto tick = GetTickCount64();
             if (!console_desktop() || (!self.sharing && tick >= self.source.deadline)) self.halt();
+            // Keep checking while capture is closed for recovery. A replacement
+            // at the same resolution need not cause WM_DISPLAYCHANGE.
+            if (tick >= check_primary) {
+                if (!self.dxgi.still_primary()) self.halt();
+                check_primary = tick + 500;
+            }
             if (self.stopped()) break;
             if (!self.sharing && self.requested.load()) {
                 self.sharing = true;
@@ -441,8 +447,9 @@ bool Platform::release_inputs() {
     return p->released = p->held.clear([](Event e){ return emit(e,0,0,true); });
 }
 bool Platform::current_layout(unsigned w, unsigned h) {
+    if (!p->dxgi.still_primary()) { p->halt(); return false; }
     if (!p->layout_changed.load() && GetSystemMetrics(SM_CXSCREEN) == int(w) &&
-        GetSystemMetrics(SM_CYSCREEN) == int(h) && p->dxgi.still_primary()) return true;
+        GetSystemMetrics(SM_CYSCREEN) == int(h)) return true;
     p->layout_changed.store(true);
     return false;
 }

@@ -143,6 +143,7 @@ Number Broker::login(Login& proof, Number now) {
     r.entry = entry;
     r.credential = c.credential;
     r.claim = c;
+    r.media_channel = c.channel;
     r.last_proof = now;
     r.link = link;
     r.high = c.attempt;
@@ -179,6 +180,7 @@ void Broker::request(Row& r) {
         return;
     }
     r.desktop = surface.desktop;
+    r.requested_display = surface.display;
     r.before_login = surface.before_login;
     devices::Request visit{r.claim.visitor, r.entry.visit, r.claim.access, r.handle,
                            r.entry.session_until, surface.before_login, surface.local_ui && surface.protected_prompt};
@@ -211,7 +213,8 @@ void Broker::lease(Row& r) {
 void Broker::accept(Row& r, Access access) {
     const auto surface = local.surface();
     if (serial == UINT64_MAX || !r.entry.uses || !directory.permits(r.token, access, clock) ||
-        !surface.can_stop || !surface.can_publish || !surface.display || surface.desktop != r.desktop ||
+        !surface.can_stop || !surface.can_publish || surface.display != r.requested_display ||
+        surface.desktop != r.desktop ||
         surface.before_login != r.before_login || (access == Access::control && !surface.can_input)) {
         close(r, Cause::denied);
         return;
@@ -298,7 +301,8 @@ void Broker::check(Row& r) {
     if (clock >= r.entry.session_until || (admitted(s.state) && clock >= r.lease)) {
         close(r, Cause::expired); return;
     }
-    if (r.recovery_end && clock >= r.recovery_end) { close(r, Cause::timeout); return; }
+    if (r.switch_end && clock >= r.switch_end) r.switch_end = r.proof_until = 0;
+    if (!r.stable_at && r.recovery_end && clock >= r.recovery_end) { close(r, Cause::timeout); return; }
     if (s.deadline && clock >= s.deadline) {
         if (s.state == State::connecting && r.frame && !r.recovery_end) {
             s.state = State::viewing; // no input until an explicit control retry
@@ -316,12 +320,14 @@ void Broker::check(Row& r) {
         !surface.can_stop || !surface.can_publish ||
         (s.access == Access::control && !surface.can_input)) { close(r, Cause::denied); return; }
     if (s.state == State::waiting) {
+        if (surface.display != r.requested_display) { close(r, Cause::stale); return; }
         if (!surface.local_ui || !surface.protected_prompt || !directory.pending(r.token, clock))
             close(r, Cause::denied);
         return;
     }
     if (!directory.permits(r.token, s.access, clock)) { close(r, Cause::revoked); return; }
-    if (surface.display != s.owner.display || !r.attached || !local.attached(r.notice))
+    if (surface.display != s.owner.display) { close(r, Cause::stale); return; }
+    if (!r.attached || !local.attached(r.notice))
         close(r, Cause::notice_failed);
 }
 
@@ -330,8 +336,8 @@ void Broker::progress(Row& r) {
     if (!r.frame || (s.access == Access::control && !r.input)) return;
     s.state = s.access == Access::view ? State::viewing : State::ready;
     s.hint = Hint::quiet;
-    s.deadline = r.recovery_end = 0;
-    r.retries = 0;
+    s.deadline = 0;
+    if (r.recovery_end) r.stable_at = after(clock, 10000);
     if (!r.success) { r.success = true; local.record_success(s.owner); }
 }
 bool Broker::publish(Number handle, Owner owner, Number now) {
@@ -379,11 +385,14 @@ Frame Broker::join(Row& r, const Frame& m) {
 Frame Broker::key(Row& r, const Frame& m) {
     // Only retain the last ordered acknowledgement. Old operations never run again.
     auto q = m[F::q];
-    if (q < r.last_q) return reject(m, Reason::stale);
+    if (q < r.last_q || (q == r.last_q && r.first_key_after_loss)) return reject(m, Reason::stale);
     if (q == r.last_q) {
         if (m[F::key] != r.last_key || m[F::down] != r.last_down) return reject(m, Reason::conflict);
     } else {
-        if (q != r.last_q+1) return reject(m, Reason::gap);
+        // The controller retires all unacknowledged keys on channel replacement.
+        // Only the first fresh Q may skip the lost suffix of the previous G.
+        if (!r.first_key_after_loss && q != r.last_q+1) return reject(m, Reason::gap);
+        r.first_key_after_loss = false;
         r.last_q = q;
         r.last_key = uint16_t(m[F::key]);
         r.last_down = m[F::down] != 0;
@@ -468,15 +477,27 @@ bool Broker::issue_ticket(Number handle, Owner owner, Number now, RecoveryTicket
     return true;
 }
 
-bool Broker::disconnected(Number handle, Owner owner, bool signaling_only, Number now) {
+// A ready session may outlive its old recovery deadline. Charge an outage from
+// its first evidence, not when a later transport callback confirmed it.
+void Broker::end_stability(Row& r, Number first_loss) {
+    if (r.stable_at && first_loss >= r.stable_at) {
+        r.retries = 0;
+        r.recovery_end = 0;
+    }
+    r.stable_at = 0;
+}
+
+bool Broker::disconnected(Number handle, Owner owner, bool signaling_only, Number now,
+                          Number first_loss) {
     auto* r = current(handle, now);
     if (!r || owner != r->status.owner || !live(r->status.state)) return false;
     auto& s = r->status;
+    if (signaling_only && r->entry.device.service.realm == devices::Realm::lan) return false;
     if (!admitted(s.state)) { close(*r, Cause::network); return true; }
     if (signaling_only) {
-        if (!s.online || r->entry.device.service.realm == devices::Realm::lan) return false;
+        if (!s.online) return false;
         s.online = false;
-        r->proof_until = 0;
+        r->switch_end = r->proof_until = 0;
         r->signal_lost = now;
         r->signal_at = after(now, 1000);
         r->signal_tries = 0;
@@ -487,17 +508,35 @@ bool Broker::disconnected(Number handle, Owner owner, bool signaling_only, Numbe
     // issued ticket and must still sign a fresh challenge on the replacement link.
     if (r->entry.device.actor == devices::Origin::web ? !r->ticket_live :
         r->entry.visit != Visit::ordinary) { close(*r, Cause::network); return true; }
+    if (first_loss == UINT64_MAX) first_loss = now;
+    if (first_loss > now) return false;
+    end_stability(*r, first_loss);
     if (r->retries >= 4) { close(*r, Cause::network); return true; }
-    if (!r->recovery_end) r->recovery_end = after(now, 45000);
+    const Number limit = after(first_loss, 45000);
+    r->recovery_end = r->recovery_end ? earlier(r->recovery_end, limit) : limit;
+    if (now >= r->recovery_end) { close(*r, Cause::timeout); return true; }
     s.state = State::recovering;
-    r->proof_until = 0;
+    r->switch_end = r->proof_until = 0;
     s.online = false;
-    s.deadline = r->recovery_end;
+    s.deadline = earlier(r->recovery_end, r->lease);
     s.hint = Hint::waiting;
     r->lost = now;
     r->retry_at = now;
     freeze(*r);
     emit(Step::network_lost, *r, Cause::network);
+    return true;
+}
+
+bool Broker::migrate(Number handle, Owner owner, Number now) {
+    auto* r = current(handle,now);
+    if (!r || r->status.owner != owner || !r->status.online ||
+        (r->status.state != State::ready && r->status.state != State::viewing) ||
+        !devices::desktop(r->entry.device.actor) || r->entry.visit != Visit::ordinary ||
+        r->entry.device.service.realm == devices::Realm::lan ||
+        r->switch_end || r->proof_until > now) return false;
+    r->lost = now;
+    r->switch_end = earlier(after(now,8000),r->lease);
+    r->proof_until = 0;
     return true;
 }
 
@@ -509,18 +548,19 @@ bool Broker::resume(Number handle, Login& proof, Number now, const RecoveryTicke
     auto& s = r->status;
     auto& o = s.owner;
     const auto& old = r->claim;
-    const bool replace = s.state == State::recovering;
+    const bool replace = s.state == State::recovering || r->switch_end;
     const bool web_replace = replace && r->entry.device.actor == devices::Origin::web;
     if (web_replace ? (!ticket || !r->ticket_live || !matches_ticket(*ticket,r->ticket)) :
                       ticket != nullptr) return false;
-    if (c.host != old.host || c.host_instance != old.host_instance || c.channel == old.channel ||
+    if (c.host != old.host || c.host_instance != old.host_instance ||
+        c.channel == old.channel || c.channel == r->media_channel ||
         c.visitor.device != old.visitor.device || c.visitor.instance != old.visitor.instance ||
         c.visit != old.visit || c.credential != r->credential || c.access != s.access ||
         c.attempt != o.attempt || c.session != o.session || c.generation != o.generation ||
         c.permission != o.permission || next.minor != r->link.minor || next.caps != r->link.caps ||
         proof.began < (replace ? r->lost : r->signal_lost) || proof.began < r->last_proof ||
         now >= r->proof_until || proof.began < r->proof_due) return false;
-    r->proof_until = 0;
+    r->switch_end = r->proof_until = 0;
     r->claim = c;
     r->last_proof = now;
     s.online = true;
@@ -530,9 +570,14 @@ bool Broker::resume(Number handle, Login& proof, Number now, const RecoveryTicke
     r->ticket_live = false;
     r->ticket = {};
     if (o.generation == UINT32_MAX) { close(*r, Cause::expired); return false; }
+    freeze(*r);
     ++o.generation;
+    r->media_channel = c.channel;
+    r->first_key_after_loss = true;
     s.state = State::connecting;
-    s.deadline = earlier(r->recovery_end, after(now, 20000));
+    end_stability(*r, now);
+    s.deadline = after(now,20000);
+    if (r->recovery_end) s.deadline = earlier(s.deadline,r->recovery_end);
     r->started = now;
     r->checked = false;
     r->opened = transport.open(o);
@@ -542,8 +587,13 @@ bool Broker::resume(Number handle, Login& proof, Number now, const RecoveryTicke
 }
 bool Broker::retry_failed(Number handle, Owner o, Number started, Number now) {
     auto* r = current(handle, now);
-    if (!r || r->status.state != State::recovering || o != r->status.owner ||
+    if (!r || o != r->status.owner ||
         !r->proof_until || started != r->proof_due) return false;
+    if (r->switch_end) {
+        r->switch_end = r->proof_until = 0;
+        return true;
+    }
+    if (r->status.state != State::recovering) return false;
     const Number ended = earlier(now, r->proof_until);
     r->proof_until = 0;
     if (r->retries >= 4) close(*r, Cause::network);
@@ -568,8 +618,13 @@ Action Broker::poll(Number handle, Number now, bool available) {
         r->proof_until = earlier(limit, r->lease);
         return action;
     };
+    if (r->switch_end) {
+        if (!available) r->switch_end = r->proof_until = 0;
+        else if (!r->proof_until) return prove(Action::reconnect,r->switch_end);
+        return Action::none;
+    }
     if (s.state == State::recovering) {
-        if (r->proof_until && now >= r->proof_until)
+        if (r->proof_until && (!available || now >= r->proof_until))
             retry_failed(handle, s.owner, r->proof_due, now);
         if (!live(s.state)) return Action::none;
         if (!available || now < r->retry_at) return Action::none;

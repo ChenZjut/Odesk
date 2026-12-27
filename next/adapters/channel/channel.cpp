@@ -6,6 +6,9 @@
 #include <windows.h>
 #else
 #include <time.h>
+#include <poll.h>
+#include <unistd.h>
+#include <errno.h>
 #endif
 
 namespace odesk::channel {
@@ -31,6 +34,26 @@ void initialize() {
     rtcSetThreadPoolSize(2);
 }
 void shutdown() { rtcCleanup(); }
+
+int parent_input(char* bytes, int capacity) {
+    if (capacity <= 0) return -1;
+#ifdef _WIN32
+    HANDLE pipe = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD available = 0, received = 0;
+    if (!PeekNamedPipe(pipe,nullptr,0,nullptr,&available,nullptr)) return -1;
+    if (!available) return 0;
+    DWORD n = available < DWORD(capacity) ? available : DWORD(capacity);
+    return ReadFile(pipe,bytes,n,&received,nullptr) && received ? int(received) : -1;
+#else
+    pollfd fd{STDIN_FILENO,POLLIN,0};
+    const int r = poll(&fd,1,0);
+    if (!r || (r < 0 && errno == EINTR)) return 0;
+    if (r < 0 || !(fd.revents & POLLIN)) return -1;
+    const auto n = read(fd.fd,bytes,size_t(capacity));
+    if (n < 0 && (errno == EINTR || errno == EAGAIN)) return 0;
+    return n > 0 ? int(n) : -1;
+#endif
+}
 
 namespace {
 // Compare the exact numeric UDP address and port, independent of foundation and priority.
@@ -175,7 +198,7 @@ int Channel::write_screen(const uint8_t* data, size_t n) {
     if (!screen_open() || !data || !n || n > max_packet) return -1;
     const int queued = rtcGetBufferedAmount(video);
     if (queued < 0) return -1;
-    if (size_t(queued)+n > 65536) return 0;
+    if (size_t(queued)+n > 65536 || !pacer.allow(now(),unsigned(n))) return 0;
     return rtcSendMessage(video, reinterpret_cast<const char*>(data), int(n)) == 0 ? 1 : -1;
 }
 int Channel::read_screen(uint8_t* data, int capacity) {
@@ -184,17 +207,36 @@ int Channel::read_screen(uint8_t* data, int capacity) {
     if (ret == RTC_ERR_NOT_AVAIL) return 0;
     return ret || capacity <= 0 || capacity > max_packet ? -1 : capacity;
 }
+bool Channel::start_local(bool offer) {
+    return pc >= 0 && rtcSetLocalDescription(pc, offer ? "offer" : "answer") >= 0;
+}
+int Channel::gather(char (&sdp)[max_sdp], bool timeout) {
+    if (rtcGetLocalDescription(pc,sdp,max_sdp) <= 0) return timeout ? -1 : 0;
+    if (!strstr(sdp,"a=end-of-candidates") && !(timeout && stun)) return timeout ? -1 : 0;
+    return strstr(sdp,"a=fingerprint:") && advertised(sdp,local_socket,relay,stun) ? 1 : -1;
+}
 bool Channel::local(bool offer, char (&sdp)[max_sdp]) {
-    if (pc < 0 || rtcSetLocalDescription(pc, offer ? "offer" : "answer") < 0) return false;
+    if (!start_local(offer)) return false;
     const auto deadline = now() + (stun ? 1250 : 7000);
-    do {
-        if (rtcGetLocalDescription(pc, sdp, max_sdp) > 0 && strstr(sdp, "a=end-of-candidates"))
-            return strstr(sdp, "a=fingerprint:") && advertised(sdp, local_socket, relay, stun);
+    for (;;) {
+        const auto result = gather(sdp,now() >= deadline);
+        if (result) return result > 0;
         pause();
-    } while (now() < deadline);
-    // A slow STUN service must not suppress already usable local candidates.
-    return stun && rtcGetLocalDescription(pc,sdp,max_sdp) > 0 && strstr(sdp,"a=fingerprint:") &&
-           advertised(sdp,local_socket,false,true);
+    }
+}
+bool Channel::replace(Channel& staged) {
+    if (&staged == this || track >= 0 || staged.track >= 0 ||
+        !staged.screen_open() || !staged.selected()) return false;
+    close();
+    pc = staged.pc; dc = staged.dc; video = staged.video;
+    staged.pc = staged.dc = staged.video = -1;
+    relay = staged.relay; stun = staged.stun;
+    pacer = staged.pacer;
+    memcpy(local_socket,staged.local_socket,sizeof(local_socket));
+    memcpy(remote_socket,staged.remote_socket,sizeof(remote_socket));
+    local_kind = staged.local_kind; remote_kind = staged.remote_kind;
+    stage = "replaced";
+    return !delete_error;
 }
 bool Channel::remote(bool offer, const char* sdp) {
     if (pc < 0 || !sdp || strlen(sdp) >= max_sdp || !strstr(sdp, "a=fingerprint:")) return false;

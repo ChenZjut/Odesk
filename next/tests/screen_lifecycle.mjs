@@ -71,3 +71,20 @@ await pair(out,binary,faults.map(mode => [mode,false]),(mode,h,c) => {
   }
 });
 if (!process.exitCode) console.log("05C passed: 20 consecutive sessions and",faults.length,"failure paths");
+
+// With control heartbeats intact, distinguish an idle source from a reset
+// that never delivers a new picture and a partially delivered access unit.
+const stalls = ["static","stall-source","stall-packet","stall-timeout"];
+await pair(out,binary,stalls.map(mode => [mode,true,mode==="stall-packet"]),(mode,h,c) => {
+  const a = h.lifecycle, b = c.lifecycle;
+  console.log("07B",mode,a.reason,b.reason,"requests",a.requests,b.requests,
+              "freezes",b.freezes,"presented",c.frames);
+  assert.equal(h.opens,1);
+  assert.equal(a.requests,mode==="static" ? 0 : 1);
+  assert.equal(b.requests,a.requests);
+  assert.equal(b.freezes,mode==="stall-packet" ? 1 : 0);
+  assert.equal(c.frames,mode==="stall-timeout" ? 1 : mode==="stall-packet" ? 6 : 7);
+  assert.equal(h.frames,c.frames);
+  assert.equal(b.reason,mode==="stall-timeout" ? "media_error" : "stopped");
+  if (mode!=="stall-timeout") assert.ok(c.keys>=4);
+});

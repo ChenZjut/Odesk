@@ -22,6 +22,31 @@ bool retryable(HRESULT hr) {
            hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_SESSION_DISCONNECTED ||
            hr == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE || hr == DXGI_ERROR_MODE_CHANGE_IN_PROGRESS;
 }
+
+// One active monitor on the primary output. Index zero can be an inactive
+// display left by a driver. Never approve an ambiguous mirror or a partial ID.
+bool primary(wchar_t (&id)[128], wchar_t (&name)[32]) {
+    DISPLAY_DEVICEW adapter{};
+    adapter.cb = sizeof(adapter);
+    for (DWORD i = 0; EnumDisplayDevicesW(nullptr,i,&adapter,0); ++i) {
+        if (!(adapter.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE)) continue;
+        if (!(adapter.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) ||
+            (adapter.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER) ||
+            !*adapter.DeviceName || adapter.DeviceName[31]) return false;
+        DISPLAY_DEVICEW info{};
+        info.cb = sizeof(info);
+        bool found = false;
+        for (DWORD j = 0; EnumDisplayDevicesW(adapter.DeviceName,j,&info,EDD_GET_DEVICE_INTERFACE_NAME); ++j) {
+            if (!(info.StateFlags & DISPLAY_DEVICE_ACTIVE)) continue;
+            if (found || !*info.DeviceID || info.DeviceID[127] || lstrlenW(info.DeviceID) >= 127) return false;
+            lstrcpynW(id,info.DeviceID,128);
+            found = true;
+        }
+        lstrcpynW(name,adapter.DeviceName,32);
+        return found;
+    }
+    return false;
+}
 }
 
 struct Duplication::State {
@@ -29,11 +54,11 @@ struct Duplication::State {
     Com<ID3D11DeviceContext> context;
     Com<IDXGIOutputDuplication> duplicate;
     Com<ID3D11Texture2D> staging;
-    WCHAR approved[128]{}, monitor[128]{}, output[32]{};
-    LUID adapter{};
+    Duplication& session;
     UINT width = 0, height = 0;
     bool held = false, mapped = false, invalid = false;
-    ULONGLONG last_check = 0;
+
+    explicit State(Duplication& owner) : session(owner) {}
 
     void release() {
         if (mapped) { context->Unmap(staging.ptr,0); mapped = false; }
@@ -54,13 +79,6 @@ struct Duplication::State {
     }
     ~State() { reset(); }
 
-    bool same_screen() const {
-        DISPLAY_DEVICEW info{};
-        info.cb = sizeof(info);
-        return EnumDisplayDevicesW(output,0,&info,EDD_GET_DEVICE_INTERFACE_NAME) &&
-               (info.StateFlags & DISPLAY_DEVICE_ACTIVE) && !lstrcmpiW(info.DeviceID,monitor);
-    }
-
     HRESULT connect() {
         Com<IDXGIFactory1> factory;
         HRESULT hr = CreateDXGIFactory1(__uuidof(IDXGIFactory1),reinterpret_cast<void**>(&factory.ptr));
@@ -71,8 +89,8 @@ struct Duplication::State {
             if (FAILED(hr)) return hr;
             DXGI_ADAPTER_DESC1 desc{};
             if (FAILED(gpu->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
-            if (*monitor && (desc.AdapterLuid.LowPart != adapter.LowPart ||
-                             desc.AdapterLuid.HighPart != adapter.HighPart)) continue;
+            if (session.gpu_bound && (desc.AdapterLuid.LowPart != session.gpu_low ||
+                                      desc.AdapterLuid.HighPart != session.gpu_high)) continue;
             for (UINT j = 0;; ++j) {
                 Com<IDXGIOutput> port;
                 hr = gpu->EnumOutputs(j,&port.ptr);
@@ -85,16 +103,7 @@ struct Duplication::State {
                     !GetMonitorInfoW(d.Monitor,&mi) || !(mi.dwFlags & MONITORINFOF_PRIMARY)) continue;
                 // Only a single verified primary output. Never fall through to an unrelated screen.
                 if (d.Rotation != DXGI_MODE_ROTATION_IDENTITY) return DXGI_ERROR_UNSUPPORTED;
-                if (!*monitor) {
-                    DISPLAY_DEVICEW info{};
-                    info.cb = sizeof(info);
-                    if (!EnumDisplayDevicesW(d.DeviceName,0,&info,EDD_GET_DEVICE_INTERFACE_NAME) ||
-                        !*info.DeviceID || lstrcmpiW(approved,info.DeviceID)) return E_FAIL;
-                    lstrcpynW(monitor,info.DeviceID,128);
-                    lstrcpynW(output,d.DeviceName,32);
-                    adapter = desc.AdapterLuid;
-                }
-                if (lstrcmpiW(output,d.DeviceName) || !same_screen()) return E_ACCESSDENIED;
+                if (lstrcmpiW(session.output,d.DeviceName) || !session.still_primary()) return E_ACCESSDENIED;
                 hr = D3D11CreateDevice(gpu.ptr,D3D_DRIVER_TYPE_UNKNOWN,nullptr,
                     D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,
                     &device.ptr,nullptr,&context.ptr);
@@ -102,7 +111,13 @@ struct Duplication::State {
                 Com<IDXGIOutput1> out;
                 hr = port->QueryInterface(__uuidof(IDXGIOutput1),reinterpret_cast<void**>(&out.ptr));
                 if (FAILED(hr)) return hr;
-                return out->DuplicateOutput(device.ptr,&duplicate.ptr);
+                hr = out->DuplicateOutput(device.ptr,&duplicate.ptr);
+                if (SUCCEEDED(hr)) {
+                    session.gpu_low = desc.AdapterLuid.LowPart;
+                    session.gpu_high = desc.AdapterLuid.HighPart;
+                    session.gpu_bound = true;
+                }
+                return hr;
             }
         }
     }
@@ -117,11 +132,6 @@ struct Duplication::State {
         if (!duplicate.ptr) {
             HRESULT hr = connect();
             if (FAILED(hr)) return fault(hr);
-        }
-        const auto tick = GetTickCount64();
-        if (tick-last_check >= 500) {
-            if (!same_screen()) return fault(E_ACCESSDENIED);
-            last_check = tick;
         }
         DXGI_OUTDUPL_FRAME_INFO info{};
         Com<IDXGIResource> frame;
@@ -139,7 +149,7 @@ struct Duplication::State {
         if (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM || d.SampleDesc.Count != 1 ||
             d.Width > 4096 || d.Height > 4096 || d.Width*d.Height > 4096*2160) return fault(E_FAIL);
         if (!staging.ptr || d.Width != width || d.Height != height) {
-            if (!same_screen()) return fault(E_ACCESSDENIED);
+            if (!session.still_primary()) return fault(E_ACCESSDENIED);
             staging.reset();
             d.Usage = D3D11_USAGE_STAGING;
             d.BindFlags = d.MiscFlags = 0;
@@ -168,36 +178,22 @@ struct Duplication::State {
     }
 };
 
-namespace {
-bool primary(wchar_t (&id)[128]) {
-    DISPLAY_DEVICEW adapter{};
-    adapter.cb = sizeof(adapter);
-    for (DWORD i = 0; EnumDisplayDevicesW(nullptr,i,&adapter,0); ++i) {
-        if (!(adapter.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE)) continue;
-        DISPLAY_DEVICEW info{};
-        info.cb = sizeof(info);
-        if (!EnumDisplayDevicesW(adapter.DeviceName,0,&info,EDD_GET_DEVICE_INTERFACE_NAME) ||
-            !*info.DeviceID) return false;
-        lstrcpynW(id,info.DeviceID,128);
-        return true;
-    }
+bool Duplication::pin_primary() {
+    if (state) return false;
+    gpu_bound = false;
+    if (primary(approved,output)) return true;
+    *approved = *output = 0;
     return false;
 }
-} // namespace
-bool Duplication::pin_primary() { return primary(approved); }
 bool Duplication::still_primary() const {
-    wchar_t id[128]{};
-    return primary(id) && !lstrcmpiW(approved,id);
+    wchar_t id[128]{}, name[32]{};
+    return *approved && primary(id,name) && !lstrcmpiW(approved,id) && !lstrcmpiW(output,name);
 }
 void Duplication::invalidate() { if (state) state->reset(); }
 bool Duplication::open() {
-    if (state || !*approved) return false;
-    state = new(std::nothrow) State;
-    if (!state) return false;
-    // Pin the primary chosen before the card. No duplication can be opened
-    // on a newly attached primary during the approval interval.
-    lstrcpynW(state->approved,approved,128);
-    return true;
+    if (state || !still_primary()) return false;
+    state = new(std::nothrow) State(*this);
+    return state != nullptr;
 }
 Capture Duplication::acquire(Image& image) { return state ? state->next(image) : Capture::failed; }
 void Duplication::release() { if (state) state->release(); }

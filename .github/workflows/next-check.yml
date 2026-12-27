@@ -161,6 +161,13 @@ jobs:
           if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
           node tests/network.mjs "$out"
           node tests/routing.mjs "$out"
+      - name: Check same-session recovery, revocation and relay upgrade
+        run: |
+          exec > >(tee build/recovery.log) 2>&1
+          out="build/$PLAT-$ARCH/release"
+          if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
+          node tests/recovery.mjs
+          node tests/handoff.mjs "$out"
       - name: Check Web first connection with Windows synthetic video and real Chrome
         if: matrix.target == 'windows-x64'
         run: |

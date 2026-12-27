@@ -110,8 +110,257 @@ bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const 
     return false;
 }
 
+bool parse_proofs(const char* encoded, Proofs& proofs) {
+    if (strlen(encoded) != 774) return false;
+    Signature* fields[] = {&proofs.service, &proofs.host, &proofs.client};
+    for (unsigned i = 0; i < 3; ++i) {
+        const char* pos = encoded + i*258;
+        if (!unhex(pos, fields[i]->key, 65) || !unhex(pos+130, fields[i]->signature, 64)) return false;
+    }
+    return true;
+}
+
+bool ice_options(const char*& ice, unsigned& first, unsigned& last, unsigned& wait) {
+    unsigned* fields[] = {&first,&last,&wait};
+    for (auto* value : fields) {
+        const auto n = strspn(ice,"0123456789");
+        if (!n || n > 5 || ice[n] != ' ') return false;
+        *value = 0;
+        for (size_t i = 0; i < n; ++i) *value = *value*10+unsigned(ice[i]-'0');
+        ice += n+1;
+    }
+    if (first > last || last > 65535 || wait < 300 || wait > 10000 ||
+        (*ice && strncmp(ice,"stun:",5) && strncmp(ice,"turn:",5))) return false;
+    return true;
+}
 #ifdef ODESK_SCREEN
+bool read_share(char*& args, unsigned& share) {
+    const size_t digits = strspn(args,"0123456789");
+    if (!digits || digits > 7 || args[digits] != ' ') return false;
+    share = 0;
+    for (size_t i = 0; i < digits; ++i) share = share*10+unsigned(args[i]-'0');
+    args += digits+1;
+    return share <= 2200000;
+}
 using Effects = screen::Host;
+// A single owner on the screen thread. The supervisor can negotiate a standby
+// transport, never accept a card, create a second session or choose a display.
+struct HandoffDriver final : screen::Migration {
+    using Result = screen::Handoff;
+    enum class Stage { empty, offer, gathering, answer, checking, hello, paired, proof, verified };
+    Stage stage{};
+    channel::Channel& live;
+    channel::Channel spare;
+    Broker& broker;
+    Client& client;
+    const Number handle;
+    const bool host;
+    Claim claim;
+    Login login;
+    Frame own{};
+    Owner previous{};
+    Number until = 0, gather_end = 0, next_check = 0;
+    unsigned tag = 0, wait = 0;
+    bool frozen = false, switching = false, silent = false;
+    char buffer[max_line+128]{};
+    size_t used = 0;
+    char sdp[channel::Channel::max_sdp]{};
+
+    HandoffDriver(channel::Channel& io, Broker& b, Client& c, Number h, bool sender, Claim initial)
+        : live(io), broker(b), client(c), handle(h), host(sender), claim(initial) {}
+
+    Status status() { return host ? broker.status(handle,now()) : client.status(); }
+    void reply(const char* value) {
+        printf("@%u %s\n",tag,value);
+        fflush(stdout);
+        tag = 0;
+    }
+    void binary(const uint8_t* bytes, size_t size) {
+        printf("@%u ",tag);
+        hex(bytes,size);
+        tag = 0;
+    }
+    void discard() {
+        spare.close();
+        stage = Stage::empty;
+        tag = 0;
+    }
+    bool freeze() {
+        if (frozen) return true;
+        auto s = status();
+        if (!previous.session || s.owner != previous) return false;
+        const auto t = now();
+        const auto first = silent_since ? silent_since : UINT64_MAX;
+        if (host ? !broker.disconnected(handle,s.owner,false,t,first) : !client.lost(s.owner,t,first)) return false;
+        if (status().state != State::recovering) return false;
+        frozen = true;
+        return true;
+    }
+    bool begin(char* args) {
+        unsigned share;
+        if (!read_share(args,share)) return false;
+        char* split = strchr(args,' ');
+        if (!split || split == args || split-args > 64 || strncmp(split," ice ",5)) return false;
+        *split = 0;
+        const char* ice = split+5;
+        unsigned first, last;
+        if (!ice_options(ice,first,last,wait)) return false;
+        gather_end = now()+(!strncmp(ice,"stun:",5) ? 1250 : 3500);
+        if (!spare.create(args,*ice ? ice : nullptr,uint16_t(first),uint16_t(last)) ||
+            !spare.set_share(share) || !spare.add_screen() || (!host && !spare.start_local(true))) return false;
+        stage = host ? Stage::offer : Stage::gathering;
+        if (host) reply("ok");
+        return true;
+    }
+    bool remote(const char* data) {
+        const auto n = strlen(data);
+        if (!n || n%2 || n/2 >= sizeof(sdp)) return false;
+        sdp[n/2] = 0;
+        if (!unhex(data,reinterpret_cast<uint8_t*>(sdp),n/2) || strlen(sdp) != n/2 ||
+            !spare.remote(host,sdp)) return false;
+        if (host) {
+            if (!spare.start_local(false)) return false;
+            stage = Stage::gathering;
+        } else {
+            stage = Stage::checking;
+            reply("ok");
+        }
+        return true;
+    }
+    bool progress() {
+        const auto t = now();
+        if (!tag || t < next_check) return true;
+        next_check = t+5;
+        if (stage == Stage::gathering) {
+            const auto ready = spare.gather(sdp,t >= gather_end);
+            if (ready < 0) return false;
+            if (ready) {
+                stage = host ? Stage::checking : Stage::answer;
+                binary(reinterpret_cast<const uint8_t*>(sdp),strlen(sdp));
+            }
+        } else if (stage == Stage::checking || stage == Stage::hello) {
+            if (t >= until) return false;
+            if (stage == Stage::checking) {
+                if (!spare.screen_open() || !spare.selected()) return true;
+                const auto hi = claim.host_instance, ci = claim.visitor.instance;
+                own = wire::hello(host ? wire::Role::host : wire::Role::desktop,host ? hi:ci,host ? ci:hi);
+                wire::Packet p;
+                if (wire::encode(own,p) != wire::Error::ok || !spare.send(p.bytes,p.size)) return false;
+                stage = Stage::hello;
+            }
+            wire::Packet p;
+            const int n = spare.read(p.bytes,sizeof(p.bytes));
+            if (!n) return true;
+            Frame peer{};
+            wire::Link next{};
+            if (n < 0 || wire::decode(p.bytes,size_t(n),peer) != wire::Error::ok ||
+                wire::negotiate(own,peer,host ? wire::Role::desktop:wire::Role::host,next) != wire::Error::ok)
+                return false;
+            remote_hello = peer;
+            stage = Stage::paired;
+            printf("@%u selected %s %s\n",tag,spare.local_type(),spare.remote_type());
+            fflush(stdout);
+            tag = 0;
+        }
+        return true;
+    }
+    Frame remote_hello{};
+    bool prove(const char* key) {
+        if (!devices::fingerprint(key,claim.channel)) return false;
+        const bool upgrade = !frozen && host;
+        if (!upgrade && !freeze()) return false;
+        auto s = status();
+        const auto t = now();
+        if (upgrade && !broker.migrate(handle,previous,t)) return false;
+        frozen = true;
+        if ((!upgrade && s.state != State::recovering) || s.owner != previous ||
+            (host && broker.poll(handle,t,true) != signaling::Action::reconnect)) return false;
+        claim.session = previous.session;
+        claim.generation = uint32_t(previous.generation);
+        claim.permission = uint32_t(previous.permission);
+        claim.access = s.access;
+        Challenge challenge{};
+        if (!login.begin(claim,host ? own:remote_hello,host ? remote_hello:own,t,challenge)) return false;
+        stage = Stage::proof;
+        binary(challenge.bytes,challenge.length);
+        return true;
+    }
+    bool command(char* line) {
+        if (!strcmp(line,"stop")) return false;
+        if (!strcmp(line,"revoke")) {
+            if (host) broker.revoke(claim.visitor.device);
+            return false;
+        }
+        if (!strcmp(line,"pause")) return freeze();
+        if (!strcmp(line,"discard") && stage != Stage::proof && stage != Stage::verified) {
+            discard();
+            return true;
+        }
+        const size_t digits = strspn(line,"0123456789");
+        if (!digits || digits > 8 || line[digits] != ' ' || tag || !previous.session) return false;
+        for (size_t i = 0; i < digits; ++i) tag = tag*10+unsigned(line[i]-'0');
+        if (!tag) return false;
+        char* cmd = line+digits+1;
+        if (!strncmp(cmd,"begin ",6) && stage == Stage::empty) {
+            if (!begin(cmd+6)) { reply("down"); discard(); }
+        } else if (!strncmp(cmd,"remote ",7) && stage == (host ? Stage::offer:Stage::answer)) {
+            if (!remote(cmd+7)) return false;
+        } else if (!strcmp(cmd,"pair") && stage == Stage::checking) {
+            until = now()+wait;
+        } else if (!strncmp(cmd,"prove ",6) && stage == Stage::paired) {
+            if (!prove(cmd+6)) return false;
+        } else if (!strncmp(cmd,"verify ",7) && stage == Stage::proof) {
+            Proofs proofs{};
+            if (!parse_proofs(cmd+7,proofs) || !login.finish(proofs,now())) return false;
+            stage = Stage::verified;
+            reply("ok");
+        } else if (!strcmp(cmd,"switch") && stage == Stage::verified) {
+            if (!frozen || !spare.screen_open() || status().owner != previous ||
+                (host ? !broker.resume(handle,login,now()) : !client.resume(login,now())) ||
+                !live.replace(spare)) return false;
+            frozen = false;
+            switching = true;
+            stage = Stage::empty;
+            reply("ok");
+        } else return false;
+        return true;
+    }
+    Result poll(bool down) override {
+        auto s = status();
+        if ((s.state == State::ready || s.state == State::viewing) && s.owner != previous) {
+            previous = s.owner;
+            printf("@ready %llu %u %u %llu %u\n",(unsigned long long)previous.session,
+                   unsigned(previous.generation),unsigned(previous.permission),
+                   (unsigned long long)previous.display,unsigned(s.access));
+            fflush(stdout);
+        }
+        if (!frozen && previous.session && silent != bool(silent_since)) {
+            silent = bool(silent_since);
+            puts(silent ? "@silent" : "@alive");
+            fflush(stdout);
+        }
+        if (down && !frozen) {
+            if (!freeze()) return Result::stop;
+            puts("@down");
+            fflush(stdout);
+        }
+        const int n = channel::parent_input(buffer+used,int(sizeof(buffer)-used-1));
+        if (n < 0) return Result::stop;
+        used += size_t(n);
+        buffer[used] = 0;
+        while (char* end = strchr(buffer,'\n')) {
+            *end = 0;
+            if (!command(buffer)) return Result::stop;
+            const size_t offset = size_t(end-buffer)+1;
+            used -= offset;
+            memmove(buffer,buffer+offset,used+1);
+        }
+        if (!progress()) { reply("down"); discard(); }
+        if (switching) { switching = false; return Result::replaced; }
+        if (frozen && status().state == State::ended) return Result::stop;
+        return frozen ? Result::freeze : Result::keep;
+    }
+};
 #else
 constexpr Access request = Access::control;
 struct Effects final : Local, Transport {
@@ -211,12 +460,7 @@ struct Endpoint {
         hex(challenge.bytes, challenge.length);
         Proofs proofs{};
         char encoded[780]{};
-        if (!line(encoded, sizeof(encoded)) || strlen(encoded) != 774) return false;
-        Signature* fields[] = {&proofs.service, &proofs.host, &proofs.client};
-        for (unsigned i = 0; i < 3; ++i) {
-            const char* pos = encoded + i*258;
-            if (!unhex(pos, fields[i]->key, 65) || !unhex(pos+130, fields[i]->signature, 64)) return false;
-        }
+        if (!line(encoded,sizeof(encoded)) || !parse_proofs(encoded,proofs)) return false;
         if (!login.finish(proofs, now())) return false;
         if (host) return (handle = broker.login(login, now())) != 0;
         const auto policy = target.service.realm == Realm::lan ? devices::Network::ip_only : devices::Network::id_only;
@@ -229,6 +473,15 @@ struct Endpoint {
         fflush(stdout);
         char start[40]{};
         if (!line(start, sizeof(start))) return false;
+        if (!strncmp(start,"managed ",8)) {
+            if (claim.visit != Visit::ordinary || claim.visitor.device.service.realm != Realm::hosted ||
+                claim.visitor.device.actor == Origin::web) return false;
+            HandoffDriver driver(rtc,broker,client,handle,host,claim);
+            unsigned share;
+            char* args = start+8;
+            if (!read_share(args,share) || !rtc.set_share(share)) return false;
+            return screen::run(rtc,effects,broker,handle,client,join,link,host,args,&driver);
+        }
         return screen::run(rtc, effects, broker, handle, client, join, link, host, start);
     }
 #else
@@ -421,16 +674,7 @@ int attempt(bool host) {
     const char* ice = route;
     if (routed) {
         ice += 4;
-        unsigned* fields[] = {&first,&last,&wait};
-        for (auto* value : fields) {
-            const auto n = strspn(ice,"0123456789");
-            if (!n || n > 5 || ice[n] != ' ') return 4;
-            *value = 0;
-            for (size_t i = 0; i < n; ++i) *value = *value*10+unsigned(ice[i]-'0');
-            ice += n+1;
-        }
-        if (first > last || last > 65535 || wait < 300 || wait > 10000 ||
-            (*ice && strncmp(ice,"stun:",5) && strncmp(ice,"turn:",5))) return 4;
+        if (!ice_options(ice,first,last,wait)) return 4;
     }
     if ((lan && *ice) || !exchange(rtc,host,address,*ice ? ice : nullptr,first,last,wait)) return 4;
     if (routed) {

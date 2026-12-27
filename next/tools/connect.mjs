@@ -2,7 +2,8 @@ import {isIP} from "node:net";
 import {Endpoint,dial,scope,signature} from "./path.mjs";
 import {NetworkError,target,authority,iceLine,requireRoute as check} from "./network.mjs";
 import {turnLink} from "./turn-link.mjs";
-import {policy,hex,nonce,selected,description,binding,receive,send} from "./routes.mjs";
+import {policy,hex,nonce,selected,description,binding,receive,send,resumption} from "./routes.mjs";
+import {supervise} from "./supervise.mjs";
 
 const roles = ["host","client"];
 const peer = i => roles[1-i];
@@ -13,7 +14,7 @@ function hello(options,probe) {
   check(i >= 0 && r.mode === "id" && /^\d{9}$/.test(r.id) && service.pin.equals(r.pin) &&
     self.pin.equals(r[role].pin) && !self.pin.equals(r[peer(i)].pin),"identity");
   return {id:r.id,role,other:hex(r[peer(i)].pin),view:!!r.viewOnly,actor:r.actor,
-    synthetic:!!r.synthetic,nonce:nonce(),probe,...allowed};
+    synthetic:!!r.synthetic,managed:!!options.recovery && !!r.screen,nonce:nonce(),probe,...allowed};
 }
 export async function probe(options) {
   const msg = hello(options,true);
@@ -36,13 +37,15 @@ function permitted(msg,i,{route,nonces}) {
   }
 }
 
-async function authenticate(io,ep,options,channel) {
+async function authenticate(io,ep,options,channel,move) {
   const {self,record:r,signal} = options;
-  const expected = scope(r,channel);
-  ep.io.send(hex(channel));
-  ep.io.send(r.actor);
-  if (r.screen) ep.io.send(r.viewOnly ? "view":"control");
-  const challenge = await ep.io.read();
+  const expected = move ? resumption(r,move.initial,move.owner,channel) : scope(r,channel);
+  if (!move) {
+    ep.io.send(hex(channel));
+    ep.io.send(r.actor);
+    if (r.screen) ep.io.send(r.viewOnly ? "view":"control");
+  }
+  const challenge = move ? await move.call("prove "+hex(expected.channel)) : await ep.io.read();
   check(/^[0-9a-f]{456}$/.test(challenge),"authentication");
   send(io,"challenge",challenge);
   const other = await receive(io,"challenge");
@@ -52,23 +55,34 @@ async function authenticate(io,ep,options,channel) {
   const [service,remote] = await receive(io,"proof");
   check([service,remote].every(v => /^[0-9a-f]{258}$/.test(v)),"authentication");
   signal?.throwIfAborted();
-  ep.io.send(service+(ep.role==="host" ? own+remote : remote+own));
-  check(await ep.io.read()==="authenticated","authentication");
+  const proof=service+(ep.role==="host" ? own+remote : remote+own);
+  if (move) check(await move.call("verify "+proof)==="ok","authentication");
+  else {
+    ep.io.send(proof);
+    check(await ep.io.read()==="authenticated","authentication");
+  }
   send(io,"bound");
   check(await receive(io,"bound")===true,"authentication");
   signal?.throwIfAborted();
+  if (move) {
+    check(await move.call("switch")==="ok","authentication");
+    send(io,"switched");
+    check(await receive(io,"committed")===true,"authentication");
+  }
   ep.state = "connected";
 }
 
-async function attempt(io,socket,options,msg,plan,run) {
+async function attempt(io,socket,options,msg,plan,run,move) {
   const {role,record:r,proxy,signal,onRoute} = options;
   const {route,nonces,ticket} = plan;
   const host = role==="host", i = host ? 0:1;
   permitted(msg,i,plan);
   const relay = route.kind!=="direct";
+  if (msg.managed) check(Number.isInteger(plan.shareBps) && (relay ?
+    plan.shareBps>0 && plan.shareBps<=2200000 : plan.shareBps===0),"invalid-capacity");
   const info = {kind:route.kind,family:route.family,peerTransport:"udp"};
   onRoute?.({...info,stage:"trying"});
-  let link,ep,reason;
+  let link,ep,reason,response,bound;
   const abort = () => {
     if (ep?.state === "connected") ep.process.stdin.end();
     else ep?.process.kill();
@@ -81,7 +95,8 @@ async function attempt(io,socket,options,msg,plan,run) {
   };
   async function read(step) {
     try {
-      const value = await ep.io.read(12000);
+      const value = move ? (step==="ice" ? await move.call("pair"):response) : await ep.io.read(12000);
+      if (move && value==="down") { reason=step; return false; }
       if (!route.mappedOnly || step === "ice") return value;
       // Do not probe overlapping private subnets across independent NATs.
       const lines = Buffer.from(value,"hex").toString("latin1").split("\r\n")
@@ -92,6 +107,7 @@ async function attempt(io,socket,options,msg,plan,run) {
     }
     catch (e) {
       signal?.throwIfAborted();
+      if (move) throw e;
       if (ep.process.exitCode === null && !ep.process.killed) ep.process.kill();
       const code = await ep.exit;
       if (code !== 4 && !ep.process.killed) throw e;
@@ -99,7 +115,7 @@ async function attempt(io,socket,options,msg,plan,run) {
       return false;
     }
   }
-  signal?.addEventListener("abort",abort,{once:true});
+  if (!move) signal?.addEventListener("abort",abort,{once:true});
   try {
     signal?.throwIfAborted();
     if (relay) {
@@ -115,42 +131,68 @@ async function attempt(io,socket,options,msg,plan,run) {
       const preferred = family && family !== isIP(socket.localAddress)
         ? options.addresses?.find(ip=>isIP(ip)===family) : undefined;
       const address = relay ? link.bind ?? options.relayBind ?? preferred ?? socket.localAddress : route.bind[i];
+      if (!link?.bind) bound=address;
       check(isIP(address) && target(address).address===address,"invalid-interface");
       const url = relay ? link.url : route.stun ? "stun:"+authority(target(route.stun,3478)) : "";
-      const line = iceLine(options.udpPorts,relay ? 4500:options.directWait??2500,url);
-      ep = new Endpoint(options.binary,role);
-      ep.exit.catch(()=>{});
-      for (const value of ["start",address,r.id,"id",hex(r.pin),hex(r.host.pin),hex(r.client.pin),line])
-        ep.io.send(value);
+      const line = iceLine(options.udpPorts,relay ? (move?2500:4500):options.directWait??(move?1500:2500),url);
+      if (move) {
+        ep=move.ep;
+        response=await move.call("begin "+plan.shareBps+" "+address+" "+line);
+        if (response==="down") reason="gather";
+      } else {
+        ep = new Endpoint(options.binary,role);
+        ep.exit.catch(()=>{});
+        for (const value of ["start",address,r.id,"id",hex(r.pin),hex(r.host.pin),hex(r.client.pin),line])
+          ep.io.send(value);
+      }
     }
     let offer = !reason && (host || await read("gather"));
     const first = await exchange("offer",offer);
     if (!first) return;
     if (host) {
       offer = description(first,route,1);
-      ep.io.send(offer);
+      if (move) response=await move.call("remote "+offer);
+      else ep.io.send(offer);
     }
     let answer = !host || await read("answer");
     const second = await exchange("answer",answer);
     if (!second) return;
     if (!host) {
       answer = description(second,route,0);
-      ep.io.send(answer);
+      if (move) check(await move.call("remote "+answer)==="ok","candidate-policy");
+      else ep.io.send(answer);
     }
     const pair = await read("ice");
     check(!pair || selected(pair,route.kind),"candidate-policy");
     if (!await exchange("selected",pair)) return;
     check(pair,"candidate-policy");
     const [,local,remote] = pair.split(" ");
-    await authenticate(io,ep,options,binding(r,nonces,route,offer,answer));
-    const detail = {...info,stage:"connected",local,remote};
+    const initial=binding(r,nonces,route,offer,answer);
+    if (move) move.signed=true;
+    await authenticate(io,ep,options,initial,move);
+    const detail = {...info,stage:move ? "switched":"connected",local,remote};
+    if (move) {
+      const value={detail,link,bound,shareBps:plan.shareBps};
+      link=undefined;
+      return {value};
+    }
     onRoute?.(detail);
     socket.setTimeout(0);
+    if (msg.managed) return {value:await supervise({io,socket,ep,options,detail,initial,bound,
+      shareBps:plan.shareBps,link,run,hello,stage:async (conn,net,opts,greeting,m)=>{
+        for (let n=0;n<=7;n++) {
+          const candidate=await receive(conn,"route",8000);
+          check(n<7 && (!m.upgrade || candidate.route.kind==="direct"),"candidate-policy");
+          const result=await attempt(conn,net,opts,greeting,candidate,null,m);
+          if (result) return result.value;
+          m.discard();
+        }
+      }})};
     try { return {value:await run(ep,detail)}; }
     finally { try { send(io,"done"); } catch { /* signaling lost */ } }
   } finally {
     signal?.removeEventListener("abort",abort);
-    try { if (ep) await ep.close(); } finally { link?.close(); }
+    try { if (!move && ep) await ep.close(); } finally { link?.close(); }
     if (reason) onRoute?.({...info,stage:reason});
   }
 }

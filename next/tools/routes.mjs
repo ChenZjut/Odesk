@@ -1,6 +1,7 @@
 import {isIP} from "node:net";
 import {createHash,randomBytes} from "node:crypto";
 import {target,iceLine,requireRoute as check} from "./network.mjs";
+import {scope} from "./path.mjs";
 
 export const transports = ["udp","tcp","tls"];
 export const hex = v => v.toString("hex");
@@ -69,12 +70,18 @@ export function binding(r,nonces,route,offer,answer) {
   return createHash("sha256").update(JSON.stringify(["OD07A",hex(r.pin),r.id,hex(r.host.pin),
     hex(r.client.pin),r.actor,!!r.viewOnly,!!r.synthetic,nonces,route.kind,route.bind,route.at,offer,answer])).digest();
 }
+export function resumption(r,initial,owner,fresh) {
+  const {session,generation,permission,display,access}=owner;
+  const channel=createHash("sha256").update("OD07B").update(initial).update(fresh)
+    .update(JSON.stringify([session,generation,permission,display,access])).digest();
+  return {...scope(r,initial),channel,session:BigInt(session),generation,permission,access};
+}
 export function send(io,step,value=true) { io.send(JSON.stringify([step,value])); }
 export async function receive(io,step,timeout=20000) {
   const msg = JSON.parse(await io.read(timeout));
   check(Array.isArray(msg) && msg.length===2,"protocol");
   if (msg[0] === "error") {
-    const known = ["busy","no-route","relay-busy","offline","identity","authentication","candidate-policy","cancelled"];
+    const known = ["busy","no-route","relay-busy","offline","identity","authentication","candidate-policy","cancelled","revoked","expired"];
     check(false,known.includes(msg[1]) ? msg[1] : "setup");
   }
   check(msg[0] === step,"protocol");

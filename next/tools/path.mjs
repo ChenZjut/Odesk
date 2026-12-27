@@ -28,7 +28,7 @@ export async function identity(cert, key, signLogin) {
                                                {name:"ECDSA",namedCurve:"P-256"}, false, ["sign"]);
   return {cert, key, signer, signLogin, raw, pin:digest(raw)};
 }
-function lines(input, output) {
+function lines(input, output, event) {
   let tail = "", ended = false, waiting = null;
   const queue = [];
   function stop() {
@@ -44,6 +44,7 @@ function lines(input, output) {
       if (i > 40000 || queue.length >= 8) { stop(); input.destroy(); return; }
       const value = tail.slice(0,i).replace(/\r$/, "");
       tail = tail.slice(i+1);
+      if (value.startsWith("@") && event?.(value)) continue;
       if (waiting) waiting(value);
       else queue.push(value);
     }
@@ -164,7 +165,7 @@ export class Endpoint {
       this.process.once("error",rej);
       this.process.once("exit",res);
     });
-    this.io = lines(this.process.stdout,this.process.stdin);
+    this.io = lines(this.process.stdout,this.process.stdin,value=>this.manage?.(value));
   }
   async command(command) {
     if (this.state !== "connected") fail("endpoint unavailable");

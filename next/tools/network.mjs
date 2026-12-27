@@ -129,6 +129,11 @@ export async function openSocket(to,{proxy,localAddress,signal,tls}={}) {
   } catch (error) {
     socket.destroy();
     signal?.throwIfAborted();
+    // A transport reset before ServerHello can happen during a route change.
+    // Authentication and certificate errors remain terminal.
+    if (stage==="tls-identity" && !(error instanceof NetworkError) &&
+        (deadline.aborted || ["ECONNRESET","ECONNABORTED","EPIPE","ETIMEDOUT"].includes(error.code)))
+      throw new NetworkError("tcp-connect");
     throw error instanceof NetworkError ? error : new NetworkError(stage);
   } finally {
     guard.removeEventListener("abort",abort);

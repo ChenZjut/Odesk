@@ -8,6 +8,7 @@ struct Stream {
     Codec codec;
     Unit unit{};
     Owner owner{};
+    bool shown = false; // current generation only, totals below span handoffs
     unsigned epoch = 0, serial = 0, offset = 0;
     unsigned width = 0, height = 0, interactive = 0;
     bool create(Owner);
@@ -21,6 +22,7 @@ struct Host final : signaling::Local, Transport {
     Stream stream;
     signaling::Card card{};
     Owner notice{};
+    Id generation = 0;
     unsigned opens = 0;
     bool prompting = false, captured = false;
     signaling::Surface surface() const override;
@@ -42,6 +44,12 @@ struct Host final : signaling::Local, Transport {
     bool apply(Owner, unsigned epoch, Event);
 };
 
+enum class Handoff { keep, freeze, replaced, stop };
+struct Migration {
+    Id silent_since = 0; // first missing peer evidence, never the reconnect clock
+    virtual Handoff poll(bool transport_down) = 0;
+};
 bool run(channel::Channel&, Host&, signaling::Broker&, Id, signaling::Client&,
-         const wire::Frame&, const wire::Link&, bool host, const char* mode);
+         const wire::Frame&, const wire::Link&, bool host, const char* mode,
+         Migration* migration = nullptr);
 } // namespace odesk::screen

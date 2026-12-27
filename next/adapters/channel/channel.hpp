@@ -1,12 +1,15 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include "adapters/channel/pacing.hpp"
 
 namespace odesk::channel {
 uint64_t now();
 void pause();
 void initialize();
 void shutdown();
+// Reads only the local launcher's pipe, without blocking the window event loop.
+int parent_input(char* bytes, int capacity);
 
 // A new instance owns exactly one authenticated attempt. No callbacks into the session.
 class Channel {
@@ -51,6 +54,10 @@ public:
     int write_screen(const uint8_t*, size_t); // 1 accepted, 0 backpressure, -1 closed
     int read_screen(uint8_t*, int capacity);
     bool local(bool offer, char (&sdp)[max_sdp]);
+    bool start_local(bool offer);
+    int gather(char (&sdp)[max_sdp], bool timeout);
+    bool replace(Channel& staged);
+    bool set_share(unsigned bps) { return pacer.reset(relay,bps,now()); }
     bool remote(bool offer, const char* sdp);
     bool selected();
     const char* progress() const { return stage; }
@@ -61,6 +68,7 @@ public:
     bool drained() const;
 private:
     bool delete_error = false;
+    ScreenPacer pacer{};
     int pc = -1, dc = -1, video = -1, track = -1;
     bool relay = false, stun = false;
     char local_socket[8][96]{}, remote_socket[8][96]{};

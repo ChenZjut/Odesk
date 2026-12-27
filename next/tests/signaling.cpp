@@ -15,6 +15,12 @@ namespace {
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "04B assertion at line %d\n", __LINE__); return false; } } while (0)
 Fingerprint service{}, host{}, guest{}, second{}, other{};
 unsigned channel = 0;
+Fingerprint fresh_channel() {
+    Fingerprint result{};
+    result.bytes[0] = uint8_t(++channel);
+    result.bytes[1] = uint8_t(channel >> 8);
+    return result;
+}
 bool bytes(uint8_t* out, size_t n) {
     for (size_t i = 0; i < n; ++i) {
         unsigned b = 0;
@@ -24,7 +30,7 @@ bool bytes(uint8_t* out, size_t n) {
     return true;
 }
 bool prove(Login& login, Claim claim, Number now, Proofs& p) {
-    if (!claim.channel) claim.channel.bytes[0] = uint8_t(++channel);
+    if (!claim.channel) claim.channel = fresh_channel();
     const auto role = claim.visitor.device.actor == Origin::web ? Role::web : Role::desktop;
     auto visitor = claim.visitor.instance;
     Challenge c{};
@@ -113,7 +119,7 @@ struct Setup {
         if (!credential) credential = broker.issue(entry, now);
         CHECK(credential);
         claim = {{peer,22}, host, 41, entry.visit, level, credential, a};
-        claim.channel.bytes[0] = uint8_t(++channel);
+        claim.channel = fresh_channel();
         Login login;
         CHECK(auth(login, claim, now));
         handle = broker.login(login, now);
@@ -174,6 +180,41 @@ struct Setup {
         Login proof;
         CHECK(auth(proof, resume_claim(o), now));
         return broker.resume(handle, proof, now);
+    }
+    bool replace(Owner o, Number now) {
+        auto c = resume_claim(o);
+        c.channel = fresh_channel();
+        c.access = client.status().access;
+        Login server, viewer;
+        CHECK(auth(server,c,now) && auth(viewer,c,now));
+        CHECK(broker.resume(handle,server,now));
+        Frame admit = hop(broker.admission(handle,now));
+        CHECK(!client.receive(admit)); // no fresh proof at the controller yet
+        CHECK(client.resume(viewer,now) && !client.resume(viewer,now));
+        CHECK(client.status().state == State::recovering);
+        Frame wrong = admit;
+        ++wrong[F::d];
+        CHECK(!client.receive(wrong));
+        wrong = admit;
+        ++wrong[F::s];
+        CHECK(!client.receive(wrong));
+        CHECK(client.receive(admit) && !client.receive(admit));
+        CHECK(client.status().state == State::connecting && owner(now) == client.status().owner);
+        CHECK(!client.presented(o));
+        claim.channel = c.channel;
+        return true;
+    }
+    bool interactive(Number now) {
+        const auto o = owner(now);
+        auto m = broker.admission(handle,now);
+        m.kind = Kind::inputReady;
+        m[F::control] = 0;
+        CHECK(broker.input_ready(handle,o,now) && client.receive(hop(m)));
+        CHECK(client.status().state == State::connecting);
+        CHECK(broker.publish(handle,o,now) && broker.presented(handle,o,now));
+        CHECK(client.presented(o) && client.status().state == State::ready);
+        CHECK(broker.status(handle,now).state == State::ready);
+        return true;
     }
 };
 
@@ -263,7 +304,7 @@ bool restrictions() {
         x.ui.notice = false;
         CHECK(!x.broker.publish(x.handle, o, 12) && x.ui.clean());
     }
-    for (int i = 0; i < 9; ++i) {
+    for (int i = 0; i < 10; ++i) {
         Setup x;
         CHECK(x.start() && x.ask());
         if (i == 0) x.ui.screen.desktop++;
@@ -274,6 +315,7 @@ bool restrictions() {
         if (i == 5) CHECK(x.directory.policy({x.peer.service, false, true}));
         if (i == 6) CHECK(x.broker.revoke(x.peer));
         if (i == 8) x.ui.screen.protected_prompt = false;
+        if (i == 9) ++x.ui.screen.display;
         CHECK(!x.broker.decide(x.handle, 72, i == 7 ? Access::none : Access::control, 5));
         CHECK(x.ui.clean() && !x.ui.keys && !x.ui.published && !x.broker.active());
     }
@@ -317,31 +359,65 @@ bool timeouts() {
 }
 
 bool recovery() {
-    Setup x;
+    Setup x, ip;
+    ip.peer.service.realm = Realm::lan;
+    CHECK(ip.start() && ip.ask());
+    CHECK(!ip.broker.disconnected(ip.handle,ip.owner(0),true,0));
+    CHECK(ip.accept() && ip.interactive(5));
     auto& b = x.broker;
-    CHECK(x.start() && x.ask() && x.accept() && x.ready(5));
+    CHECK(x.start() && x.ask() && x.accept() && x.interactive(5));
     auto h = x.handle;
     auto o = x.owner(5);
     CHECK(b.disconnected(h, o, true, 1000));
+    CHECK(!ip.broker.disconnected(ip.handle,ip.owner(1000),true,1000));
+    CHECK(!b.disconnected(h,o,true,1001));
     CHECK(b.publish(h, o, 1001) && phase(x.send(x.key(o), 1002), Phase::completed));
     CHECK(b.poll(h, 1999, true) == Action::none && b.poll(h, 2000, true) == Action::relogin);
+    CHECK(b.poll(h,2001,true) == Action::none && b.poll(h,3400,true) == Action::none);
     CHECK(x.recover(o, 3500) && x.owner(3500) == o && x.ui.opens == 1);
-    CHECK(b.disconnected(h, o, false, 10000) && x.client.lost(o));
+    CHECK(x.ui.releases == 0 && x.ui.admissions == 1 && x.ui.prompts == 1);
+    CHECK(!ip.broker.migrate(ip.handle,ip.owner(5000),5000));
+    CHECK(b.migrate(h,o,5000) && !b.migrate(h,o,5000));
+    CHECK(b.poll(h,5000,true) == Action::reconnect && b.poll(h,5000,true) == Action::none);
+    CHECK(b.publish(h,o,5000) && !x.ui.releases); // still live while proving standby
+    CHECK(x.client.lost(o,5000) && x.replace(o,5000));
+    CHECK(b.status(h,5000).deadline == 25000 && x.ui.releases == 1);
+    CHECK(x.interactive(5001));
+    CHECK(!b.publish(h,o,5500) && !b.disconnected(h,o,false,5500));
+    CHECK(phase(x.send(x.key(o,2),5500),Phase::rejected));
+    o = x.owner(5500);
+    CHECK(phase(x.send(x.key(o,2),5500),Phase::completed));
+    CHECK(b.disconnected(h, o, false, 10000) && x.client.lost(o,10000));
+    CHECK(b.status(h,10000).deadline == 55000 && x.ui.releases == 2);
     CHECK(!b.publish(h, o, 10000) && !x.ui.streams && x.ui.markers == 1);
     CHECK(b.poll(h, 20000, false) == Action::none && b.poll(h, 28000, true) == Action::reconnect);
     CHECK(b.poll(h, 28000, true) == Action::none);
+    CHECK(ip.broker.poll(ip.handle,28000,true) == Action::none && ip.ui.releases == 0);
+    CHECK(phase(ip.send(ip.key(ip.owner(28000)),28000),Phase::completed));
     Login swapped;
     auto claim = x.resume_claim(o);
     claim.visitor.instance++;
     CHECK(auth(swapped, claim, 28001) && !b.resume(h, swapped, 28001));
-    CHECK(x.recover(o, 28002));
+    CHECK(auth(swapped,claim,28001) && !x.client.resume(swapped,28001));
+    claim = x.resume_claim(o);
+    claim.channel = x.claim.channel;
+    CHECK(auth(swapped,claim,28001) && !b.resume(h,swapped,28001));
+    CHECK(auth(swapped,claim,28001) && !x.client.resume(swapped,28001));
+    CHECK(x.replace(o,28002));
     auto next = x.owner(28002);
-    CHECK(next.session == o.session && next.generation == o.generation+1);
-    CHECK(x.client.receive(hop(b.admission(h, 28002))));
+    CHECK(next.session == o.session && next.generation == o.generation+1 &&
+          next.display == o.display && next.permission == o.permission);
     CHECK(!b.publish(h, o, 28003) && !b.presented(h, o, 28003) && !b.input_ready(h, o, 28003));
     CHECK(!b.disconnected(h, o, false, 28003));
-    CHECK(x.ready(28100) && x.ui.writes == 1 && x.ui.prompts == 1 && x.ui.admissions == 1);
+    CHECK(x.interactive(28100) && x.ui.writes == 1 && x.ui.prompts == 1 && x.ui.admissions == 1);
+    CHECK(phase(x.send(x.key(o,2),28101),Phase::rejected));    // retired channel
+    CHECK(phase(x.send(x.key(next,2),28101),Phase::rejected)); // old Q on new channel
+    CHECK(phase(x.send(x.key(next,4),28102),Phase::completed)); // Q=3 was lost
+    CHECK(phase(x.send(x.key(next,4),28103),Phase::completed) && x.ui.keys == 3);
+    CHECK(phase(x.send(x.key(next,6),28104),Phase::rejected)); // ordered again
+    CHECK(phase(x.send(x.key(next,5),28105),Phase::completed) && x.ui.keys == 4);
     CHECK(b.disconnected(h, next, false, 30000) && b.poll(h, 30001, true) == Action::reconnect);
+    CHECK(x.client.lost(next,30000));
     Login late;
     CHECK(auth(late, x.resume_claim(next), 30001));
     CHECK(b.revoke(x.peer) && !b.resume(h, late, 30002));
@@ -349,6 +425,7 @@ bool recovery() {
     CHECK(revoke.kind == Kind::revoke);
     CHECK(phase(hop(x.client.revoke(revoke)), Phase::completed));
     CHECK(x.client.status().state == State::ended && x.client.status().cause == Cause::revoked);
+    CHECK(auth(late,x.resume_claim(next),30003) && !x.client.resume(late,30003));
     Frame again = hop(b.termination(h));
     CHECK(again.kind == Kind::revoke && !x.client.lost(next));
     b.receive(h, hop(x.client.revoke(again)), 30002);
@@ -359,6 +436,8 @@ bool recovery() {
     Login rejoin;
     claim = x.claim; claim.attempt++;
     CHECK(auth(rejoin, claim, 30006) && !b.login(rejoin, 30006));
+    ip.broker.stop_all();
+    CHECK(ip.ui.clean());
     return true;
 }
 
@@ -382,6 +461,132 @@ bool leases() {
     CHECK(z.trust() && z.start() && z.ask() && z.accept() && z.ready(2));
     CHECK(z.broker.disconnected(z.handle, z.owner(2), false, 3));
     CHECK(z.broker.poll(z.handle, 4, true) == Action::none && z.ui.clean());
+    return true;
+}
+
+bool recovery_windows() {
+    // Repeated outages share the deadline until ten full seconds of stability.
+    for (unsigned i = 0; i < 3; ++i) {
+        Setup x;
+        CHECK(x.start() && x.ask() && x.accept() && x.interactive(5));
+        auto& b = x.broker;
+        auto h = x.handle;
+        auto o = x.owner(5);
+        CHECK(b.disconnected(h,o,false,15000,10000)); // 5 s of silence preceded link failure
+        CHECK(x.client.lost(o,15000,10000));
+        CHECK(b.status(h,15000).deadline == 55000 && x.client.status().deadline == 55000);
+        CHECK(!b.disconnected(h,o,false,16000));
+        CHECK(b.poll(h,27000,false) == Action::none);
+        CHECK(b.poll(h,28000,true) == Action::reconnect && x.replace(o,28010));
+        CHECK(x.interactive(28100));
+        o = x.owner(28100);
+        const Number again = i == 2 ? 39000 : 38099+i;
+        b.tick(again);
+        CHECK(b.disconnected(h,o,false,again,i == 2 ? 38099 : again));
+        CHECK(b.status(h,again).deadline == (i == 1 ? again+45000 : 55000));
+        b.stop_all();
+        CHECK(x.ui.clean());
+    }
+    // A ready session that recovered just before its limit may keep operating.
+    Setup y;
+    CHECK(y.start() && y.ask() && y.accept() && y.interactive(3));
+    auto& b = y.broker;
+    auto h = y.handle;
+    auto o = y.owner(3);
+    CHECK(b.disconnected(h,o,false,100) && y.client.lost(o,100));
+    CHECK(b.poll(h,45000,true) == Action::reconnect && y.replace(o,45001));
+    CHECK(y.interactive(45099));
+    o = y.owner(45100);
+    CHECK(b.publish(h,o,45100) && b.publish(h,o,55098));
+    CHECK(b.disconnected(h,o,false,55098));
+    CHECK(b.status(h,55098).cause == Cause::timeout && y.ui.clean());
+    return true;
+}
+
+bool interrupted_proof() {
+    for (unsigned i = 0; i < 6; ++i) {
+        Setup x;
+        if (i == 0) { x.entry.central = true; x.entry.session_until = 22000; }
+        CHECK(x.start() && x.ask() && x.accept() && x.interactive(2));
+        auto& b = x.broker;
+        auto h = x.handle;
+        auto o = x.owner(2);
+        CHECK(b.disconnected(h,o,false,10000) && x.client.lost(o,10000));
+        if (!i) CHECK(b.status(h,10000).deadline == 22000);
+        CHECK(b.poll(h,21000,true) == Action::reconnect);
+        Login proof;
+        CHECK(auth(proof,x.resume_claim(o),21000));
+        if (i == 1) CHECK(b.cancel(h));
+        if (i == 2) ++x.ui.screen.display;
+        if (i == 3) x.ui.notice = false;
+        if (i == 4) b.stop_all();
+        if (i == 5) {
+            CHECK(b.poll(h,21001,false) == Action::none);
+            CHECK(!b.resume(h,proof,21002)); // result from pre-offline attempt
+            CHECK(b.poll(h,28000,false) == Action::none);
+            CHECK(b.poll(h,28000,true) == Action::reconnect);
+            CHECK(x.replace(o,28001) && x.interactive(28002));
+            b.stop_all();
+        } else {
+            CHECK(!b.resume(h,proof,22000));
+            CHECK(b.status(h,22000).state == State::ended);
+            if (!i) CHECK(b.status(h,22000).cause == Cause::expired);
+            if (i == 2) {
+                CHECK(b.status(h,22000).cause == Cause::stale);
+                --x.ui.screen.display;
+            }
+            CHECK(b.poll(h,28000,true) == Action::none && !x.recover(o,28001));
+            CHECK(x.ui.opens == 1);
+        }
+        CHECK(x.ui.clean());
+    }
+    Setup x;
+    CHECK(x.start() && x.ask() && x.accept() && x.interactive(2));
+    auto& b = x.broker;
+    auto h = x.handle;
+    auto o = x.owner(2);
+    CHECK(b.migrate(h,o,10) && b.poll(h,10,true) == Action::reconnect);
+    Login late;
+    CHECK(auth(late,x.resume_claim(o),10));
+    CHECK(b.retry_failed(h,o,10,20) && !b.resume(h,late,21));
+    CHECK(b.migrate(h,o,30) && b.poll(h,30,true) == Action::reconnect);
+    CHECK(auth(late,x.resume_claim(o),31) && !b.resume(h,late,8030));
+    CHECK(b.publish(h,o,8031) && x.ui.releases == 0 && x.ui.opens == 1);
+    CHECK(b.disconnected(h,o,false,9000) && x.client.lost(o,9000));
+    CHECK(b.poll(h,9000,true) == Action::reconnect);
+    auto claim = x.resume_claim(o);
+    claim.channel = fresh_channel();
+    Login host_proof, client_proof;
+    CHECK(auth(host_proof,claim,9000) && auth(client_proof,claim,9000));
+    CHECK(b.resume(h,host_proof,9001) && x.client.resume(client_proof,9001));
+    auto stale_admit = hop(b.admission(h,9001));
+    CHECK(b.revoke(x.peer) && phase(x.client.revoke(hop(b.termination(h))),Phase::completed));
+    CHECK(!x.client.receive(stale_admit) && x.client.status().cause == Cause::revoked);
+    CHECK(x.ui.clean());
+    return true;
+}
+
+bool view_only_recovery() {
+    Setup x;
+    // The host narrowed a control request to view only. The original requested
+    // level is not usable as a reconnect grant, even on the same device.
+    CHECK(x.start() && x.ask() && x.accept(2,Access::view));
+    auto& b = x.broker;
+    const auto h = x.handle;
+    auto o = x.owner(2);
+    CHECK(b.publish(h,o,3) && b.presented(h,o,3) && x.client.presented(o));
+    CHECK(b.disconnected(h,o,false,10) && x.client.lost(o,10));
+    CHECK(b.poll(h,100,true) == Action::reconnect);
+    Login elevated;
+    CHECK(auth(elevated,x.resume_claim(o),100) && !b.resume(h,elevated,100));
+    CHECK(auth(elevated,x.resume_claim(o),100) && !x.client.resume(elevated,100));
+    CHECK(x.replace(o,101));
+    o = x.owner(101);
+    CHECK(!b.input_ready(h,o,102) && b.publish(h,o,102) && b.presented(h,o,102));
+    CHECK(x.client.presented(o) && x.client.status().state == State::viewing);
+    CHECK(b.status(h,102).state == State::viewing && phase(x.send(x.key(o),103),Phase::rejected));
+    b.stop_all();
+    CHECK(!x.ui.keys && x.ui.clean());
     return true;
 }
 
@@ -580,8 +785,8 @@ int main() {
         !bytes(second.bytes,32) || !bytes(other.bytes,32)) return 2;
     if (!identity() || !b01(false,false) || !b01(true,false) || !b01(false,true) ||
         !b01(true,true) || !restrictions() || !timeouts() || !recovery() || !leases() ||
-        !simultaneous() || !bounded() || !reordered() ||
-        !browser_tickets() || !portable_supervision()) return 1;
+        !simultaneous() || !bounded() || !reordered() || !recovery_windows() || !interrupted_proof() ||
+        !view_only_recovery() || !browser_tickets() || !portable_supervision()) return 1;
     puts("04B ok");
     return 0;
 }

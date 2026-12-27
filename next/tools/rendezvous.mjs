@@ -4,7 +4,9 @@ import {isIP} from "node:net";
 import {listen,scope,signature} from "./path.mjs";
 import {NetworkError,target,requireRoute as check} from "./network.mjs";
 import {turnTicket} from "./turn-link.mjs";
-import {routes,policy,hex,description,selected,binding,receive,send} from "./routes.mjs";
+import {routes,policy,hex,description,selected,binding,receive,send,resumption} from "./routes.mjs";
+import {LiveSession} from "./live.mjs";
+import {RouteCache} from "./recovery.mjs";
 
 const waitMs = 90000;
 function validate(deployment) {
@@ -22,23 +24,35 @@ function validate(deployment) {
   if (!deployment.issue) turnTicket(deployment.secret);
 }
 
-async function negotiate(service,r,peers,deployment,capacity) {
+async function negotiate(service,r,peers,deployment,capacity,slot,move) {
   const nonces = peers.map(p => p.nonce);
   const both = step => Promise.all(peers.map(p => receive(p.io,step)));
   const reply = (step,values) => peers.forEach((p,i) => send(p.io,step,values[i]));
   const result = (step,value) => reply(step,[value,value]);
-  let reserved = false;
+  const held = slot.reserved;
+  const authorized=()=>{
+    check(!capacity.revoked.has(r.id),"revoked");
+    check(!move?.cancelled,"cancelled");
+  };
+  const cacheKey=JSON.stringify([hex(service.pin),r.id,hex(r.host.pin),hex(r.client.pin),
+    peers.map(p=>[p.egress,p.direct,p.relays])]);
+  let keep=false;
   try {
-    for (const route of routes(peers,deployment)) {
+    let plans=capacity.cache.prefer(cacheKey,routes(peers,deployment),performance.now());
+    if (move?.upgrade) plans=plans.filter(p=>p.kind==="direct");
+    if (move) plans=plans.filter((p,i,list)=>list.findIndex(other=>
+      p.kind===other.kind && p.family===other.family)===i);
+    for (const route of plans) {
+      authorized();
       const relay = route.kind !== "direct";
-      if (relay && !reserved) {
+      if (relay && !slot.reserved) {
         check(capacity.used < capacity.max,"relay-busy");
         ++capacity.used;
-        reserved = true;
+        slot.reserved = true;
       }
       for (const peer of peers) {
         const ticket = !relay ? undefined : deployment.issue ? deployment.issue() : turnTicket(deployment.secret);
-        send(peer.io,"route",{route,nonces,ticket});
+        send(peer.io,"route",{route,nonces,ticket,shareBps:relay?Math.floor(2200000/capacity.max):0});
       }
       // Both workers must leave each barrier together before either can retry.
       const [ready,offer] = await both("offer");
@@ -52,8 +66,10 @@ async function negotiate(service,r,peers,deployment,capacity) {
       const pair = await both("selected");
       if (pair.includes(false)) { result("selected",false); continue; }
       check(pair.every(v => selected(v,route.kind)),"candidate-policy");
+      if (move) move.signed=true;
       result("selected",true);
-      const expected = scope(r,binding(r,nonces,route,offer,answer));
+      const fresh=binding(r,nonces,route,offer,answer);
+      const expected=move ? resumption(r,move.initial,move.owner,fresh):scope(r,fresh);
       const challenges = await both("challenge");
       check(challenges[0] !== challenges[1] && challenges.every(c => /^[0-9a-f]{456}$/.test(c)),"authentication");
       const proofs = await Promise.all(challenges.map(c => signature(service,c,expected)));
@@ -62,15 +78,38 @@ async function negotiate(service,r,peers,deployment,capacity) {
       check(device.every(s => /^[0-9a-f]{258}$/.test(s)),"authentication");
       reply("proof",proofs.map((proof,i) => [proof,device[1-i]]));
       check((await both("bound")).every(v => v === true),"authentication");
+      authorized();
+      if (move) {
+        result("bound",true);
+        check((await both("switched")).every(v=>v===true),"authentication");
+        authorized();
+        result("committed",true);
+        if (!relay && slot.reserved) { --capacity.used; slot.reserved=false; }
+        keep=true;
+        capacity.cache.remember(cacheKey,route.kind,route.family,performance.now());
+        return route.kind;
+      }
+      check(peers[0].managed===peers[1].managed,"identity");
       result("bound",true);
       for (const p of peers) p.socket.setTimeout(0);
+      if (peers[0].managed) {
+        capacity.cache.remember(cacheKey,route.kind,route.family,performance.now());
+        const session=new LiveSession(fresh,route.kind,(pair,m)=>
+          negotiate(service,r,pair,deployment,capacity,slot,m));
+        capacity.sessions.set(r.id,session);
+        try { await session.run(peers); }
+        finally { capacity.sessions.delete(r.id); }
+        return;
+      }
       // No extra keepalives. Release after both ends leave or lose signaling.
       // An established data path does not depend on this socket remaining open.
       await Promise.allSettled(peers.map(p => receive(p.io,"done",3600000)));
       return;
     }
     throw new NetworkError("no-route");
-  } finally { if (reserved) --capacity.used; }
+  } finally {
+    if (!keep && !held && slot.reserved) { --capacity.used; slot.reserved=false; }
+  }
 }
 
 export async function rendezvous(address,service,records,deployment={}) {
@@ -80,7 +119,8 @@ export async function rendezvous(address,service,records,deployment={}) {
     r.pin.equals(service.pin) && !r.host.pin.equals(r.client.pin) &&
     ![r.host,r.client].some(p => p.pin.equals(service.pin))),"invalid-enrollment");
   const enrolled = [...new Map(records.flatMap(r => [r.host,r.client]).map(p => [hex(p.pin),p])).values()];
-  const pending = new Map(), active = new Set(), capacity = {used:0,max:deployment.maxRelays??1};
+  const pending=new Map(), active=new Set(), revoked=new Set();
+  const capacity={used:0,max:deployment.maxRelays??1,cache:new RouteCache(),sessions:new Map(),revoked};
   function fail(io,code) { try { send(io,"error",code); } catch { /* disconnected */ } }
   async function serve(io,socket,caller) {
     try {
@@ -90,9 +130,16 @@ export async function rendezvous(address,service,records,deployment={}) {
       check(r && (role === "host" || role === "client") && caller.pin.equals(r[role].pin) &&
             hello.other === hex(r[role === "host" ? "client":"host"].pin) &&
             hello.actor === r.actor && hello.view === !!r.viewOnly && hello.synthetic === !!r.synthetic,"identity");
+      check(!revoked.has(id),"revoked");
       if (probe) return send(io,"verified");
       check(/^[0-9a-f]{64}$/.test(nonce),"identity");
-      const p = {role,nonce,io,socket,egress:socket.remoteAddress,...policy({addresses:direct,allow:relays})};
+      const p = {role,nonce,io,socket,egress:socket.remoteAddress,managed:hello.managed===true,
+        key:hello.rejoin,...policy({addresses:direct,allow:relays})};
+      if (p.key!==undefined) {
+        const session=capacity.sessions.get(id);
+        check(p.managed && session && p.key===session.key,"expired");
+        return await (hello.move ? session.stage(p,hello.move):session.attach(p));
+      }
       const first = pending.get(id);
       check(!active.has(id) && first?.role !== role,"busy");
       if (!first) {
@@ -118,7 +165,7 @@ export async function rendezvous(address,service,records,deployment={}) {
       active.add(id);
       try {
         check(first.nonce !== nonce && !first.socket.destroyed,"cancelled");
-        await negotiate(service,r,role==="host" ? [p,first]:[first,p],deployment,capacity);
+        await negotiate(service,r,role==="host" ? [p,first]:[first,p],deployment,capacity,{reserved:false});
       } catch (e) {
         const code = e instanceof NetworkError ? e.message : "authentication";
         fail(first.io,code);
@@ -137,7 +184,19 @@ export async function rendezvous(address,service,records,deployment={}) {
     check(listeners.length,"invalid-interface");
     return {address:listeners[0].address,port:listeners[0].port,
       stats:()=>({pending:pending.size,active:active.size,relays:capacity.used}),
-      close:()=>Promise.all(listeners.map(l => l.close()))};
+      dropSignal:(id,role)=>capacity.sessions.get(id)?.drop(role),
+      revoke(id) {
+        if (!table.has(id)) return false;
+        revoked.add(id);
+        const first=pending.get(id);
+        if (first) { fail(first.io,"revoked"); first.finish(); }
+        capacity.sessions.get(id)?.stop("revoked");
+        return true;
+      },
+      close:()=>{
+        for (const session of capacity.sessions.values()) session.stop("closed");
+        return Promise.all(listeners.map(l => l.close()));
+      }};
   } catch (e) {
     await Promise.all(listeners.map(l => l.close()));
     throw e;

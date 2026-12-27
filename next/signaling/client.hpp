@@ -15,18 +15,22 @@ public:
     bool receive(const Frame&);
     Frame revoke(const Frame&, Number authenticated_attempt = 0);
     bool presented(Owner);
-    bool lost(Owner);
+    bool lost(Owner, Number now = 0, Number first_loss = UINT64_MAX);
+    // Authenticate the new channel before accepting any replacement admission.
+    bool resume(Login&, Number now);
     Frame cancel();
     Status status() const { return view; }
 private:
     devices::Directory& directory;
     devices::Binding binding{};
+    Claim claim{};
     wire::Link link{};
     wire::Ticket join{};
     // A revocation can overtake the admission for the same session.
     Number withdrawn = 0;
     Status view{};
-    bool frame = false, input = false;
+    Number lost_at = 0;
+    bool frame = false, input = false, replacement = false;
     void ended(Cause);
     void progress();
 };

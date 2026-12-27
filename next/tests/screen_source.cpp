@@ -21,10 +21,14 @@ struct Platform::Impl {
     bool failed_once = false;
     bool control = false, sent = false, resized = false, dragged = false, stale = false;
     unsigned moves = 0, typed = 0, downs = 0, ups = 0, releases = 0;
+    unsigned acquisitions = 0, clicked = 0;
     uint8_t* data = nullptr;
     uint8_t* rgb = nullptr;
     bool is(const char* expected) const { return !strcmp(mode,expected); }
     bool controls() const { return is("control") || is("client-close"); }
+    bool migration() const {
+        return is("migrate") || is("migrate-display") || is("migrate-twice") || is("migrate-view");
+    }
     bool web() const { return !strncmp(mode,"web-",4); }
 };
 Platform::~Platform() { capture_close(); if (p) free(p->rgb); delete p; }
@@ -44,7 +48,7 @@ bool Platform::init(const char* mode, bool host) {
 }
 bool Platform::prompt(const Source& c) {
     if (!p->host || !c.deadline || p->asked || p->is("no-card")) return false;
-    p->control = c.control;
+    p->control = c.control && !p->is("migrate-view");
     if (p->web()) p->verdict_at = std::chrono::steady_clock::now()+std::chrono::milliseconds(750);
     if (p->web() ? c.actor != 3 : c.control && c.actor != 1) p->good = false;
     return p->asked = true;
@@ -67,6 +71,8 @@ bool Platform::visible() const { return p->attached && !p->lost; }
 void Platform::dismiss() { p->asked = p->attached = false; }
 bool Platform::capture_open() {
     if (!p->asked || !visible() || p->opened || p->checks < 12) p->good = false;
+    // The newly enumerated primary is no longer the approved physical display.
+    if (++p->acquisitions > 1 && p->is("migrate-display")) return false;
     p->data = static_cast<uint8_t*>(malloc((1920*4+32)*1080));
     p->opened = true;
     return p->data && !p->is("no-source");
@@ -84,6 +90,16 @@ void Platform::refresh() { ++p->refreshes; }
 Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
+    if (p->migration() && i >= p->acquisitions) return Capture::idle;
+    if (i == 1 && (p->is("stall-source") || p->is("stall-timeout"))) {
+        if (!p->idle++) return Capture::rebuild;
+        if (p->is("stall-timeout") || !p->refreshes) return Capture::idle;
+    }
+    if (i == 1 && p->is("static")) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!p->idle++) p->stop_at = now+std::chrono::seconds(6);
+        if (now < p->stop_at) return Capture::idle;
+    }
     if (p->web() || p->is("bench")) {
         if (i && p->is("web-stop")) {
             // The sender resumes acquisition only after the first presentation ACK.
@@ -153,6 +169,9 @@ void Platform::capture_close() {
     p->opened = false;
 }
 bool Platform::display(const Picture& frame) {
+    // The second AU is deliberately abandoned after its first byte. The
+    // replacement must contain image 2, never the truncated image 1.
+    if (p->is("stall-packet") && p->index == 1) ++p->index;
     const auto i = p->index++;
     if (p->is("bad-frame") || (p->is("recover") && i == 1)) {
         p->failed_once = true;
@@ -191,7 +210,7 @@ bool Platform::current_layout(unsigned, unsigned) {
     return true;
 }
 bool Platform::inject(Event e, unsigned w, unsigned h) {
-    if (p->web() || p->is("bench")) {
+    if (p->web() || p->is("bench") || p->migration()) {
         if (!visible() || !p->control || p->is("web-downgrade") || !p->index ||
             !w || !h || e.key != left_button) return p->good = false;
         return p->held.apply(e,[this](Event input) {
@@ -202,7 +221,7 @@ bool Platform::inject(Event e, unsigned w, unsigned h) {
             return true;
         });
     }
-    if (!visible() || !p->control || !p->controls() || !p->index ||
+    if (!visible() || !p->control || !(p->controls() || p->is("stall-packet")) || !p->index ||
         w != width(p->index-1,false) || h != (w == 640 ? 359u : 180u)) return p->good = false;
     if (e.key == release_all) return release_inputs();
     return p->held.apply(e,[this](Event input) {
@@ -231,6 +250,22 @@ bool Platform::show(Notice n) {
 bool Platform::watching() {
     p->opened = true;
     events.focus(true);
+    if (p->is("stall-packet")) {
+        if (events.active() && !p->sent) {
+            p->sent = events.push({16,true});
+            if (!p->sent) return p->good = false;
+        }
+        if (p->retry && p->index == 1 && events.active()) return p->good = false;
+        return true;
+    }
+    if (p->migration()) {
+        if (events.active() && p->clicked < p->index) {
+            ++p->clicked;
+            if (!events.push({left_button,true,{32768,32768}}) ||
+                !events.push({left_button,false,{32768,32768}})) return p->good = false;
+        }
+        return true;
+    }
     if (p->is("bench") && p->index) {
         if (events.active() && !p->sent) {
             p->sent = events.push({left_button,true,{32768,32768}}) &&
@@ -282,10 +317,19 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
+    if (p->is("migrate-display") && (p->index != 1 || (p->host && p->acquisitions != 2))) return false;
+    if (p->is("migrate-twice") && (p->index != 3 || (p->host &&
+        (p->acquisitions != 3 || p->downs != 3 || p->ups != 3)))) return false;
+    if (p->host && p->migration() && (!p->control && (p->downs || p->ups))) return false;
     if (p->is("bench") && (p->index != 2 ||
         (p->host ? p->downs != 1 || p->ups != 1 : !p->sent))) return false;
     if (p->web() && p->downs != p->ups) return false;
     if (p->first > 1) return false;
+    if (p->is("stall-packet") && (p->host ?
+        p->downs != 1 || p->ups != 1 || p->releases != 1 : !p->sent)) return false;
+    if (p->is("stall-packet") || p->is("stall-source") || p->is("stall-timeout")) {
+        if (p->host ? p->refreshes != 1 : p->retry != 1) return false;
+    }
     if ((p->is("recover") || p->is("late-first") || p->is("bad-frame") || p->is("no-picture")) &&
         (p->host ? p->refreshes != 1 : p->retry != 1 || p->first != 1)) return false;
     if (!p->host && (p->is("recover") || p->is("bad-frame")) && !p->failed_once) return false;

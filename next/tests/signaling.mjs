@@ -51,6 +51,7 @@ try {
   assert(complete && nonces.size >= 20);
   console.log("04B passed: authenticated login, approvals, B01, recovery, expiry, revoke and cleanup");
   console.log("06B passed: single-use browser recovery, portable presence and unplug");
+  console.log("07B passed: B02 login, standby proof, same-session channel replacement, deadlines and revocation");
 } finally {
   child.stdin.end();
   if (child.exitCode === null) child.kill();

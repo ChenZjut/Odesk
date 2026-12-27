@@ -17,11 +17,11 @@
 
 ## 首次选路
 
-1. [取双方策略交集](../../next/tools/routes.mjs)。代理或强制中继的一侧不发布直接候选。可直连时先尝试共同 IPv6，再 IPv4。优先到达本部署的接口，每族最多两对。每次换路都释放旧进程和转接套接字，最多四次直连和三个中继传输。各次都在业务登录之前。
+1. [取双方策略交集](../../next/tools/routes.mjs)。代理或强制中继的一侧不发布直接候选。可直连时先尝试共同 IPv6，再 IPv4。优先到达本部署的接口，每族最多两对。初次登录前每次更换候选都释放旧进程和转接套接字，最多四次直连和三个中继传输。各次都在业务登录之前。
 2. 无 STUN 的地址族可直接用主机候选。配置 STUN 时最多等 1250 ms 收集，普通同网仍可使用已取得的主机地址。两侧私网 IPv4 且信令出口不同时，若部署提供 IPv4 STUN，仅用映射候选，避免探测另一侧的重叠内网。复杂 NAT、多出口、IPv6 防火墙、地址变化仍需现场核实。手动地址不接受歧义数字、组播、未指定地址和带区域号的链路本地 IPv6。
 3. [原生 ICE](../../next/adapters/channel/channel.cpp)检查实际选中地址和端口。普通路径允许 host、srflx，prflx 只能对应已通告的同一元组。中继要求两端均为 relay 且分配 IP 在部署清单内。默认直连等待 2500 ms，中继 4500 ms，均为交换 SDP 后的就绪等待，另计收集和信令。两端同步收到失败才试下一路径，双方同时就绪才登录。
 4. 直连建不起来时才签发中继票据，依次考虑 UDP、TCP、TLS。只走双方许可且部署提供的方式。`forceRelay` 禁止直连，`allow: []` 禁用中继。配置 HTTP CONNECT 或 [SOCKS5](https://www.rfc-editor.org/rfc/rfc1928) 后，信令和中继流都经过代理，不经本机解析目标域名，不另发直达 UDP。代理认证、证书或签名错误终止。TCP/TLS 适配由[端侧转接](../../next/tools/turn-link.mjs)完成，按 [TURN 帧格式](https://www.rfc-editor.org/rfc/rfc8656.html#section-12.4)处理拆包和填充，端侧积压超过 64 KiB 关闭。两端到 TURN 使用同一种传输，TURN 到对端仍是 UDP。没有实现 TCP allocation。
-5. 日志只输出尝试方式、地址族、阶段、实际候选类型与对端传输。排查时区分 `proxy-auth`、`tcp-connect`、`tls-identity`、`offline`、`identity`、`gather`、`no-mapping`、`ice`、`candidate-policy`、`relay-busy`、`no-route` 和 `authentication`。路径详情中的 connected 表示登录成功，首帧、控制就绪和首次可见反馈仍要另记。07B 处理会话中的换路，07C 计量真实首选和升级。
+5. 首次选路日志只输出尝试方式、地址族、阶段、实际候选类型与对端传输。排查时区分 `proxy-auth`、`tcp-connect`、`tls-identity`、`offline`、`identity`、`gather`、`no-mapping`、`ice`、`candidate-policy`、`relay-busy`、`no-route` 和 `authentication`。路径详情中的 connected 表示登录成功，首帧、控制就绪和首次可见反馈仍要另记。[07B](recovery-1.0.md) 在同一进程内处理会话中的换路，07C 计量真实首选和升级。
 
 ## 双机联调
 
