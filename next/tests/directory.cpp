@@ -1,4 +1,4 @@
-#include "apps/connection.hpp"
+#include "tests/connection04.hpp"
 #include "devices/legacy.hpp"
 #include "tests/probe.hpp"
 #include <string.h>

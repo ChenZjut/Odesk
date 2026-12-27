@@ -68,6 +68,7 @@ target("desktop")
 
 target("server")
     set_kind("binary")
+    add_deps("signaling")
     add_files("server/main.cpp")
 
 target("session")
@@ -83,6 +84,19 @@ target("directory")
     set_kind("binary")
     add_deps("devices", "session")
     add_files("tests/directory.cpp")
+
+target("signaling")
+    set_kind("static")
+    add_deps("devices", "wire")
+    add_files("signaling/crypto.cpp", "signaling/login.cpp", "signaling/broker.cpp", "signaling/client.cpp")
+    if is_plat("windows", "mingw") then add_syslinks("bcrypt", {public = true}) end
+    if is_plat("macosx") then add_frameworks("Security", "CoreFoundation", {public = true}) end
+    if is_plat("linux") then add_syslinks("crypto", {public = true}) end
+
+target("signal_test")
+    set_kind("binary")
+    add_deps("signaling")
+    add_files("tests/signaling.cpp")
 
 target("trace")
     set_kind("static")
@@ -101,6 +115,7 @@ target("web")
         os.cp("web/wire.mjs", target:targetdir() .. "/web/wire.mjs")
         os.cp("web/schema.mjs", target:targetdir() .. "/web/schema.mjs")
         os.cp("web/recent.mjs", target:targetdir() .. "/web/recent.mjs")
+        os.cp("web/login.mjs", target:targetdir() .. "/web/login.mjs")
     end)
 
 if get_config("rtc_sdk") and get_config("rtc_sdk") ~= "" then

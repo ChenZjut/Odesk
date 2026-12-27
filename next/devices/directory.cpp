@@ -354,6 +354,17 @@ bool Directory::permits(const Permission& token, Access action, Number now) cons
     auto* d = decision(token, now);
     return d && valid_access(action) && d->granted >= action;
 }
+bool Directory::pending(Permission token, Number now) const {
+    auto* d = decision(token, now);
+    return d && d->granted == Access::none;
+}
+bool Directory::retire(Permission token) {
+    if (!stop(token)) return false;
+    for (auto& d : decisions) {
+        if (d.serial == token.serial) { d = {}; return true; }
+    }
+    return false;
+}
 bool Directory::stop(Permission token) {
     if (!token.serial || token.owner != profile || token.boot != boot) return false;
     for (auto& d : decisions) {

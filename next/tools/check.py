@@ -1,4 +1,4 @@
-"""03A–03C boundaries, message bindings and 02C-v1 deterministic samples."""
+"""03A–04B boundaries, message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path
@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
 # Only composition roots and tests connect multiple layers.
 ALLOW = {
-    "apps": {"desktop", "session", "adapters", "wire", "trace", "devices"},
+    "apps": {"desktop", "session", "adapters", "wire", "trace", "devices", "signaling"},
+    "signaling": {"devices", "wire", "ports"},
     "devices": set(),
     "trace": {"ports"},
     "wire": set(),
@@ -18,9 +19,9 @@ ALLOW = {
     "session": {"ports"},
     "ports": set(),
     "adapters": {"ports"},
-    "server": set(),
-    "tests": {"session", "ports", "desktop", "wire", "trace", "devices",
-              "apps/observed_operation.hpp", "apps/connection.hpp"},
+    "server": {"signaling"},
+    "tests": {"session", "ports", "desktop", "wire", "trace", "devices", "signaling",
+              "apps/observed_operation.hpp"},
 }
 SYSTEM = {"stdint.h", "stdio.h", "string.h", "stddef.h"}
 SOURCES = {".h", ".hpp", ".hh", ".hxx", ".c", ".cc", ".cpp", ".cxx", ".mm", ".inl"}
@@ -37,7 +38,7 @@ def violation(file, text):
         return "unclassified source"
     # Disallow path traversal, macro includes and direct SDK use in business code.
     code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text.replace("\\\n", ""), flags=re.S)
-    if layer in ("session", "ports", "desktop", "wire", "trace", "devices") and re.search(
+    if layer in ("session", "ports", "desktop", "wire", "trace", "devices", "signaling") and re.search(
             r"\b(?:webrtc|slint|rtc)\s*::|\b(?:HWND|ID3D\w+|IOSurfaceRef|CVPixelBufferRef|wl_surface)\b", code):
         return "foreign type"
     for line in code.splitlines():
@@ -50,6 +51,10 @@ def violation(file, text):
         if name in SYSTEM:
             continue
         if file.as_posix() == "devices/target.cpp" and name in ("winsock2.h", "ws2tcpip.h", "arpa/inet.h"):
+            continue
+        if file.as_posix() == "signaling/crypto.cpp" and name in (
+                "windows.h", "bcrypt.h", "Security/Security.h", "CommonCrypto/CommonDigest.h",
+                "openssl/rand.h", "openssl/evp.h", "openssl/x509.h"):
             continue
         if file.as_posix() == "tests/h264.cpp" and name == "codec_api.h":
             continue
@@ -81,7 +86,7 @@ def boundaries():
                 require(not re.search(r"\.\.[/\\]|webrtc\.lib|libwebrtc|slint", text, re.I), rel)
             if path.suffix == ".lua":
                 for target, rules in re.findall(r'^target\("([^"]+)"\)(.*?)(?=^target\(|^if |\Z)', text, re.M | re.S):
-                    if target in ("desktop", "session", "server", "web", "wire", "tool", "trace", "devices"):
+                    if target in ("desktop", "session", "server", "web", "wire", "tool", "trace", "devices", "signaling"):
                         require(not re.search(r"adapters/|webrtc|rtc_sdk|add_(?:links|linkdirs|packages)\(", rules), target)
     for file, bad in [
         ("desktop/view.cpp", '#include "adapters/webrtc/runtime.h"'),
@@ -97,9 +102,12 @@ def boundaries():
         ("session/coordinator.cpp", '#include "trace/recorder.hpp"'),
         ("devices/directory.cpp", '#include "wire/protocol.hpp"'),
         ("session/coordinator.cpp", '#include "devices/directory.hpp"'),
+        ("signaling/login.cpp", '#include <bcrypt.h>'),
+        ("signaling/broker.cpp", '#include "desktop/view.hpp"'),
+        ("wire/protocol.cpp", '#include "signaling/login.hpp"'),
     ]:
         require(violation(Path(file), bad), f"missed illegal dependency {file}: {bad}")
-    print("Module boundaries and 13 negative checks passed")
+    print("Module boundaries and 16 negative checks passed")
 
 
 def block(name, i):

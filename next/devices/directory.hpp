@@ -94,6 +94,7 @@ public:
     static constexpr size_t capacity = 96;
     Directory(Profile owner, Number process) : profile(owner), boot(process) {}
     const Entry* find(Device) const;
+    Profile owner() const { return profile; }
     Number version() const { return serial; }
     // History uses UTC seconds. Pass a separate monotonic tick to retire expired approvals.
     Status bind(const Target&, Verified, Network, Visit, Review, Number now, Binding&, Number tick = 0);
@@ -120,6 +121,9 @@ public:
     Status request(const Request&, Number now, Permission&);
     Status approve(Permission, Access, Number now);
     bool stop(Permission);
+    bool pending(Permission, Number now) const;
+    // For a serialized session registry retaining its own terminal attempt watermark.
+    bool retire(Permission);
     bool permits(const Permission&, Access, Number now) const;
 
     // Restore only a trusted local checkpoint for this profile, with its independently held

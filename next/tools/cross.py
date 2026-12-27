@@ -17,7 +17,10 @@ programs = {
     "contract": ["tests/contract.cpp", "wire/protocol.cpp", "wire/delivery.cpp"],
     "directory": ["tests/directory.cpp", "devices/target.cpp", "devices/directory.cpp",
                   "devices/checkpoint.cpp", "devices/legacy.cpp", "session/coordinator.cpp"],
-    "server": ["server/main.cpp"],
+    "server": ["server/main.cpp", "signaling/login.cpp", "signaling/crypto.cpp", "wire/protocol.cpp"],
+    "signal_test": ["tests/signaling.cpp", "signaling/broker.cpp", "signaling/client.cpp",
+                    "signaling/login.cpp", "signaling/crypto.cpp", "wire/protocol.cpp", "wire/delivery.cpp",
+                    "devices/directory.cpp", "devices/target.cpp", "devices/checkpoint.cpp"],
     "replay": ["tests/replay.cpp", "tests/observations.cpp", "trace/recorder.cpp",
                "session/coordinator.cpp", "desktop/view.cpp", "wire/protocol.cpp", "wire/delivery.cpp"],
 }
@@ -32,8 +35,10 @@ def build(target, rtc):
             # The offline binaries have no standard C++ runtime dependencies.
             cmd = ["zig", "cc", "-target", target, "-std=c++20", "-DNDEBUG", "-O2",
                    "-fno-exceptions", "-fno-rtti", "-I.", *sources, "-o", str(output)]
-            if name == "directory" and "windows" in target:
+            if name in ("directory", "signal_test") and "windows" in target:
                 cmd.append("-lws2_32")
+            if name in ("server", "signal_test"):
+                cmd.append("-lbcrypt" if "windows" in target else "-DODESK_CROSS_INSPECT")
             print(" ".join(cmd), file=log, flush=True)
             subprocess.run(cmd, cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True)
         if rtc:

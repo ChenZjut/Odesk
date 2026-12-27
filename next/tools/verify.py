@@ -81,7 +81,7 @@ def main():
         target = system + "-" + machine
     else:
         target = args.target
-    names = ["empty", "desktop", "server", "replay", "contract", "tool", "directory"]
+    names = ["empty", "desktop", "server", "replay", "contract", "tool", "directory", "signal_test"]
     if args.rtc:
         names.append("native")
     if args.h264:
@@ -100,11 +100,18 @@ def main():
         html = (out / "web/index.html").read_bytes()
         require(html == (ROOT / "web/index.html").read_bytes(), "web output changed")
         result["web_sha256"] = hashlib.sha256(html).hexdigest()
-        for name in ("wire.mjs", "schema.mjs", "recent.mjs"):
+        for name in ("wire.mjs", "schema.mjs", "recent.mjs", "login.mjs"):
             require((out / "web" / name).read_bytes() == (ROOT / "web" / name).read_bytes(), name)
         result["trace_sha256"] = smoke(out, binaries)
         result["observations"] = verify_observations(binaries["replay"], out)
         result["directory"] = verify_directory(binaries["directory"], out)
+        signals = subprocess.run(["node", str(ROOT / "tests/signaling.mjs"), str(out)],
+                                 capture_output=True, timeout=60)
+        require(signals.returncode == 0 and b"04B passed" in signals.stdout,
+                "04B failed, run node tests/signaling.mjs with the build directory")
+        result["signaling"] = signals.stdout.decode("ascii").strip()
+        (out / "signaling.log").write_text(result["signaling"] + "\n", encoding="utf-8")
+        print(result["signaling"])
         print("03C passed", result["observations"]["totals"])
         require(result["trace_sha256"] == "058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f",
                 "B01 trace changed from 03A")

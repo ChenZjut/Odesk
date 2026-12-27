@@ -4,8 +4,7 @@
 #include "session/coordinator.hpp"
 
 namespace odesk {
-// Composition boundary for 04B: the session sees only an opaque, process-local target handle.
-// The resolver and transport must authenticate the service, device and instance before bind().
+// Frozen 04A fixture. Only 04B's authenticated client and broker may drive the application.
 class Connection final : private Host {
 public:
     Connection(devices::Directory& book, Host& host, Transport& transport)
