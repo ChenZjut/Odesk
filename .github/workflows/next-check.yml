@@ -154,6 +154,13 @@ jobs:
             python -m pip install --disable-pip-version-check psutil==6.1.1
             python tests/load.py "$out"
           fi
+      - name: Check self-hosted ID, offline IP, STUN mappings, proxies and TURN fallback
+        run: |
+          exec > >(tee build/routing.log) 2>&1
+          out="build/$PLAT-$ARCH/release"
+          if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
+          node tests/network.mjs "$out"
+          node tests/routing.mjs "$out"
       - name: Check Web first connection with Windows synthetic video and real Chrome
         if: matrix.target == 'windows-x64'
         run: |

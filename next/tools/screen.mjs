@@ -4,8 +4,9 @@ import {join,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {createHash,randomBytes} from "node:crypto";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
-import {isIPv4} from "node:net";
-import {Endpoint,hostListener,connectByIP,connectById,directory,identity,peerIdentity} from "./path.mjs";
+import {isIP} from "node:net";
+import {target} from "./network.mjs";
+import {Endpoint,hostListener,bindLAN,connectByIP,connectById,directory,identity,peerIdentity} from "./path.mjs";
 import {fixture} from "./fixture.mjs";
 
 export async function stream(ep, mode) {
@@ -80,15 +81,17 @@ export async function provision(out, folder) {
 }
 
 export async function single(out, binary, mode, folder, host, address, port, report,
-                             actor=process.platform, control=false) {
-  if (!isIPv4(address) || address === "0.0.0.0") throw new Error("Choose one IPv4 address");
+                             actor=process.platform, control=false, udpPorts,interfaces,advertise) {
+  const to = target(address,host && port===0 ? 52888 : port);
+  if (host && !isIP(to.address)) throw new Error("Choose a local address");
   const {signLogin} = await import(pathToFileURL(join(out,"web/login.mjs")));
   const self = await identity(readFileSync(join(folder,"public.crt")),
                               readFileSync(join(folder,"private.pem")),signLogin);
   const peer = peerIdentity(readFileSync(join(folder,"peer.crt")));
   if (self.pin.equals(peer.pin)) throw new Error("Two different device identities required");
   const local = {cert:self.cert,pin:self.pin};
-  const r = {mode:"ip",screen:true,viewOnly:!control,actor,
+  const r = {mode:"ip",network:"ip",screen:true,viewOnly:!control,actor,udpPorts,
+             port:host && port ? to.port : 0,
              host:host ? local:peer,client:host ? peer:local};
   r.pin = createHash("sha256").update("odesk-screen-lab").update(r.host.pin).update(r.client.pin).digest();
   const ep = new Endpoint(binary,host ? "host":"client");
@@ -96,17 +99,22 @@ export async function single(out, binary, mode, folder, host, address, port, rep
     if (host) {
       let done, timer;
       const bound = new Promise(resolve => { done = resolve; });
-      const listener = await hostListener(address,ep,self,r,done);
+      const listeners = await bindLAN([],interfaces??[{address:to.address,port:r.port}],ep,self,r,done);
+      const publishers = [];
       try {
-        report(listener.port);
+        for (const listener of listeners) {
+          report(listener.port,listener.address);
+          if (advertise) publishers.push(await advertise(listener));
+        }
         await Promise.race([bound,new Promise((_,reject) => {
           timer = setTimeout(() => reject(new Error("No viewer")),90000);
         })]);
       } finally {
         clearTimeout(timer);
-        await listener.close();
+        for (const publisher of publishers) publisher?.close();
+        await Promise.all(listeners.map(l=>l.close()));
       }
-    } else await connectByIP(ep,self,r,{address,port});
+    } else await connectByIP(ep,self,r,to);
     return await stream(ep,mode);
   } finally {
     if (await ep.close() !== 0) process.exitCode = 1;
@@ -116,7 +124,8 @@ export async function single(out, binary, mode, folder, host, address, port, rep
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [base,action,folder,address,port] = process.argv.slice(2);
   const mac = process.platform === "darwin";
-  if ((!mac && process.platform !== "win32") || !base) throw new Error("Requires Windows or macOS and OUTPUT");
+  if (!base || (action!=="--prepare" && !mac && process.platform!=="win32"))
+    throw new Error("Live mode requires Windows or macOS and OUTPUT");
   const out = resolve(base), binary = join(out,mac ? "screen" : "screen.exe");
   if (!mac && action === "--local") {
     await pair(out,binary,[["watch",false]],(_mode,sent,received) => {
@@ -128,7 +137,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
              (!mac && ["--host","--host-mac","--host-control"].includes(action))) {
     const actor = mac || ["--host-mac","--host-control"].includes(action) ? "darwin" : "win32";
     console.log("Session ended",await single(out,binary,"watch",folder,action.startsWith("--host"),
-        address,Number(port),n => console.log("Listening port",n),actor,action.endsWith("control")));
+        address,port===undefined ? undefined:Number(port),n => console.log("Listening port",n),actor,action.endsWith("control")));
   } else throw new Error(mac ? "Select --prepare, --view or --control" :
     "Select --local, --prepare, --host, --host-mac, --host-control or --view");
 }

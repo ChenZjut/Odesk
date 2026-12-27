@@ -3,7 +3,8 @@
 import {spawn} from "node:child_process";
 import {createHash, X509Certificate, createPrivateKey} from "node:crypto";
 import {isIP} from "node:net";
-import {createServer, connect} from "node:tls";
+import {createServer} from "node:tls";
+import {openSocket,iceLine,authority} from "./network.mjs";
 import {once} from "node:events";
 
 const digest = (...fields) => {
@@ -72,7 +73,7 @@ function tlsOptions(self, peers) {
   return {key:self.key, cert:self.cert, ca:peers.map(p => p.cert), minVersion:"TLSv1.3",
           requestCert:true, rejectUnauthorized:true};
 }
-export async function listen(address, self, peers, serve) {
+export async function listen(address, self, peers, serve, port=0, timeout=25000) {
   if (!isIP(address)) fail("numeric bind address required");
   const sockets = new Set();
   const server = createServer({...tlsOptions(self, peers),handshakeTimeout:5000}, socket => {
@@ -84,10 +85,10 @@ export async function listen(address, self, peers, serve) {
   server.maxConnections = 8;
   server.on("connection", socket => {
     sockets.add(socket);
-    socket.setTimeout(25000, () => socket.destroy());
+    socket.setTimeout(timeout, () => socket.destroy());
     socket.on("error", () => {}).once("close", () => sockets.delete(socket));
   });
-  server.listen({host:address,port:0,exclusive:true});
+  server.listen({host:address,port,exclusive:true,ipv6Only:true});
   await once(server,"listening");
   return {
     address, port:server.address().port,
@@ -99,17 +100,18 @@ export async function listen(address, self, peers, serve) {
   };
 }
 
-async function dial(to, self, peer, use, signal) {
+export async function dial(to, self, peer, use, signal, proxy) {
   signal?.throwIfAborted();
-  if (!isIP(to.address) || !Number.isInteger(to.port) || to.port < 1 || to.port > 65535)
-    fail("invalid numeric endpoint");
-  const socket = connect({...tlsOptions(self,[peer]),host:to.address,port:to.port,localAddress:self.address,signal,
+  if (!Number.isInteger(to.port) || to.port < 1 || to.port > 65535)
+    fail("invalid endpoint");
+  const socket = await openSocket(to,{signal,proxy,localAddress:self.address,tls:{...tlsOptions(self,[peer]),
     checkServerIdentity:(_name,cert) => digest(rawKey(cert.raw)).equals(peer.pin) ?
-      undefined : new Error("unexpected peer")});
+      undefined : new Error("unexpected peer")}});
+  const abort = () => socket.destroy();
+  signal?.addEventListener("abort",abort,{once:true});
   socket.setTimeout(20000, () => socket.destroy());
   const io = lines(socket,socket);
   try {
-    await once(socket,"secureConnect");
     if (!socket.authorized || !digest(rawKey(socket.getPeerCertificate().raw)).equals(peer.pin))
       fail("unverified signaling peer");
     signal?.throwIfAborted();
@@ -118,14 +120,15 @@ async function dial(to, self, peer, use, signal) {
     signal?.throwIfAborted();
     throw error;
   } finally {
+    signal?.removeEventListener("abort",abort);
     socket.end();
     socket.destroySoon();
   }
 }
-async function signature(self, msg, expected) {
+export async function signature(self, msg, expected) {
   return hex(self.raw)+hex(await self.signLogin(self.signer, Buffer.from(msg,"hex"), expected));
 }
-function scope(record, binding) {
+export function scope(record, binding) {
   const actor = {win32:0, darwin:1, linux:2}[record.actor];
   return {channel:binding, service:record.pin, host:record.host.pin, client:record.client.pin,
     realm:record.mode === "ip" ? 2 : 1, actor, visit:0, access:record.viewOnly ? 1 : 2, credential:1n,
@@ -218,10 +221,12 @@ async function handshake(ep, tls, socket, self, record, locator, serviceIO) {
   const address = socket.localAddress;
   // Only a local 06C fixture may supply a short-lived UDP TURN URI. Never send it to the peer.
   const relay = record.udpRelay ?? "";
+  const manual = record.mode === "ip" && record.udpPorts;
   if (relay && (record.mode !== "id" || relay.length > 1000 ||
       !/^turn:[^@\s?:]+:[^@\s?]+@[^@\s?]+\?transport=udp$/.test(relay))) fail("invalid relay fixture");
   for (const line of ["start", address, locator, record.mode, hex(record.pin),
-                      hex(record.host.pin),hex(record.client.pin),record.probe ? "probe "+relay : relay]) native.send(line);
+                      hex(record.host.pin),hex(record.client.pin),manual ? iceLine(record.udpPorts) :
+                      record.probe ? "probe "+relay : relay]) native.send(line);
   let offer, answer;
   if (host) {
     offer = validateSdp(await tls.read(), socket.remoteAddress, relay);
@@ -234,6 +239,7 @@ async function handshake(ep, tls, socket, self, record, locator, serviceIO) {
     answer = validateSdp(await tls.read(), socket.remoteAddress, relay);
     native.send(answer);
   }
+  if (manual && !(await native.read()).startsWith("selected ")) fail("direct ICE failed");
   const binding = socket.exportKeyingMaterial(32, "EXPORTER-Odesk-04C",
       digest("OD04C", record.mode, locator, Buffer.from(offer,"hex"),Buffer.from(answer,"hex")));
   native.send(hex(binding));
@@ -263,32 +269,63 @@ async function handshake(ep, tls, socket, self, record, locator, serviceIO) {
   if (await tls.read() !== "bound") fail("peer login rejected");
 }
 
-export const ipLocator = to => (isIP(to.address) === 6 ? "["+to.address+"]" : to.address)+":"+to.port;
+export const ipLocator = authority;
+function manualAllowed(r) {
+  if (r.mode !== "ip" || r.network === "id" || r.udpRelay || r.forceRelay || r.proxy || r.stun)
+    fail("direct IP scope required");
+  iceLine(r.udpPorts);
+}
 export function hostListener(address, ep, self, record, onBound) {
+  if (record.mode === "ip") manualAllowed(record);
+  else if (record.network === "ip") fail("ID disabled");
   let pending;
   return listen(address,self,[record.client],async (io,socket) => {
-    if (pending) fail("occupied");
-    const locator = record.mode === "ip" ? ipLocator({address,port:socket.localPort}) : record.id;
+    if (pending || ep.state !== "idle") fail("occupied");
+    const locator = record.mode === "ip" ? ipLocator({address:socket.localAddress,port:socket.localPort}) : record.id;
     pending = negotiate(ep,io,socket,self,record,locator);
     try { await pending; onBound?.(); } finally { pending = null; }
-  }).then(listener => ({
+  },record.port).then(listener => ({
     ...listener,
     async settled() { if (pending) await pending.catch(() => {}); },
     async close() { await listener.close(); await this.settled(); }
   }));
 }
+// Bind new interfaces first. A single conflict leaves all previous listeners intact.
+export async function bindLAN(current,interfaces,ep,self,record,onBound) {
+  manualAllowed(record);
+  if (!Array.isArray(interfaces) || interfaces.length > 32) fail("invalid interfaces");
+  const next = [], opened = [];
+  try {
+    for (const {address,port=52888} of interfaces) {
+      if (!isIP(address) || !Number.isInteger(port) || port<0 || port>65535 ||
+          next.some(l=>l.address===address)) fail("invalid LAN listener");
+      const keep = current.find(l=>l.address===address && l.port===port);
+      if (keep) { next.push(keep); continue; }
+      const listener = await hostListener(address,ep,self,{...record,port},onBound);
+      opened.push(listener);
+      next.push(listener);
+    }
+  } catch (e) {
+    await Promise.all(opened.map(l=>l.close()));
+    throw e;
+  }
+  await Promise.all(current.filter(l=>!next.includes(l)).map(l=>l.close()));
+  return next;
+}
 export function connectById(ep,self,record,service,signal) {
-  if (record.mode !== "id" || !/^\d{9}$/.test(record.id) || !record.pin.equals(service.pin))
+  if (record.network === "ip" || record.mode !== "id" || !/^\d{9}$/.test(record.id) || !record.pin.equals(service.pin))
     fail("wrong service");
   return dial(service.to,self,service,async directoryIO => {
     directoryIO.send(record.id);
     const [address,port,pin] = JSON.parse(await directoryIO.read());
+    if (!isIP(address)) fail("invalid numeric endpoint");
     if (pin !== hex(record.host.pin)) fail("device changed");
     return dial({address,port}, self, record.host, (io,socket) =>
       negotiate(ep,io,socket,self,record,record.id,directoryIO,signal),signal);
   },signal);
 }
 export function connectByIP(ep,self,record,to,signal) {
-  if (record.mode !== "ip" || record.udpRelay) fail("direct IP scope required");
-  return dial(to,self,record.host,(io,socket) => negotiate(ep,io,socket,self,record,ipLocator(to),null,signal),signal);
+  manualAllowed(record);
+  return dial(to,self,record.host,(io,socket) => negotiate(ep,io,socket,self,record,
+    ipLocator({address:socket.remoteAddress,port:socket.remotePort}),null,signal),signal);
 }

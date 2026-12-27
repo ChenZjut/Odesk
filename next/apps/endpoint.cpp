@@ -67,7 +67,8 @@ bool description(channel::Channel& rtc, bool offer, bool send) {
         unhex(text, reinterpret_cast<uint8_t*>(sdp), n/2) && strlen(sdp) == n/2 &&
         rtc.remote(offer, sdp);
 }
-bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const char* relay) {
+bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const char* relay,
+              unsigned first, unsigned last, unsigned wait) {
 #ifdef ODESK_SCREEN_TEST
     const bool test = relay && !strncmp(relay,"probe ",6) && !strcmp(bind_address,"127.0.0.1");
     if (test) relay = relay[6] ? relay+6 : nullptr;
@@ -84,7 +85,7 @@ bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const 
     }
 #endif
 #endif
-    if (!rtc.create(bind_address, relay)) return false;
+    if (!rtc.create(bind_address,relay,uint16_t(first),uint16_t(last))) return false;
 #ifdef ODESK_SCREEN
     if (!rtc.add_screen()) return false;
 #endif
@@ -100,7 +101,7 @@ bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const 
 #endif
     if (!description(rtc, true, offer) ||
         !description(rtc, false, !offer)) return false;
-    const auto end = now()+10000;
+    const auto end = now()+wait;
     while (now() < end) {
         if (rtc.selected()) return true;
         channel::pause();
@@ -414,8 +415,28 @@ int attempt(bool host) {
     const Number began = now();
 #endif
     char route[1024]{};
-    if (!line(route, sizeof(route)) || (lan && *route) ||
-        !exchange(rtc, host, address, *route ? route : nullptr)) return 4;
+    if (!line(route, sizeof(route))) return 4;
+    unsigned first = 0, last = 0, wait = 10000;
+    const bool routed = !strncmp(route,"ice ",4);
+    const char* ice = route;
+    if (routed) {
+        ice += 4;
+        unsigned* fields[] = {&first,&last,&wait};
+        for (auto* value : fields) {
+            const auto n = strspn(ice,"0123456789");
+            if (!n || n > 5 || ice[n] != ' ') return 4;
+            *value = 0;
+            for (size_t i = 0; i < n; ++i) *value = *value*10+unsigned(ice[i]-'0');
+            ice += n+1;
+        }
+        if (first > last || last > 65535 || wait < 300 || wait > 10000 ||
+            (*ice && strncmp(ice,"stun:",5) && strncmp(ice,"turn:",5))) return 4;
+    }
+    if ((lan && *ice) || !exchange(rtc,host,address,*ice ? ice : nullptr,first,last,wait)) return 4;
+    if (routed) {
+        printf("selected %s %s\n",rtc.local_type(),rtc.remote_type());
+        fflush(stdout);
+    }
     Fingerprint binding{};
     if (!read_key(binding)) return 5;
     // Instance and attempt identifiers share the channel lifetime. A rebuild changes all three.

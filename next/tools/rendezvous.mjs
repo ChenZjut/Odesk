@@ -1,0 +1,145 @@
+// Outbound-only ID registration and setup. The server never accepts a
+// destination from ID lookup and never receives desktop or input data.
+import {isIP} from "node:net";
+import {listen,scope,signature} from "./path.mjs";
+import {NetworkError,target,requireRoute as check} from "./network.mjs";
+import {turnTicket} from "./turn-link.mjs";
+import {routes,policy,hex,description,selected,binding,receive,send} from "./routes.mjs";
+
+const waitMs = 90000;
+function validate(deployment) {
+  const {turn,stun,relayIPs,maxRelays=1} = deployment;
+  check(Number.isInteger(maxRelays) && maxRelays>=0 && maxRelays<=4,"invalid-capacity");
+  for (const [family,at] of Object.entries(stun??{}))
+    check(isIP(target(at,3478).address) === Number(family) && ["4","6"].includes(family),"invalid-stun");
+  if (!turn) return;
+  for (const [kind,at] of Object.entries(turn)) {
+    check(["udp","tcp","tls"].includes(kind),"turn-transport");
+    target(at,kind==="tls" ? 5349:3478);
+  }
+  check(Array.isArray(relayIPs) && relayIPs.length && relayIPs.every(ip =>
+    isIP(ip) && target(ip).address === ip),"invalid-relay-address");
+  if (!deployment.issue) turnTicket(deployment.secret);
+}
+
+async function negotiate(service,r,peers,deployment,capacity) {
+  const nonces = peers.map(p => p.nonce);
+  const both = step => Promise.all(peers.map(p => receive(p.io,step)));
+  const reply = (step,values) => peers.forEach((p,i) => send(p.io,step,values[i]));
+  const result = (step,value) => reply(step,[value,value]);
+  let reserved = false;
+  try {
+    for (const route of routes(peers,deployment)) {
+      const relay = route.kind !== "direct";
+      if (relay && !reserved) {
+        check(capacity.used < capacity.max,"relay-busy");
+        ++capacity.used;
+        reserved = true;
+      }
+      for (const peer of peers) {
+        const ticket = !relay ? undefined : deployment.issue ? deployment.issue() : turnTicket(deployment.secret);
+        send(peer.io,"route",{route,nonces,ticket});
+      }
+      // Both workers must leave each barrier together before either can retry.
+      const [ready,offer] = await both("offer");
+      if (!ready || !offer) { result("offer",false); continue; }
+      check(ready === true,"protocol");
+      reply("offer",[description(offer,route,1),true]);
+      const [answer,waiting] = await both("answer");
+      if (!answer) { result("answer",false); continue; }
+      check(waiting === true,"protocol");
+      reply("answer",[true,description(answer,route,0)]);
+      const pair = await both("selected");
+      if (pair.includes(false)) { result("selected",false); continue; }
+      check(pair.every(v => selected(v,route.kind)),"candidate-policy");
+      result("selected",true);
+      const expected = scope(r,binding(r,nonces,route,offer,answer));
+      const challenges = await both("challenge");
+      check(challenges[0] !== challenges[1] && challenges.every(c => /^[0-9a-f]{456}$/.test(c)),"authentication");
+      const proofs = await Promise.all(challenges.map(c => signature(service,c,expected)));
+      reply("challenge",[challenges[1],challenges[0]]);
+      const device = await both("proof");
+      check(device.every(s => /^[0-9a-f]{258}$/.test(s)),"authentication");
+      reply("proof",proofs.map((proof,i) => [proof,device[1-i]]));
+      check((await both("bound")).every(v => v === true),"authentication");
+      result("bound",true);
+      for (const p of peers) p.socket.setTimeout(0);
+      // No extra keepalives. Release after both ends leave or lose signaling.
+      // An established data path does not depend on this socket remaining open.
+      await Promise.allSettled(peers.map(p => receive(p.io,"done",3600000)));
+      return;
+    }
+    throw new NetworkError("no-route");
+  } finally { if (reserved) --capacity.used; }
+}
+
+export async function rendezvous(address,service,records,deployment={}) {
+  validate(deployment);
+  const table = new Map(records.map(r => [r.id,r]));
+  check(table.size === records.length && records.every(r => r.mode==="id" && /^\d{9}$/.test(r.id) &&
+    r.pin.equals(service.pin) && !r.host.pin.equals(r.client.pin) &&
+    ![r.host,r.client].some(p => p.pin.equals(service.pin))),"invalid-enrollment");
+  const enrolled = [...new Map(records.flatMap(r => [r.host,r.client]).map(p => [hex(p.pin),p])).values()];
+  const pending = new Map(), active = new Set(), capacity = {used:0,max:deployment.maxRelays??1};
+  function fail(io,code) { try { send(io,"error",code); } catch { /* disconnected */ } }
+  async function serve(io,socket,caller) {
+    try {
+      const hello = await receive(io,"hello",5000);
+      const {id,role,probe,nonce,direct,relays} = hello;
+      const r = table.get(id);
+      check(r && (role === "host" || role === "client") && caller.pin.equals(r[role].pin) &&
+            hello.other === hex(r[role === "host" ? "client":"host"].pin) &&
+            hello.actor === r.actor && hello.view === !!r.viewOnly && hello.synthetic === !!r.synthetic,"identity");
+      if (probe) return send(io,"verified");
+      check(/^[0-9a-f]{64}$/.test(nonce),"identity");
+      const p = {role,nonce,io,socket,egress:socket.remoteAddress,...policy({addresses:direct,allow:relays})};
+      const first = pending.get(id);
+      check(!active.has(id) && first?.role !== role,"busy");
+      if (!first) {
+        return await new Promise(resolve => {
+          const finish = () => {
+            clearTimeout(timer);
+            socket.off("close",finish);
+            if (pending.get(id)===p) pending.delete(id);
+            resolve();
+          };
+          const timer = setTimeout(() => { fail(io,"offline"); finish(); },role==="host" ? waitMs:8000);
+          p.matched = () => {
+            clearTimeout(timer);
+            socket.off("close",finish);
+            pending.delete(id);
+          };
+          p.finish = finish;
+          pending.set(id,p);
+          socket.once("close",finish);
+        });
+      }
+      first.matched();
+      active.add(id);
+      try {
+        check(first.nonce !== nonce && !first.socket.destroyed,"cancelled");
+        await negotiate(service,r,role==="host" ? [p,first]:[first,p],deployment,capacity);
+      } catch (e) {
+        const code = e instanceof NetworkError ? e.message : "authentication";
+        fail(first.io,code);
+        fail(io,code);
+      } finally {
+        active.delete(id);
+        first.finish();
+      }
+    } catch (e) { fail(io,e instanceof NetworkError ? e.message:"identity"); }
+  }
+  const listeners = [];
+  try {
+    for (const ip of Array.isArray(address) ? address:[address]) {
+      listeners.push(await listen(ip,service,enrolled,serve,listeners[0]?.port ?? deployment.port,waitMs+10000));
+    }
+    check(listeners.length,"invalid-interface");
+    return {address:listeners[0].address,port:listeners[0].port,
+      stats:()=>({pending:pending.size,active:active.size,relays:capacity.used}),
+      close:()=>Promise.all(listeners.map(l => l.close()))};
+  } catch (e) {
+    await Promise.all(listeners.map(l => l.close()));
+    throw e;
+  }
+}

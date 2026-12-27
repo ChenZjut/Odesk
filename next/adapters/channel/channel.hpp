@@ -17,7 +17,10 @@ public:
     Channel(const Channel&) = delete;
     Channel& operator=(const Channel&) = delete;
     ~Channel() { close(); }
-    bool create(const char* bind_address, const char* udp_relay = nullptr);
+    bool create(const char* bind_address, const char* ice = nullptr,
+                uint16_t first_port = 0, uint16_t last_port = 0);
+    const char* local_type() const { return local_kind; }
+    const char* remote_type() const { return remote_kind; }
     bool add_screen();
 #ifdef ODESK_SCREEN_TEST
     // Available only in the synthetic endpoint. No device or filesystem access.
@@ -59,8 +62,9 @@ public:
 private:
     bool delete_error = false;
     int pc = -1, dc = -1, video = -1, track = -1;
-    bool relay = false;
-    char local_socket[96]{}, remote_socket[96]{};
+    bool relay = false, stun = false;
+    char local_socket[8][96]{}, remote_socket[8][96]{};
+    const char* local_kind = "", *remote_kind = "";
     const char* stage = "open";
 };
 } // namespace odesk::channel

@@ -1,0 +1,107 @@
+// 07A development launcher. Never accept commands or key paths over the wire.
+import {networkInterfaces} from "node:os";
+import {readFileSync} from "node:fs";
+import {resolve,dirname,join} from "node:path";
+import {pathToFileURL} from "node:url";
+import {identity,peerIdentity} from "./path.mjs";
+import {target,NetworkError,NetworkSettings,requireRoute as check} from "./network.mjs";
+import {connectID,probe} from "./connect.mjs";
+import {rendezvous} from "./rendezvous.mjs";
+import {single,stream} from "./screen.mjs";
+import {nearby,publish} from "./nearby.mjs";
+
+function interfaces() {
+  const all = Object.values(networkInterfaces()).flat().filter(n=>!n.internal && !n.scopeid);
+  const addresses = [];
+  for (const {address} of all) {
+    try { addresses.push(target(address).address); } catch { /* link-local */ }
+  }
+  return [...new Set(addresses)].slice(0,4);
+}
+
+export async function launch(out,action,file,signal,report=console.log) {
+  const profile=JSON.parse(readFileSync(file,"utf8"));
+  const root=dirname(resolve(file)),folder=resolve(root,profile.folder??".");
+  const {network="both",id,actor="darwin",viewOnly=true,role}=profile;
+  check(["ip","both","id"].includes(network) && typeof viewOnly==="boolean","invalid-profile");
+  const replay=action==="replay";
+  const binary=join(out,(replay ? "screen_test":"screen")+(process.platform==="win32"?".exe":""));
+  if (["find","ip-client","ip-host"].includes(action)) {
+    check(network!=="id","ip-disabled");
+    const discovery = address=>({network,address,signal,publish:profile.publish,find:action==="find",
+      permitted:ip=>profile.trustedAddress===ip &&
+        Object.values(networkInterfaces()).flat().some(n=>n.address===ip)});
+    if (action==="find") return nearby(discovery(profile.trustedAddress));
+    const host=action==="ip-host";
+    const listeners=profile.listeners;
+    const to=host ? listeners?.[0] : target(profile.destination);
+    check(to && (!host || Array.isArray(listeners)),"invalid-interface");
+    return single(out,binary,"watch",folder,host,to.address,to.port,
+      port=>report("listening",port),actor,!viewOnly,profile.udpPorts,host?listeners:undefined,
+      async l=>publish(discovery(l.address),l.port).catch(()=>report("discovery-unavailable")));
+  }
+  check(network!=="ip","id-disabled");
+  check(["server","check","connect","replay"].includes(action),"invalid-action");
+  const synthetic=profile.synthetic===true;
+  if (action==="connect" || replay) check(replay===synthetic,"profile-mismatch");
+  const {signLogin} = await import(pathToFileURL(join(out,"web/login.mjs")));
+  const self=await identity(readFileSync(join(folder,"public.crt")),readFileSync(join(folder,"private.pem")),signLogin);
+  const readPeer=name=>peerIdentity(readFileSync(join(folder,name+".crt")));
+  const service=action==="server"?self:readPeer("service");
+  const enrollment=({id,actor="darwin",viewOnly=true,host="host",client="client"})=>{
+    check(typeof viewOnly==="boolean" && ["darwin","win32"].includes(actor),"invalid-profile");
+    return {id,mode:"id",pin:service.pin,actor,viewOnly,screen:true,synthetic,
+      host:action!=="server" && role==="host" ? self:readPeer(host),
+      client:action!=="server" && role==="client" ? self:readPeer(client)};
+  };
+  if (action==="server") {
+    const {bind,port=52888,turn,relayIPs,stun,maxRelays,mappedOnly}=profile;
+    check(!turn || typeof profile.secretFile==="string","turn-secret");
+    const secret=turn ? readFileSync(resolve(root,profile.secretFile),"utf8").trim():undefined;
+    const server=await rendezvous(bind,self,(profile.devices??[profile]).map(enrollment),
+      {port,turn,relayIPs,stun,maxRelays,mappedOnly,secret});
+    report("ready",server.port);
+    return server;
+  }
+  const proxy=profile.proxy ? {...profile.proxy}:undefined;
+  if (proxy?.passwordFile) proxy.password=readFileSync(resolve(root,proxy.passwordFile),"utf8").trimEnd();
+  const opts={role,record:enrollment({id,actor,viewOnly}),self,service,signal,binary,network,
+    server:profile.server,addresses:profile.addresses??interfaces(),udpPorts:profile.udpPorts,
+    proxy,allow:profile.allow,forceRelay:profile.forceRelay,relayBind:profile.relayBind,
+    turnCA:profile.turnCA ? readFileSync(resolve(root,profile.turnCA)):undefined,
+    onRoute:route=>report("route",route)};
+  if (action==="check") {
+    const settings = new NetworkSettings();
+    await settings.apply({...profile,network},()=>probe(opts));
+    return "verified";
+  }
+  if (replay) {
+    const began=performance.now();
+    return connectID(opts,async (ep,route)=>{
+      const setupMs=Math.round(performance.now()-began);
+      const result=await stream(ep,viewOnly ? "normal":"control");
+      check(result.frames===7 && result.changes===4 && result.packets>result.frames &&
+        result.opens===(role==="host" ? 1:0),"replay-failed");
+      return {synthetic:true,route,setupMs,frames:result.frames,packets:result.packets};
+    });
+  }
+  check(role==="host" ? process.platform==="win32" : process.platform===actor,"unsupported-platform");
+  return connectID(opts,ep=>stream(ep,"watch"));
+}
+
+if (import.meta.url===pathToFileURL(process.argv[1]).href) {
+  const [base,action,file]=process.argv.slice(2);
+  const abort=new AbortController();
+  if (action==="server" || action==="find" || action==="check") process.once("SIGINT",()=>abort.abort());
+  try {
+    const result=await launch(resolve(base),action,file,abort.signal);
+    if (action==="server") {
+      if (!abort.signal.aborted) await new Promise(resolve=>abort.signal.addEventListener("abort",resolve,{once:true}));
+      await result.close();
+    } else console.log(result);
+  } catch (e) {
+    console.error(abort.signal.aborted ? "cancelled" : e instanceof NetworkError ? e.message :
+      e.code==="EADDRINUSE" ? "port-in-use":"setup-failed");
+    process.exitCode=1;
+  }
+}
