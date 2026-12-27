@@ -1,6 +1,8 @@
 # 中继画质与带宽
 
-[3 Mbps 参数](#relay-settings) · [真机结果](#relay-results) · [采样命令](#relay-sample) · [直连计划](network.md) · [当前排期](../ODESK-ISSUES.md)
+[3 Mbps 参数](#relay-settings) · [跨编码验证](#relay-codecs) · [真机结果](#relay-results) · [采样命令](#relay-sample) · [直连计划](network.md) · [当前排期](../ODESK-ISSUES.md)
+
+本文记录 0.4.x 的中继实现与对照条件。[1.0 的资源调度与扩容](odesk-rtc.md#scale)以实测效果选型。2.2 Mbps 共享预算、30 fps 上限和现有码率表仅用于复现特定测试组。重构前先看[预算如何逐层生效](#relay-model)。
 
 > 12 月 24 日已从临时 10 Mbps 环境回到 3 Mbps，下载与中继共用出口。按[版本分界](../testing/history.md#版本和工作区的分界)选择参数，按 [ECS 测试方案](../testing/ecs.md)采样。§0–8 记录当时的假设与处理过程。
 
@@ -457,3 +459,69 @@ ping -n 60 -l 1400 121.40.139.130
 测试分支的 Odesk 桌面构建默认 `MINIRTC_RELAY_NETWORK_BPS=2200000`，按进程内的活跃中继连接分摊。单台 TURN 服务器的信令进程可配置 `ODESK_RELAY_POOL_BPS=2200000` 协调多个宿主。建议值无法保证整机流量或 1080p 帧率，按 [A～E 分组](../testing/ecs.md#单台-3-mbps-服务器的验证顺序) 检查实际收包、发送队列与服务器出站。回到旧策略时将网络预算和像素开关显式设为 0，再重启发送端。6.5 Mbps 仅适用于曾经的 10 Mbps 测试组。
 
 下载站也在这台 3 Mbps 主机时，可先用 2 Mbps 做[同机出网对照](../testing/ecs.md#下载站与中继共用出口)。各登录连接的份额独立维护，撤销一条不会擦除另一条。下载站每笔 12 KiB/s、最多两笔的配置需要单独启用，当前没有线上压测结果。
+
+<a id="relay-codecs"></a>
+
+## 12. 12 月 25 日中继复盘与跨编码验证
+
+**本次证据**　Windows 正式版控制 Windows #84，UDP 中继，Quick Sync H.265 编码、NVDEC 解码。画质优先截图为 1080p 9 fps。帧率优先请求 30 fps，采集和编码曾同时达到 27 fps，分辨率从 1056×594 降到 928×522。首次切回画质优先仅停留 1.09 秒。[面板](../../desktop/apps/desktop/src/gui/runtime/received_video_stats.h#L27)立即更新尺寸，帧率按至少一秒的窗口统计，缺少连续解码数据确认稳态。13:40:52 信令 1006 对应主动切换 VPN，换网前已有 198 次发送队列拦截。换网后信令约 2.48 秒恢复，新中继就绪后约 13.46 秒回到 1080p，两项独立计时。
+
+### 先核对每路实际可用帧率
+
+1. **原生中继的放行和升档基准可能不同。** [帧率优先](../../desktop/deps/submodules/minirtc/src/media/resolution_adapter/resolution_adapter.cpp#L192)返回请求帧率。[入口](../../desktop/deps/submodules/minirtc/src/transport/ice_transport_controller.cpp#L1052)局部限制为中继上限，[升降档](../../desktop/deps/submodules/minirtc/src/transport/ice_transport_controller.cpp#L1718)重新读取未限速的目标。若请求 60、放行 30，[升分辨率要求](../../desktop/deps/submodules/minirtc/src/media/resolution_adapter/video_adaptation_policy.h#L65)可能仍为 55 fps，按 30 计算应为 28 fps。采集受限保护能抑制部分降档，升档仍可能等不到足够帧。此次帧率优先实际请求为 30，不能用这个风险解释 27 fps 当次降档。低帧条件看最近三个窗口中至少两个低于门槛，需要补齐历史窗口。
+2. **多控制端共用采集。** [采集端](../../desktop/apps/desktop/src/gui/features/devices/session_device_manager.cpp#L976)先取最高需求，再因任一中继连接把整体压到 30。对照 [CrossDesk 9146728](https://github.com/kunkundi/crossdesk/blob/914672819053e10e35967f89292ab66713eff50b/apps/desktop/src/gui/features/devices/session_device_manager.cpp#L1082) 和 [MiniRTC 8f9e965](https://github.com/kunkundi/minirtc/blob/8f9e9651f634db18090217db4cd6aa0cd88ff17d/src/transport/ice_transport_controller.cpp#L947)，这两处中继限速是本地差异。建议先按连接算路径上限，再取各路有效需求的最大值采集，各路单独限帧。保留预览、设备过载保护和纯中继节能。
+3. **建议统一同一路的持续目标。** 取用户请求、路径上限、媒体预算允许帧率和协商能力的最小值，供放行、编码器输入提示和升档判断使用。启动暂降、关键帧重试和实测低帧单列，避免把一次卡顿固化成长期上限。路径切换时重新计算并清除旧路径的评估窗口，保留用户偏好。
+
+### 共同预算与后端差异
+
+原生画质优先的 [1080p 码率表](../../desktop/deps/submodules/minirtc/src/media/resolution_adapter/video_bitrate.cpp#L20)在三种编码上共用。常规升到 10、12、15 fps 分别需要 1.70、2.04、2.55 Mbps 媒体预算。小差分帧允许提速，降档有滞回。日志中 1.87–2.02 Mbps 是编码目标，缺少逐秒媒体预算和放行帧率。先记录实际限制来源，暂不改表。
+
+| 范围 | 已有行为 | 验收重点 |
+|---|---|---|
+| H.264 | [OpenH264](../../desktop/deps/submodules/minirtc/src/media/video/encode/openh264/openh264_encoder.cpp#L107)随偏好决定能否跳帧。[Quick Sync](../../desktop/deps/submodules/minirtc/src/media/video/encode/wmf/wmf_video_encoder.cpp#L472)的画质优先控制也覆盖 H.264 | 对照老 AMD 软件回退和 Intel 硬编，分开记录编码耗时、主动跳帧与网络拒绝，防止弱 CPU 反复降档 |
+| H.265 | [高画质均衡](../../desktop/deps/submodules/minirtc/src/media/resolution_adapter/resolution_adapter.cpp#L166)有单独预算。[WMF](../../desktop/deps/submodules/minirtc/src/media/video/encode/wmf/wmf_video_encoder.cpp#L596)还按偏好设置编码节奏 | 与同一 Intel 机器 H.264 对照，再用 NVENC 区分后端影响。检查静止转滚动、恢复清晰度和关键帧峰值 |
+| AV1 | [新序列启动](../../desktop/deps/submodules/minirtc/src/transport/ice_transport_controller.cpp#L2266)对均衡模式单次延迟有例外。[Web 协商](../../desktop/deps/submodules/minirtc/src/transport/web_video_limits.cpp#L113)可限制像素率 | 记录协商结果和实际编码器，分开验证硬编与可用的软件路径。检查重建首帧、持续积压、旧端协商回退 |
+| Web 与原生 | [Web QoS](../../desktop/deps/submodules/minirtc/src/qos/web/web_qos_controller.cpp#L318)独立预留音频、开销并分档，浏览器还有[解码统计平滑](../../web/src/remoteSession.ts#L1847) | 同一出口预算下比实际收包、解码和交互恢复时间。按浏览器实际支持的编码记录，协商回退单记 |
+
+### 参考实现与最小回归顺序
+
+1. 借鉴 [WebRTC 资源限制跟踪](https://webrtc.googlesource.com/src/+/refs/heads/main/call/adaptation/resource_adaptation_processor.cc#170)和 [MiniRTC 网络线程唤醒统计](https://github.com/kunkundi/minirtc/blob/8f9e9651f634db18090217db4cd6aa0cd88ff17d/src/thread/network_thread.cpp#L124)。每路按秒汇总限制来源、实际媒体预算、采集、放行、编码、发送队列和解码，关键帧单列。区分网络拥塞、线程调度延迟、编码过载和源画面静止。只在当前限制缓解后试升一级，已有探测和回滚逻辑继续使用。
+2. 参考 [RustDesk 的恢复测试](https://github.com/rustdesk/rustdesk/blob/6fe8bfa696763b3ae3f9ec5447eaf9dd97ee0af7/src/server/video_qos/tests/adaptation.rs#L30)，用固定时间序列重放滚动、限速至 1 Mbps、恢复后静止、再次滚动。每种编码先比中继请求 30 和 60，轮换三种偏好。记录首帧、恢复到基线 90% 用时、卡顿、反复降档、文字清晰度及声音连续性。仅在相同动态内容下比较帧率。
+3. 参考 [BilldDesk 发送端参数](https://github.com/galaxy-s10/billd-desk/blob/ad7c2f98609ed36718029a734872a0ce91265907/src/utils/network/webRTC.ts#L147)，将请求值和实际值分列。Odesk 的远端屏幕预算由被控端执行。追加纯直连、直连与中继同时观看、中继转直连及 VPN 换网，检查中继退出后直连恢复。多宿主、下载和文件并发复用 [ECS 测试](../testing/ecs.md)。
+
+以上是静态审查与待验证方案。保留 3 Mbps 出口、2.2 Mbps 共享网络预算和默认中继 30 fps，先对照原版，再逐项试验。若提高帧率同时导致排队、音频中断、文字可读性或直连表现恶化，回退该项。
+
+<a id="relay-model"></a>
+
+## 13. 1.0 设计输入，追踪一份预算
+
+### 同一条链路上的数字不能混用
+
+| 计量位置 | 当前实现 | 改版前要保留的观察 |
+| --- | --- | --- |
+| 云主机出口 | 3,000,000 bit/s 约等于 375,000 B/s。同机 Web、下载、TURN 和反向数据共用出站 | 同时采集公网出站、网卡出站和接收端有效吞吐，分别记录峰值与持续值。只限制公网出站时不把单向屏幕流入站再扣一次 |
+| 服务端共享池 | [环境配置](../../server/src/signal_server.cpp#L136)默认关闭。[当前路由](../../server/src/device_db_manager/session_routes.h#L92)按中继会话计数，宿主已报告路径时优先采用。按参与设备下发[建议值](../../server/src/signal_server.cpp#L1356)，忙碌连接可跳过本轮 | 记录参与会话数、建议值、接收时间。旧端、路径未知、尚未收到建议和未启用服务端池要分开。该机制不能保证全机硬限速 |
+| 发送进程 | [每个信令连接的建议](../../desktop/deps/submodules/minirtc/src/common/relay_share.h#L25)有效 15 秒，进程使用有效建议中的最小值，再与本地分摊取小。[关闭时撤销](../../desktop/deps/submodules/minirtc/src/signaling/signaling_client.cpp#L98) | 测两个登录身份、两个独立宿主进程、断开一个身份以及建议过期。多个不同服务端共用进程时额外检查建议是否相互影响 |
+| 原生流 | [媒体预算](../../desktop/deps/submodules/minirtc/src/transport/ice_transport_controller.cpp#L5154)来自分配与保护开销之后，再受本地目标上限限制。[近期帧大小](../../desktop/deps/submodules/minirtc/src/transport/encoder_bitrate_adjuster.h#L149)可能让小更新提速 | 记录每路媒体预算、准入、实际编码、关键帧大小、队列拒绝和修复流量。编码器配置值不能代替实测帧率 |
+| Web 流 | [Web QoS](../../desktop/deps/submodules/minirtc/src/qos/web/web_qos_controller.cpp#L318)先留音频和开销，再分帧率档。[采集准入](../../desktop/deps/submodules/minirtc/src/transport/datachannel_transport.cpp#L251)与[编码前调整](../../desktop/deps/submodules/minirtc/src/transport/datachannel_transport.cpp#L340)都存在，后者也用公共码率表 | 两端共用能力和限制原因，允许采用不同反馈来源。改公共码率表必测 Web，改原生 ICE 入队上限也要检查共享采集 |
+| 接收与显示 | [Web 解码计数](../../web/src/remoteSession.ts#L1847)和[桌面统计](../../desktop/apps/desktop/src/gui/runtime/received_video_stats.h#L27)采样方式不同 | 同屏同尺寸区间再比较。缺少呈现时间戳时只报解码帧率。静止、后台暂停、编码停顿和网络无包独立记录 |
+
+### 两个可复算的边界
+
+**总池。** 令服务端池为 2,200,000 bit/s，活跃中继会话数为 N。N 大于零时当前建议为 `max(64000, floor(2200000 / N))`。单路、两路、四路分别为 2.20、1.10、0.55 Mbps。到 35 路时，仅按每会话一个建议值相加已经达到 2.24 Mbps。这只是公式边界，不能推断 34 路可用。实际会更早受音频、修复、双向传输、旧端和队列限制。并发验收从 1、2、4 路逐档推进。资源不足时优先限制后台任务和预览，明确提示新增会话的降级或等待原因。
+
+**控制与文件。** [宿主为 Web 预留文件额度](../../desktop/deps/submodules/minirtc/src/qos/web/web_media_handler.cpp#L147)，网络预算 64,000 bit/s 时总文件预留 8,000 bit/s，双向同时活动时[每向约 4,000 bit/s](../../desktop/deps/submodules/minirtc/src/qos/web/web_media_handler.cpp#L281)。[浏览器上传](../../web/src/remoteSession.ts#L1319)在该额度下选择 512 B 负载，[宿主向 Web 发送](../../desktop/apps/desktop/src/gui/features/file_transfer/file_transfer_manager.cpp#L173)中继分块配置为 4096 B。按负载除以份额，两者分别相当于 1.024 秒和 8.192 秒的预算。实际调度还含消息头、[浏览器发送间隔](../../web/src/remoteSession.ts#L1273)、[宿主记账与活动到期](../../desktop/deps/submodules/minirtc/src/qos/web/web_media_handler.cpp#L570)。该换算不代表按键必然等待这些时间。
+
+**下一轮实验。** 固定音视频内容，对照当前分块和双向按目标时间片选择分块，记录文件有效吞吐、最长无进度间隔、输入反馈 P95、音频中断和排队峰值。浏览器额度 3 秒、宿主文件活动 2.5 秒、信令建议 15 秒各有用途。分别在 2.5、3、15 秒前后暂停反馈和切换路径，验证不沿用旧额度、不积攒突发信用、额度失效后仍能取消。
+
+### 如何决定先改哪一层
+
+| 可重复的观察 | 下一项对照 | 暂不调整 |
+| --- | --- | --- |
+| 动态画面采集已低，编码基本跟上 | 固定网络，比较后端、系统权限、共享采集需求和 GPU 重置前后 | 公网码率 |
+| 采集正常，发给编码器的帧很少 | 同一内容核对请求、有效目标、准入与拒绝原因，再对照 30/60 请求 | 盲目提高编码器上限 |
+| 编码完成慢，网络队列健康 | 分别试硬编与软件回退，测单帧时间、CPU/GPU 和重建耗时 | 网络重传 |
+| 排队上涨，首帧或切屏触发尖峰 | 记录关键帧体积、线程唤醒、文件队列和反向流量，做无文件对照 | 一次性撤掉所有拥塞保护 |
+| 解码足够，呈现仍卡 | 同屏同刷新率看渲染等待、窗口拖动、垂直同步和浏览器后台状态 | 服务端扩容 |
+
+使用[统一回放 B04、B07](baseline-review.md#replay)评估收益。以上是代码推导和实验设计，没有新增网络实测。

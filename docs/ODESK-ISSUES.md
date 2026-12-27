@@ -2,13 +2,17 @@
 
 [文档首页](README.md) · [问题编号与历史验收](testing/history.md) · [测试包与 ECS 切换](testing/ecs.md) · [原计划 T01–T36](testing/history.md#原计划真机测试进度)
 
-**2026-12-25 · 真机验证中**　线上基线为 `v0.4.3-20261224`。测试分支 `ci/real-device-043` 的[桌面端 #84](https://github.com/ChenZjut/Odesk/actions/runs/51693543721)、[服务端](https://github.com/ChenZjut/Odesk/actions/runs/51688625080)和 [Web](https://github.com/ChenZjut/Odesk/actions/runs/51688625168) 已构建成功。桌面端使用 `5a9b55a`，服务端和 Web 使用 `c5b64ad`。ECS 尚未切换。
+**1.0 研发计划**　按[开发排期与验收标准](engineering/plan-1.0.md)推进[单引擎设计](engineering/odesk-rtc.md#engine)。任务进度只在[执行记录](engineering/plan-1.0.md#next)更新，按[02C 固定样本与口径](testing/acceptance-1.0.md)记录各轮结果，候选包齐备后按[设备分组](engineering/plan-1.0.md#field)集中真机验收。下方 0.4.x 记录可复用作对照，无需为启动 1.0 重跑全部旧清单。
+
+**0.4.x · 2026-12-25 真机验证记录**　当时线上基线为 `v0.4.3-20261224`。测试分支 `ci/real-device-043` 的[桌面端 #84](https://github.com/ChenZjut/Odesk/actions/runs/51693543721)、[服务端](https://github.com/ChenZjut/Odesk/actions/runs/51688625080)和 [Web](https://github.com/ChenZjut/Odesk/actions/runs/51688625168) 已构建成功。桌面端使用 `5a9b55a`，服务端和 Web 使用 `c5b64ad`。测试时 ECS 尚未切换。
 
 1. **沿用现有服务**。先测双向粘贴、Mac 标点与退出、Windows 双宿主和麦克风，再测 AMD 采集与回退。直连、中继分别保持 15 分钟。
 2. **需要新版服务时**。先记录单路基线，再按 [ECS 操作顺序](testing/ecs.md)验证多宿主共享、Web 双向传输和下载限流。
 3. **正式发布前**。使用两个递增版本和可信签名清单验证自动升级、取消与回滚。分支安装包只覆盖安装、资源和运行检查。
 
 记录结果时写明两端版本、网络路径、设备、操作和实际现象。旧清单已基本测过，本轮只补受影响的场景。
+
+**12 月 25 日中继反馈**　Windows 测试包 #84 被控，H.265 画质优先截图为 1080p 9 fps。13:40:52 的信令关闭由测试者切换 VPN 触发，只计换网恢复。§41 仍独立检查自然断连。T23、T32 先对照[三种编码的帧率与恢复](engineering/relay-quality.md#relay-codecs)，再决定是否调整码率表。
 
 ## 当前代码风险复核
 

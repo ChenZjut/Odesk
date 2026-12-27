@@ -1,0 +1,1022 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><title>Odesk 1.0 · 交互走查</title>
+<style>*{box-sizing:border-box}
+body{margin:0;color:#182f2a;background:#edf2f1;font:15px/1.55 'Segoe UI','Microsoft YaHei',sans-serif}
+h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-.65px;line-height:1.32}h2{font-size:17px}p,small,.sub{color:var(--muted);font-size:14px}small{font-size:13px}
+a,label{color:inherit;text-decoration:none;cursor:pointer;touch-action:manipulation}
+a,label,.brand,.line,.actions,.tag,.tabs,.tools,.bar{display:inline-flex;align-items:center;justify-content:center;gap:9px}
+a,label{min-height:44px;padding:8px 14px;border-radius:11px;font-weight:600;font-size:14px}
+a:hover,label:hover{background:var(--soft,#dbe7e4)}
+:focus-visible,input:focus-visible+label{outline:3px solid #3185ed;outline-offset:3px}
+svg{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.brand{font-size:21px;letter-spacing:-.6px;font-weight:700}
+.brand svg{color:#fff;background:#05835e;border-radius:10px;height:34px;width:34px;padding:5px}
+.lab{max-width:1240px;margin:auto;padding:22px 26px}
+.bar{width:100%;flex-wrap:wrap;justify-content:space-between;gap:12px;color:#425952;margin-bottom:20px}
+.bar b{font-size:16px;color:#1c4035}
+.tabs{gap:2px;background:#dfe8e5;padding:4px;border-radius:13px;flex-wrap:wrap}
+.tabs label{font-size:13px;padding:6px 12px;min-height:36px}
+.tabs input{position:absolute;opacity:0;width:1px;height:1px}
+input:checked+label{color:#075b45;background:white;box-shadow:0 2px 5px #163a3018}
+.viewport{--ink:#15342b;--muted:#526b64;--base:#fff;--low:#f5f8f7;--line:#dce6e2;--tint:#e5f8f1;--soft:#eaf2ee;--green:#07664d;--cta:#087756;--on:#fff;--red:#b42337;--warn:#87530e;color:var(--ink);background:var(--base);border:1px solid var(--line);border-radius:22px;box-shadow:0 18px 50px #112e2412,0 2px 4px #0a312910;overflow:clip;container-type:inline-size;max-width:1100px;margin:auto}
+body:has(#night:checked) .viewport{color-scheme:dark;--ink:#ecfaf5;--muted:#b0c7bf;--base:#142720;--low:#0f201b;--line:#355047;--tint:#163c31;--soft:#244237;--green:#74e5bc;--cta:#52dba9;--on:#06271d;--red:#ffa4af;--warn:#f6ce81}
+body:has(#compact:checked) .viewport{max-width:630px}
+body:has(#web:checked) .viewport{max-width:950px}
+body:has(#phone:checked) .viewport{max-width:390px;border-radius:30px;border:6px solid #20382f}
+body:has(#wide:checked) .viewport{max-width:780px;border:6px solid #20382f}
+.web,.mobile,.wide,.first,.guest{display:none}
+body:has(:is(#web,#phone,#wide):checked) .native,body:has(:is(#phone,#wide):checked) .big,body:has(#byid:checked) .repeat{display:none}
+body:has(:is(#web,#phone,#wide):checked) .web,body:has(:is(#phone,#wide):checked) .mobile,body:has(#byid:checked) .first{display:inline-flex}
+body:has(#wide:checked) .wide{display:flex}
+section{display:none;scroll-margin-top:140px}
+section:target,main:not(:has(section:target)) #home{display:flex;flex-direction:column}
+.page{display:flex;min-height:558px}
+aside{background:var(--low);padding:28px 16px;width:208px;flex-shrink:0;display:flex;gap:7px;flex-direction:column;border-right:1px solid var(--line)}
+aside .brand{justify-content:flex-start;padding-left:10px;margin-bottom:35px}
+aside a{justify-content:flex-start;gap:13px;color:var(--muted)}
+aside .device{margin-top:auto;display:grid;gap:3px;font-size:14px;padding:10px}
+.active,.tag{background:var(--tint);color:var(--green)}
+.tag{border-radius:8px;font-size:13px;padding:4px 9px;font-weight:600;gap:6px}
+.tag:before,.dot:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981}
+.dot:before{margin-right:7px}
+.fill{flex:1;min-width:0}
+.content{max-width:810px;width:100%;padding:34px 44px;display:flex;flex-direction:column;gap:22px;margin:auto}
+.split,.line{width:100%;display:flex;align-items:center;justify-content:space-between;gap:14px}
+.line{justify-content:flex-start}
+.split{flex-wrap:wrap}
+.actions,.tools{flex-wrap:wrap}
+.actions{justify-content:flex-start}
+.btn,.link{border:1px solid var(--line);background:var(--base)}
+.go{background:var(--cta);color:var(--on);padding-inline:20px}
+.go:hover{background:var(--cta);box-shadow:0 3px 12px #075d443b;filter:brightness(.93)}
+.link{background:none;color:var(--green);border-color:transparent;padding:7px}
+.stop{color:var(--red);border:1px solid var(--line);background:var(--base)}
+.hero{background:var(--tint);color:var(--ink);position:relative;isolation:isolate;overflow:hidden;border-radius:18px;padding:23px 26px;display:grid;justify-items:start;gap:11px}
+.hero svg.art{position:absolute;right:0;bottom:0;height:100%;width:52%;z-index:-1;color:#10b981;stroke:none}
+.hero h2{font-size:23px}
+.hero p{color:var(--green)}
+.list{display:grid;gap:3px}
+.row{padding:12px 0;display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}
+.ico{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);background:var(--low);color:var(--green);border-radius:13px}
+.row .fill,.stack{display:grid;gap:3px}
+.field{border:1px solid var(--line);border-radius:12px;display:flex;align-items:center;gap:9px;padding:6px 7px 6px 14px;background:var(--base)}
+.field input{font:inherit;min-width:30px;width:100%;padding:5px;border:0;background:transparent;color:var(--ink)}
+.field input::placeholder{color:var(--muted)}
+label.desc{padding:0;min-height:24px;justify-content:start}
+.head{border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:13px 22px;min-height:68px;flex-wrap:wrap}
+.head .brand{margin-right:auto}.head small{border-left:1px solid var(--line);padding-left:12px}
+.head a{padding-inline:9px}
+.card{width:min(100%,530px);margin:auto;padding:34px;display:grid;gap:19px}
+.center{background:var(--low);padding:32px 18px;display:flex;min-height:480px}
+.center .card{border:1px solid var(--line);background:var(--base);border-radius:20px;box-shadow:0 6px 14px #061b1505}
+.stamp{width:52px;height:52px;display:grid;place-items:center;color:var(--green);background:var(--tint);border-radius:16px}
+.stamp svg{width:28px;height:28px}
+.card .stack{gap:8px}
+.box{background:var(--low);border-radius:12px;padding:15px;display:grid;gap:7px;font-size:14px}
+.warn{color:var(--warn)}.bad{color:var(--red)}
+.choice{justify-content:flex-start;gap:12px;padding:12px;border:1px solid var(--line);align-items:center}
+.choice small{font-weight:400}
+.card .choice{width:100%}
+.hint{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;background:var(--low);border-top:1px dashed var(--line);color:var(--muted);font-size:13px;padding:8px 12px}
+.hint a{color:var(--green);font-size:13px;min-height:38px;padding:5px 8px;text-decoration:underline;text-underline-offset:4px}
+.tour{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:center;color:#3e5850;font-size:13px;margin:22px auto 8px}
+.tour a{background:#fff;border:1px solid #d6e3de;font-size:13px}
+.tour a:hover{border-color:#08855c}
+.foot{text-align:center;font-size:13px;color:#556b66}
+.scene{background:#164a43;position:relative;isolation:isolate;min-height:422px;display:grid;place-items:center;overflow:hidden;padding:22px}
+.scene:before,.scene:after{content:"";position:absolute;inset:20% -30% -90% -18%;z-index:-1;background:linear-gradient(155deg,#3bbd9e,#065d5a 65%);border-radius:50%;transform:rotate(16deg)}
+.scene:after{inset:50% -15% -45% 25%;background:linear-gradient(160deg,#7fdac1,#0c7268);transform:rotate(-24deg)}
+.paper{background:#fff;color:#19352f;width:min(480px,94%);border-radius:11px;box-shadow:0 18px 36px #072e2f40;overflow:hidden;font-size:14px}
+.paper header{background:#edf2f2;padding:10px 12px;color:#36534b;font-size:12px}
+.paper article{padding:23px;display:grid;gap:9px}
+.paper a{background:#e4f7ed;color:#07543f;justify-self:start}
+.tools{display:flex;padding:10px;gap:3px}
+.tools a{font-size:14px;padding:8px 11px}
+.tiny{display:none}
+body:has(#wide:checked) .scene{min-height:218px;padding:10px}
+body:has(#wide:checked) .paper article{padding:12px}
+body:has(#wide:checked) .center{min-height:270px;padding:8px}
+body:has(#wide:checked) .card{padding:15px;gap:10px;width:96%}
+body:has(#wide:checked) .content{padding:15px 28px;gap:10px}
+body:has(#wide:checked) .head{min-height:54px;padding-block:5px}
+body:has(#wide:checked) .tools{padding:4px}
+body:has(#wide:checked) .hero{padding:12px 18px;gap:7px}
+@container (max-width:760px){
+ aside.native{display:none}
+ .tiny{display:flex}
+ .content{padding:24px;gap:18px}
+ .hero svg.art{width:44%}
+}
+@container (max-width:500px){
+ .content,.card,.center .card{padding:18px;gap:16px}
+ .center{padding:0;background:var(--base);min-height:414px}
+ .center .card{border:0;box-shadow:none}
+ .head{gap:6px;padding:10px 14px}
+ .head small,.row .ico{display:none}
+ .head .brand{font-size:18px}
+ .head a{font-size:13px;padding:6px}
+ .line,.row,.actions,.split{gap:8px}
+ .row{flex-wrap:wrap}
+ .hero{padding:18px;gap:8px}.hero h2{font-size:20px}
+ .hero svg.art{width:39%;height:auto;bottom:8%}
+ .hero .go{padding-inline:14px}
+ h1{font-size:22px}
+ .content h2{font-size:16px}
+ .tools a{padding:6px 9px;font-size:13px;gap:4px}
+ .tools{gap:1px;padding:6px 0}
+ .tools svg{display:none}
+ .field{padding-left:8px}.field svg{display:none}
+ .field .go{white-space:nowrap;padding-inline:11px}
+ .scene{min-height:360px;padding:12px}
+ .paper article{padding:15px}
+ .page{min-height:0}
+}
+@media(max-width:740px){.lab{padding:8px}.bar{justify-content:center;gap:5px;margin-bottom:10px}.bar b{display:none}.tabs label{padding:4px 9px}.tour{gap:4px;margin-top:12px}.tour a{padding:5px 9px}.foot{font-size:12px}}
+@media(max-width:420px){.bar{gap:4px}.tabs{padding:2px}.tabs label{font-size:12px;padding:4px 7px}.viewport{border-radius:14px}.tour>span{display:none}}
+@media(max-height:510px){section{scroll-margin-top:0}.bar{margin-bottom:6px}.lab{padding-top:4px}.scene{min-height:185px;padding:6px}.paper article{padding:10px}.tools{padding:0}.head{padding-block:4px;min-height:52px}}
+
+.head{width:100%}.page .content>.repeat,.page .content>.first,.list>.first{width:100%}
+.page .content>div.repeat:not(.split)>.hero,.field,.first>.stack,.first>.row{width:100%}
+body:has(#byid:checked) .first.split{display:flex}
+body:has(:is(#web,#phone,#wide):checked) .page{min-height:0}
+body:has(:is(#web,#phone,#wide):checked) .content{max-width:660px}
+@container (max-width:500px){.tiny .head{justify-content:center}.tiny .head .brand{margin-right:0}}
+
+body:has(#recent:checked) .first{display:none}
+body:has(:is(#phone,#wide):checked) :is(#live,#done) .head .stop{display:none}
+body:has(:is(#phone,#wide):checked) .tools .stop{margin-left:8px}
+section:not(#home) .head .brand{font-size:18px}
+@container(max-width:500px){section:not(#home) .head .brand{display:none}section:not(#home) .head small{display:inline-block;border:0;padding:0;flex:1}section:not(#home) .head{justify-content:space-between}}
+.hero svg.art{height:91%;bottom:4%}
+.hint a,.tabs label,.tour a{min-height:40px}
+@media(pointer:coarse){.hint a,.tabs label,.tour a{min-height:44px}}
+
+section,.row,.stack,.head,.btn,.go,.stop,.choice,.tag{overflow-wrap:anywhere}
+.field .go{white-space:nowrap}
+.field input{font-size:16px}
+@container (max-width:480px){.hero .go{max-width:65%}.hero h2{max-width:65%}.hero p{max-width:78%}.tiny .head .brand{display:none}.tiny .head{justify-content:space-between}.tiny .head:before{content:'Odesk';font-weight:700;letter-spacing:-.4px}}
+@media(max-height:510px){.tools a{min-height:44px}}
+
+/* 01D–H · 离线设计样例 */
+body:has(:is(#web,#phone,#wide):checked) .onlyDesk,body:has(:is(#desk,#compact):checked) .onlyWeb{display:none!important}
+aside a{padding-inline:11px}aside .brand{margin-bottom:21px}
+aside .device{border-top:1px solid var(--line);padding:16px 9px 6px}
+aside .device a{font-size:13px;padding:4px 0;min-height:36px}
+.head .back{padding:6px 10px}
+.board{width:min(100%,880px);margin:0 auto;padding:30px 34px 34px;display:grid;gap:21px}
+.board .stack{gap:6px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid .choice{width:100%;padding:15px;gap:13px}
+.choice>svg:first-child{color:var(--green)}
+.choice .stack{gap:2px}
+.choice>svg:last-child{width:17px;color:var(--muted)}
+.sheet{display:grid;margin:auto;padding:26px 32px 32px;gap:16px;max-width:664px;width:100%}
+.strip{background:var(--tint);border-radius:15px;display:flex;align-items:center;flex-wrap:wrap;padding:18px 20px;gap:14px;color:var(--green)}
+.strip .fill{min-width:min(180px,100%)}.strip small{color:var(--green)}
+.prefs{border:1px solid var(--line);border-radius:16px;padding:2px 16px}
+.prefs>*+*{border-top:1px solid var(--line)}
+.pref{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:13px 0;min-height:54px;text-align:left}
+.pref small{display:block;font-size:13px;font-weight:400}
+.pref .fill{font-weight:600;font-size:14px}
+.pref input{flex:none;appearance:none;cursor:pointer;background:var(--muted);width:42px;height:24px;position:relative;border-radius:20px;margin:0}
+.pref input:before{content:'';position:absolute;border-radius:50%;width:18px;height:18px;background:var(--base);top:3px;left:3px}
+.pref input:checked{background:var(--cta)}
+.pref input:checked:before{left:21px;background:var(--on)}
+select{font:inherit;font-size:14px;max-width:49%;padding:9px 4px;background:var(--base);color:var(--ink);border:1px solid var(--line);border-radius:9px}
+details{border:1px solid var(--line);border-radius:12px;padding:0 14px}
+summary{padding:13px 0;cursor:pointer;font-weight:600;font-size:14px}
+details[open]{padding-bottom:12px}details .prefs{padding:0;border:0}
+.flag{color:var(--green);font-size:13px;font-weight:600}
+label.pref:hover{background:none}.sheet .choice{width:100%}
+.sheet .row .ico{border:0}.strip>svg{width:29px;height:29px}
+.sheet .actions{gap:8px}
+.sheet,.board,.prefs,.grid,.sheet>*,.board>*{min-width:0}
+.foot{max-width:820px;margin:auto}
+#home .content .split>a{white-space:nowrap}
+@container(max-width:660px){
+ .board,.sheet{padding:20px;gap:15px}.grid{grid-template-columns:1fr;gap:8px}
+ .grid .choice{padding:11px}.head .back{font-size:14px}
+ .prefs{padding:0 12px}.strip{padding:15px}.pref{gap:7px}
+ .strip>svg{display:none}
+}
+@container(max-width:470px){
+ .head .back{padding-inline:3px}
+ .sheet,.board{padding:16px}
+ .sheet .actions a,.strip a{padding-inline:11px}
+ .tiny .head:before{display:none}.tiny .head a{font-size:12px;gap:4px}
+ #home .content h1{font-size:21px}
+ .sheet h1,.board h1{font-size:21px}
+ .sheet select{font-size:13px}
+ .prefs .pref{flex-wrap:wrap}.prefs .pref .fill{min-width:112px}
+ .board .choice .stack small{line-height:1.42}
+ .sheet .choice{padding:11px}
+}
+
+/* 基线 0.4.x 的桌面比例与组件 */
+body{background:#eef2f1;color:#232e29}
+.lab{padding:16px 22px;max-width:1440px}
+.bar{max-width:1050px;margin:0 auto 18px;display:flex}
+.tabs{padding:3px}
+.bar .tabs label,.bar a{min-height:34px}
+.viewport{--base:#fff;--low:#f2f7f4;--ink:#191f1c;--muted:#59625d;--soft:#f2f6f4;--line:#dfe5e1;--tint:#eaf7ef;--green:#027959;--cta:#05835f;--highlight:#10b981;--pale:#eaf7ef;--on:white;border-radius:9px;box-shadow:0 8px 26px #162c2214,0 1px 4px #162c2214;font-size:14px}
+body:has(#night:checked) .viewport{--highlight:#19bf89;--pale:#193a2e;--ink:#f1f9f5;--low:#182520;--base:#222f29;--line:#3a4d45;--tint:#253e34;--green:#70e2ba;--soft:#304c41}
+body:has(#desk:checked) .viewport{max-width:718px}
+body:has(#compact:checked) .viewport{max-width:640px}
+body:has(#web:checked) .viewport{max-width:1380px}
+body:has(:is(#desk,#compact):checked) .viewport:has(:is(#wall,#wallFocus):target){max-width:940px}
+body:has(#desk:checked) .viewport:has(.scene):has(:is(#live,#done,#watch,#preview,#ipWatch,#readonly):target){max-width:940px}
+.viewport :is(a,label,select,.choice,.prefs,.strip,.box,.field,.card,.center .card,details,.paper){border-radius:8px}
+.viewport a{font-size:13px;min-height:34px;font-weight:500;padding:5px 12px}
+.viewport .go{font-weight:650;background:var(--highlight);color:#092e22}
+.viewport .go:hover{background:#0ead78;filter:none;box-shadow:none}
+.viewport :is(.link,.glyph){color:var(--green);border:none;padding:3px 6px}
+.viewport svg{width:17px;height:17px}
+section{scroll-margin-top:85px}
+section:focus{outline:0}
+.head .brand svg{padding:0;background:transparent;color:white;border:5px solid #10b981;border-radius:6px;width:23px;height:23px}
+.mark{display:inline-grid;flex:none;width:17px;height:17px;place-items:center;border-radius:4px;background:linear-gradient(145deg,#1cce9b,#059965)}
+.mark:after{content:"";width:46%;height:46%;border:2px solid white;box-sizing:border-box;border-radius:50%}
+.winbar,.topline,.cap,.rowicons,.barfoot,.recBar,.seg,.meta,.modalhead,.modalfoot,.walltop,.appversion,.webbar,.webnote{display:flex;align-items:center;gap:8px}
+.winbar{background:var(--base);padding:0 9px;gap:5px;height:33px;font-size:13px;border-bottom:1px solid var(--line)}
+.winKeys{margin-left:auto;word-spacing:3px;white-space:pre;color:var(--muted);font-size:15px}
+body:has(#compact:checked) .winbar,.wall .winbar{height:29px;background:#1b222b;color:#fff}
+body:has(#compact:checked) .winKeys,.wall .winKeys{color:#fff}
+.nativePage{background:var(--low);line-height:1.4}
+.inner{padding:6px 20px}
+.topline{margin-bottom:6px;gap:9px}
+.topline .btn{min-width:142px}
+.topline .glyph{color:var(--muted);background:var(--base);border:1px solid var(--line);width:42px}
+.incomingPill{margin-left:auto;color:#925209;background:#fff7e7;border:1px solid #f4d497;font-weight:650!important}
+.topline .glyph:hover,.glyph:hover,.viewport .btn:hover{background:var(--tint)}
+.seg{background:var(--tint);border:1px solid var(--line);border-radius:9px;gap:3px;padding:2px;flex:none;position:relative}
+.seg input,.invis{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
+.seg label{font-size:13px;color:var(--muted);font-weight:500;flex:1;min-height:26px;padding:2px 12px;white-space:nowrap;border-radius:7px}
+.seg input:checked+label{font-weight:650;color:var(--ink);background:var(--base);box-shadow:0 0 0 1px var(--line)}
+.seg input:focus-visible+label,.deskbox:has(#peek:focus-visible) .reveal{outline:2px solid #338fee}
+.d-ip,.inlist,.showpw,.viewing,.galleryTab,.pairBlock,.phonebrand,.switchNight{display:none}
+section:has(#address:target) .nativePage .d-id,.nativePage:has(#incoming:checked) .outlist,.remote:has(#seeOnly:checked) .normal,.deskbox:has(#peek:checked) .hidepw,.settingsPane:has(#galleryPrefs:checked) .generalTab,section:has(:is(#code,#guestPair):target) .webBox .idBlock,body:has(#night:checked) .switchDay{display:none}
+section:has(#address:target) .nativePage .d-ip:not(.nohistory),.deskbox:has(#peek:checked) .showpw{display:inline}
+.nativePage:has(#incoming:checked) .inlist,.remote:has(#seeOnly:checked) .viewing,.settingsPane:has(#galleryPrefs:checked) .galleryTab,section:has(:is(#code,#guestPair):target) .webBox .pairBlock,body:has(#night:checked) .switchNight{display:block}
+.twopanels{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.deskbox{background:var(--base);padding:14px 16px 12px;min-width:0;border:1px solid var(--line);border-radius:13px;position:relative}
+.nativePage h2{font-size:18px;font-weight:700}
+.nativePage p,.nativePage .cap,.nativePage small{font-size:13px;color:var(--muted)}
+.deskbox>p{margin:2px 0 9px}
+.cap{height:31px;justify-content:space-between}
+.cap .link,.cap label,.rowicons .glyph,.code .glyph,.note .link,.barfoot .link{font-size:13px;min-height:26px;padding:2px 4px;font-weight:500}
+.cap label{padding:0}
+.rowicons{gap:6px;color:var(--muted)}
+.cap .link:not(.cap:first-of-type .link){padding-left:0}
+.rowicons .glyph,.code .glyph{color:var(--muted)}
+.cap .see{gap:6px}
+.see input{appearance:none;background:#cfd5d1;width:33px;height:19px;border-radius:12px;margin:0;padding:2px;cursor:pointer}
+.see input:before{content:"";display:block;width:15px;height:15px;border-radius:50%;background:white}
+.see input:checked{background:#059966}.see input:checked:before{margin-left:auto}
+.mint{background:var(--pale);color:var(--ink);border:1px solid var(--line);border-radius:8px;width:100%;height:44px;padding:0 12px;display:flex;align-items:center;font-size:15px}
+.code{font-size:21px;letter-spacing:2px;font-variant-numeric:tabular-nums}
+.code b{font:700 26px/1.1 'Segoe UI',sans-serif;letter-spacing:1.2px;white-space:nowrap}
+.code .d-ip b{font-size:16px;letter-spacing:0}
+.code .glyph{margin-left:auto;letter-spacing:0;gap:5px;min-width:26px}
+.code .glyph:after{content:'复制'}
+.remote{display:flex;flex-direction:column}
+.remote .go{height:40px;width:100%;font-size:16px;color:white;background:#08855f}
+.note{font-size:12px;color:var(--muted);display:flex;align-items:center;flex:auto}
+.recBar{margin:8px 0 5px;gap:12px}
+.recBar h2{font-size:17px}
+.recBar .filter{margin-left:auto;min-width:156px;justify-content:space-between}
+.recentbox{border:1px solid var(--line);border-radius:12px;padding:7px;min-height:157px;background:color-mix(in srgb,var(--base) 34%,transparent)}
+.tiles{display:flex;gap:10px;flex-wrap:wrap}
+.shot{min-width:0;flex:0 1 calc((100% - 20px)/3);overflow:hidden;border-radius:11px;border:1px solid var(--line);background:var(--base)}
+.thumb{height:88px;background:linear-gradient(140deg,#4b7579,#38596a 60%,#567884);position:relative;display:grid;place-items:center;overflow:hidden}
+.miniWin{background:#f7fafb;width:67%;height:70%;box-shadow:0 5px 15px #0f253855;border-radius:3px;border-top:6px solid #dce6ed;position:relative;padding:7px 7px 0 26%}
+.miniWin:before{content:'';background:#edf1f5;position:absolute;left:0;top:0;bottom:0;width:26%}
+.miniWin span{display:block;width:80%;height:3px;margin-bottom:5px;background:#c8d4dd}
+.miniWin span:nth-child(2){width:60%;background:#8dcbb7}
+.thumb small,.thumb .dots{position:absolute;top:6px;left:6px;color:#087553;background:white;font-size:12px;padding:2px 8px;border-radius:20px}
+.thumb small:before{content:'● ';font-size:9px}
+.thumb .dots{left:auto;right:6px;color:#23352e;min-height:22px}
+.sleep{background:linear-gradient(155deg,#384055,#1b2538)}
+.sleep .miniWin{display:none}.sleep:after{content:'☾';font-size:33px;color:#cfd9ea}
+.sleep small{color:#5a626d}
+.meta{padding:6px 8px;gap:4px}
+.meta small,.meta b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta .go,.meta .glyph{min-height:28px;padding:4px 8px;flex:none}
+.meta .glyph{background:var(--low);color:var(--muted)}
+.meta .glyph:last-child{background:#10b981;color:#06291b}
+section:has(#address:target) .nativePage .nohistory{display:flex;gap:13px;align-items:center;min-height:136px;padding:14px}
+.inlist{padding:8px 15px}
+.barfoot{color:var(--muted);font-size:12px;background:var(--base);border-top:1px solid var(--line);padding:1px 19px;min-height:27px;justify-content:space-between}
+.barfoot .link{font-size:12px;color:var(--muted)}
+@container(max-width:660px){
+ .inner{padding:5px 16px}.nativePage h2{font-size:16px}
+ .nativePage p,.nativePage .cap,.nativePage small,.nativePage a,.cap label,.seg label{font-size:12px}
+ .cap{height:27px}.deskbox{padding:12px 14px 10px}.deskbox>p{margin-bottom:6px}
+ .code b{font-size:22px}.code .d-ip b{font-size:15px}
+ .mint{height:39px;padding-inline:9px}.thumb{height:77px}
+ .remote .go{height:36px;font-size:15px}.topline>a{min-height:30px}
+ .recBar{margin:6px 0 4px}.recentbox{min-height:132px}.tiles{gap:8px}
+ .shot{flex-basis:calc((100% - 16px)/3)}
+ .meta{padding:5px}.meta .glyph{padding:4px 6px}
+ section:has(#address:target) .nativePage .nohistory{min-height:117px}
+}
+@container(max-width:594px){
+ .twopanels{grid-template-columns:1fr;gap:9px}.inner{padding:6px 10px}
+ .topline,.recBar{flex-wrap:wrap;gap:5px}.topline .btn,.recBar .filter{min-width:0}
+ .shot{flex:1 1 164px}.cap{height:32px}.recBar .seg label,.topline .seg label{padding-inline:7px}
+ .note{min-height:12px}.deskbox{padding:10px 13px}.nohistory{flex-wrap:wrap}
+ .topline .glyph{width:32px}.topline .incomingPill{padding:4px 7px}
+}
+
+/* 原窗口里的菜单与对话框 */
+.viewport:has(.overlay:target){display:grid;isolation:isolate}
+.viewport:has(.overlay:target) #home,.overlay:target{grid-area:1/1}
+.viewport:has(.overlay:target) #home{display:flex;interactivity:inert;pointer-events:none;user-select:none}
+.viewport:has(.overlay:target) #home .onlyWeb{display:none!important}
+.viewport:has(.overlay:target) #home .nativePage{display:block!important}
+.viewport:has(.overlay:target) .inner{flex:1}
+.viewport:has(.overlay:target) .nativePage{display:flex!important;flex-direction:column;min-height:100%}
+.overlay:target{position:relative;z-index:2;padding:36px 14px 12px;align-items:center;justify-content:center;background:#0b19143b}
+.modal{width:min(100%,480px);max-height:455px;overflow:hidden;display:flex;flex-direction:column;padding:16px 20px;gap:14px;background:var(--base);border:1px solid var(--line);border-radius:13px;box-shadow:0 2px 10px #1a34290c}
+.modalhead h2{font-size:20px;margin-right:auto}
+.modalhead .glyph{background:var(--low);color:var(--muted);width:28px;min-height:28px}
+.modalhead .link{font-size:12px}.modal .btn,.modal .go{min-height:31px}
+.modalfoot{justify-content:flex-end}.modalfoot a{min-width:80px}
+.modalfoot small{margin-right:auto;color:var(--green)}
+.scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#9ba7a2 transparent;padding-right:10px;overscroll-behavior:contain}
+.settingsPane .modal{width:min(100%,406px);height:446px;gap:11px}
+.settingsPane .seg{border-color:var(--highlight);padding:1px}
+.settingsPane .seg input:checked+label{color:#fff;background:#07875f}
+.settingsPane .scroll{flex:1}
+.pack h3{font-size:13px;font-weight:500;color:var(--muted);margin:5px 0}
+.pack{margin-bottom:15px}.modal .prefs{padding:0 10px}
+.modal .pref{min-height:36px;padding:3px 0;gap:6px}
+.modal .pref .fill{font-weight:400;font-size:13px}
+.modal select{font-size:13px;padding:4px 6px;min-width:48%}
+.modal .pref input{transform:scale(.88)}
+.modal .pref .link{min-height:27px;padding:3px;font-size:13px}
+.appversion{border:1px solid var(--line);padding:8px 12px;border-radius:10px}
+.appversion b{font-size:17px}.appversion .mark{width:32px;height:32px;border-radius:8px}
+.appversion .mark:after{border-width:3px}
+.aboutPane .scroll{display:flex;flex-direction:column;gap:13px}
+.aboutPane .scroll>*{flex:none}.aboutPane p,.feedbackPane p{font-size:13px}
+.aboutPane .pref{min-height:45px}
+.popmenu:target{align-items:flex-end;justify-content:flex-start;padding:67px 19px 8px;background:#09221a0c}
+.popmenu .modal{width:198px;padding:6px;box-shadow:0 9px 26px #1b33262b}
+.poprows{display:grid;gap:1px;overflow:auto}.poprows a{justify-content:start;gap:12px}
+.poprows .btn{justify-content:center}
+.msgPane .modal{width:99%;max-width:609px;height:400px;padding:17px 22px 21px}
+.mailpane{border:1px solid var(--line);border-radius:11px;display:grid;grid-template-columns:40% 1fr;flex:auto;overflow:hidden}
+.mailList{padding:7px;border-right:1px solid var(--line);overflow:auto}
+.mailList a{padding:9px;margin-bottom:8px;display:grid;justify-content:stretch;gap:6px;border:1px solid var(--line)}
+.mailList b{font-size:14px;font-weight:500}
+.mailList small{font-size:12px}
+.mailList .chosen{background:var(--tint);border-color:var(--highlight)}
+.mailpane article{margin:auto;padding:24px;overflow:auto}
+.mailpane article p{margin-top:8px}
+.wall{background:var(--base)}
+.walltop{flex-wrap:wrap;padding:12px 24px}
+.wall a{min-height:26px;font-size:12px;padding:4px 10px}
+.wallgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 24px 14%;border-left:1px solid var(--line);border-top:1px solid var(--line)}
+.wallgrid>*{border-radius:0!important;border-bottom:1px solid var(--line);border-right:1px solid var(--line);aspect-ratio:1.45;min-width:0}
+.wallgrid a{display:grid!important;grid-template-rows:1fr 21px;padding:0;align-items:stretch;justify-content:stretch;gap:0}
+.wallgrid .thumb,.gone{height:auto;width:100%}
+.wallgrid .thumb{border-bottom:2px solid var(--highlight)}
+.gone{background:var(--low);display:flex;justify-content:center;align-items:center;gap:4px;color:var(--muted)}
+.wallgrid span{padding-left:6px}.wall .barfoot{min-height:42px;background:var(--tint)}
+.wallgrid.focuswall{grid-template-columns:1fr 1fr}
+@container(max-width:580px){.wallgrid{grid-template-columns:1fr 1fr;margin:0 10px 20px}.walltop{padding:9px 12px}.modal{padding:14px}.msgPane .modal{padding:12px}.mailpane{grid-template-columns:1fr;grid-template-rows:46% 54%}.modal .pref .fill{min-width:90px}.overlay:target{padding:12px 7px}.modalfoot{flex-wrap:wrap}}
+/* Web 首页 */
+.webPage{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,38%);align-items:center;gap:8%;padding:clamp(40px,6cqw,100px) clamp(38px,10cqw,190px);background:linear-gradient(120deg,#f8fcfa,#e0f3ec 78%,#f6fcf9);min-height:670px;overflow:hidden}
+.webPage:before{content:"Odesk";position:absolute;left:8%;bottom:-.15em;z-index:-1;font:500 19cqw/1.25 'Segoe UI',sans-serif;color:#10b9812d;letter-spacing:-.08em;filter:blur(6px)}
+.webHero{max-width:530px;display:grid;gap:24px}
+.webHero h1{font-size:clamp(38px,4.35cqw,60px);font-weight:800;letter-spacing:-.05em;line-height:1.38;color:#133e32}
+.webHero strong{color:#0aaa7d}.webHero p{line-height:2;color:#3c5b55;max-width:445px}
+.webHero .actions{gap:9px}.webHero .btn,.webHero .go{border-radius:3px;min-height:44px;border:1px solid #7dd8b6;color:#087957;padding:8px 16px}
+.webHero .go{color:#fff;background:#06825d;border-color:#06825d}
+.webBox{background:var(--base);padding:12px clamp(20px,3cqw,48px) 23px;box-shadow:0 20px 50px #12352515;min-width:0}
+.webbar{justify-content:flex-end;margin-bottom:6px}
+.webbar .moon,.webbar .glyph{padding:6px;min-height:30px;color:var(--muted)}
+.webBox .seg{border-radius:2px;padding:1px;border-color:var(--tint)}
+.webBox .seg label,.webBox a,.webBox input{border-radius:2px}
+.webBox .seg label{min-height:31px;color:var(--green);font-size:14px}
+.webBox .seg label[for=viaPair]{order:-1}
+.webBox div:is(.idBlock,.pairBlock)>label{padding:0;min-height:22px;margin:17px 0 6px;color:var(--ink)}
+.webBox input:not([type=radio]){padding:10px 13px;font:inherit;color:var(--ink);width:100%;height:46px;border:1px solid color-mix(in srgb,var(--highlight) 37%,var(--line));background:color-mix(in srgb,var(--tint) 42%,var(--base))}
+.fakePw{position:relative}.fakePw svg{position:absolute;right:12px;top:14px;color:var(--muted)}
+.webBox .go{color:white;background:#05845e;min-height:45px;width:100%;margin-top:28px;font-size:15px}
+.pairBlock p{margin-top:12px}
+.webHistory{border-top:1px solid var(--line);margin-top:19px;padding-top:9px}
+.webHistory b{display:flex;gap:5px;align-items:center;font-size:13px;font-weight:500}
+.webHistory>a{width:100%;border:1px solid var(--line);justify-content:space-between;margin-top:6px}
+.webnote{font-size:12px;justify-content:space-between;color:var(--muted);margin-top:12px}
+.webnote a{padding-left:0;font-size:12px}
+body:has(#night:checked) .webPage{background:linear-gradient(145deg,#10261f,#12372e)}
+body:has(#night:checked) .webHero :is(h1,p,.btn){color:var(--ink)}
+@container(max-width:900px){.webPage{padding:30px 5%;gap:5%;min-height:540px}.webHero{gap:15px}.webHero .actions a{padding:7px 10px}.webHero h1{font-size:40px}}
+@container(max-width:714px){.webPage{grid-template-columns:100%;padding:0;gap:0;min-height:0}.webHero{grid-row:2;padding:16px}.webHero h1,.webHero p{display:none}.webHero .actions{justify-content:center}.webHero .actions a{font-size:12px;min-height:36px}.phonebrand{display:inline-flex;align-items:center;gap:6px;margin-right:auto;font-size:17px}.webBox{padding:14px 20px}.webbar{margin:0 0 12px}.webBox .seg label{min-height:38px}.webBox input:not([type=radio]){font-size:16px}.webHistory>a,.webnote .link,.webbar .glyph,.webbar .moon{min-height:42px}}
+
+.viewport:has(.overlay:target){grid-template-columns:minmax(0,1fr);grid-template-rows:auto}
+.viewport:has(.overlay:target) #home,.viewport:has(.overlay:target) .nativePage,.viewport:has(.overlay:target) .inner{width:100%;min-width:0;align-self:stretch}
+.viewport:has(.overlay:target) .inner{width:100%}
+.viewport:has(.overlay:target) #home{overflow:hidden}
+.viewport .seg input:checked+label{border-radius:6px}
+.viewport .remote .go,.viewport .webPage .go,.settingsPane .seg input:checked+label{background:#079568;color:white}
+.viewport .remote .go,.viewport .webBox .go{font-size:18.7px;font-weight:700}
+.viewport .webBox .seg input:checked+label{color:var(--green);border-radius:2px}
+.viewport .webPage .actions a{border-radius:3px}
+.viewport .webPage .go:hover,.viewport .remote .go:hover{background:#087c5a}
+.viewport .webBox .go{border-radius:3px}
+.settingsPane .pref input:not(:checked){background:#bfc7c3}
+.settingsPane .pref input:checked{background:#10b981}
+.viewport .head .brand .mark{width:23px;height:23px}
+.viewport .brand{font-size:18px}
+.filter{padding:7px 9px;min-width:105px;font-size:13px}
+.workResult{display:none}
+section:not(:has(#address:target)) .nativePage:has(option[value=work]:checked) .workResult{display:block}
+.nativePage:has(option[value=work]:checked) .tiles,.nativePage:has(option[value=house]:checked) .tiles .shot:nth-child(2){display:none}
+.nativePage:has(#incoming:checked) .filter{visibility:hidden}
+.viewport .code .glyph{gap:5px}
+.webHistory a{color:var(--green)}
+.overlay.subdialog:target{display:flex;align-items:center;justify-content:center}
+.subdialog .modal{width:min(100%,505px);padding:0;gap:0;overflow:auto;max-height:454px}
+.subdialog .head{min-height:40px;padding:5px 15px;position:sticky;top:0;z-index:1;background:var(--base)}
+.subdialog .head .brand{display:none}.subdialog .head small{border:0;padding:0;margin-right:auto}
+.subdialog .sheet{padding:15px 19px 20px;gap:13px}
+.subdialog .sheet h1{font-size:20px}
+.subdialog .hint{flex:none}
+.viewport .modalhead .link{padding-inline:6px}
+@container(max-width:520px){
+ .viewport .overlay:target{padding-top:35px;justify-content:flex-start}
+ .viewport .popmenu:target{padding-top:68px}
+ .subdialog .modal{max-height:none}
+ .viewport .settingsPane .modal{height:500px;max-height:500px}
+}
+
+.legacy{display:none}
+.labExtras{max-width:720px;margin:20px auto;color:#465d54;border:none}
+.labExtras summary{text-align:center;font-size:13px;font-weight:500}
+.labExtras .tour{margin:0 0 8px}
+.labExtras .tour a{padding:5px 12px;min-height:34px}
+.viewport .routeTabs a,.viewport .prefTabs a{flex:1;color:var(--muted);min-height:26px;padding:3px 12px;white-space:nowrap}
+.viewport .prefTabs .sel{background:#07875f;color:#fff;pointer-events:none}
+#home:not(:has(#address:target)) .selId,#home:has(#address:target) .selIp,#home:not(:has(:is(#code,#guestPair):target)) .selWebId,#home:has(:is(#code,#guestPair):target) .selPair{background:var(--base);box-shadow:0 0 0 1px var(--line);color:var(--ink);font-weight:650}
+.viewport .webBox .routeTabs a{min-height:33px}
+.webnote span{font-size:12px;color:var(--muted)}
+.mobileOnlyGrid,.toolList{gap:8px;grid-template-columns:1fr 1fr}
+.toolList,body:has(:is(#phone,#wide):checked) .mobileOnlyGrid{display:grid}
+.viewport .toolList .btn,.viewport .mobileOnlyGrid .btn{min-height:44px}
+.meter{height:4px;border-radius:2px;background:linear-gradient(to right,var(--highlight) 40%,var(--line) 40%)}
+@container(max-width:594px){.viewport .routeTabs a{padding-inline:7px}.viewport .webBox .routeTabs a{min-height:42px}}
+
+.webBox .picked{display:none}
+.webBox:has(#recentID:target) #webID{display:none}
+.webBox:has(#recentID:target) .picked{display:block;padding:11px;font-weight:600;line-height:24px;color:var(--green);background:var(--tint)}
+.webBox:has(#recentID:target) .selWebId{pointer-events:auto}
+main:not(:has(section:target))~.labExtras{margin-top:16px}
+.lab:has(#home:target) .bar>a,.lab:not(:has(section:target)) .bar>a{display:none}
+.onlyDesk .d-id a,.onlyDesk .d-ip a{white-space:nowrap}
+#webprefs .head small{font-size:14px}
+.webBox:has(#recentID:target) .webHistory a[href="#recentID"]{display:none}
+#webprefs .strip{padding:14px}
+@container(max-width:520px){.viewport .seg.prefTabs a{min-height:38px}.viewport .toolList a{min-height:44px}}
+
+.webBox .webnote{margin:14px 0 4px}
+.foot{line-height:1.8}
+#more .card p:empty{display:none}
+@container(max-width:480px){.webnote span{font-size:11px}.webBox .webnote{margin:10px 0 0}}
+
+/* 01 · 桌面待机、被控和浏览器首访 */
+.viewport .incomingPill,.viewport .stopNow,.viewport .ongoing,#home:has(#sharingNow:target) .past{display:none}
+#home:has(#sharingNow:target) :is(.incomingPill,.stopNow,.ongoing){display:inline-flex}
+.viewport .stopNow{background:var(--red);color:var(--base);font-weight:600}
+.cap .link svg{width:13px;height:13px}
+.nativePage .barfoot span span,.barfoot a span{font-weight:500}
+.barfoot a span{color:var(--green)}
+.viewport svg.land{position:absolute;inset:0;height:100%;width:100%;stroke:none}
+.shot .thumb{background:linear-gradient(165deg,#8ed5db,#ffe7b0 69%)}
+.shot .sleep{background:linear-gradient(#2e527b,#dfb7ae 85%)}
+.shot .sleep small,.shot .wakeBtn{color:var(--muted);background:var(--base)}
+.shot .dots{font-size:11px;letter-spacing:1px;min-width:26px}
+.shot .meta .go,.shot .meta .btn{min-height:28px;font-size:12px;padding:3px 10px}
+.shot .meta .go{color:#fff;background:#058460}
+.shot .meta small{font-variant-numeric:tabular-nums;font-size:12px;margin-top:2px}
+.shot .meta .glyph{padding-inline:7px}
+.shot .meta .fill{min-width:0}
+.nativePage .mint{background:color-mix(in srgb,var(--tint) 84%,var(--base))}
+.viewport .webPage{background:radial-gradient(ellipse at 84% 35%,#cfeee2,transparent 70%),linear-gradient(130deg,#f9fdfa,#ebf9f1 74%,#f8fcfb);grid-template-columns:1fr minmax(340px,42%);padding:clamp(38px,7cqw,100px) clamp(42px,9cqw,150px);min-height:650px}
+.webPage:before{opacity:.68;bottom:-.19em;filter:blur(4px);left:6%}
+.webHero .wordmark{display:flex;gap:9px;align-items:center;font:650 23px 'Segoe UI',sans-serif;letter-spacing:-.5px}
+.wordmark .mark{width:27px;height:27px;border-radius:7px}
+.webHero h1{line-height:1.25;letter-spacing:-.035em;font-size:clamp(38px,4.6cqw,62px)}
+.viewport .webHero .actions .download{border:1px solid #68c7a7;background:var(--base);border-radius:6px}
+.webHero .link{min-height:44px}
+.webHero .actions a{font-size:14px}
+.webHero p{font-size:15px}
+.viewport .webBox{border-radius:12px;padding:17px clamp(24px,3cqw,42px) 24px;box-shadow:0 25px 70px #20493614,0 3px 10px #33645208}
+.viewport .webBox :is(input,.seg,.go,.seg a,.webHistory>a){border-radius:6px}
+.viewport .webBox .go{margin-top:20px;font-size:16px}
+.webBox .webbar{margin-bottom:10px}
+.webBox .picked a{float:right;padding:0;min-height:24px}
+.viewport .webBox input[type=checkbox]{width:16px;height:16px;border:0;accent-color:var(--green)}
+.rememberWeb{justify-content:flex-start;font-size:13px;font-weight:400;color:var(--muted);padding:6px 0;min-height:36px;margin-top:6px}
+.webBox:not(:has(#keepWeb:checked)) .keepNote,body:not(:has(#savedWeb:checked)) .webHistory,.webBox:has(#keepWeb:checked) .clearNote,#home:has(:is(#code,#guestPair):target) :is(.rememberWeb,.webHistory,.keepNote,.clearNote){display:none}
+.webBox .webHistory{margin-top:8px}
+.webBox .webnote{border-top:1px solid var(--line);margin:5px 0 0;padding-top:6px}
+.webnote .link{padding-right:0}
+@container(max-width:770px){
+ .viewport .webPage{display:flex;flex-direction:column;gap:0;padding:0;min-height:0}
+ .webHero .wordmark{display:none}
+ .viewport .webBox{border-radius:0;width:100%;max-width:540px;padding:14px 20px}
+ .viewport .webHero{order:2;padding:10px}
+ .webbar .phonebrand{display:flex;margin-right:auto;gap:7px;align-items:center}
+ .webHero h1,.webHero p{display:none}
+ .webBox .rememberWeb{min-height:44px}
+}
+@container(max-width:620px){.barfoot{padding:3px 10px;flex-wrap:wrap}.viewport .barfoot .link{font-size:11px}.topline .incomingPill{font-size:11px}.topline .stopNow{padding:2px 6px}}
+
+.viewport .pref.jump{justify-content:space-between;color:var(--green);padding:4px 10px;min-height:36px}
+.viewport .pref.jump .fill{color:var(--ink)}
+#home:not(:has(:is(#guestStart,#guestPair):target)) .guestBadge,#home:has(:is(#guestStart,#guestPair):target) :is(.rememberWeb,.webHistory,.keepNote,.webbar .glyph),.guestMsg{display:none}
+#home:has(:is(#guestStart,#guestPair):target) .clearNote{display:inline}
+.webbar .guestBadge{margin-right:auto}
+@container(max-width:490px){#home:has(:is(#guestStart,#guestPair):target) .phonebrand{display:none}}
+
+
+/* 会话工具附着在原画面内。成功分支只演示已获确认的状态。 */
+body:has(#desk:checked) .viewport:has(.deck:target){max-width:940px}
+.viewport:has(.deck:target){display:grid;grid-template-columns:minmax(0,1fr);isolation:isolate}
+.viewport:has(.deck:target) #live,.deck:target{grid-area:1/1;min-width:0;display:flex;flex-direction:column}
+.viewport:has(.deck:target) .notebook{interactivity:inert;pointer-events:none}
+.sessionbar{display:flex;align-items:center;padding:6px 16px;gap:12px;min-height:46px}
+.sessionbar .dot{font-weight:650}
+.sessionbar .spacer{flex:1}
+.sessionbar .stop,.tools .stop{border:1px solid color-mix(in srgb,var(--red) 25%,var(--line))}
+.viewport .deskScene{background:linear-gradient(145deg,#5cbbcb,#faeacc 70%);flex:1;min-height:434px}
+.viewport .deskScene:before,.viewport .deskScene:after{display:none}
+.notebook{position:relative;width:min(100%,492px);background:#fff;color:#1b302a;border-radius:10px;box-shadow:0 12px 40px #072e3e42;overflow:hidden;line-height:1.5}
+.noteHead{display:flex;align-items:center;gap:6px;padding:12px 15px;background:#f8faf9;border-bottom:1px solid #e2ebe7}
+.noteHead b{font-size:12px;margin-left:9px;color:#536962}
+.noteHead i{height:9px;width:9px;border-radius:50%;background:#f27d6e}
+.noteHead i+i{background:#ffc75b}.noteHead i+i+i{background:#70c6a1}
+.noteContent{display:flex;min-height:250px}
+.noteContent aside{display:flex;flex-direction:column;width:30%;gap:3px;padding:24px 13px;background:#f4f7f6;color:#526762;font-size:12px}
+.noteContent aside strong,.noteContent aside span{display:flex;align-items:center;gap:8px;padding:6px 12px}
+.noteContent aside strong{margin-bottom:12px;color:#2a4039}
+.noteContent .hilite{border-radius:6px;background:#d9ece5;color:#08583e;font-weight:600}
+.noteContent article{padding:26px 32px;flex:1}
+.noteContent article small{color:#7a8985;font-size:12px}
+.noteContent article h2{margin:6px 0 16px;font-size:22px;font-weight:700}
+.noteRow{font-size:14px;display:flex;align-items:center;gap:10px;color:#41544e;min-height:36px;justify-content:start;padding:0 4px;font-weight:400}
+.noteRow i,.noteRow input{width:17px;height:17px;margin:0;accent-color:#098466;color-scheme:light}
+.noteRow i{display:grid;place-items:center;background:#108563;color:white;border-radius:4px;font:12px/1 sans-serif}
+.noteContent label:hover{background:#e5f4ec}
+.noteRow:has(:checked){color:#458e76;text-decoration:line-through}
+#live .tools{gap:10px}
+#live .tools a{min-height:38px;font-weight:550}
+#live .tools a:hover{background:var(--tint)}
+.modeName{font-size:12px;border-radius:5px;background:var(--tint);color:var(--green);padding:1px 6px}
+.viewport .perfM,.viewport .gameM,.viewport:has(:is(#moving,#gaming):checked) .autoM{display:none}
+.viewport:has(#moving:checked) .perfM,.viewport:has(#gaming:checked) .gameM{display:inline}
+.deck:target{z-index:2;justify-content:center;align-items:flex-end;padding:54px 16px 114px;background:linear-gradient(transparent 46px,#05211e24 47px,#05211e24 calc(100% - 114px),transparent calc(100% - 113px));pointer-events:none}
+.drawer,.slow{background:var(--base);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px #061f2330;display:flex;flex-direction:column;gap:12px;padding:16px 18px;width:min(100%,340px);pointer-events:auto}
+.drawer h2{font-size:17px;line-height:1.4}
+.drawer .line{justify-content:space-between}
+.drawer .glyph{min-width:34px;background:var(--soft);color:var(--muted)}
+.drawer .choice,.drawer .prefs,.drawer .box{padding:10px}
+.drawer .choice{gap:9px}
+.drawer .choice small,.drawer .pref small,.goal small{font-size:12px;font-weight:400;display:block;margin-top:3px;color:var(--muted)}
+.drawer .pref{padding:6px 0;min-height:34px;font-size:13px;flex-wrap:wrap}
+.drawer .toolList{grid-template-columns:1fr 1fr;gap:8px}
+.drawer .hint{padding:0;font-size:11px;gap:8px;background:transparent}
+.drawer .hint a{min-height:28px;padding:3px;font-size:11px}
+.drawer .actions{flex-wrap:wrap}
+.goals{display:grid;gap:6px}
+.goals .goal{display:flex;justify-content:space-between;gap:5px;padding:9px 12px;border:1px solid var(--line)}
+.goals input:checked+label{background:var(--tint);border-color:var(--highlight);color:var(--green)}
+.goal i{border-radius:50%;border:1px solid var(--muted);width:16px;height:16px;flex:none}
+.goals input:checked+label i{background:var(--base);border:5px solid var(--green)}
+.rememberMode{padding:1px;min-height:24px;justify-content:start;font-weight:400;font-size:13px}
+.rememberMode input{width:16px;height:16px;accent-color:var(--green)}
+.modeText{font-size:12px}
+#weak:target{justify-content:flex-start;align-items:center;background:transparent}
+.slow{flex-direction:row;align-items:center;width:auto;max-width:100%;padding:5px 10px;font-size:13px;gap:6px}
+.slow a{flex:none}
+@container(min-width:1100px){.viewport .deskScene{min-height:540px}.deck:target{padding-right:30px}}
+@container(max-width:610px){
+ .noteContent aside{display:none}
+ .noteContent article{padding:18px 20px}
+ .viewport .deskScene{min-height:405px}
+ .deck:target{padding:54px 8px 114px;align-items:center}
+ #live .tools{gap:2px}
+ #live .tools a,.drawer a,.goal{min-height:44px}
+ .drawer{gap:10px}
+ .drawer .toolList{grid-template-columns:1fr 1fr}
+ .slow{font-size:12px}
+}
+body:has(#wide:checked) .viewport .deskScene{min-height:238px}
+body:has(#wide:checked) .noteContent{min-height:0}
+body:has(#wide:checked) .noteContent article{padding:10px 18px}
+body:has(#wide:checked) .drawer{max-height:245px;overflow:auto}
+
+
+#home:has(:is(#guestStart,#guestPair):target) .publicTab,#home:not(:has(:is(#guestStart,#guestPair):target)) .privateTab{display:none}
+.viewport:has(#done:target) #home{display:none!important}
+.viewport:has(#done:target) #live{display:flex;flex-direction:column}
+#wallPrefs details{margin-top:14px;padding:8px 12px}
+#wallPrefs .prefs+p{margin:8px 0}
+#wallPrefs .pack h3{margin-bottom:6px}
+#wallPrefs .pack p{line-height:1.7}
+#home .guestBadge{white-space:nowrap}
+#home .webHistory a{font-weight:500}
+#home .webBox input:focus-visible{outline-offset:1px}
+#home .cap .link:hover{background:var(--tint)}
+.shot .meta .wakeBtn{white-space:nowrap;padding-inline:7px}
+.viewport .pref.jump{padding-inline:0}
+@container(max-width:610px){.webBox :is(.webnote .link,.pairBlock a.link){min-height:44px}.viewport .webBox .webbar :is(.moon,.glyph){min-width:44px;min-height:44px}}
+
+
+.keyWin,#keyboard:has(#asWin:checked) .keyMac,.viewport .micStrip{display:none}
+#keyboard:has(#asWin:checked) .keyWin{display:block}
+#keyboard:has(#asWin:checked) p{display:none}
+.viewport:has(#micNow:checked) .micStrip{display:inline-flex;color:var(--red);background:color-mix(in srgb,var(--red) 8%,var(--base));font-size:12px;min-height:32px;padding:5px 9px}
+body:has(#web:checked) #more .toolList a:last-child{grid-column:1/-1}
+.viewport:has(#physical:target) #home{display:none!important}
+#keyboard:has(#physical:target){display:flex;align-items:center;justify-content:center;padding:24px}
+
+
+body:not(:has(#savedWeb:checked)) #webhistory :is(.row,.stop),body:has(#savedWeb:checked) #webhistory .emptyRec{display:none}
+body:has(:is(#web,#phone,#wide):checked) .rememberMode{display:none}
+#home .webBox .rememberWeb input{margin-left:0}
+#home .webnote .link{font-size:12px;color:var(--muted)}
+body:has(#night:checked) .webBox .go{color:white}
+@container(max-width:480px){#home .webnote .link{font-size:11px;padding-inline:2px}#home .webnote{gap:4px}}
+
+</style>
+<body><div class="lab"><header class="bar"><b>Odesk　/　1.0 交互预览</b><div class="tabs"><input type="radio" id="desk" name="device" checked><label for="desk">桌面</label><input type="radio" id="compact" name="device" ><label for="compact">窄窗</label><input type="radio" id="web" name="device" ><label for="web">Web</label><input type="radio" id="phone" name="device" ><label for="phone">手机</label><input type="radio" id="wide" name="device" ><label for="wide">横屏</label></div><a href="#home" class="">返回首页</a><div class="tabs"><input type="radio" id="day" name="theme" checked><label for="day">浅色</label><input type="radio" id="night" name="theme" ><label for="night">深色</label></div></header><main class="viewport">
+<section tabindex="-1" id="badid">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>找不到这台电脑</h1><p>请核对 ID，确认双方使用同一个服务。</p></div><div class="box">428 613 095 · 默认服务</div><div class="actions"><a href="#manual" class="go">修改 ID</a><a href="#server" class="onlyDesk btn">检查服务</a><a href="#webconnect" class="onlyWeb btn">检查服务</a></div></div></div></section>
+<section tabindex="-1" id="server">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M3 12h18M12 3q-8 9 0 18 8-9 0-18"/></svg></div><div class="stack"><h1>选择连接服务</h1><p>最近设备按所在服务区分。切换后需要重新确认身份。</p></div><div class="box">当前 · 默认服务</div><a href="#home" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M3 12h18M12 3q-8 9 0 18 8-9 0-18"/></svg><span class="stack fill">工作室内网<small>自建 · office.example</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><div class="actions"><a href="#network" class="btn">取消</a></div></div></div></section>
+<section tabindex="-1" id="auth">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg></div><div class="stack"><h1>验证书房电脑</h1><p>428 613 095 · Windows 11</p></div><div class="box">连接密码　● ● ● ● ● ●</div><div class="onlyDesk"><a href="#pending" class="link">没有密码？请对方现场确认</a></div><div class="actions"><a href="#live" class="go">验证并连接</a><a href="#home" class="btn">取消</a></div></div></div><div class="hint">演示 · <a href="#denied" class="link">密码被拒绝</a><a href="#badid" class="link">设备不存在</a></div></section>
+<section tabindex="-1" id="pending">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></div><div class="stack"><h1>等待书房电脑确认</h1><p>对方确认前，无法看到或操作这台电脑。</p></div><div class="actions"><a href="#home" class="btn">取消</a></div></div></div><div class="hint">演示 · <a href="#joining" class="link">允许操作</a><a href="#watch" class="link">允许观看</a><a href="#denied" class="link">拒绝或超时</a></div></section>
+<section tabindex="-1" id="denied">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg></div><div class="stack"><h1>本次连接未获授权</h1><p>对方可能已拒绝，或密码已失效。不会自动再次请求。</p></div><div class="actions"><a href="#auth" class="onlyDesk btn">重新验证</a><a href="#home" class="onlyWeb btn">返回连接卡</a><a href="#home" class="onlyDesk link">取消</a></div></div></div></section>
+<section tabindex="-1" id="joining">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></div><div class="stack"><h1>正在连接书房电脑</h1><p>等待远端响应，画面和操作就绪后将自动进入。</p></div><div class="meter" aria-hidden="true"></div><div class="actions"><a href="#home" class="btn">取消</a></div></div></div><div class="hint">演示 · <a href="#live" class="link">画面与输入就绪</a><a href="#preview" class="link">先收到画面</a><a href="#denied" class="link">被拒绝</a><a href="#fail" class="link">超时</a></div></section>
+<section tabindex="-1" id="fail">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>暂时收不到画面</h1><p>已停止本次连接。可以保留原目标再试一次。</p></div><div class="box">书房电脑 · Windows 11</div><div class="actions"><a href="#live" class="onlyDesk go">重新连接</a><a href="#home" class="onlyWeb go">返回连接卡</a><a href="#home" class="onlyDesk link">放弃重试</a></div></div></div><div class="hint">演示 · <a href="#denied" class="link">重试时授权失效</a></div></section>
+<section tabindex="-1" id="recover">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></div><div class="stack"><h1>正在恢复连接</h1><p>已暂停操作，旧画面已隐藏。恢复时会重新核对权限。</p></div><div class="box">书房电脑 · 原显示器</div><div class="actions"><a href="#end" class="stop">停止等待</a></div></div></div><div class="hint">演示 · <a href="#live" class="link">恢复完成</a><a href="#denied" class="link">权限失效</a><a href="#fail" class="link">超时</a></div></section>
+<section tabindex="-1" id="offline">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>设计室当前离线</h1><p>这台电脑没有可用的远程开机权限。请联系现场人员启动电脑和 Odesk。</p></div><div class="actions"><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="end">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></div><div class="stack"><h1>已断开</h1><p>键盘和鼠标已释放，临时共享已结束。</p></div><div class="actions"><a href="#home" class="go">回到首页</a></div></div></div></section>
+<section tabindex="-1" id="live">
+<span class="legacy" id="done"></span><div class="sessionbar"><span class="dot">书房电脑</span><span class="spacer"></span><label class="micStrip onlyDesk" for="micNow">麦克风共享中 · 停止</label><a href="#end" class="stop big">断开</a></div><div class="scene deskScene"><svg class="land" aria-hidden="true" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice"><circle cx="204" cy="45" r="20" fill="#fff9dd"/><path fill="#c0dfd5" d="M0 33l39 11 34-2 17 7 18-3 56 15 41-12 33 2 62-33v102H0Z"/><path fill="#7fc0bc" d="M0 64l58-22 53 20 31-6 18 7 36-2 55-21 15 5 34-13v88H0Z"/><path fill="#479498" d="M0 69l26 3 50-10 67 15 44-6 31-14 36-1 46-18v82H0Z"/><path fill="#a7dbce" d="M0 76h300v44H0Z"/><path fill="#f3f2d0" d="M168 77l56-1-9 3h-18l24 3-48 1 30 3-35-1 8 3-17-3 33-4Z"/><path fill="#226f73" d="M0 49l39 13 37 8 20 11 50 8-146 7ZM300 49l-37 21-30 6-17 9-20 4 104 8Z"/><path fill="#144c50" d="M0 67l36 16 26 3 51 13 58 6 41-12 34-5 54-21v53H0Z"/><path fill="#0d3b40" d="M0 86l74 9 88 23 52-7 86-28v37H0Z"/><path fill="#22484a" d="M137 34l7 1 5-4-5 6ZM148 26l4 1 6-3-6 5Z"/></svg><div class="notebook"><div class="noteHead"><i></i><i></i><i></i><b>备忘录</b></div><div class="noteContent"><aside><strong><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3Z"/></svg> 我的笔记</strong><span>全部笔记</span><span class="hilite">个人</span><span>工作</span><span>已归档</span></aside><article><small>周五　/　出行计划</small><h2>出发前的清单</h2><div class="noteRow"><i>✓</i>把方案发给同事</div><div class="noteRow"><i>✓</i>确认下午的车次</div><label class="noteRow"><input type="checkbox" id="taskDone">带上充电器</label></article></div></div></div><div class="tools"><a href="#picture" class="big"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg>画面<span class="modeName"><span class="autoM">自动</span><span class="perfM">性能办公</span><span class="gameM">游戏性能</span></span></a><a href="#keyboard" class="big"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM6 9h1m4 0h1m4 0h1M8 14h8"/></svg>键盘与鼠标</a><a href="#files" class="big"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v11H3z"/></svg>文件</a><a href="#typing" class="mobile"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM6 9h1m4 0h1m4 0h1M8 14h8"/></svg>打字</a><a href="#pointer" class="mobile"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3l5 18 3-8 8-3z"/></svg>指针</a><a href="#more" class=""><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>更多</a><a href="#end" class="mobile stop">断开</a></div><div class="hint">模拟外部事件<a href="#recover" class="link">断网</a><a href="#weak" class="link">带宽下降</a><a href="#denied" class="link">远端撤销</a><a href="#resume" class="onlyWeb link">刷新标签页</a></div></section>
+
+<section tabindex="-1" id="preview">
+<div class="head"><strong class="fill">书房电脑</strong><span class="tag">准备操作</span><a href="#end" class="stop">断开</a></div><div class="scene deskScene"><svg class="land" aria-hidden="true" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice"><circle cx="204" cy="45" r="20" fill="#fff9dd"/><path fill="#c0dfd5" d="M0 33l39 11 34-2 17 7 18-3 56 15 41-12 33 2 62-33v102H0Z"/><path fill="#7fc0bc" d="M0 64l58-22 53 20 31-6 18 7 36-2 55-21 15 5 34-13v88H0Z"/><path fill="#479498" d="M0 69l26 3 50-10 67 15 44-6 31-14 36-1 46-18v82H0Z"/><path fill="#a7dbce" d="M0 76h300v44H0Z"/><path fill="#f3f2d0" d="M168 77l56-1-9 3h-18l24 3-48 1 30 3-35-1 8 3-17-3 33-4Z"/><path fill="#226f73" d="M0 49l39 13 37 8 20 11 50 8-146 7ZM300 49l-37 21-30 6-17 9-20 4 104 8Z"/><path fill="#144c50" d="M0 67l36 16 26 3 51 13 58 6 41-12 34-5 54-21v53H0Z"/><path fill="#0d3b40" d="M0 86l74 9 88 23 52-7 86-28v37H0Z"/><path fill="#22484a" d="M137 34l7 1 5-4-5 6ZM148 26l4 1 6-3-6 5Z"/></svg><div class="notebook"><div class="noteHead"><i></i><i></i><i></i><b>备忘录</b></div><div class="noteContent"><aside><strong><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3Z"/></svg> 我的笔记</strong><span>全部笔记</span><span class="hilite">个人</span><span>工作</span><span>已归档</span></aside><article><small>周五　/　出行计划</small><h2>出发前的清单</h2><div class="noteRow"><i>✓</i>把方案发给同事</div><div class="noteRow"><i>✓</i>确认下午的车次</div><div class="noteRow">□　带上充电器</div></article></div></div></div><div class="tools">等待操作就绪</div><div class="hint">演示 · <a href="#live" class="link">操作就绪</a><a href="#fail" class="link">超时</a></div></section>
+<section tabindex="-1" id="watch">
+<div class="head"><strong class="fill">工作室电脑</strong><span class="tag">仅观看</span><a href="#assistEnd" class="stop">断开</a></div><div class="scene deskScene"><svg class="land" aria-hidden="true" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice"><circle cx="204" cy="45" r="20" fill="#fff9dd"/><path fill="#c0dfd5" d="M0 33l39 11 34-2 17 7 18-3 56 15 41-12 33 2 62-33v102H0Z"/><path fill="#7fc0bc" d="M0 64l58-22 53 20 31-6 18 7 36-2 55-21 15 5 34-13v88H0Z"/><path fill="#479498" d="M0 69l26 3 50-10 67 15 44-6 31-14 36-1 46-18v82H0Z"/><path fill="#a7dbce" d="M0 76h300v44H0Z"/><path fill="#f3f2d0" d="M168 77l56-1-9 3h-18l24 3-48 1 30 3-35-1 8 3-17-3 33-4Z"/><path fill="#226f73" d="M0 49l39 13 37 8 20 11 50 8-146 7ZM300 49l-37 21-30 6-17 9-20 4 104 8Z"/><path fill="#144c50" d="M0 67l36 16 26 3 51 13 58 6 41-12 34-5 54-21v53H0Z"/><path fill="#0d3b40" d="M0 86l74 9 88 23 52-7 86-28v37H0Z"/><path fill="#22484a" d="M137 34l7 1 5-4-5 6ZM148 26l4 1 6-3-6 5Z"/></svg><div class="notebook"><div class="noteHead"><i></i><i></i><i></i><b>备忘录</b></div><div class="noteContent"><aside><strong><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3Z"/></svg> 我的笔记</strong><span>全部笔记</span><span class="hilite">个人</span><span>工作</span><span>已归档</span></aside><article><small>周五　/　出行计划</small><h2>出发前的清单</h2><div class="noteRow"><i>✓</i>把方案发给同事</div><div class="noteRow"><i>✓</i>确认下午的车次</div><div class="noteRow">□　带上充电器</div></article></div></div></div><div class="tools">仅观看 · 对方没有开放操作权限</div><div class="hint">演示 · <a href="#assistEnd" class="link">对方停止</a><a href="#expired" class="link">连接中断</a></div></section>
+<section tabindex="-1" class="deck" id="picture"><div class="drawer"><div class="line"><h2 class="fill">画面</h2><a href="#live" class="glyph" aria-label="回到画面"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></a></div>
+<div class="goals"><input class="invis" type="radio" name="goal" id="routine" checked><label for="routine" class="goal"><span>普通办公 · 自动<small>看清小字，滚动时自动提速</small></span><i></i></label><input class="invis" type="radio" name="goal" id="moving" ><label for="moving" class="goal"><span>性能办公<small>优先流畅，适合长网页和频繁拖动</small></span><i></i></label><input class="invis" type="radio" name="goal" id="gaming" ><label for="gaming" class="goal"><span>游戏性能<small>优先跟手，网络忙时细节会减少</small></span><i></i></label></div>
+<label class="rememberMode"><input type="checkbox">为书房电脑记住这次选择</label>
+<p class="modeText"><span class="autoM">停下后自动补清文字。</span><span class="perfM">滚动和拖窗优先保持流畅。</span><span class="gameM">未锁定鼠标，也未开启麦克风。</span></p>
+<div class="hint">演示<a href="#perf">性能受限</a><a href="#game">切换失败</a></div></div></section>
+<section tabindex="-1" class="deck" id="perf"><div class="drawer"><h2>已优先保证流畅</h2><p>远端电脑目前较忙，画面会暂时减少细节。恢复后会自动调回。</p><a href="#live" class="btn">回到画面</a><a href="#picture" class="link">调整偏好</a></div></section>
+<section tabindex="-1" class="deck" id="game"><div class="drawer"><h2>没有切换画面</h2><p>对方没能应用这次选择。已保留之前的画面设置。</p><a href="#picture" class="btn">重新选择</a><a href="#live" class="link">回到画面</a></div></section>
+<section tabindex="-1" class="deck" id="keyboard"><span class="legacy" id="physical"></span><div class="drawer"><div class="line"><h2 class="fill">键盘与鼠标</h2><a href="#live" class="glyph" aria-label="回到画面"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></a></div><p>已适配 Mac 到 Windows 的常用快捷键。</p><a href="#keys" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM6 9h1m4 0h1m4 0h1M8 14h8"/></svg><span class="stack fill">电脑按键<small>Esc、Tab、方向键</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><div class="box keyMac">⌘C 复制　⌘V 粘贴　⌘Z 撤销</div><div class="box keyWin">Ctrl+C 复制　Ctrl+V 粘贴　Ctrl+Z 撤销</div><label class="pref"><span class="fill">改用 Windows 键位<small>松开组合键后生效</small></span><input id="asWin" type="checkbox"></label><div class="prefs"><label class="pref"><span class="fill">反转滚轮方向</span><input type="checkbox"></label></div><label class="rememberMode"><input type="checkbox">为书房电脑记住键鼠选择</label></div></section>
+
+<section tabindex="-1" id="files">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v11H3z"/></svg><h1>本次没有文件权限</h1></div><p>请让对方重新确认文件权限。你仍可继续操作画面。</p><div class="actions"><a href="#live" class="btn">回到画面</a></div></div></div><div class="hint">演示 · <a href="#fileOK" class="link">模拟已获授权</a></div></section>
+<section tabindex="-1" class="deck" id="more"><div class="drawer"><div class="line"><h2 class="fill">更多操作</h2><a href="#live" class="glyph" aria-label="回到画面"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></a></div><a href="#sessionTools" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span class="stack fill">显示器与声音<small>全屏、切换屏幕、播放声音</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><div class="toolList"><a href="#picture" class="mobile btn">画面</a><a href="#files" class="mobile btn">文件</a><a href="#keys" class="mobile btn">电脑按键</a><a href="#clip" class="btn">剪贴板</a><a href="#watchLocal" class="btn">暂停控制</a><a href="#hostTools" class="onlyDesk btn">隐私与输入</a><a href="#stats" class="btn">连接状态</a></div></div></section>
+<section tabindex="-1" id="typing">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM6 9h1m4 0h1m4 0h1M8 14h8"/></svg><h1>打字</h1></div><p>手机输入法预览，点击输入框练习输入。</p><div class="field"><input aria-label="演示文字" placeholder="在此打字" autocomplete="off"></div><div class="box">原型只演示输入区域，不发送文字。</div><div class="actions"> <a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="keys">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM6 9h1m4 0h1m4 0h1M8 14h8"/></svg><h1>电脑按键</h1></div><p>选择按键后回到画面。</p><div class="actions"><a href="#live" class="btn">Esc</a><a href="#live" class="btn">Tab</a><a href="#live" class="btn">←</a><a href="#live" class="btn">→</a><a href="#live" class="btn">Enter</a></div><div class="actions"><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="pointer">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3l5 18 3-8 8-3z"/></svg><h1>指针</h1></div><p>选择操作方式。</p><a href="#live" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><span class="stack fill">直接点击<small>点哪里就点哪里</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#live" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3l5 18 3-8 8-3z"/></svg><span class="stack fill">触控板<small>像触控板一样滑动</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><div class="actions"><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="assist">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20v-2q0-5 6-5t6 5v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m7 1h6m-3-3v6"/></svg></div><div class="stack"><h1>让别人连接这台电脑</h1><p>只对本次协助有效。对方加入前，你还有一次确认机会。</p></div><a href="#viewInvite" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span class="stack fill">仅观看<small>让对方看屏幕，自己操作</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#invite" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3l5 18 3-8 8-3z"/></svg><span class="stack fill">允许操作<small>共享屏幕、键盘和鼠标</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><div class="actions"><a href="#home" class="btn">取消</a></div></div></div><div class="hint">演示 · <a href="#local" class="link">服务不支持一次性邀请</a></div></section>
+<section tabindex="-1" id="viewInvite">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></div><div class="stack"><h1>等待对方加入</h1><p>将一次性邀请交给你认识的人。使用后或 5 分钟后失效。</p></div><div class="box"><b>仅观看 · 工作室电脑</b>示例邀请码　374 526<small>文件、剪贴板和麦克风均已关闭。</small></div><div class="actions"><a href="#assistEnd" class="stop">撤销邀请</a></div></div></div><div class="hint">演示 · <a href="#viewAccept" class="link">对方打开邀请</a><a href="#expired" class="link">过期或中断</a></div></section>
+<section tabindex="-1" id="viewAccept">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>受邀方 · Web 或桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20v-2q0-5 6-5t6 5v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m7 1h6m-3-3v6"/></svg></div><div class="stack"><h1>协助小林？</h1><p>工作室电脑 · 本次仅观看。加入后还需对方现场确认。</p></div><div class="box">只接受来自认识的人的邀请。</div><div class="actions"><a href="#viewConfirm" class="go">请求加入</a><a href="#assistEnd" class="btn">拒绝</a></div></div></div><div class="hint">演示 · 下一步切换至共享方桌面。<a href="#expired" class="link">邀请已失效</a></div></section>
+<section tabindex="-1" id="viewConfirm">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20v-2q0-5 6-5t6 5v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m7 1h6m-3-3v6"/></svg></div><div class="stack"><h1>小周请求连接</h1><p>请与对方核对设备名和本次权限。</p></div><div class="box"><b>小周的 MacBook</b>仅观看 · 不允许传文件或使用麦克风</div><div class="actions"><a href="#viewShare" class="go">只允许观看</a><a href="#assistEnd" class="stop">拒绝</a></div></div></div><div class="hint">演示 · <a href="#expired" class="link">等待超时</a></div></section>
+<section tabindex="-1" id="viewShare">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></div><div class="stack"><h1>小周正在观看屏幕</h1><p>工作室电脑 · 本次协助中，停止后对方将立即失去访问权限。</p></div><div class="box"><b class="dot">小周的 MacBook</b>仅观看 · 无文件与麦克风权限</div><div class="actions"><a href="#assistEnd" class="stop">停止共享</a></div></div></div><div class="hint">演示 · <a href="#watch" class="link">切到观看方</a><a href="#assistEnd" class="link">对方离开</a><a href="#shareLost" class="link">断网</a></div></section>
+<section tabindex="-1" id="invite">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></div><div class="stack"><h1>等待对方加入</h1><p>将一次性邀请交给你认识的人。使用后或 5 分钟后失效。</p></div><div class="box"><b>允许操作 · 工作室电脑</b>示例邀请码　945 208<small>文件、剪贴板和麦克风均已关闭。</small></div><div class="actions"><a href="#assistEnd" class="stop">撤销邀请</a></div></div></div><div class="hint">演示 · <a href="#accept" class="link">对方打开邀请</a><a href="#expired" class="link">过期或中断</a></div></section>
+<section tabindex="-1" id="accept">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>受邀方 · Web 或桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20v-2q0-5 6-5t6 5v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m7 1h6m-3-3v6"/></svg></div><div class="stack"><h1>协助小林？</h1><p>工作室电脑 · 本次允许操作。加入后还需对方现场确认。</p></div><div class="box">只接受来自认识的人的邀请。</div><div class="actions"><a href="#confirm" class="go">请求加入</a><a href="#assistEnd" class="btn">拒绝</a></div></div></div><div class="hint">演示 · 下一步切换至共享方桌面。<a href="#expired" class="link">邀请已失效</a></div></section>
+<section tabindex="-1" id="confirm">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20v-2q0-5 6-5t6 5v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m7 1h6m-3-3v6"/></svg></div><div class="stack"><h1>小周请求连接</h1><p>请与对方核对设备名和本次权限。</p></div><div class="box"><b>小周的 MacBook</b>允许操作 · 不允许传文件或使用麦克风</div><div class="actions"><a href="#share" class="go">允许本次操作</a><a href="#assistEnd" class="stop">拒绝</a></div></div></div><div class="hint">演示 · <a href="#expired" class="link">等待超时</a></div></section>
+<section tabindex="-1" id="share">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></div><div class="stack"><h1>小周正在操作这台电脑</h1><p>工作室电脑 · 本次协助中，停止后对方将立即失去访问权限。</p></div><div class="box"><b class="dot">小周的 MacBook</b>允许操作 · 无文件与麦克风权限</div><div class="actions"><a href="#assistEnd" class="stop">停止共享</a></div></div></div><div class="hint">演示 · <a href="#sharingNow" class="link">查看本机窗口</a><a href="#assistEnd" class="link">对方离开</a><a href="#shareLost" class="link">断网</a></div></section>
+<section tabindex="-1" id="shareLost">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>已停止本机共享</h1><p>连接中断，对方不能继续查看和操作。再次共享需要重新确认。</p></div><div class="actions"><a href="#assist" class="go">重新邀请</a><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="local">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></div><div class="stack"><h1>用本机 ID 请求协助</h1><p>请把 ID 告诉对方，等请求到达后再决定是否允许操作。</p></div><div class="box">工作室电脑 · 本机 ID　428 987 036<br>不会分享固定密码。</div><div class="actions"><a href="#home" class="btn">取消</a></div></div></div><div class="hint">演示 · <a href="#localConfirm" class="link">收到操作请求</a><a href="#expired" class="link">连接失败</a></div></section>
+<section tabindex="-1" id="localConfirm">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20v-2q0-5 6-5t6 5v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m7 1h6m-3-3v6"/></svg></div><div class="stack"><h1>小周请求连接</h1><p>已通过本机 ID 找到你。只在核对身份后允许操作。</p></div><div class="box">本次共享屏幕、键盘和鼠标。</div><div class="actions"><a href="#share" class="go">允许本次操作</a><a href="#assistEnd" class="stop">拒绝</a></div></div></div></section>
+<section tabindex="-1" id="expired">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>临时协助</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>这次邀请已失效</h1><p>连接已停止。需要对方重新发起邀请。</p></div><div class="actions"><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="assistEnd">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>临时协助</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></div><div class="stack"><h1>协助已结束</h1><p>本次邀请已失效。对方无法继续查看或操作。</p></div><div class="actions"><a href="#home" class="go">完成</a></div></div></div></section>
+<section tabindex="-1" id="wake">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></div><div class="stack"><h1>等待家中节点发送请求</h1><p>已提交唤醒任务。电脑在线后将继续连接。</p></div><div class="box">客厅电脑 · 等待节点确认</div><div class="actions"><a href="#cancelWake" class="stop">取消请求</a></div></div></div><div class="hint">演示 · <a href="#sent" class="link">节点已发送</a><a href="#noNode" class="link">节点离线</a><a href="#wakeDenied" class="link">权限不足</a><a href="#unknown" class="link">网络中断</a></div></section>
+<section tabindex="-1" id="cancelWake">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></div><div class="stack"><h1>已请求取消</h1><p>正在核对节点是否已发出请求。不会继续自动连接。</p></div><div class="actions"><a href="#home" class="btn">返回首页</a></div></div></div><div class="hint">演示 · <a href="#cancelled" class="link">确认未发送</a><a href="#halt" class="link">已发送</a><a href="#unknown" class="link">无法确认</a></div></section>
+<section tabindex="-1" id="cancelled">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></div><div class="stack"><h1>唤醒已取消</h1><p>节点确认未发送。任务已撤销。</p></div><div class="actions"><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="sent">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v9M6 5a9 9 0 1 0 12 0"/></svg></div><div class="stack"><h1>已发出唤醒请求</h1><p>正在等客厅电脑响应。停止等待不会让它关机。</p></div><div class="box">已发送　→　等待开机　→　等待服务</div><div class="actions"><a href="#halt" class="stop">停止等待</a></div></div></div><div class="hint">演示 · <a href="#boot" class="link">检测到电脑</a><a href="#service" class="link">直接收到上线通知</a><a href="#noBoot" class="link">未响应</a><a href="#unknown" class="link">网络中断</a></div></section>
+<section tabindex="-1" id="boot">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></div><div class="stack"><h1>电脑已响应</h1><p>正在等 Odesk 服务启动。请稍候。</p></div><div class="box">已开机　→　等待服务　→　验证身份</div><div class="actions"><a href="#halt" class="stop">停止等待</a></div></div></div><div class="hint">演示 · <a href="#service" class="link">服务已启动</a><a href="#noService" class="link">等待超时</a></div></section>
+<section tabindex="-1" id="service">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg></div><div class="stack"><h1>正在连接客厅电脑</h1><p>服务已就绪，正在验证本次操作权限和获取画面。</p></div><div class="actions"><a href="#halt" class="stop">停止等待</a></div></div></div><div class="hint">演示 · <a href="#living" class="link">授权通过且画面可用</a><a href="#wakeDenied" class="link">未获授权</a><a href="#unknown" class="link">断网</a></div></section>
+<section tabindex="-1" id="noNode">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>家中节点离线</h1><p>任务已过期。请检查家中节点的供电和网络。节点恢复后不会补发。</p></div><div class="actions"><a href="#wake" class="go">重新唤醒</a><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="noBoot">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>没有检测到电脑上线</h1><p>请确认电脑仍有供电并支持当前电源状态下唤醒。</p></div><div class="actions"><a href="#wake" class="go">重新唤醒</a><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="noService">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>电脑已开机，服务未就绪</h1><p>请确认远端 Odesk 已设置开机自启。重查不会再发唤醒请求。</p></div><div class="actions"><a href="#boot" class="go">重新检查</a><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="wakeDenied">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg></div><div class="stack"><h1>需要设备主人授权</h1><p>远程开机和远程操作需要分别授权。不会继续自动连接。</p></div><div class="actions"><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="unknown">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>暂时无法确认进度</h1><p>已停止自动连接。开机请求可能已发出，请先核对设备状态。</p></div><div class="actions"><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="halt">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></div><div class="stack"><h1>已停止等待</h1><p>已发出的请求无法收回。电脑可能继续开机，不会自动连接。</p></div><div class="actions"><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="living">
+<div class="head"><b class="fill">客厅电脑</b><span class="tag">可操作</span><a href="#end" class="stop">断开</a></div><div class="scene"><div class="paper"><header>客厅电脑 / Windows</header><article><h2>欢迎回来</h2><span>远程服务已就绪。系统登录仍需本人完成。</span></article></div></div><div class="hint">演示 · <a href="#wakeLost" class="link">连接中断</a></div></section>
+<section tabindex="-1" id="wakeLost">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>客厅电脑 · 远程开机</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>与客厅电脑的连接中断</h1><p>已停止操作并释放按键。重新连接前将再次确认服务和权限，无需重复唤醒。</p></div><div class="actions"><a href="#service" class="go">重新连接</a><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="plug">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>现场电脑 · Windows 便携模式</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8h8v11a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2zM9 8V2h6v6m-3 8v1"/></svg></div><div class="stack"><h1>临时使用这台电脑</h1><p>已识别 Odesk 便携设备。请在现场手动启动，或按设备上的确认键。</p></div><div class="box">无需安装 · 不添加开机自启 · 保留原有服务</div><div class="actions"><a href="#usbReady" class="go">开始临时使用</a><a href="#home" class="btn">取消</a></div></div></div><div class="hint">演示 · <a href="#usbBlocked" class="link">系统限制</a><a href="#usbEnd" class="link">拔出</a></div></section>
+<section tabindex="-1" id="usbBlocked">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>现场电脑 · Windows 便携模式</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>未能自动启动</h1><p>从 U 盘打开便携版，经系统允许后继续。若设备策略禁止运行，请联系管理员。</p></div><div class="actions"><a href="#usbReady" class="btn">已手动打开</a><a href="#home" class="btn">返回首页</a></div></div></div><div class="hint">演示 · <a href="#usbEnd" class="link">拔出</a></div></section>
+<section tabindex="-1" id="usbReady">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>现场电脑 · Windows 便携模式</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></div><div class="stack"><h1>等待临时连接</h1><p>把本次连接码告诉你信任的人。对方无法直接接管这台电脑。</p></div><div class="box">临时连接码　275 410<br>5 分钟内一次有效</div><div class="actions"><a href="#usbEnd" class="stop">取消临时使用</a></div></div></div><div class="hint">演示 · <a href="#usbConfirm" class="link">收到连接请求</a><a href="#usbEnd" class="link">过期或拔出</a><a href="#usbLost" class="link">网络中断</a></div></section>
+<section tabindex="-1" id="usbConfirm">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>现场电脑 · Windows 便携模式</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20v-2q0-5 6-5t6 5v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m7 1h6m-3-3v6"/></svg></div><div class="stack"><h1>允许小周操作吗？</h1><p>请在现场确认。此次仅开放画面、键盘和鼠标。</p></div><div class="box">小周的 MacBook · 最长 15 分钟<br>停止或拔出设备可提前结束。</div><div class="actions"><a href="#usbLive" class="go">仅允许这一次</a><a href="#usbEnd" class="stop">拒绝</a></div></div></div><div class="hint">演示 · <a href="#usbEnd" class="link">拔出或超时</a></div></section>
+<section tabindex="-1" id="usbLive">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>现场电脑 · Windows 便携模式</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8h8v11a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2zM9 8V2h6v6m-3 8v1"/></svg></div><div class="stack"><h1>临时共享中</h1><p>小周正在操作此电脑。拔出便携设备也可结束。</p></div><div class="box"><b class="dot">剩余 14 分钟</b>禁止文件、剪贴板、麦克风和长期信任。</div><div class="actions"><a href="#usbEnd" class="stop">停止临时共享</a></div></div></div><div class="hint">演示 · <a href="#usbEnd" class="link">拔出或到期</a><a href="#usbLost" class="link">断网或进程退出</a></div></section>
+<section tabindex="-1" id="usbLost">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>现场电脑 · Windows 便携模式</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg></div><div class="stack"><h1>本机已停止临时控制</h1><p>暂时无法确认服务端撤销。临时凭据到期即失效，恢复网络不会自动重连。</p></div><div class="actions"><a href="#home" class="btn">返回首页</a></div></div></div><div class="hint">演示 · <a href="#usbEnd" class="link">撤销或到期确认</a></div></section>
+<section tabindex="-1" id="usbEnd">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>现场电脑 · Windows 便携模式</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></div><div class="stack"><h1>临时访问已关闭</h1><p>本次授权已失效，未新增可信设备。原有后台服务不受影响。</p></div><div class="actions"><a href="#home" class="go">完成</a></div></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="security"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small><a href="#settings" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>隐私与安全</h1><p>仅影响他人访问本机。</p></div><a href="#trust" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><span class="stack fill">可信设备<small>核对配对信息，撤销长期访问</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#credentials" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM6 9h1m4 0h1m4 0h1M8 14h8"/></svg><span class="stack fill">连接密码<small>固定密码与限时密码</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><div class="prefs"><label class="pref"><span class="fill">被连接时开启隐私屏<small>仅支持隔离显示的设备可用</small></span><input type="checkbox" ></label><label class="pref"><span class="fill">最后一位控制者离开后锁屏<small>不由预览或仅观看触发</small></span><input type="checkbox" ></label></div><details><summary>隐私屏选项</summary><div class="prefs"><label class="pref"><span class="fill">隔离方式</span><select><option>自动</option><option>虚拟显示器</option><option>遮蔽本地显示</option></select></label><label class="pref"><span class="fill">允许现场解锁<small>解锁前先确认控制权</small></span><input type="checkbox" ></label></div></details><a href="#erase" class="btn">管理预览与历史</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="credentials"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small><a href="#security" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>连接密码</h1><p>固定密码与限时密码分开管理。</p></div><div class="box"><b>本机 ID　428 987 036</b>固定密码　● ● ● ● ● ●</div><div class="actions"><a href="#changePwd" class="btn">手动修改</a><a href="#rotate" class="btn">重新生成</a><a href="#temporary" class="btn">限时密码</a></div></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="changePwd"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small></div><div class="sheet"><div class="stack"><h1>更换连接密码</h1><p>更换后其他设备需要重新验证。不会把新密码写入历史。</p></div><div class="box">输入新密码　● ● ● ● ● ●</div><div class="actions"><a href="#credentials" class="go">确认更换</a><a href="#credentials" class="btn">取消</a></div></div></div></section>
+<section tabindex="-1" id="temporary">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM6 9h1m4 0h1m4 0h1M8 14h8"/></svg></div><div class="stack"><h1>生成限时密码</h1><p>用于约定时间内的多次协助。请单独确认有效期和最多使用次数。</p></div><div class="prefs"><label class="pref"><span class="fill">有效期</span><select><option>30 分钟</option><option>5 分钟</option><option>10 分钟</option><option>1 小时</option><option>1 天</option><option>7 天</option></select></label><label class="pref"><span class="fill">使用次数</span><select><option>1 次</option><option>3 次</option><option>5 次</option><option>10 次</option><option>自定义</option><option>有效期内不限次数</option></select></label></div><details><summary>自定义次数</summary><div class="field"><input aria-label="次数" type="number" min="1" placeholder="输入正整数"></div></details><div class="actions"><a href="#tempLive" class="go">生成限时密码</a><a href="#assist" class="btn">取消</a></div></div></div><div class="hint">演示 · 固定演示 30 分钟、3 次</div></section>
+<section tabindex="-1" id="tempLive">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg></div><div class="stack"><h1>限时密码可用</h1><p>请仅发给认识的人。失效后无法发起新连接。</p></div><div class="box">剩余 29 分钟 · 可用 3 次<br>示例密码　● ● ● ● ● ●</div><div class="actions"><a href="#tempRevoked" class="stop">立即作废</a><a href="#activeUsers" class="btn">管理当前连接</a></div></div></div><div class="hint">演示 · <a href="#tempRevoked" class="link">已到期</a></div></section>
+<section tabindex="-1" class="overlay subdialog" id="videoPrefs"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small><a href="#settings" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>显示兼容性</h1><p>默认按两端能力自动选择。遇到花屏或黑屏时，可临时尝试兼容模式。</p></div><div class="prefs"><label class="pref"><span class="fill">下次连接使用软件解码<small>只试一次，可能增加本机耗电</small></span><input type="checkbox"></label><label class="pref"><span class="fill">无显示器时创建虚拟屏<small>仅对已授权的本机生效</small></span><input type="checkbox"></label></div><details><summary>高级排查</summary><p>仅对下一次连接生效。不支持时自动回退。</p><div class="prefs"><label class="pref"><span class="fill">编码偏好</span><select><option>自动</option><option>H.264</option><option>H.265</option><option>AV1</option></select></label><label class="pref"><span class="fill">渲染方式</span><select><option>自动</option><option>系统原生</option><option>软件兼容</option></select></label></div></details></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="data"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small><a href="#settings" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>文件与剪贴板</h1><p>全局偏好无法越过对方授予的权限。</p></div><div class="prefs"><label class="pref"><span class="fill">接收目录</span><select><option>下载文件夹</option><option>每次询问</option><option>选择其他目录…</option></select></label><label class="pref"><span class="fill">同步文字剪贴板<small>只对允许同步的连接生效</small></span><input type="checkbox" ></label></div></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="sound"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small><a href="#settings" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>声音与设备</h1><p>仅对已获权限的连接生效。</p></div><div class="prefs"><label class="pref"><span class="fill">被连接时静音本机播放<small>控制方可按权限接收声音</small></span><input type="checkbox" ></label><label class="pref"><span class="fill">允许接收麦克风<small>控制方仍需主动开始共享</small></span><input type="checkbox" ></label></div><a href="#permissions" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM6 9h1m4 0h1m4 0h1M8 14h8"/></svg><span class="stack fill">检查系统权限<small>屏幕录制、辅助功能、虚拟麦克风</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="permissions"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small><a href="#sound" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>系统权限</h1><p>按平台只展示需要的项目。麦克风未安装不影响普通远控。</p></div><div class="row"><span class="fill">Windows · 虚拟麦克风<small>尚未安装，可选</small></span><a href="#driver" class="btn">安装说明</a></div><div class="row"><span class="fill">macOS · 屏幕录制与辅助功能<small>示例 · 需要授权</small></span><a href="#mac" class="btn">去检查</a></div><div class="row"><span class="fill">Linux · 屏幕共享<small>示例 · 系统授权</small></span><a href="#linux" class="btn">查看差异</a></div></div><div class="hint">演示 · 跨平台对照。正式产品按当前平台显示。</div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="driver"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small></div><div class="sheet"><div class="stack"><h1>启用远端麦克风</h1><p>需要管理员许可。安装后重新检测，还需双方同意才能接收声音。</p></div><div class="actions"><a href="#sound" class="go">模拟安装通过</a><a href="#permissions" class="btn">暂不安装</a></div></div><div class="hint">演示 · <a href="#permissions" class="link">取消授权或安装失败</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="exported"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small></div><div class="sheet"><div class="stack"><h1>诊断包已保存</h1><p>文件只保存在本地，没有自动提交。</p></div><a href="#support" class="btn">返回反馈</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="network"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small><a href="#settings" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>网络与连接</h1><p>连接其他设备与允许别人连接本机分开管理。</p></div><a href="#routes" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M3 12h18M12 3q-8 9 0 18 8-9 0-18"/></svg><span class="stack fill">连接方式<small>当前 · ID 与 IP 都可用</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#listener" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span class="stack fill">本机 IP 直连<small>监听地址、端口、独立连接密码</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#server" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M3 12h18M12 3q-8 9 0 18 8-9 0-18"/></svg><span class="stack fill">自建服务<small>默认服务 · 切换前核对设备身份</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><details><summary>代理与中继</summary><div class="prefs"><label class="pref"><span class="fill">网络代理</span><select><option>跟随系统</option><option>不使用</option><option>HTTP</option><option>SOCKS5</option></select></label><label class="pref"><span class="fill">ID 连接仅用中继<small>不改变手动 IP 直连</small></span><input type="checkbox" ></label></div><a href="#proxy" class="link">检查代理配置</a></details></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="routes"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small></div><div class="sheet"><div class="stack"><h1>选择连接方式</h1><p>只用 IP 时不向云端登记。停用 IP 将关闭监听并结束相关连接。</p></div><a href="#ipOnly" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8Q12 0 22 8M5 12q7-6 14 0M8 16q4-4 8 0M12 20h.1"/></svg><span class="stack fill">只用 IP<small>适合无外网、封闭局域网</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#network" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><span class="stack fill">ID 与 IP 都可用<small>当前模式</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#ipOff" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M3 12h18M12 3q-8 9 0 18 8-9 0-18"/></svg><span class="stack fill">只用 ID<small>停止接受 IP 直连</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a></div></div></section>
+<section tabindex="-1" id="ipOnly">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small></div><div class="sheet"><div class="stack"><h1>仅使用 IP 连接？</h1><p>将结束当前 ID 连接。自建服务与中继偏好保留，切回后才能使用。</p></div><div class="actions"><a href="#address" class="go">确认切换</a><a href="#routes" class="btn">取消</a></div></div></section>
+<section tabindex="-1" id="ipOff">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small></div><div class="sheet"><div class="stack"><h1>停用 IP 直连？</h1><p>当前 1 条 IP 连接将断开。停止监听后保留地址和端口设置，ID 连接继续。</p></div><div class="actions"><a href="#ipStopped" class="stop">确认停用</a><a href="#routes" class="btn">取消</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="listener"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small><a href="#network" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>允许 IP 直连</h1><p>本机工作室电脑 · 选择要分享的地址。切换展示地址不会停止其他监听。</p></div><div class="prefs"><label class="pref"><span class="fill">本机地址</span><select><option>192.168.1.8</option><option>[2001:db8::8]</option></select></label><label class="pref"><span class="fill">端口</span><select><option>52888</option><option>自定义…</option></select></label><label class="pref"><span class="fill">监听所有网络接口<small>关闭后可按地址设置端口</small></span><input type="checkbox" ></label></div><div class="box">独立 IP 密码　● ● ● ● ● ●</div><div class="actions"><a href="#ipPass" class="btn">更换密码</a><a href="#routes" class="btn">停止监听</a></div><details><summary>按网卡配置</summary>家庭网络 · 192.168.1.8　52888<br>有线网络 · [2001:db8::8]　55001</details></div><div class="hint">演示 · <a href="#conflict" class="link">端口被占用</a></div></div></section>
+<section tabindex="-1" id="ipPass">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small></div><div class="sheet"><div class="stack"><h1>更换 IP 密码</h1><p>只影响新的 IP 验证。ID 密码与可信名单保持不变。</p></div><div class="actions"><a href="#listener" class="go">确认更换</a><a href="#listener" class="btn">取消</a></div></div></section>
+<section tabindex="-1" id="conflict">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small></div><div class="sheet"><div class="stack"><h1>端口不可用</h1><p>原端口已占用，未切换监听。请检查占用或选择其他端口。</p></div><a href="#listener" class="btn">调整端口</a></div></section>
+<section tabindex="-1" class="overlay subdialog" id="proxy"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small></div><div class="sheet"><div class="stack"><h1>检查代理</h1><p>凭据只在本机设置。检测失败时保留上次可用设置。</p></div><div class="box">SOCKS5 · 代理地址示例<br>账号与密码未填写</div><a href="#network" class="btn">完成检查</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="near"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small><a href="#home" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>首页</a></div><div class="sheet"><div class="stack"><h1>附近设备</h1><p>仅在信任的局域网查找已允许被发现的设备。也可以直接输入地址。</p></div><div class="strip"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8Q12 0 22 8M5 12q7-6 14 0M8 16q4-4 8 0M12 20h.1"/></svg><div class="fill stack"><b>当前网络 · 家庭网络</b><small>查找附近设备不会公开本机。</small></div><a href="#found" class="go">开始查找</a></div><div class="prefs"><label class="pref"><span class="fill">允许别人发现本机<small>仅限此网络。发现后仍需授权。</small></span><input type="checkbox" ></label></div><div class="actions"><a href="#address" class="btn">直接输入地址</a><a href="#network" class="btn">网络设置</a></div></div><div class="hint">演示 · <a href="#publicNet" class="link">公共网络</a><a href="#emptyNet" class="link">未发现设备</a></div></div></section>
+<section tabindex="-1" id="publicNet">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small><a href="#near" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>当前网络不适合发现设备</h1><p>已关闭自动发现。仍可核对地址后手动连接。</p></div><a href="#address" class="btn">手动输入地址</a></div></section>
+<section tabindex="-1" id="emptyNet">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small></div><div class="sheet"><div class="stack"><h1>没有发现设备</h1><p>请确认同一网络、对方已允许被发现。网络隔离时可改用地址。</p></div><div class="actions"><a href="#address" class="go">输入地址</a><a href="#near" class="btn">重新查找</a></div></div></section>
+<section tabindex="-1" id="found">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small><a href="#near" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>附近的电脑</h1><p>仅列出此网络允许发现的设备。</p></div><div class="row"><span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></span><div class="fill"><b>书房电脑</b><small>192.168.1.20 · 已配对</small></div><a href="#ipCheck" class="btn">连接</a></div><div class="row"><span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></span><div class="fill"><b>书房电脑</b><small>192.168.1.21 · 身份不同</small></div><a href="#changed" class="btn">核对</a></div><a href="#address" class="btn">使用其他地址</a></div></section>
+<section tabindex="-1" id="ipCheck">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small></div><div class="sheet"><div class="stack"><h1>验证书房电脑</h1><p>192.168.1.20 · 请使用对方的 IP 直连密码。</p></div><div class="box">样例　● ● ● ● ● ●</div><div class="actions"><a href="#ipLive" class="go">验证并连接</a><a href="#address" class="btn">取消</a></div></div><div class="hint">演示 · <a href="#ipFail" class="link">验证失败</a><a href="#changed" class="link">设备身份改变</a></div></section>
+<section tabindex="-1" id="ipFail">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small></div><div class="sheet"><div class="stack"><h1>IP 密码不正确</h1><p>请确认使用的是对方 IP 直连密码。不会自动重试。</p></div><a href="#ipCheck" class="btn">重新输入</a></div></section>
+<section tabindex="-1" id="changed">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small></div><div class="sheet"><div class="stack"><h1>设备身份与记录不同</h1><p>地址可能已分配给其他电脑。已停止连接，不沿用原有密码或信任。</p></div><div class="actions"><a href="#trust" class="btn">核对配对信息</a><a href="#near" class="btn">返回查找</a></div></div></section>
+<section tabindex="-1" id="unreachable">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small><a href="#home" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>首页</a></div><div class="sheet"><div class="stack"><h1>无法连接这个地址</h1><p>请检查地址、端口和对方监听状态。不会自动改走中继。</p></div><a href="#address" class="go">检查地址</a></div></section>
+<section tabindex="-1" id="ipLive">
+<div class="head"><b class="fill">书房电脑</b><span class="tag">IP 直连</span><a href="#ipEnd" class="stop">断开</a></div><div class="scene"><div class="paper"><header>书房电脑 · 局域网</header><article><h2>局域网会话已就绪</h2><span>没有互联网连接也可继续操作。</span><details><summary>查看连接信息</summary>192.168.1.20 · 设备已验证</details></article></div></div><div class="hint">演示 · <a href="#unreachable" class="link">本地链路中断</a></div></section>
+<section tabindex="-1" id="ipEnd">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small><a href="#home" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>首页</a></div><div class="sheet"><div class="stack"><h1>已结束 IP 连接</h1><p>本机的其他 ID 会话不受影响。</p></div><a href="#address" class="btn">返回 IP 连接</a></div></section>
+<section tabindex="-1" id="devices">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#home" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>首页</a></div><div class="board"><div class="stack"><h1>管理设备</h1><p>改名、分组、设置单台偏好或清理记录。</p></div><div class="grid"><a href="#perDevice" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span class="stack fill">书房电脑<small>办公 · Windows</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#livingPrefs" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span class="stack fill">客厅电脑<small>家庭 · Windows</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#groups" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z"/></svg><span class="stack fill">设备分组<small>新建、移动、重命名</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#erase" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg><span class="stack fill">预览与历史<small>清除记录或已存密码</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a></div></div></section>
+<section tabindex="-1" id="livingPrefs">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#devices" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>客厅电脑</h1><p>家庭 · Windows · 仅影响连接这台设备。</p></div><a class="btn" href="#groups">别名与分组</a><div class="box">家庭节点 · 已绑定。唤醒操作在首页的设备卡片上。</div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="perDevice"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#devices" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>书房电脑</h1><p>默认服务 · 428 613 095 · 仅影响本机连接此设备。</p></div><a href="#groups" class="btn">别名与分组</a><div class="prefs"><label class="pref"><span class="fill">断开时请求锁定远端<small>仍受远端授权和其他控制者影响</small></span><input type="checkbox" ></label><label class="pref"><span class="fill">记住远端分辨率<small>仅在同一显示器上恢复手动修改的分辨率</small></span><input type="checkbox"></label></div><div class="box">会话偏好<small>画面和键位默认自动适配。在会话工具栏中调整。</small></div><div class="actions"><a href="#erase" class="btn">忘记已存密码</a><a href="#trust" class="btn">查看信任关系</a></div></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="groups"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small></div><div class="sheet"><div class="stack"><h1>别名与分组</h1><p>改变名称不改变设备身份。移出分组不撤销访问权限。</p></div><div class="stack"><b>设备别名</b><div class="field"><input aria-label="设备别名" value="书房电脑" readonly><a href="#devices" class="btn">保存</a></div></div><div class="prefs"><label class="pref"><span class="fill">设备分组</span><select><option>家庭</option><option>工作</option><option>未分组</option></select></label></div><details><summary>管理分组</summary>新建 · 重命名 · 删除空分组</details><a href="#erase" class="btn">移除设备记录</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="erase"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small></div><div class="sheet"><div class="stack"><h1>管理本机记录</h1><p>记录、密码和信任关系分别管理。只影响所选范围。</p></div><div class="prefs"><label class="pref"><span class="fill">保存远程画面预览<small>关闭后清除已有预览</small></span><input type="checkbox" ></label><label class="pref"><span class="fill">清理范围</span><select><option>书房电脑</option><option>所有历史</option></select></label><label class="pref"><span class="fill">清理内容</span><select><option>只清除预览</option><option>忘记已存密码</option><option>只移除连接记录</option></select></label></div><div class="actions"><a href="#devices" class="stop">确认清理</a><a href="#devices" class="btn">取消</a></div><a href="#trust" class="link">撤销访问权限</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="activeUsers"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#devices" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>连接过我的</h1><p>工作室电脑 · 当前 1 人在线。停止连接不会自动删除长期信任。</p></div><div class="row"><span class="fill">小周的 MacBook<small>正在操作 · 临时协助</small></span><a href="#share" class="btn">管理</a></div><div class="row"><span class="fill">办公电脑<small>上周连接 · 已断开</small></span><a href="#trust" class="btn">查看信任</a></div><div class="actions"><a href="#disconnectAll" class="stop">全部断开</a><a href="#returnFile" class="btn">发送文件</a></div></div></div></section>
+<section tabindex="-1" id="returnFile">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small></div><div class="sheet"><div class="stack"><h1>给连接者发送文件</h1><p>仅列出当前允许接收文件的设备。</p></div><div class="box">小周未开放文件权限，本次不可发送。</div><a href="#activeUsers" class="btn">返回连接者列表</a></div></section>
+<section tabindex="-1" id="disconnectAll">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small></div><div class="sheet"><div class="stack"><h1>断开所有人？</h1><p>当前操作将停止，进行中的文件传输也会中断。</p></div><div class="actions"><a href="#assistEnd" class="stop">确认断开</a><a href="#activeUsers" class="btn">取消</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="trust"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#devices" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>可信设备</h1><p>信任是单向的。只允许可信设备时，访客也必须满足本机限制。</p></div><div class="row"><span class="fill">办公电脑<small>已核对 · 最近在线</small></span><a href="#removeTrust" class="btn">移除</a></div><div class="actions"><a href="#pair" class="go">添加可信设备</a><a href="#identity" class="btn">本机配对信息</a><a href="#onlyTrust" class="btn">仅允许可信设备</a></div><a href="#security" class="link">本机隐私设置</a></div><div class="hint">演示 · <a href="#emptyTrust" class="link">名单为空</a><a href="#oldPeer" class="link">旧端不支持</a></div></div></section>
+<section tabindex="-1" id="identity">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small></div><div class="sheet"><div class="stack"><h1>本机配对信息</h1><p>只把公开配对信息交给你要连接的电脑，请双方核对指纹。</p></div><div class="box">工作室电脑 · 公开配对信息示例<br>不包含密码与私钥。</div><a href="#trust" class="btn">完成核对</a></div></section>
+<section tabindex="-1" id="pair">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#trust" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>添加可信设备</h1><p>粘贴对方配对信息，或从已连接的设备中选择。</p></div><a href="#compare" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span class="stack fill">小周的 MacBook<small>当前连接 · 尚未信任</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#compare" class="btn">模拟粘贴配对信息</a></div></section>
+<section tabindex="-1" id="compare">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#pair" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>请双方核对指纹</h1><p>请通过另外的可信方式比对完整指纹。只有一致时才继续。</p></div><div class="box">小周的 MacBook · 指纹示意<br>海岸　青松　帆船　山谷</div><div class="actions"><a href="#paired" class="go">已核对，一致</a><a href="#trust" class="btn">不一致，取消</a></div></div><div class="hint">演示 · 示意文字不是真实设备指纹。</div></section>
+<section tabindex="-1" id="paired">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small></div><div class="sheet"><div class="stack"><h1>已添加小周的 MacBook</h1><p>允许它按本机策略发起连接。不会给本机反向访问权限。</p></div><a href="#devices" class="btn">完成</a></div></section>
+<section tabindex="-1" id="onlyTrust">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small></div><div class="sheet"><div class="stack"><h1>仅允许可信设备？</h1><p>其他设备和不支持配对的旧客户端将无法连接。请先核对名单。</p></div><div class="actions"><a href="#devices" class="go">确认启用</a><a href="#trust" class="btn">取消</a></div></div></section>
+<section tabindex="-1" id="emptyTrust">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#trust" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>没有可信设备</h1><p>启用限制后将拒绝所有控制端。请先添加一台，或确认暂时不允许任何人连接。</p></div><div class="actions"><a href="#pair" class="go">先添加设备</a><a href="#devices" class="stop">拒绝所有连接</a></div></div></section>
+<section tabindex="-1" id="oldPeer">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small></div><div class="sheet"><div class="stack"><h1>对方不支持配对</h1><p>请升级到支持配对的客户端。本机限制保持不变。</p></div><a href="#trust" class="btn">查看名单</a></div></section>
+<section tabindex="-1" id="removeTrust">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small></div><div class="sheet"><div class="stack"><h1>移除办公电脑？</h1><p>仅允许可信设备时，该设备的在线连接也会断开。历史记录可另行清理。</p></div><div class="actions"><a href="#devices" class="stop">移除信任</a><a href="#trust" class="btn">取消</a></div></div></section>
+<section tabindex="-1" id="readonly"><div class="sessionbar"><span class="dot">书房电脑</span><small>仅观看</small><span class="spacer"></span><a href="#home" class="stop">结束观看</a></div><div class="scene deskScene"><svg class="land" aria-hidden="true" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice"><circle cx="204" cy="45" r="20" fill="#fff9dd"/><path fill="#c0dfd5" d="M0 33l39 11 34-2 17 7 18-3 56 15 41-12 33 2 62-33v102H0Z"/><path fill="#7fc0bc" d="M0 64l58-22 53 20 31-6 18 7 36-2 55-21 15 5 34-13v88H0Z"/><path fill="#479498" d="M0 69l26 3 50-10 67 15 44-6 31-14 36-1 46-18v82H0Z"/><path fill="#a7dbce" d="M0 76h300v44H0Z"/><path fill="#f3f2d0" d="M168 77l56-1-9 3h-18l24 3-48 1 30 3-35-1 8 3-17-3 33-4Z"/><path fill="#226f73" d="M0 49l39 13 37 8 20 11 50 8-146 7ZM300 49l-37 21-30 6-17 9-20 4 104 8Z"/><path fill="#144c50" d="M0 67l36 16 26 3 51 13 58 6 41-12 34-5 54-21v53H0Z"/><path fill="#0d3b40" d="M0 86l74 9 88 23 52-7 86-28v37H0Z"/><path fill="#22484a" d="M137 34l7 1 5-4-5 6ZM148 26l4 1 6-3-6 5Z"/></svg><div class="notebook"><div class="noteHead"><i></i><i></i><i></i><b>备忘录</b></div><div class="noteContent"><aside><strong><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3Z"/></svg> 我的笔记</strong><span>全部笔记</span><span class="hilite">个人</span><span>工作</span><span>已归档</span></aside><article><small>周五　/　出行计划</small><h2>出发前的清单</h2><div class="noteRow"><i>✓</i>把方案发给同事</div><div class="noteRow"><i>✓</i>确认下午的车次</div><div class="noteRow">□　带上充电器</div></article></div></div></div><div class="tools"><span>仅接收画面</span><a href="#auth" class="btn">请求控制</a></div></section>
+<section tabindex="-1" id="ipWatch"><div class="sessionbar"><span class="dot">书房电脑</span><small>IP 直连 · 仅观看</small><span class="spacer"></span><a href="#ipEnd" class="stop">结束观看</a></div><div class="scene deskScene"><svg class="land" aria-hidden="true" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice"><circle cx="204" cy="45" r="20" fill="#fff9dd"/><path fill="#c0dfd5" d="M0 33l39 11 34-2 17 7 18-3 56 15 41-12 33 2 62-33v102H0Z"/><path fill="#7fc0bc" d="M0 64l58-22 53 20 31-6 18 7 36-2 55-21 15 5 34-13v88H0Z"/><path fill="#479498" d="M0 69l26 3 50-10 67 15 44-6 31-14 36-1 46-18v82H0Z"/><path fill="#a7dbce" d="M0 76h300v44H0Z"/><path fill="#f3f2d0" d="M168 77l56-1-9 3h-18l24 3-48 1 30 3-35-1 8 3-17-3 33-4Z"/><path fill="#226f73" d="M0 49l39 13 37 8 20 11 50 8-146 7ZM300 49l-37 21-30 6-17 9-20 4 104 8Z"/><path fill="#144c50" d="M0 67l36 16 26 3 51 13 58 6 41-12 34-5 54-21v53H0Z"/><path fill="#0d3b40" d="M0 86l74 9 88 23 52-7 86-28v37H0Z"/><path fill="#22484a" d="M137 34l7 1 5-4-5 6ZM148 26l4 1 6-3-6 5Z"/></svg><div class="notebook"><div class="noteHead"><i></i><i></i><i></i><b>备忘录</b></div><div class="noteContent"><aside><strong><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3Z"/></svg> 我的笔记</strong><span>全部笔记</span><span class="hilite">个人</span><span>工作</span><span>已归档</span></aside><article><small>周五　/　出行计划</small><h2>出发前的清单</h2><div class="noteRow"><i>✓</i>把方案发给同事</div><div class="noteRow"><i>✓</i>确认下午的车次</div><div class="noteRow">□　带上充电器</div></article></div></div></div><div class="tools"><span>仅接收画面</span><a href="#ipCheck" class="btn">请求控制</a></div></section>
+<section tabindex="-1" class="overlay subdialog" id="access"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small><a href="#settings" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>设置远程访问</h1><p>电脑已开机时使用无人值守。需要从关机状态唤醒，再单独绑定节点。</p></div><div class="strip"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><div class="fill stack"><b>当前 · 仅在应用运行时可连接</b><small>本机已有身份。登录前访问尚未开启。</small></div></div><a href="#wizard" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><span class="stack fill">我想随时连回这台电脑<small>开机后无人登录也能访问</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#bindWake" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v9M6 5a9 9 0 1 0 12 0"/></svg><span class="stack fill">关机后也想唤醒<small>需要可用的局域网节点</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a></div><div class="hint">演示 · <a href="#mac" class="link">macOS</a><a href="#linux" class="link">Linux</a><a href="#portableLim" class="link">Windows 便携版</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="wizard"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>先确认谁能连接</h1><p>第 1 步，共 3 步 · 使用本机已有的身份。开启后仍需验证，不会自动登录系统。</p></div><div class="prefs"><label class="pref"><span class="fill">允许来源<small>当前 1 台可信设备</small></span><select><option>仅已配对设备</option></select></label><label class="pref"><span class="fill">访问凭据</span><select><option>保留已有密码</option></select></label></div><div class="actions"><a href="#autocheck" class="go">下一步</a><a href="#trust" class="btn">管理可信设备</a><a href="#access" class="btn">取消</a></div></div><div class="hint">演示 · <a href="#emptyTrust" class="link">没有可信设备</a><a href="#credentials" class="link">尚未设置密码</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="autocheck"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>确认开机后提供访问</h1><p>第 2 步，共 3 步 · Windows 安装版将启用后台服务，需要系统管理员确认。</p></div><div class="box"><b>开机后</b>在登录界面接受已授权的连接。<b>登录后</b>应用在托盘显示共享状态。<b>其他权限</b>不会自动启用远程开机、麦克风或文件共享。</div><div class="actions"><a href="#autoReady" class="go">授权并检查</a><a href="#wizard" class="btn">上一步</a><a href="#access" class="btn">取消</a></div></div><div class="hint">演示 · <a href="#noAdmin" class="link">拒绝系统授权</a><a href="#svcFail" class="link">服务未启动</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="noAdmin"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small><a href="#autocheck" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>没有获得管理员许可</h1><p>已保留原来的启动方式。本机仍可在应用运行时接受连接。</p></div><div class="actions"><a href="#wizard" class="go">检查授权范围</a><a href="#settings" class="btn">仅登录后启动</a></div></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="svcFail"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>服务未能启动</h1><p>设置尚未生效。请检查安装和服务状态，暂时不要离开这台电脑。</p></div><div class="actions"><a href="#autocheck" class="go">重新检查</a><a href="#support" class="btn">查看诊断</a></div></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="autoReady"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small><a href="#access" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>登录前访问已就绪</h1><p>第 3 步，共 3 步 · 本机服务运行中。离开前请用另一台设备实际连一次。</p></div><div class="strip"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><div class="fill stack"><b>工作室电脑 · 428 987 036</b><small>可信设备 1 台 · 登录前服务已启动</small></div></div><div class="row"><span class="fill">远程开机<small>未配置 · 关机后无法唤醒</small></span><a href="#bindWake" class="btn">配置</a></div><div class="actions"><a href="#home" class="go">完成</a><a href="#disableAccess" class="btn">关闭无人值守</a></div></div><div class="hint">演示 · <a href="#svcFail" class="link">服务异常</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="disableAccess"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>关闭登录前访问？</h1><p>下次重启后登录前将无法连接。当前由服务承载的连接可能中断，设备身份和可信名单保留。</p></div><div class="actions"><a href="#access" class="stop">确认停用</a><a href="#autoReady" class="btn">保留访问</a></div></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="bindWake"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>让这台电脑可以被唤醒</h1><p>在家中选择一个常供电的节点。电脑主板、网卡和电源状态也要支持唤醒。</p></div><a href="#bindCheck" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8Q12 0 22 8M5 12q7-6 14 0M8 16q4-4 8 0M12 20h.1"/></svg><span class="stack fill">家庭节点<small>在线 · 与工作室电脑在同一网络</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#access" class="link">稍后设置</a></div><div class="hint">演示 · <a href="#bindFail" class="link">无节点或设备不支持</a></div></div></section>
+<section tabindex="-1" id="bindCheck">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small><a href="#bindWake" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>绑定工作室电脑？</h1><p>只允许向此台电脑发送唤醒请求。开机后能否连接还要检查远控服务和权限。</p></div><div class="box">家庭节点 → 工作室电脑<br>绑定不会立即关机或唤醒。</div><div class="actions"><a href="#bound" class="go">确认绑定</a><a href="#access" class="btn">取消</a></div></div><div class="hint">演示 · <a href="#bindFail" class="link">绑定失败</a></div></section>
+<section tabindex="-1" id="bound">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>已绑定，待实测</h1><p>请在现场有人时验证支持的睡眠或关机状态。远程开机权限可单独撤销。</p></div><div class="actions"><a href="#access" class="btn">检查登录前访问</a><a href="#unbind" class="btn">解除绑定</a></div></div><div class="hint">演示 · <a href="#wake" class="link">切换到客厅电脑唤醒示例</a></div></section>
+<section tabindex="-1" id="unbind">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>解除远程开机绑定？</h1><p>不再接受新的唤醒请求，不关闭本机远控服务。</p></div><div class="actions"><a href="#access" class="stop">解除绑定</a><a href="#bound" class="btn">取消</a></div></div></section>
+<section tabindex="-1" id="bindFail">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>暂时不能远程开机</h1><p>请检查是否有常在线节点、系统唤醒设置及硬件支持。开机后的访问设置不受影响。</p></div><div class="actions"><a href="#bindWake" class="btn">重新选择节点</a><a href="#access" class="btn">跳过</a></div></div></section>
+<section tabindex="-1" id="portableLim">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small><a href="#access" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>当前使用 Windows 便携版</h1><p>便携使用不会注册开机服务。需要登录前远控时请明确安装。</p></div><div class="actions"><a href="#install" class="btn">查看安装方式</a><a href="#plug" class="btn">只临时使用</a></div></div></section>
+<section tabindex="-1" id="mac">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>macOS</small><a href="#access" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>登录后启动</h1><p>在系统登录项中允许 Odesk，返回后重新读取状态。屏幕录制与辅助功能分别授权。</p></div><div class="box">登录项 · 等待确认<br>屏幕录制 · 已授权<br>辅助功能 · 未允许，只能观看</div><div class="actions"><a href="#macReady" class="go">模拟允许并复查</a><a href="#permissions" class="btn">检查权限</a></div></div><div class="hint">演示 · <a href="#macDeny" class="link">系统仍未允许</a></div></section>
+<section tabindex="-1" id="macReady">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>macOS</small><a href="#access" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>登录后已就绪</h1><p>登录项与操作权限均已确认。此状态不保证登录前可远控。</p></div><a href="#home" class="btn">返回首页</a></div></section>
+<section tabindex="-1" id="macDeny">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>macOS</small><a href="#access" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>需要系统授权</h1><p>已保留原设置。你可以稍后在系统设置中允许后复查。</p></div><a href="#mac" class="btn">重新检查</a></div></section>
+<section tabindex="-1" id="linux">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Linux</small><a href="#access" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>确认桌面环境</h1><p>按实际桌面和安装能力提供访问方式。</p></div><details><summary>X11 登录界面</summary>支持的安装版可在登录前使用原 ID，登录后用同一 ID 重连。</details><details><summary>Wayland</summary>需按桌面门户提示选择共享范围，拒绝后不反复弹窗。</details><details><summary>没有显示器</summary>使用受支持的虚拟桌面安装包，单独设置会话与自启。</details><a href="#home" class="btn">返回首页</a></div></section>
+<section tabindex="-1" id="install">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>准备怎样使用 Odesk？</h1><p>首次安装 · 不自动授予长期访问。</p></div><a href="#home" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><span class="stack fill">连接其他电脑<small>直接输入设备 ID 或地址</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#access" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><span class="stack fill">以后需要连回这里<small>安装并检查远程访问</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><a href="#plug" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8h8v11a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2zM9 8V2h6v6m-3 8v1"/></svg><span class="stack fill">这次临时使用<small>免安装，不新增自启服务</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a></div><div class="hint">演示 · <a href="#migrate" class="link">已有旧版</a><a href="#mac" class="link">Mac 安装</a><a href="#linux" class="link">Linux 安装</a></div></section>
+<section tabindex="-1" id="migrate">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>升级前确认</h1><p>保留身份、服务、可信设备与显式偏好。不会把临时邀请转为长期授权。</p></div><div class="box"><b>原版本已开启开机自启</b>保留登录前访问和登录后托盘启动，升级完成后复查服务。<b>当前有 1 个会话</b>等待结束，再备份并升级。</div><div class="actions"><a href="#migrated" class="go">模拟空闲后升级</a><a href="#home" class="btn">稍后再说</a></div></div><div class="hint">演示 · <a href="#migrationFail" class="link">身份迁移失败</a><a href="#reboot" class="link">系统文件占用</a></div></section>
+<section tabindex="-1" id="migrated">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>原设备已恢复</h1><p>ID 与可信名单已核对，原有访问范围未扩大。登录前服务已重新检查。</p></div><div class="actions"><a href="#autoReady" class="btn">查看状态</a><a href="#home" class="go">开始使用</a></div></div><div class="hint">演示 · <a href="#svcFail" class="link">复查失败</a></div></section>
+<section tabindex="-1" id="migrationFail">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>升级未完成</h1><p>已保留备份。不会创建新 ID 覆盖原身份，撤销过的访问不能随回滚恢复。</p></div><div class="actions"><a href="#migrate" class="btn">重新检查</a><a href="#backup" class="btn">恢复备份</a><a href="#support" class="btn">导出诊断</a></div></div></section>
+<section tabindex="-1" id="backup">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>恢复原版本与身份？</h1><p>仅恢复已验证且匹配的完整备份，撤销记录优先。无法确认时暂停访问。</p></div><div class="actions"><a href="#migrated" class="go">模拟恢复并核对</a><a href="#migrationFail" class="btn">取消</a></div></div></section>
+<section tabindex="-1" id="reboot">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small><a href="#migrate" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>需要重启完成更新</h1><p>旧组件仍在使用。新组件将在重启后检查，不会自动断开当前连接。</p></div><div class="actions"><a href="#home" class="btn">稍后重启</a><a href="#migrated" class="btn">模拟重启后复查</a></div></div></section>
+<section tabindex="-1" id="update">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small></div><div class="sheet"><div class="stack"><h1>版本更新</h1><p>有可用更新。正在连接时不自动安装。</p></div><div class="box">下载已暂停 · 62%<br>网络恢复后将从中断位置重试。</div><div class="actions"><a href="#migrate" class="go">继续下载并检查</a><a href="#about" class="btn">取消下载</a></div><details><summary>版本记录与手动安装</summary>检查包来源、版本、签名和摘要。手动安装仍需确认覆盖与备份。</details></div><div class="hint">演示 · <a href="#updateFail" class="link">校验失败</a></div></section>
+<section tabindex="-1" class="overlay subdialog" id="tray"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>关闭主窗口后</h1><p>主窗口已隐藏。远程窗口仍在运行，可从托盘或菜单栏重新打开。</p></div><div class="strip"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg><div class="fill stack"><b>后台服务运行中</b><small>1 个活动连接 · 仍可接受已授权的连接</small></div><a href="#activeUsers" class="btn">管理</a></div><div class="actions"><a href="#home" class="go">打开 Odesk</a><a href="#quit" class="btn">退出应用</a><a href="#disableAccess" class="btn">停用无人值守</a></div></div><div class="hint">演示 · <a href="#settings" class="link">更改关闭行为</a><a href="#uninstall" class="link">卸载选项</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="quit"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small></div><div class="sheet"><div class="stack"><h1>退出桌面应用？</h1><p>本机控制窗口会断开。已安装的后台服务仍可接受连接。主动退出不会被异常恢复重新拉起。</p></div><div class="actions"><a href="#quitDone" class="stop">退出应用</a><a href="#tray" class="btn">取消</a><a href="#disableAccess" class="btn">管理后台服务</a></div></div></div></section>
+<section tabindex="-1" id="quitDone">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small><a href="#tray" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>应用已退出</h1><p>后台服务仍在运行。若希望停止被访问，请停用后台服务并检查 IP 监听。</p></div><a href="#home" class="btn">模拟重新打开</a></div></section>
+<section tabindex="-1" id="uninstall">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>工作室电脑 · Windows 安装版</small><a href="#tray" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>卸载前检查</h1><p>先结束会话与后台服务，取消待更新组件。清除身份后需重新配对。</p></div><div class="prefs"><label class="pref"><span class="fill">设备数据</span><select><option>保留身份与配对记录</option><option>另行确认彻底清除</option></select></label></div><a href="#home" class="btn">取消卸载</a></div><div class="hint">演示 · 只预览数据选择，不执行卸载。</div></section>
+<section tabindex="-1" id="webprefs">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small><a href="#home" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>首页</a></div><div class="sheet"><div class="stack"><h1>此浏览器</h1><p>首次使用时不记录设备。共用电脑可临时隐藏已有记录。</p></div><div class="actions"><a href="#borrow" class="btn">临时使用</a><a href="#webhistory" class="btn">管理记录</a></div><details><summary>网站权限</summary>使用文件、剪贴板或声音时才请求必要权限。剪贴板被拒后仍可手动粘贴。</details></div></section>
+<section tabindex="-1" id="borrow">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small></div><div class="sheet"><div class="stack"><h1>临时使用浏览器</h1><p>本次不新增历史或长期信任。结束后清除本标签页恢复信息。已下载文件仍由浏览器管理。</p></div><div class="actions"><a href="#guestStart" class="go">开始临时连接</a><a href="#webprefs" class="btn">取消</a></div></div></section>
+<section tabindex="-1" id="webhistory">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small><a href="#home" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>首页</a></div><div class="sheet"><div class="stack"><h1>最近连接</h1><p>只显示在此浏览器选择记住的设备。移除记录不会撤销对方授予的权限。</p></div><div class="box emptyRec">此浏览器还没有记住设备。</div><div class="row"><span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></span><div class="fill"><b>书房电脑</b><small>428 613 095</small></div><a href="#webdevice" class="btn">管理</a></div><div class="row"><span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></span><div class="fill"><b>客厅电脑</b><small>960 832 154</small></div><a href="#forgetLiving" class="btn">移除</a></div><a href="#cleanweb" class="stop">清除全部记录</a></div></section>
+<section tabindex="-1" id="cleanweb">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small></div><div class="sheet"><div class="stack"><h1>清除本地记录？</h1><p>移除这个浏览器里的最近设备。已下载文件不受影响。</p></div><div class="actions"><a href="#home" class="stop">确认清除</a><a href="#webhistory" class="btn">取消</a></div></div></section>
+<section tabindex="-1" id="forgetStudy">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small></div><div class="sheet"><div class="stack"><h1>移除书房电脑？</h1><p>只移除此浏览器里的这条记录及其偏好，不会撤销远端授权。</p></div><div class="actions"><a href="#home" class="stop">确认移除</a><a href="#webhistory" class="btn">取消</a></div></div></section>
+<section tabindex="-1" id="forgetLiving">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small></div><div class="sheet"><div class="stack"><h1>移除客厅电脑？</h1><p>只移除此浏览器里的这条记录及其偏好，不会撤销远端授权。</p></div><div class="actions"><a href="#home" class="stop">确认移除</a><a href="#webhistory" class="btn">取消</a></div></div></section>
+<section tabindex="-1" id="webdevice">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small><a href="#webhistory" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>书房电脑</h1><p>428 613 095 · 仅清理本浏览器的记录与偏好。设备授权仍由远端管理。</p></div><a href="#forgetStudy" class="stop">移除书房电脑</a></div></section>
+<section tabindex="-1" id="codeFail">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small><a href="#code" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>配对暂不可用</h1><p>请让对方重新生成配对码，或改用设备 ID。旧码不会自动重试。</p></div><a href="#home" class="go">用设备 ID</a></div></section>
+<section tabindex="-1" id="webconnect">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small><a href="#home" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>首页</a></div><div class="sheet"><div class="stack"><h1>连接帮助</h1><p>在对方电脑上打开 Odesk，查看「本桌面」下的 ID 与密码。</p></div><details><summary>如何使用配对码？</summary>切换到配对码，输入对方提供的 8 位一次性码，无需再填设备密码。</details><details><summary>能直接输入 IP 吗？</summary>浏览器通过当前站点连接。无外网时请使用桌面客户端的 IP 连接。</details><details><summary>自建服务</summary>打开部署方提供的站点，确认双方使用同一服务。</details></div></section>
+<section tabindex="-1" id="webhelp">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small><a href="#home" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>首页</a></div><div class="sheet"><div class="stack"><h1>下载 Odesk</h1><p>此处只展示安装选择，可用包以版本服务实际清单为准。</p></div><div class="prefs"><label class="pref"><span class="fill">平台</span><select><option>Windows</option><option>macOS</option><option>Linux</option></select></label><label class="pref"><span class="fill">安装方式</span><select><option>安装版</option><option>便携版</option><option>虚拟桌面版</option></select></label></div><details><summary>项目与支持</summary>项目源代码 · 问题反馈</details></div></section>
+<section tabindex="-1" id="resume">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small></div><div class="sheet"><div class="stack"><h1>正在恢复书房电脑的连接</h1><p>正在核对本标签页的会话和操作权限。</p></div><div class="actions"><a href="#end" class="stop">结束会话</a></div></div><div class="hint">演示 · <a href="#live" class="link">权限与画面已就绪</a><a href="#resumeFail" class="link">恢复失效</a></div></section>
+<section tabindex="-1" id="resumeFail">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small><a href="#resume" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>需要重新验证</h1><p>旧恢复信息已清除。保留目标，不自动发送密码或旧配对码。</p></div><a href="#home" class="go">重新填写连接信息</a></div></section>
+<section tabindex="-1" class="deck" id="sessionTools"><div class="drawer"><div class="line"><h2 class="fill">显示器与声音</h2><a href="#live" class="glyph" aria-label="回到画面"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></a></div><p>本次连接 · 书房电脑</p><div class="prefs"><label class="pref"><span class="fill">显示器</span><select><option>主屏</option><option>显示器 2</option></select></label><label class="pref"><span class="fill">更改远端分辨率</span><select><option>保持当前</option><option>恢复原始分辨率</option><option>1920 × 1080</option></select></label><label class="pref"><span class="fill">全屏<small>仅影响本机窗口</small></span><input type="checkbox" ></label><label class="pref"><span class="fill">播放远端声音<small>不自动开麦</small></span><input type="checkbox"></label></div><small class="onlyWeb">此 Web 会话不支持隐私屏和系统解锁。</small></div></section>
+<section tabindex="-1" class="deck" id="hostTools"><div class="drawer"><div class="line"><h2 class="fill">隐私与输入</h2><a href="#live" class="glyph" aria-label="回到画面"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></a></div><p>只有对方授权后才能使用。</p><div class="prefs"><label class="pref"><span class="fill">隐私屏<small>仅在隔离成功后显示已开启</small></span><input type="checkbox" ></label><label class="pref"><span class="fill">共享麦克风<small>只在本次授权后共享</small></span><input type="checkbox" id="micNow"></label><label class="pref"><span class="fill">锁定鼠标到远端<small>按 Control + Option + Return 释放，失焦自动退出</small></span><input type="checkbox" ></label></div><div class="actions"><a href="#lockEnd" class="btn">锁屏并断开</a></div></div></section>
+<section tabindex="-1" id="lockEnd">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg><h1>请求锁屏并断开？</h1></div><p>仍有其他控制者时可能无法锁屏，请等待明确结果。</p><div class="actions"><a href="#end" class="btn">模拟锁定成功</a><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="watchLocal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3l5 18 3-8 8-3z"/></svg><h1>已暂停本机操作</h1></div><p>键鼠已释放。只有原本有控制权限的人才能恢复。</p><div class="actions"><a href="#live" class="btn">恢复操作</a></div></div></div></section>
+<section tabindex="-1" class="deck" id="stats"><div class="drawer"><div class="line"><h2 class="fill">连接正常</h2><a href="#live" class="glyph" aria-label="回到画面"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></a></div><p>书房电脑 · 同网直连</p><div class="box">当前显示　30 帧/秒<br>操作响应　正常</div><details><summary>技术详情</summary>示例 · H.264 · 1920 × 1080<br>解码 30 fps · 呈现 30 fps · 往返 8 ms<br>无发送积压 · 媒体预算充足</details></div></section>
+<section tabindex="-1" id="clip">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM6 9h1m4 0h1m4 0h1M8 14h8"/></svg><h1>剪贴板</h1></div><p>浏览器读取被拒绝时，可在下面手动粘贴。</p><div class="field"><input aria-label="示例剪贴板" placeholder="只输入演示文字" autocomplete="off"></div><details><summary>查看远端文本</summary>仅在已获读取许可时显示。</details><div class="actions"><a href="#clipAck" class="btn">模拟发送并粘贴</a><a href="#clipFail" class="btn">模拟拒绝</a></div><div class="actions"><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="clipAck">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><h1>远端已确认写入</h1></div><p>只粘贴这一次确认的内容。</p><div class="actions"><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="clipFail">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg><h1>这次没有粘贴</h1></div><p>没有收到最新内容的写入确认。旧内容不会补发。</p><div class="actions"><a href="#clip" class="btn">重试</a><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="fileOK">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v11H3z"/></svg><h1>文件传输</h1></div><p>已授权示例 · 先选来源和目的地。</p><div class="prefs"><label class="pref"><span class="fill">方向</span><select><option>发送到远端</option><option>下载到本机</option></select></label><label class="pref"><span class="fill">本机</span><select><option>系统选择文件</option><option>选择目录</option><option>浏览器下载目录</option></select></label></div><details><summary>浏览远端目录</summary>主目录 / 文档 · 可筛选、排序、多选、显示隐藏项。</details><div class="actions"><a href="#fileJob" class="btn">演示文件任务</a><a href="#fileFail" class="btn">目录不可用</a></div><div class="actions"><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="fileJob">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v11H3z"/></svg><h1>正在传输</h1></div><p>演示文稿.pdf · 62% · 等待远端写入确认</p><div class="actions"><a href="#fileCancel" class="stop">取消任务</a><a href="#fileFail" class="btn">写入失败</a><a href="#fileDone" class="btn">校验完成</a></div><div class="actions"><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="fileCancel">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><h1>任务已取消</h1></div><p>未完成的传输不计入成功。</p><div class="actions"><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="fileDone">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><h1>文件已送达</h1></div><p>已收到写入与校验确认。</p><div class="actions"><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="fileFail">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>书房电脑</small><a href="#end" class="stop">断开</a></div><div class="center"><div class="card"><div class="line"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg><h1>文件未保存</h1></div><p>请重选目录，或在浏览器中改用逐文件下载。</p><div class="actions"><a href="#fileOK" class="btn">重新选择</a><a href="#live" class="btn">回到画面</a></div></div></div></section>
+<section tabindex="-1" id="tempRevoked">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>协助 · 共享方桌面</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></div><div class="stack"><h1>限时密码已失效</h1><p>不能再用此密码建立新连接。已在线的连接请单独管理。</p></div><div class="actions"><a href="#activeUsers" class="btn">检查当前连接</a><a href="#home" class="btn">返回首页</a></div></div></div></section>
+<section tabindex="-1" id="ipStopped">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 局域网</small><a href="#network" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>IP 直连已停用</h1><p>监听已关闭。ID 连接仍可使用。</p></div><a href="#home" class="btn">返回首页</a></div></section>
+<section tabindex="-1" id="updateFail">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small><a href="#about" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>没有安装更新</h1><p>下载文件未通过校验。当前版本和设置保持不变。</p></div><div class="actions"><a href="#update" class="btn">重新下载</a><a href="#support" class="btn">查看诊断</a></div></div></section>
+<section tabindex="-1" id="home">
+<span class="legacy" id="guestStart"></span><span id="guestPair" class="legacy"></span><span class="legacy" id="new"></span><span class="legacy" id="manual"></span><span class="legacy" id="address"></span><span class="legacy" id="code"></span><span class="legacy" id="sharingNow"></span><div class="nativePage onlyDesk"><div class="winbar"><span class="mark" aria-hidden="true"></span>Odesk <span class="winKeys" aria-hidden="true">─　　 □　　 ×</span></div><div class="inner"><div class="topline"><div class="seg routeTabs"><a href="#home" class="selId">ID 连接</a><a href="#address" class="selIp">IP 连接</a></div><a href="#wall" class="btn">桌面墙</a><div class="fill"></div><a href="#activeUsers" class="incomingPill"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg>小周正在操作</a><a href="#assistEnd" class="stop stopNow">停止共享</a><a class="glyph" href="#menu" aria-label="打开菜单" title="打开菜单"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg></a></div><div class="twopanels"><div class="deskbox"><h2>本桌面</h2><p><span class="d-id">允许他人连接这台电脑</span><span class="d-ip">供同一网络中的设备连接</span></p><div class="cap"><span class="d-id">本机 ID</span><span class="d-ip">本机 IP / 端口</span><span class="d-id"><a href="#assist" class="link">邀请协助 <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a></span><span class="d-ip"><a href="#listener" class="link">地址与端口</a></span></div><div class="mint code"><span class="d-id"><b>428 987 036</b></span><span class="d-ip"><b>192.168.1.8 : 52888</b></span><a class="glyph" href="#copied" aria-label="复制地址" title="复制地址"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3h12v14H8zM4 7v14h12"/></svg></a></div><div class="cap"><span class="d-id"><a href="#credentials" class="link">固定密码 ⌄</a></span><span class="d-ip">直连密码</span><span class="rowicons"><label class="reveal" for="peek" title="显示样例密码"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0"/></svg></label><span class="d-ip"><a class="glyph" href="#ipPass" aria-label="修改 IP 密码" title="修改 IP 密码"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21l1-5L17 3l4 4L8 20zM14 6l4 4"/></svg></a></span></span></div><input type="checkbox" class="invis" id="peek" aria-label="显示样例密码"><div class="mint code"><span class="hidepw">••••••</span><span class="showpw"><span class="d-id">K7BG4N</span><span class="d-ip">M2CN8P</span></span><a class="glyph" href="#copied" aria-label="复制密码" title="复制密码"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3h12v14H8zM4 7v14h12"/></svg></a></div></div><div class="deskbox remote"><h2>远程桌面</h2><p><span class="d-id">输入 ID，或从近期连接中选择</span><span class="d-ip">输入 IP 或域名，可指定端口</span></p><div class="cap"><span class="d-id"><label for="remoteID">对方的 ID</label></span><span class="d-ip"><label for="remoteIP">远端 IP 或域名</label></span><label class="see">仅观看<input type="checkbox" id="seeOnly"></label></div><div class="d-id"><input id="remoteID" placeholder="请输入 9 位 ID" inputmode="numeric" maxlength="11" autocomplete="off" class="mint"></div><div class="d-ip"><input id="remoteIP" placeholder="home.example.net:52888" class="mint" autocomplete="off"></div><div class="note"><span class="d-id"></span><span class="d-ip">默认端口 52888　<a href="#near" class="link">附近设备</a></span></div><div class="normal"><span class="d-id"><a href="#auth" class="go">连接</a></span><span class="d-ip"><a href="#ipCheck" class="go">连接</a></span></div><div class="viewing"><span class="d-id"><a href="#viewAuth" class="go">仅观看连接</a></span><span class="d-ip"><a href="#ipViewAuth" class="go">仅观看连接</a></span></div></div></div><div class="recBar"><h2>近期连接</h2><div class="seg"><input type="radio" name="recents" id="outgoing" checked><label for="outgoing">我连接的</label><input type="radio" name="recents" id="incoming" ><label for="incoming">连接我的</label></div><select class="filter" aria-label="近期连接分组"><option value="all">全部设备</option><option value="house">常用设备</option><option value="work">办公设备</option></select></div><div class="recentbox"><div class="outlist"><div class="d-id tiles"><div class="shot"><div class="thumb "><svg class="land" aria-hidden="true" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice"><circle cx="204" cy="45" r="20" fill="#fff9dd"/><path fill="#c0dfd5" d="M0 33l39 11 34-2 17 7 18-3 56 15 41-12 33 2 62-33v102H0Z"/><path fill="#7fc0bc" d="M0 64l58-22 53 20 31-6 18 7 36-2 55-21 15 5 34-13v88H0Z"/><path fill="#479498" d="M0 69l26 3 50-10 67 15 44-6 31-14 36-1 46-18v82H0Z"/><path fill="#a7dbce" d="M0 76h300v44H0Z"/><path fill="#f3f2d0" d="M168 77l56-1-9 3h-18l24 3-48 1 30 3-35-1 8 3-17-3 33-4Z"/><path fill="#226f73" d="M0 49l39 13 37 8 20 11 50 8-146 7ZM300 49l-37 21-30 6-17 9-20 4 104 8Z"/><path fill="#144c50" d="M0 67l36 16 26 3 51 13 58 6 41-12 34-5 54-21v53H0Z"/><path fill="#0d3b40" d="M0 86l74 9 88 23 52-7 86-28v37H0Z"/><path fill="#22484a" d="M137 34l7 1 5-4-5 6ZM148 26l4 1 6-3-6 5Z"/></svg><small>在线</small><a href="#perDevice" aria-label="管理书房电脑" class="dots">•••</a></div><div class="meta"><div class="fill"><b>书房电脑</b><small>428 613 095</small></div><a class="glyph" href="#readonly" aria-label="仅观看" title="仅观看"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></a><a class="go" href="#live" aria-label="连接书房电脑">连接</a></div></div><div class="shot"><div class="thumb sleep"><svg aria-hidden="true" class="land" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice"><g fill="#fff6dc"><path d="M156 16a16 16 0 1 0 18 23 15 15 0 0 1-18-23"/><circle cx="98" cy="31" r="1.5"/><circle cx="114" cy="18" r="1"/><circle cx="195" cy="41" r="1.5"/><circle cx="217" cy="23" r="2"/><circle cx="82" cy="45" r="1"/><circle cx="39" cy="55" r="1"/></g><path fill="#7683a4" d="M0 50l63 19 47-18 26 11 41-10 37 12 37-15 49 9v62H0Z"/><path fill="#515f86" d="M0 46l34 16 48 10 26-11 44 17 47-8 30-13 25 3 46-22v82H0Z"/><path fill="#354567" d="M0 70l36-6 43 17 29-7 78 15 65-24 49 1v54H0Z"/><path fill="#233554" d="M0 72l76 11 61 14 45-4 46-16 19-2 53-23v68H0Z"/><path fill="#122743" d="M0 85l67 3 51 12 48-3 20-6V76l15-10 16 10v11l83-16v49H0Z"/><path fill="#ffe4aa" d="M192 78h5v6h-5zm11 0h7v6h-7z"/></svg><small>休眠</small><a href="#livingPrefs" aria-label="管理客厅电脑" class="dots">•••</a></div><div class="meta"><div class="fill"><b>客厅电脑</b><small>960 832 154</small></div><a href="#wake" class="btn wakeBtn">唤醒并连接</a></div></div></div><div class="d-ip nohistory"><span class="ico"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></span><div><b>暂无近期 IP 连接</b><p>通过 IP 连接过的设备会显示在这里。</p></div></div><div class="workResult"><div class="row"><span class="fill">设计室<small>离线 · Linux</small></span><a href="#offline" class="btn">查看原因</a></div></div></div><div class="inlist"><div class="row"><span class="fill">小周的 MacBook<small><span class="past">昨天 18:32 · 已结束</span><span class="ongoing">正在操作 · 12 分钟</span></small></span><a href="#activeUsers" class="btn ongoing">管理连接</a><a href="#trust" class="btn past">查看授权</a></div></div></div></div><div class="barfoot"><span class="dot"><span class="d-id">已连接服务器</span><span class="d-ip">IP 连接已启用</span></span><a class="link" href="#access">本机仅在应用运行时可连接　<span>设置 ›</span></a></div></div><div class="webPage onlyWeb"><div class="webHero"><div class="wordmark"><span class="mark"></span>Odesk</div><h1>随时连接<br><strong>你的电脑。</strong></h1><p>打开浏览器就能操作远程桌面，无需安装插件。</p><div class="actions"><a href="#webhelp" class="btn download"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下载桌面端</a><a href="#webconnect" class="link">连接帮助</a></div></div><div class="webBox"><div class="webbar"><a class="guestBadge link" href="#home">临时使用中 · 退出</a><b class="phonebrand"><span class="mark" aria-hidden="true"></span>Odesk</b><label for="night" class="moon switchDay" title="切换深色"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3A9 9 0 1 0 21 14Q8 16 10 3Z"/></svg></label><label for="day" class="moon switchNight" title="切换浅色"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v9M6 5a9 9 0 1 0 12 0"/></svg></label><a class="glyph" href="#webprefs" aria-label="此浏览器设置" title="此浏览器设置"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg></a></div><div class="seg routeTabs"><a href="#home" class="selWebId publicTab">设备 ID</a><a href="#code" class="selPair publicTab">配对码</a><a href="#guestStart" class="selWebId privateTab">设备 ID</a><a href="#guestPair" class="selPair privateTab">配对码</a></div><div class="idBlock"><label for="webID">远程设备 ID</label><span class="legacy" id="recentID"></span><output class="picked">书房电脑　428 613 095<a href="#home" class="link">更换</a></output><input id="webID" placeholder="9 位设备 ID" inputmode="numeric" maxlength="11" autocomplete="off"><label for="webPass">连接密码</label><div class="fakePw"><input id="webPass" readonly placeholder="输入连接密码"></div><a href="#live" class="go">连接</a></div><div class="pairBlock"><label for="webCode">一次性配对码</label><input id="webCode" placeholder="请输入 8 位配对码" maxlength="8" autocomplete="off"><p>输入对方提供的配对码，无需密码。</p><a href="#live" class="go">使用配对码连接</a><a href="#codeFail" class="link">配对失败帮助</a></div><label class="rememberWeb"><input type="checkbox" id="keepWeb">在此浏览器记住设备 ID</label><div class="webHistory"><div class="split"><b><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v5l3 2"/></svg> 最近连接</b><a href="#webhistory" class="link">管理</a></div><a href="#recentID" class="">书房电脑 <small>428 613 095</small></a><a href="#wake" class="">客厅电脑 <small>唤醒并连接</small></a></div><div class="webnote"><span class="clearNote">不保存连接密码</span><span class="keepNote">只保存 ID，不保存密码</span><a href="#coffee" class="link">请作者喝杯咖啡</a></div></div></div></section>
+<section tabindex="-1" class="overlay popmenu" id="menu"><div class="modal"><div class="poprows"><a href="#settings" class=""><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>设置</a><a href="#devices" class=""><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg>设备管理</a><a href="#messages" class=""><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 6l9 7 9-7"/></svg>消息</a><a href="#support" class=""><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21l1-5L17 3l4 4L8 20zM14 6l4 4"/></svg>反馈与建议</a><a href="#about" class=""><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 7v6m0 3v1"/></svg>关于 Odesk</a><a href="#tray" class=""><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 4H4v16h9m-3-8h11m-4-4 4 4-4 4"/></svg>后台与退出</a><a href="#home" class="btn">关闭菜单</a></div></div></section>
+<section tabindex="-1" class="overlay " id="copied"><div class="modal"><div class="modalhead"><h2>复制信息</h2></div><p>正式版只复制所选字段。此处为离线演示，未访问系统剪贴板。</p><div class="modalfoot"><a href="#home" class="go">知道了</a></div></div></section>
+<section tabindex="-1" class="overlay " id="rotate"><div class="modal"><div class="modalhead"><h2>重新生成密码？</h2></div><p>旧密码将不能用于新的连接。当前会话需要单独管理。</p><div class="modalfoot"><a href="#home" class="btn">取消</a><a href="#home" class="go">确认更换</a></div></div></section>
+<section tabindex="-1" id="viewAuth">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></div><div class="stack"><h1>仅观看书房电脑</h1><p>完成验证后只接收画面，本次不发送键盘和鼠标。</p></div><div class="actions"><a href="#readonly" class="go">验证并观看</a><a href="#home" class="btn">取消</a></div></div></div></section>
+<section tabindex="-1" id="ipViewAuth">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>连接电脑</small></div><div class="center"><div class="card"><div class="stamp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg></div><div class="stack"><h1>通过 IP 仅观看</h1><p>核对对方地址与 IP 直连密码。只接收对方允许的画面。</p></div><div class="actions"><a href="#ipWatch" class="go">验证并观看</a><a href="#address" class="btn">取消</a></div></div></div><div class="hint">演示 · <a href="#unreachable" class="link">地址不可达</a></div></section>
+<section tabindex="-1" id="coffee">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>Web · 此浏览器</small><a href="#home" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>首页</a></div><div class="sheet"><div class="stack"><h1>请作者喝杯咖啡</h1><p>自愿支持 Odesk，不影响任何功能。原型不提供付款。</p></div></div></section>
+<section tabindex="-1" class="overlay settingsPane" id="settings"><div class="modal"><div class="modalhead"><h2>设置</h2></div><div class="seg prefTabs"><a href="#settings" class="sel">常规</a><a href="#wallPrefs" class="">桌面墙</a></div><div class="scroll generalTab" tabindex="0" aria-label="常规选项"><div class="pack" id="startupgroup"><h3>这台电脑</h3><div class="prefs"><label class="pref"><span class="fill">登录系统后自动打开 Odesk</span><input type="checkbox"></label><a href="#access" class="pref jump"><span class="fill">无人登录时也能连接</span>未开启 ›</a><a href="#security" class="pref jump"><span class="fill">密码、授权与锁屏</span>管理 ›</a></div></div><div class="pack" id="appgroup"><h3>外观与操作</h3><div class="prefs"><label class="pref"><span class="fill">主题</span><select><option>跟随系统</option><option>浅色</option><option>深色</option></select></label><label class="pref"><span class="fill">语言</span><select><option>跟随系统</option><option>简体中文</option><option>English</option><option>繁體中文</option><option>更多语言…</option></select></label><label class="pref"><span class="fill">关闭主窗口后留在托盘</span><input type="checkbox" checked></label></div></div><div class="pack" id="permissionGroup"><h3>文件与声音</h3><div class="prefs"><a href="#data" class="pref jump"><span class="fill">接收目录与剪贴板</span>设置 ›</a><a href="#sound" class="pref jump"><span class="fill">声音与麦克风权限</span>设置 ›</a></div></div><div class="pack" id="networkGroup"><h3>维护与高级</h3><div class="prefs"><a href="#updatePrefs" class="pref jump"><span class="fill">自动更新</span>设置 ›</a><a href="#network" class="pref jump"><span class="fill">局域网、代理与自建服务</span>设置 ›</a><a href="#videoPrefs" class="pref jump"><span class="fill">显示兼容性</span>自动 ›</a></div></div></div><div class="modalfoot"><a href="#home" class="btn">取消</a><a href="#home" class="go">保存</a></div></div></section>
+<section tabindex="-1" class="overlay settingsPane" id="wallPrefs"><div class="modal"><div class="modalhead"><h2>设置</h2></div><div class="seg prefTabs"><a href="#settings" class="">常规</a><a href="#wallPrefs" class="sel">桌面墙</a></div><div class="scroll generalTab"><div class="pack" id="galleryGroup"><h3>预览</h3><div class="prefs"><label class="pref"><span class="fill">画面更新</span><select><option>自动调整</option><option>省流量</option></select></label></div><p>优先保证正在操作的电脑。网络忙时自动减慢预览，翻页后暂停看不到的画面。</p><details><summary>高级限制</summary><div class="prefs"><label class="pref"><span class="fill">分辨率上限</span><select><option>自动</option><option>320 × 180</option><option>640 × 360</option><option>1280 × 720</option><option>1920 × 1080</option><option>2560 × 1440</option><option>3840 × 2160</option><option>原始尺寸</option></select></label><label class="pref"><span class="fill">帧率上限</span><select><option>自动</option><option>15</option><option>30</option><option>60</option><option>120</option><option>144</option></select></label><label class="pref"><span class="fill">共享视频预算</span><select><option>自动</option><option>2 Mbps</option><option>5 Mbps</option><option>10 Mbps</option><option>20 Mbps</option><option>50 Mbps</option><option>100 Mbps</option></select></label></div></details></div><p>这些设置只影响桌面墙。</p></div><div class="modalfoot"><a href="#home" class="btn">取消</a><a href="#home" class="go">保存</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="updatePrefs"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small><a href="#settings" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>自动更新</h1><p>有连接进行时推迟安装。</p></div><div class="prefs"><label class="pref"><span class="fill">自动下载更新<small>网络允许时后台下载</small></span><input type="checkbox" checked></label><label class="pref"><span class="fill">自动安装更新<small>当前会话结束后再安装</small></span><input type="checkbox" ></label></div><a href="#update" class="btn">检查更新</a></div></div></section>
+<section tabindex="-1" class="overlay aboutPane" id="about"><div class="modal"><div class="modalhead"><h2>关于</h2></div><div class="scroll"><div class="appversion"><span class="mark" aria-hidden="true"></span><b>Odesk</b><small>版本 v1.0 · 设计预览</small></div><p>© Odesk contributors<br>依据 GNU GPL v3 许可发布。</p><div class="prefs"><div class="pref"><span class="fill">当前诊断信息</span><a href="#summaryNow" class="link">查看 ›</a></div><div class="pref"><span class="fill">失败诊断信息</span><a href="#summaryLast" class="link">查看 ›</a></div></div><details><summary>软件许可　·　GPL v3</summary>正式版在此显示许可全文及第三方声明。</details></div><div class="modalfoot"><small>版本检查示例</small><a href="#update" class="btn">检查更新</a><a href="#home" class="go">确认</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="summaryNow"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small></div><div class="sheet"><div class="stack"><h1>当前诊断信息</h1><p>示例 · 当前连接正常。复制前隐藏地址、凭据和剪贴板内容。</p></div><a href="#about" class="btn">返回关于</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="summaryLast"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small></div><div class="sheet"><div class="stack"><h1>失败诊断信息</h1><p>暂无上次失败记录。</p></div><a href="#about" class="btn">返回关于</a></div></div></section>
+<section tabindex="-1" class="overlay msgPane" id="messages"><div class="modal"><div class="modalhead"><h2>消息</h2><a href="#readAll" class="btn">全部已读</a><a class="glyph" href="#home" aria-label="关闭" title="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></a></div><div class="mailpane"><div class="mailList"><a href="#news0" class=""><b>● 桌面端更新说明</b><small>示例公告 · 1</small></a><a href="#news1" class=""><b>局域网连接提示</b><small>示例公告 · 2</small></a><a href="#news2" class=""><b>远程访问使用说明</b><small>示例公告 · 3</small></a><a href="#news3" class=""><b>浏览器端更新说明</b><small>示例公告 · 4</small></a></div><article><p>选择公告查看详情</p></article></div></div></section>
+<section tabindex="-1" class="overlay msgPane" id="readAll"><div class="modal"><div class="modalhead"><h2>消息</h2><a href="#readAll" class="btn">已全部阅读</a><a class="glyph" href="#home" aria-label="关闭" title="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></a></div><div class="mailpane"><div class="mailList"><a href="#read0" class=""><b>桌面端更新说明</b><small>示例公告 · 1</small></a><a href="#read1" class=""><b>局域网连接提示</b><small>示例公告 · 2</small></a><a href="#read2" class=""><b>远程访问使用说明</b><small>示例公告 · 3</small></a><a href="#read3" class=""><b>浏览器端更新说明</b><small>示例公告 · 4</small></a></div><article><p>选择公告查看详情</p></article></div></div></section>
+<section tabindex="-1" class="overlay msgPane" id="news0"><div class="modal"><div class="modalhead"><h2>消息</h2><a href="#readAll" class="btn">全部已读</a><a class="glyph" href="#home" aria-label="关闭" title="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></a></div><div class="mailpane"><div class="mailList"><a href="#news0" class="chosen"><b>桌面端更新说明</b><small>示例公告 · 1</small></a><a href="#news1" class=""><b>局域网连接提示</b><small>示例公告 · 2</small></a><a href="#news2" class=""><b>远程访问使用说明</b><small>示例公告 · 3</small></a><a href="#news3" class=""><b>浏览器端更新说明</b><small>示例公告 · 4</small></a></div><article><b>桌面端更新说明</b><p>保留桌面双栏，连接记录可以直接唤醒家中电脑。</p></article></div></div></section>
+<section tabindex="-1" class="overlay msgPane" id="read0"><div class="modal"><div class="modalhead"><h2>消息</h2><a href="#readAll" class="btn">已全部阅读</a><a class="glyph" href="#home" aria-label="关闭" title="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></a></div><div class="mailpane"><div class="mailList"><a href="#read0" class="chosen"><b>桌面端更新说明</b><small>示例公告 · 1</small></a><a href="#read1" class=""><b>局域网连接提示</b><small>示例公告 · 2</small></a><a href="#read2" class=""><b>远程访问使用说明</b><small>示例公告 · 3</small></a><a href="#read3" class=""><b>浏览器端更新说明</b><small>示例公告 · 4</small></a></div><article><b>桌面端更新说明</b><p>保留桌面双栏，连接记录可以直接唤醒家中电脑。</p></article></div></div></section>
+<section tabindex="-1" class="overlay msgPane" id="news1"><div class="modal"><div class="modalhead"><h2>消息</h2><a href="#readAll" class="btn">全部已读</a><a class="glyph" href="#home" aria-label="关闭" title="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></a></div><div class="mailpane"><div class="mailList"><a href="#news0" class=""><b>● 桌面端更新说明</b><small>示例公告 · 1</small></a><a href="#news1" class="chosen"><b>局域网连接提示</b><small>示例公告 · 2</small></a><a href="#news2" class=""><b>远程访问使用说明</b><small>示例公告 · 3</small></a><a href="#news3" class=""><b>浏览器端更新说明</b><small>示例公告 · 4</small></a></div><article><b>局域网连接提示</b><p>切到 IP 连接，即可查找附近设备或手动输入地址。</p></article></div></div></section>
+<section tabindex="-1" class="overlay msgPane" id="read1"><div class="modal"><div class="modalhead"><h2>消息</h2><a href="#readAll" class="btn">已全部阅读</a><a class="glyph" href="#home" aria-label="关闭" title="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></a></div><div class="mailpane"><div class="mailList"><a href="#read0" class=""><b>桌面端更新说明</b><small>示例公告 · 1</small></a><a href="#read1" class="chosen"><b>局域网连接提示</b><small>示例公告 · 2</small></a><a href="#read2" class=""><b>远程访问使用说明</b><small>示例公告 · 3</small></a><a href="#read3" class=""><b>浏览器端更新说明</b><small>示例公告 · 4</small></a></div><article><b>局域网连接提示</b><p>切到 IP 连接，即可查找附近设备或手动输入地址。</p></article></div></div></section>
+<section tabindex="-1" class="overlay msgPane" id="news2"><div class="modal"><div class="modalhead"><h2>消息</h2><a href="#readAll" class="btn">全部已读</a><a class="glyph" href="#home" aria-label="关闭" title="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></a></div><div class="mailpane"><div class="mailList"><a href="#news0" class=""><b>● 桌面端更新说明</b><small>示例公告 · 1</small></a><a href="#news1" class=""><b>局域网连接提示</b><small>示例公告 · 2</small></a><a href="#news2" class="chosen"><b>远程访问使用说明</b><small>示例公告 · 3</small></a><a href="#news3" class=""><b>浏览器端更新说明</b><small>示例公告 · 4</small></a></div><article><b>远程访问使用说明</b><p>打开设置中的启动与运行，检查登录前访问。</p></article></div></div></section>
+<section tabindex="-1" class="overlay msgPane" id="read2"><div class="modal"><div class="modalhead"><h2>消息</h2><a href="#readAll" class="btn">已全部阅读</a><a class="glyph" href="#home" aria-label="关闭" title="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></a></div><div class="mailpane"><div class="mailList"><a href="#read0" class=""><b>桌面端更新说明</b><small>示例公告 · 1</small></a><a href="#read1" class=""><b>局域网连接提示</b><small>示例公告 · 2</small></a><a href="#read2" class="chosen"><b>远程访问使用说明</b><small>示例公告 · 3</small></a><a href="#read3" class=""><b>浏览器端更新说明</b><small>示例公告 · 4</small></a></div><article><b>远程访问使用说明</b><p>打开设置中的启动与运行，检查登录前访问。</p></article></div></div></section>
+<section tabindex="-1" class="overlay msgPane" id="news3"><div class="modal"><div class="modalhead"><h2>消息</h2><a href="#readAll" class="btn">全部已读</a><a class="glyph" href="#home" aria-label="关闭" title="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></a></div><div class="mailpane"><div class="mailList"><a href="#news0" class=""><b>● 桌面端更新说明</b><small>示例公告 · 1</small></a><a href="#news1" class=""><b>局域网连接提示</b><small>示例公告 · 2</small></a><a href="#news2" class=""><b>远程访问使用说明</b><small>示例公告 · 3</small></a><a href="#news3" class="chosen"><b>浏览器端更新说明</b><small>示例公告 · 4</small></a></div><article><b>浏览器端更新说明</b><p>在连接卡内输入设备 ID 或一次性配对码。</p></article></div></div></section>
+<section tabindex="-1" class="overlay msgPane" id="read3"><div class="modal"><div class="modalhead"><h2>消息</h2><a href="#readAll" class="btn">已全部阅读</a><a class="glyph" href="#home" aria-label="关闭" title="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></a></div><div class="mailpane"><div class="mailList"><a href="#read0" class=""><b>桌面端更新说明</b><small>示例公告 · 1</small></a><a href="#read1" class=""><b>局域网连接提示</b><small>示例公告 · 2</small></a><a href="#read2" class=""><b>远程访问使用说明</b><small>示例公告 · 3</small></a><a href="#read3" class="chosen"><b>浏览器端更新说明</b><small>示例公告 · 4</small></a></div><article><b>浏览器端更新说明</b><p>在连接卡内输入设备 ID 或一次性配对码。</p></article></div></div></section>
+<section tabindex="-1" class="overlay feedbackPane" id="support"><div class="modal"><div class="modalhead"><h2>反馈与建议</h2></div><a href="#exportOptions" class="choice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v11H3z"/></svg><span class="stack fill">导出诊断日志<small>选择范围并将日志保存为 ZIP 文件。</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a><p>导出后可自行发送给 Odesk 技术支持，文件不会自动上传。</p><div class="modalfoot"><a href="#home" class="go">关闭</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="exportOptions"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 本机设置</small></div><div class="sheet"><div class="stack"><h1>导出诊断日志</h1><p>仅保存到本地。导出前请确认内容。</p></div><div class="prefs"><label class="pref"><span class="fill">系统和版本信息</span><input type="checkbox" checked></label><label class="pref"><span class="fill">近期连接日志<small>已过滤敏感内容</small></span><input type="checkbox" checked></label></div><div class="actions"><a href="#exported" class="go">选择保存位置</a><a href="#support" class="btn">取消</a></div></div></div></section>
+<section tabindex="-1" id="wall">
+<div class="wall"><div class="winbar"><span class="mark" aria-hidden="true"></span>Odesk 桌面墙<span class="winKeys" aria-hidden="true">─　　 □　　 ×</span></div><div class="walltop"><a href="#groups" class="btn">全部设备　　　 ⌄</a><small>2 台设备</small><div class="fill"></div><a href="#wallAdd" class="btn">添加 ⌄</a><a href="#wallPick" class="btn">选择</a><a href="#wallFocus" class="btn">精简模式</a><a class="glyph" href="#wallPrefs" aria-label="预览设置" title="预览设置"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg></a><a class="glyph" href="#wallFull" aria-label="全屏" title="全屏"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6"/></svg></a></div><div class="wallgrid "><a href="#readonly" class=""><div class="thumb"><div class="miniWin"><span></span><span></span></div></div><span>书房电脑</span></a><a href="#wake" class=""><div class="gone"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v9M6 5a9 9 0 1 0 12 0"/></svg> 休眠 · 唤醒</div><span>客厅电脑</span></a><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div><div class="barfoot"><span class="dot">1 / 2 台已连接</span><a href="#statsWall" class="btn">网络状态</a><div class="fill"></div><small>1 / 1</small><a href="#home" class="btn">返回主窗口</a></div></div></section>
+<section tabindex="-1" id="wallFocus">
+<div class="wall"><div class="winbar"><span class="mark" aria-hidden="true"></span>Odesk 桌面墙<span class="winKeys" aria-hidden="true">─　　 □　　 ×</span></div><div class="walltop"><a href="#groups" class="btn">全部设备　　　 ⌄</a><small>2 台设备</small><div class="fill"></div><a href="#wallAdd" class="btn">添加 ⌄</a><a href="#wallPick" class="btn">选择</a><a href="#wall" class="btn">标准模式</a><a class="glyph" href="#wallPrefs" aria-label="预览设置" title="预览设置"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg></a><a class="glyph" href="#wallFull" aria-label="全屏" title="全屏"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6"/></svg></a></div><div class="wallgrid focuswall"><a href="#readonly" class=""><div class="thumb"><div class="miniWin"><span></span><span></span></div></div><span>书房电脑</span></a><a href="#wake" class=""><div class="gone"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v9M6 5a9 9 0 1 0 12 0"/></svg> 休眠 · 唤醒</div><span>客厅电脑</span></a><div></div><div></div></div><div class="barfoot"><span class="dot">1 / 2 台已连接</span><a href="#statsWall" class="btn">网络状态</a><div class="fill"></div><small>1 / 1</small><a href="#home" class="btn">返回主窗口</a></div></div></section>
+<section tabindex="-1" id="wallPick">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#wall" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>选择设备</h1><p>选中后可移动分组或移出桌面墙。</p></div><div class="prefs"><label class="pref"><span class="fill">书房电脑<small>在线</small></span><input type="checkbox" ></label><label class="pref"><span class="fill">客厅电脑<small>休眠</small></span><input type="checkbox" ></label></div><a href="#groups" class="btn">管理分组</a></div></section>
+<section tabindex="-1" id="wallAdd">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#wall" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>添加设备</h1><p>添加后先以预览方式显示，不直接取得控制。</p></div><div class="actions"><a href="#manual" class="btn">设备 ID</a><a href="#address" class="btn">IP 地址</a><a href="#devices" class="btn">导入最近设备</a></div></div></section>
+<section tabindex="-1" class="overlay subdialog" id="statsWall"><div class="modal">
+<div class="head"><span class="brand"><span class="mark"></span>Odesk</span><small>桌面 · 设备管理</small><a href="#wall" class="back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg>返回</a></div><div class="sheet"><div class="stack"><h1>桌面墙网络状态</h1><p>1 路预览在线 · 共享视频预算自动分配。</p></div><a href="#wallPrefs" class="btn">预览设置</a></div></div></section>
+<section tabindex="-1" id="wallFull">
+<div class="scene"><div class="paper"><header>桌面墙 · 全屏预览</header><article>书房电脑　仅观看<a href="#wall" class="btn">退出全屏</a></article></div></div></section>
+<section tabindex="-1" id="weak" class="deck"><div class="slow"><span>网络较慢，已自动调整画面</span><a href="#weakDetails" class="link">详情</a><a href="#live" class="glyph" aria-label="回到画面"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></a></div></section>
+<section tabindex="-1" class="deck" id="weakDetails"><div class="drawer"><div class="line"><h2 class="fill">网络较慢</h2><a href="#live" class="glyph" aria-label="回到画面"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></a></div><p>书房电脑 · 通过中继连接</p><div class="box">当前显示　20 帧/秒<br>已降低画面负载，网络好转后自动恢复。</div><details><summary>技术详情</summary>示例 · H.265 · 1280 × 720<br>解码 21 fps · 呈现 20 fps · 往返 112 ms<br>可用带宽下降，正在减少排队</details></div></section>
+</main><details class="labExtras"><summary>原型说明与其他场景</summary><nav class="tour"><label><input type="checkbox" id="savedWeb">已有 Web 记录</label><a href="#install" class="">首次安装</a><a href="#sharingNow">有人正在操作</a><a href="#joining">连接较慢</a><a href="#preview">仅首帧就绪</a><a href="#codeFail">配对失败</a><a href="#migrate" class="">升级迁移</a><a href="#plug" class="">便携设备</a><a href="#accept" class="">收到邀请</a></nav><div class="foot">离线演示，全部数据均为样例。请先回首页切换平台。带下划线的事件模拟远端反馈。勾选「已有 Web 记录」预览回访，不会读取浏览器记录。<br>输入、保存及系统操作不会连接设备或写入配置。请勿输入真实信息。</div></details></div></body></html>

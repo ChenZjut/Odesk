@@ -21,10 +21,15 @@
 
 | 主题 | 文档 |
 | --- | --- |
+| 1.0 开发排期 | [任务、依赖与验收](engineering/plan-1.0.md) · [R0 复核和 03A 交接](engineering/plan-1.0.md#r0-review) · [功能调整顺序](engineering/plan-1.0.md#changes) · [下一项工作](engineering/plan-1.0.md#next) · [集中真机清单](engineering/plan-1.0.md#field) |
+| 1.0 交互原型 | [桌面与 Web 离线原型](engineering/prototype-1.0.html)（下载后用浏览器打开） · [自动调节与用户授权](engineering/web-design.md#defaults) · [入口规则](engineering/flows-1.0.md#decisions) · [四条流程](engineering/flows-1.0.md) · [局域网、设置、权限与安装](engineering/flows-1.0.md#coverage) · [走查记录](engineering/flows-1.0.md#handoff) |
+| 1.0 产品设计 | [产品与单引擎设计](engineering/odesk-rtc.md) · [02A 身份、权限与故障恢复](engineering/session-1.0.md) · [02B 技术选型与取舍](engineering/selection-1.0.md) · [小服务器预算](engineering/selection-1.0.md#node) · [远程开机和便携硬件](engineering/odesk-rtc.md#hardware) |
+| 1.0 验收基线 | [02C 执行方法](testing/acceptance-1.0.md) · [固定素材与异常时序](testing/fixtures-1.0.md) · [新旧配对](testing/acceptance-1.0.md#compare) · [记录模板](testing/acceptance-1.0.md#records) |
+| 重构前技术评审 | [现有链路与功能依赖](engineering/baseline-review.md) · [开源项目取舍](engineering/baseline-review.md#references) · [跨模块回放](engineering/baseline-review.md#replay) |
 | 构建与发布 | [桌面端](../desktop/docs/BUILD.md) · [Web](../web/README.md#本地开发) · [服务端](../server/docs/DEPLOYMENT.md#build) · [许可与发布约束](ARCHITECTURE.md) |
-| 界面与交互 | [桌面 GUI](../desktop/docs/gui-architecture.md) · [Web 设计](engineering/web-design.md) · [配图维护](../desktop/docs/images/README.md) |
+| 界面与交互 | [桌面与 Web 交互设计](engineering/web-design.md#ux-v1) · [桌面 GUI](../desktop/docs/gui-architecture.md) · [配图维护](../desktop/docs/images/README.md) |
 | 连接与画质 | [会话流程](../desktop/docs/connection-architecture.md) · [直连计划](engineering/network.md) · [中继实测](engineering/relay-quality.md) |
 | 本轮真机 | [八项回归与排期](ODESK-ISSUES.md) · [3 Mbps ECS 切换与采样](testing/ecs.md) |
 | 查历史结论 | [反馈编号、T01–T36 与版本记录](testing/history.md) · [历次诊断与旧方案](archive/README.md) |
 
-日常操作以对应组件的指南为准。正在处理的问题只更新[测试排期](ODESK-ISSUES.md)，验收后将版本、环境和结果记入[历史记录](testing/history.md)。
+日常操作以对应组件的指南为准。1.0 任务状态统一更新在[开发排期](engineering/plan-1.0.md#next)。0.4.x 问题跟踪见[测试排期](ODESK-ISSUES.md)，验收后将版本、环境和结果记入[历史记录](testing/history.md)。
