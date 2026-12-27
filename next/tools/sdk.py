@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+from macos import inspect
 from pathlib import Path
 import shutil
 import tarfile
@@ -57,17 +58,21 @@ def unpack(src, dest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=LOCK["assets"])
+    parser.add_argument("--mac13", action="store_true", help="isolated compatibility test only")
     parser.add_argument("--archive", type=Path, help="already downloaded SDK archive")
     args = parser.parse_args()
-    name, digest = LOCK["assets"][args.target]
-    out = ROOT / "build" / "sdk" / args.target
+    if args.mac13 and args.target != "macos-arm64":
+        parser.error("--mac13 requires macos-arm64")
+    lock = json.loads((ROOT / "webrtc-macos13.lock.json").read_text()) if args.mac13 else LOCK
+    name, digest = lock["assets"][args.target]
+    out = ROOT / "build" / "sdk" / ("macos13-arm64" if args.mac13 else args.target)
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         archive = args.archive
         if not archive:
             url = "https://github.com/shiguredo-webrtc-build/webrtc-build/releases/download/"
             archive = Path(tmp) / name
-            with urllib.request.urlopen(url + LOCK["build"] + "/" + name, timeout=120) as src:
+            with urllib.request.urlopen(url + lock["build"] + "/" + name, timeout=120) as src:
                 with archive.open("wb") as dst:
                     shutil.copyfileobj(src, dst)
         if sha256(archive) != digest:
@@ -77,13 +82,23 @@ def main():
             unpack(archive, Path(tmp))
             (Path(tmp) / "webrtc").rename(base)
         versions = (base / "VERSIONS").read_text(encoding="utf-8").splitlines()
-        if "WEBRTC_COMMIT=" + LOCK["src"] not in versions:
+        if "WEBRTC_COMMIT=" + lock["src"] not in versions:
             raise RuntimeError("WebRTC source revision mismatch")
         lib = base / "lib" / ("webrtc.lib" if args.target.startswith("windows") else "libwebrtc.a")
         metadata = {p.name: sha256(p) for p in [lib, base / "NOTICE", base / "DEPS", base / "VERSIONS"]}
-        if metadata[lib.name] != LOCK["libraries"][args.target]:
+        if metadata[lib.name] != lock["libraries"][args.target]:
             raise RuntimeError("Unexpected static library digest")
-        metadata.update(archive=digest, target=args.target, source=LOCK["src"], recipe=LOCK["recipe"])
+        if metadata["NOTICE"] != lock["notices"][args.target]:
+            raise RuntimeError("Unexpected SDK notice digest")
+        names = [line[2:] for line in (base / "NOTICE").read_text(encoding="utf-8").splitlines()
+                 if line.startswith("# ")]
+        if "webrtc" not in names or len(names) != len(set(names)):
+            raise RuntimeError("Invalid WebRTC notice inventory")
+        metadata.update(components=names, distribution="test-only")
+        if args.target == "macos-arm64":
+            metadata["object_minos"] = inspect(lib, 13 if args.mac13 else 14)
+        metadata.update(archive=digest, target=args.target, source=lock["src"], recipe=lock["recipe"],
+                        build=lock["build"], mac13=args.mac13)
         (out / "sdk.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         print(base)
 

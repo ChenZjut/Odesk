@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 import struct
 import subprocess
+from macos import inspect
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -63,6 +64,8 @@ def main():
     group.add_argument("--inspect", type=Path)
     parser.add_argument("--target", required=True)
     parser.add_argument("--rtc", action="store_true")
+    parser.add_argument("--mac13", action="store_true", help="enforce 13.0 on the SDK probe too")
+    parser.add_argument("--h264", action="store_true")
     args = parser.parse_args()
     out = (args.run or args.inspect).resolve()
     if args.inspect and args.target.startswith(("x86_64-", "aarch64-")):
@@ -74,18 +77,28 @@ def main():
     names = ["empty", "desktop", "server", "replay"]
     if args.rtc:
         names.append("native")
+    if args.h264:
+        names.append("h264")
     binaries = {k: out / (k + (".exe" if target.startswith("windows") else "")) for k in names}
     sizes = {k: measure(v, target) for k, v in binaries.items()}
-    stages = ["empty", "desktop", "native", "h264", "optional"]
+    stages = ["empty", "desktop", "native", "integrated_h264", "optional"]
     deltas = {k: sizes[k]["bytes"] - sizes[prev]["bytes"]
               if k in sizes and prev in sizes else None for prev, k in zip(stages, stages[1:])}
     result = dict(target=target, validated_by="execution" if args.run else "headers-only",
                   host=platform.platform(), artifacts=sizes, increment_bytes=deltas)
+    if target == "macos-arm64":
+        limit = 14 if args.rtc and not args.mac13 else 13
+        result["minos"] = {name: inspect(path, limit) for name, path in binaries.items()}
     if args.run:
         html = (out / "web/index.html").read_bytes()
         require(html == (ROOT / "web/index.html").read_bytes(), "web output changed")
         result["web_sha256"] = hashlib.sha256(html).hexdigest()
         result["trace_sha256"] = smoke(out, binaries)
+        if args.h264:
+            test = subprocess.run([str(binaries["h264"])], capture_output=True, timeout=30)
+            (out / "h264.log").write_bytes(test.stdout + test.stderr)
+            require(test.returncode == 0 and b"3 decoded frames" in test.stdout, "H.264 round trip failed")
+            result["h264_probe"] = test.stdout.decode("ascii").strip()
     (out / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(target, result["validated_by"], {k: v["bytes"] for k, v in sizes.items()}, result.get("trace_sha256", ""))
 

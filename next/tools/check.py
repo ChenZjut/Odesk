@@ -44,6 +44,8 @@ def violation(file, text):
         name = match[1]
         if name in SYSTEM:
             continue
+        if file.as_posix() == "tests/h264.cpp" and name == "codec_api.h":
+            continue
         parts = name.split("/")
         if set(parts) & {"", ".", ".."}:
             return "unsafe include " + name

@@ -32,13 +32,14 @@ jobs:
       - run: python3 .github/scripts/check_license_boundary.py
   build:
     needs: boundary
-    name: "${{ matrix.target }} · offline and SDK"
+    name: "${{ matrix.target }} · ${{ matrix.profile || 'main' }} · H264 and SDK"
     strategy:
       fail-fast: false
       matrix:
         include:
           - { runner: windows-2022, target: windows-x64, plat: windows, arch: x64 }
-          - { runner: macos-15, target: macos-arm64, plat: macosx, arch: arm64 }
+          - { runner: macos-26, target: macos-arm64, plat: macosx, arch: arm64 }
+          - { runner: macos-26, target: macos-arm64, plat: macosx, arch: arm64, profile: mac13 }
           - { runner: ubuntu-22.04, target: linux-x64, plat: linux, arch: x86_64 }
           - { runner: ubuntu-22.04-arm, target: linux-arm64, plat: linux, arch: arm64 }
     runs-on: ${{ matrix.runner }}
@@ -51,6 +52,7 @@ jobs:
       TARGET: ${{ matrix.target }}
       PLAT: ${{ matrix.plat }}
       ARCH: ${{ matrix.arch }}
+      PROFILE: ${{ matrix.profile || 'main' }}
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v5
@@ -63,6 +65,7 @@ jobs:
         with:
           xmake-version: "3.1.3"
       - name: Build and execute without SDK
+        id: offline
         run: |
           mkdir -p build
           exec > >(tee build/offline.log) 2>&1
@@ -75,25 +78,45 @@ jobs:
           xmake -v -y
           python tools/verify.py --run "build/$PLAT-$ARCH/release" --target "$TARGET"
           cp "build/$PLAT-$ARCH/release/summary.json" build/without-sdk.json
-      - name: Check SDK digest, link and release WebRTC runtime twice
+      - name: Build source-only OpenH264 and verify synthetic frames
         run: |
-          python tools/sdk.py "$TARGET" >build/sdk-path.txt 2>build/sdk-error.log
+          exec > >(tee build/codec.log) 2>&1
+          python tools/openh264.py
+          flags=()
+          if [ "$PLAT" = macosx ]; then flags+=(--target_minver=13.0); fi
+          xmake f -p "$PLAT" -a "$ARCH" -m release "${flags[@]}" --h264_probe=y -y
+          xmake -j 3 -y h264
+          python tools/verify.py --run "build/$PLAT-$ARCH/release" --target "$TARGET" --h264
+          cp "build/$PLAT-$ARCH/release/summary.json" build/codec.json
+      - name: Check SDK digest, link and release WebRTC runtime twice
+        if: ${{ !cancelled() && steps.offline.outcome == 'success' }}
+        run: |
+          variant=()
+          if [ "$PROFILE" = mac13 ]; then variant+=(--mac13); fi
+          python tools/sdk.py "$TARGET" "${variant[@]}" >build/sdk-path.txt 2>build/sdk-error.log
           sdk=$(tr -d '\r\n' <build/sdk-path.txt)
           exec > >(tee build/native.log) 2>&1
           flags=()
-          if [ "$PLAT" = macosx ]; then flags+=(--target_minver=14.0); fi
-          xmake f -p "$PLAT" -a "$ARCH" -m release "${flags[@]}" --rtc_sdk="$sdk" -y -v
+          if [ "$PROFILE" = mac13 ]; then flags+=(--target_minver=13.0)
+          elif [ "$PLAT" = macosx ]; then flags+=(--target_minver=14.0); fi
+          xmake f -p "$PLAT" -a "$ARCH" -m release "${flags[@]}" --h264_probe=n --rtc_sdk="$sdk" -y -v
           xmake -rv -y
-          python tools/verify.py --run "build/$PLAT-$ARCH/release" --target "$TARGET" --rtc
+          python tools/verify.py --run "build/$PLAT-$ARCH/release" --target "$TARGET" --rtc "${variant[@]}"
+          cat "build/$PLAT-$ARCH/release/summary.json"
       - name: Save diagnostics only
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: checks-${{ matrix.target }}
+          name: checks-${{ matrix.target }}-${{ matrix.profile || 'main' }}
           retention-days: 7
           path: |
             next/build/*.log
             next/build/without-sdk.json
+            next/build/codec.json
+            next/build/openh264/LICENSE
+            next/build/sdk/*/*/NOTICE
+            next/build/sdk/*/*/VERSIONS
+            next/build/sdk/*/*/DEPS
             next/build/sdk/*/sdk.json
             next/build/*/release/*.log
             next/build/*/release/summary.json

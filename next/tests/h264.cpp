@@ -1,0 +1,108 @@
+// Local synthetic frames only. This test does not participate in SDP negotiation.
+#include "codec_api.h"
+#include <stdio.h>
+#include <string.h>
+
+namespace {
+constexpr int width = 160, height = 96, pixels = width * height;
+struct CodecPair {
+    ISVCEncoder* enc = nullptr;
+    ISVCDecoder* dec = nullptr;
+    ~CodecPair() {
+        if (dec) { dec->Uninitialize(); WelsDestroyDecoder(dec); }
+        if (enc) { enc->Uninitialize(); WelsDestroySVCEncoder(enc); }
+    }
+};
+
+int roundtrip() {
+    CodecPair codecs;
+    if (WelsCreateSVCEncoder(&codecs.enc) || WelsCreateDecoder(&codecs.dec)) return 1;
+    SEncParamExt config{};
+    if (codecs.enc->GetDefaultParams(&config)) return 2;
+    config.iUsageType = CAMERA_VIDEO_REAL_TIME;
+    config.iPicWidth = width;
+    config.iPicHeight = height;
+    config.iRCMode = RC_OFF_MODE;
+    config.iTargetBitrate = 300000;
+    config.fMaxFrameRate = 30.0f;
+    config.iMultipleThreadIdc = 1;
+    config.iSpatialLayerNum = 1;
+    config.iTemporalLayerNum = 1;
+    config.bEnableFrameSkip = false;
+    config.bEnableSceneChangeDetect = false;
+    auto& layer = config.sSpatialLayers[0];
+    layer.iVideoWidth = width;
+    layer.iVideoHeight = height;
+    layer.fFrameRate = config.fMaxFrameRate;
+    layer.iSpatialBitrate = config.iTargetBitrate;
+    layer.uiProfileIdc = PRO_BASELINE;
+    layer.iDLayerQp = 20;
+    SDecodingParam params{};
+    params.sVideoProperty.eVideoBsType = VIDEO_BITSTREAM_AVC;
+    if (codecs.enc->InitializeExt(&config) || codecs.dec->Initialize(&params)) return 3;
+
+    unsigned char image[pixels * 3 / 2];
+    memset(image, 128, sizeof(image));
+    SSourcePicture src{};
+    src.iColorFormat = videoFormatI420;
+    src.iPicWidth = src.iStride[0] = width;
+    src.iPicHeight = height;
+    src.iStride[1] = src.iStride[2] = width / 2;
+    src.pData[0] = image;
+    src.pData[1] = image + pixels;
+    src.pData[2] = image + pixels * 5 / 4;
+
+    bool baseline = false, pps = false, idr = false, inter = false;
+    for (int i = 0; i < 3; ++i) {
+        src.uiTimeStamp = 33 * i;
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                image[y * width + x] = (x >= i * 24 && x < i * 24 + 48) ? 210 : 40;
+        SFrameBSInfo info{};
+        if (codecs.enc->EncodeFrame(&src, &info) || info.iFrameSizeInBytes <= 0) return 4;
+        unsigned char packet[pixels * 4];
+        int bytes = 0;
+        for (int l = 0; l < info.iLayerNum; ++l) {
+            const auto& part = info.sLayerInfo[l];
+            const unsigned char* data = part.pBsBuf;
+            for (int j = 0; j < part.iNalCount; ++j) {
+                int n = part.pNalLengthInByte[j];
+                if (n < 5 || n > int(sizeof(packet)) - bytes) return 5;
+                int offset = data[2] == 1 ? 3 : 4;
+                if (data[0] || data[1] || data[offset - 1] != 1) return 6;
+                int kind = data[offset] & 31;
+                if (kind == 7 && n >= offset + 3)
+                    baseline = data[offset + 1] == 66 && (data[offset + 2] & 0x40);
+                if (kind == 8) pps = true;
+                if (kind == 5) idr = true;
+                if (kind == 1) inter = true;
+                memcpy(packet + bytes, data, n);
+                bytes += n;
+                data += n;
+            }
+        }
+        if (!i && !(baseline && pps && idr)) return 7;
+        unsigned char* planes[3]{};
+        SBufferInfo frame{};
+        if (codecs.dec->DecodeFrameNoDelay(packet, bytes, planes, &frame) != dsErrorFree ||
+            frame.iBufferStatus != 1 || !planes[0]) return 8;
+        const auto& out = frame.UsrData.sSystemBuffer;
+        if (out.iWidth != width || out.iHeight != height || out.iStride[0] < width) return 9;
+        int error = 0;
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x) {
+                const int d = image[y * width + x] - planes[0][y * out.iStride[0] + x];
+                error += d < 0 ? -d : d;
+            }
+        if (error > pixels * 8) return 10;
+    }
+    return inter ? 0 : 11;
+}
+} // namespace
+
+int main() {
+    const int result = roundtrip();
+    if (result) fprintf(stderr, "H264 failed check %d\n", result);
+    else puts("H264 constrained baseline: SPS PPS IDR inter, 3 decoded frames");
+    return result;
+}

@@ -11,6 +11,38 @@ option("rtc_sdk")
     set_description("Verified WebRTC SDK path from tools/sdk.py (runtime probe only)")
 option_end()
 
+option("h264_probe")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Build isolated OpenH264 test from tools/openh264.py")
+option_end()
+
+if has_config("h264_probe") then
+    local src = "build/openh264/codec/"
+    for _, part in ipairs({"decoder", "encoder", "processing", "common"}) do
+        target("oh_" .. part)
+        set_kind("static")
+        set_languages("cxx17")
+        set_warnings("none")
+        for _, dir in ipairs({"api/wels", "common/inc", "processing/interface",
+                              "processing/src/common", "processing/src/adaptivequantization",
+                              "processing/src/downsample", "processing/src/scrolldetection",
+                              "processing/src/vaacalc"}) do
+            add_includedirs(src .. dir)
+        end
+        if part == "encoder" or part == "decoder" then
+            add_includedirs(src .. part .. "/core/inc", src .. part .. "/plus/inc")
+        end
+        add_files(src .. part .. "/**.cpp")
+    end
+    target("h264")
+        set_kind("binary")
+        add_files("tests/h264.cpp")
+        add_includedirs(src .. "api/wels")
+        add_deps("oh_encoder", "oh_decoder", "oh_processing", "oh_common")
+        if is_plat("linux") then add_syslinks("pthread", "m") end
+end
+
 target("empty")
     set_kind("binary")
     add_files("apps/empty.cpp")

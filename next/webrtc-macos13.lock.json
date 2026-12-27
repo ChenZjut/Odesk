@@ -1,0 +1,18 @@
+{
+  "build": "m140.7339.2.1",
+  "recipe": "9b685620c559401040307db6359fb447cb5b6cbe",
+  "src": "36ea4535a500ac137dbf1f577ce40dc1aaa774ef",
+  "notices": {
+    "macos-arm64": "3b8cc40188c177d2204187edc47a08c0264be33222a4741cdb517f666f078c38"
+  },
+  "libraries": {
+    "macos-arm64": "17bdf6134518ad9a64cf37f50f513aa959b6ba40f824f52bc158c10c5db62660"
+  },
+  "assets": {
+    "macos-arm64": [
+      "webrtc.macos_arm64.tar.gz",
+      "a87706f454c5899d41554426f57cd1bead7eb2756bf88355e4ae4a1c55120c82"
+    ]
+  },
+  "scope": "isolated-macos13-compatibility-test-only"
+}
