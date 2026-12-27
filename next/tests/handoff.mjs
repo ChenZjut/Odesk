@@ -8,6 +8,7 @@ import {fixture} from "../tools/fixture.mjs";
 import {connectID,probe} from "../tools/connect.mjs";
 import {authority} from "../tools/network.mjs";
 import {rendezvous} from "../tools/rendezvous.mjs";
+import {RouteMeter} from "../tools/meter.mjs";
 import {stream} from "../tools/screen.mjs";
 import {startRelay} from "./relay.mjs";
 import {parallelIP} from "./parallel_ip.mjs";
@@ -44,17 +45,22 @@ const record={mode:"id",id:"006000721",pin:service.pin,host:pub(host),client:pub
   actor:"darwin",synthetic:true,screen:true};
 const scenarios=process.argv.length>3?process.argv.slice(3):
   ["vpn","offline","upgrade","revoked","readonly","display","inflight","failed-upgrade","retry","fallback",
-    "relay-repair","cancel","signal","twice","downgrade"];
+    "relay-repair","cancel","signal","twice","downgrade","reject","cancel-first"];
 for (const name of scenarios) {
+  const noPicture=name==="reject" || name==="cancel-first";
   const startsRelay=["upgrade","failed-upgrade","relay-repair","twice"].includes(name);
   const endsRelay=name==="fallback" || name==="relay-repair";
   const relay=startsRelay || name==="fallback"?await startRelay(out):null;
   const ip=name==="vpn"?await parallelIP(out,host,client):null;
   record.viewOnly=name==="readonly";
   let issued=0;
+  // Keep one accounting day even if a slow outage test crosses midnight.
+  // Actual session durations still use the real monotonic clock.
+  const wall=Date.now();
+  const meter=new RouteMeter(":memory:",{wall:()=>wall});
   const server=await rendezvous(v4,service,[record],relay ? {
-    turn:{udp:relay.ice.urls.slice(5).split("?")[0]},relayIPs:[v4],issue:()=>{ ++issued; return relay.ice; }
-  }:{});
+    meter,turn:{udp:relay.ice.urls.slice(5).split("?")[0]},relayIPs:[v4],issue:()=>{ ++issued; return relay.ice; }
+  }:{meter});
   const trace=[[],[]],events=[],pids=[],controller=new AbortController();
   const signalGate=name==="signal"?await gate(server.port):null;
   const start=performance.now();
@@ -70,18 +76,50 @@ for (const name of scenarios) {
     assert.equal(pids[i],undefined);
     pids[i]=ep.process.pid;
     const modes={display:"migrate-display",twice:"migrate-twice",downgrade:"migrate-view"};
-    return stream(ep,modes[name]??"migrate");
+    return stream(ep,noPicture?name:modes[name]??"migrate");
   })));
-  const waitFor=async(pred,ms=10000)=>{
+  const waitFor=async(pred,ms=10000,allowEnded=false)=>{
     const deadline=performance.now()+ms;
     while (!pred()) {
-      if (performance.now()>deadline || trace.every(t=>t.some(m=>m.stage==="ended")))
+      if (performance.now()>deadline || (!allowEnded && trace.every(t=>t.some(m=>m.stage==="ended"))))
         throw new Error("missing recovery event");
       await sleep(30);
     }
   };
   const counts=(stage,n)=>trace.every(t=>t.filter(m=>m.stage===stage).length===n);
+  async function verifyMeter() {
+    await waitFor(()=>server.stats().active===0,3000,true);
+    const {today,by_kind}=meter.report();
+    const admitted=Number(name!=="reject");
+    const expected={sessions:admitted,closed:admitted,unknown:Number(name==="cancel-first"),
+      initial_direct:Number(!noPicture && !startsRelay),initial_relay:Number(startsRelay),
+      relay_to_direct:Number(name==="upgrade" || name==="twice"),
+      fallbacks:Number(name==="fallback" || name==="twice")};
+    for (const [key,value] of Object.entries(expected)) {
+      assert.equal(today[key],value,name+" "+key);
+      assert.equal(by_kind.pc.today[key],value,name+" pc "+key);
+    }
+    assert.equal(today.duration_ms,by_kind.pc.today.duration_ms);
+    assert.ok(today.active_ms<=today.duration_ms);
+    if (noPicture) assert.equal(today.active_ms,0);
+    else assert.ok(today.active_ms>0);
+    // 18 s with only signaling interrupted is active. A media pause is not.
+    if (name==="signal") assert.ok(today.active_ms>=18000);
+    if (name==="offline") assert.ok(today.duration_ms-today.active_ms>=17500);
+  }
   try {
+    if (noPicture) {
+      const results=await runs;
+      for (const result of results) {
+        if (result.status==="rejected") throw result.reason;
+        assert.equal(result.value.frames,0);
+      }
+      assert.ok(counts("ready",0));
+      assert.equal(results[0].value.opens,Number(name==="cancel-first"));
+      await verifyMeter();
+      console.log("07C",name,"before first picture passed");
+      continue;
+    }
     await waitFor(()=>counts("ready",1));
     await sleep(350);
     if (signalGate) {
@@ -202,7 +240,8 @@ for (const name of scenarios) {
       assert.equal(issued,["relay-repair","twice"].includes(name)?4:2);
       assert.equal(relay.stats().dropped,0);
     }
-    console.log("07B",name,trace[1].map(m=>m.stage+"@"+m.ms).join(" "));
+    await verifyMeter();
+    console.log("07B/C",name,trace[1].map(m=>m.stage+"@"+m.ms).join(" "));
   } catch (e) {
     console.error(name,trace);
     throw e;
@@ -212,6 +251,7 @@ for (const name of scenarios) {
     await ip?.close();
     await server.close();
     await runs;
+    meter.close();
     await relay?.close();
   }
 }

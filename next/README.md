@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22+（互测和 06A–07B 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
+命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22.13+（互测和 06A–07C 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
 
 ```sh
 python tools/check.py
@@ -292,6 +292,21 @@ node tests/screen_lifecycle.mjs "$out"
 
 可在 `handoff.mjs` 的输出目录参数后追加场景名，例如 `vpn offline revoked inflight` 或 `upgrade failed-upgrade fallback relay-repair`。真实连接使用原有 `tools/route.mjs` 的 `connect`，只在普通桌面 ID 入口启用自动恢复。手动 IP 仍独立。见[时限、证据与复测](../docs/engineering/recovery-1.0.md)。
 
+<a id="meter07c"></a>
+
+## 07C 连接统计
+
+从服务端本机读取汇总。真实 ID 服务默认存到服务配置文件旁的同名 `.routes.sqlite`，也可以指定 `statsFile`。Web 调试站点通过 `ODESK_WEB_STATS` 指向同一台机器上的绝对文件路径才会汇入。不要指向 0.4.x 数据库。
+
+```sh
+node tools/route.mjs "$out" stats /private/server.json
+node tests/meter.mjs
+node tests/live_meter.mjs
+node tests/handoff.mjs "$out"
+```
+
+[报表字段和校验方法](../docs/engineering/metering-1.0.md)区分首次直连、曾经直连、中继升级和回落次数。只读查询不需要启动服务。模拟回放不自动计入正式数据。Node 可能在标准错误输出内置 SQLite 的实验性提示。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -353,4 +368,4 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status) · [05C 结果](../docs/engineering/plan-1.0.md#05c-status) · [06A 结果](../docs/engineering/plan-1.0.md#06a-status) · [06B 结果](../docs/engineering/plan-1.0.md#06b-status) · [06C 结果](../docs/engineering/plan-1.0.md#06c-status) · [07A 结果](../docs/engineering/plan-1.0.md#07a-status) · [07B 结果](../docs/engineering/plan-1.0.md#07b-status)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status) · [05C 结果](../docs/engineering/plan-1.0.md#05c-status) · [06A 结果](../docs/engineering/plan-1.0.md#06a-status) · [06B 结果](../docs/engineering/plan-1.0.md#06b-status) · [06C 结果](../docs/engineering/plan-1.0.md#06c-status) · [07A 结果](../docs/engineering/plan-1.0.md#07a-status) · [07B 结果](../docs/engineering/plan-1.0.md#07b-status) · [07C 结果](../docs/engineering/plan-1.0.md#07c-status)

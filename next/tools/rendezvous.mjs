@@ -52,7 +52,9 @@ async function negotiate(service,r,peers,deployment,capacity,slot,move) {
       }
       for (const peer of peers) {
         const ticket = !relay ? undefined : deployment.issue ? deployment.issue() : turnTicket(deployment.secret);
-        send(peer.io,"route",{route,nonces,ticket,shareBps:relay?Math.floor(2200000/capacity.max):0});
+        // Only the initial negotiation opts into the new control reports.
+        const meter=deployment.meter && peer.managed && !move ? true:undefined;
+        send(peer.io,"route",{route,nonces,ticket,meter,shareBps:relay?Math.floor(2200000/capacity.max):0});
       }
       // Both workers must leave each barrier together before either can retry.
       const [ready,offer] = await both("offer");
@@ -95,7 +97,7 @@ async function negotiate(service,r,peers,deployment,capacity,slot,move) {
       if (peers[0].managed) {
         capacity.cache.remember(cacheKey,route.kind,route.family,performance.now());
         const session=new LiveSession(fresh,route.kind,(pair,m)=>
-          negotiate(service,r,pair,deployment,capacity,slot,m));
+          negotiate(service,r,pair,deployment,capacity,slot,m),deployment.meter);
         capacity.sessions.set(r.id,session);
         try { await session.run(peers); }
         finally { capacity.sessions.delete(r.id); }

@@ -18,7 +18,8 @@ OUT = Path(sys.argv[1]).resolve()
 EDGE = "--edge" in sys.argv
 ENGINE = (Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe" if EDGE
           else Path(os.environ["ProgramFiles"]) / "Google/Chrome/Application/chrome.exe")
-CASES = ["control", "late", "resize", "view", "downgrade", "wait", "reject", "stop", "refresh", "unload", "early"]
+CASES = ["control", "late", "resize", "view", "downgrade", "wait", "reject", "stop", "refresh", "unload",
+         "early", "unpainted"]
 OBSERVE = """
 const seen = window.seen = {calls:0, edges:0, order:[], videos:0, ack:0};
 const create = RTCPeerConnection.prototype.createDataChannel;
@@ -42,6 +43,7 @@ RTCPeerConnection.prototype.createDataChannel = function(...args) {
 };
 const send = RTCDataChannel.prototype.send;
 RTCDataChannel.prototype.send = function(data) {
+  if (this.id === 2 && data[4] === 1 && seen.withholdReady) return;
   if (this.id === 0 && data[0] === 79 && data[2] === 73) seen.edges++;
   if (this.id === 2 && data[4] === 3) seen.order.push('present');
   return send.call(this,data);
@@ -102,6 +104,8 @@ def exercise(browser, info, case, queue):
     # The synthetic owner stops autonomously. Record the actual interactive
     # transition even if the test driver is descheduled until after shutdown.
     script = OBSERVE
+    if case == "unpainted":
+        script += "seen.withholdReady = true;"
     if case == "stop":
         script += """
         const capture = """ + STATS + """;
@@ -160,6 +164,12 @@ def exercise(browser, info, case, queue):
             page.wait_for_timeout(200)
             assert page.evaluate(STATS)[:2] == [0, 0]
         page.click("#exit")
+    elif case == "unpainted":
+        # An admitted session with no first frame must remain unclassified.
+        page.locator("#state:text('已获允许')").wait_for()
+        assert page.evaluate("seen.order.includes('admit') && !seen.order.includes('present')")
+        assert page.evaluate(STATS)[:2] == [0, 0]
+        page.click("#exit")
     elif case == "reject":
         page.locator("#home:not([hidden])").wait_for()
         assert "未同意" in page.inner_text("#message")
@@ -216,6 +226,8 @@ def exercise(browser, info, case, queue):
         case == "unload" and reason == "interrupted"), reason
     if case in ("wait", "reject", "early"):
         assert numbers == [0]*5, numbers
+    elif case == "unpainted":
+        assert numbers[:3] == [1, 0, 0] and not clicks, (numbers, clicks)
     elif case in ("control", "late", "resize"):
         assert numbers[:3] == [1,2,2] and len(clicks) == 2, (numbers, clicks)
         assert numbers[4] == (2 if case == "resize" else 1)
@@ -296,6 +308,12 @@ def arrival(browser, case):
             page.tap("video")
             until(page,"seen.ack === 2 && seen.order.filter(x=>x==='present').length === 2")
             if case == "reload":
+                # send() only queued the second presentation. Let the ordered
+                # channel drain and observe the next host pulse before teardown.
+                page.evaluate("""() => seen.meta.addEventListener('message', e => {
+                  if (new Uint8Array(e.data)[4] === 8 && !seen.meta.bufferedAmount) seen.drained = true;
+                })""")
+                until(page,"seen.drained === true")
                 page.reload()
                 page.get_by_text("没有可用的恢复凭据",exact=False).wait_for()
                 assert not page.input_value("#password") and page.evaluate("seen.calls === 0")

@@ -10,7 +10,7 @@ const matches=(a,b)=>a && b && ["session","generation","permission","display","a
 
 // Runs for the lifetime of one original screen process. The control socket is
 // replaceable. Neither opening one nor staging a new PC invokes run() again.
-export async function supervise({io,socket,ep,options,detail,initial,bound,shareBps,link,run,hello,stage}) {
+export async function supervise({io,socket,ep,options,detail,initial,bound,meter,shareBps,link,run,hello,stage}) {
   const {service,self,record,role,signal,proxy,onRoute}=options;
   const identity=hex(service.pin)+"/"+hex(self.pin);
   const key=hex(initial);
@@ -18,6 +18,7 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,share
   let requested=false,waiting=false,synced=false,nextProbe=Infinity,lastSeen=now(),ping=now()+10000;
   let addresses=options.addresses,redialing=false;
   let silentSince,presented;
+  let admitted=false,painted=0;
   const lifetime=new AbortController(),logins=new SignalLogins();
   const until=now()+180000;
   const report=(stage,fields={})=>onRoute?.({stage,...fields});
@@ -77,10 +78,17 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,share
   ep.shareBps=shareBps;
   ep.manage=value=>{
     try {
-      if (value.startsWith("@ready ")) {
+      if (meter && role==="host" && value==="@admit") {
+        admitted=true;
+        emit("admit");
+      } else if (meter && role==="host" && /^@paint [1-9]\d*$/.test(value)) {
+        painted=Number(value.slice(7));
+        emit("paint",{generation:painted});
+      } else if (value.startsWith("@ready ")) {
         const [session,generation,permission,display,access]=value.slice(7).split(" ").map(Number);
         ready({session,generation,permission,display,access});
-      } else if (value==="@down") pause();
+      } else if (value==="@admit" || value.startsWith("@paint ")) return true;
+      else if (value==="@down") pause();
       else if (value==="@silent") {
         silentSince=Math.max(0,now()-5000);
         ping=now(); // Check the independent path before declaring a network outage.
@@ -204,6 +212,8 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,share
         const pending=listen(conn,net);
         redialing=false;
         report("relogged",{generation:owner?.generation});
+        if (admitted) emit("admit");
+        if (painted && !waiting) emit("paint",{generation:painted});
         if (owner) {
           if (owner.generation===presented) emit("ready");
           if (waiting || state.repair) { pause(true); emit("pause"); }

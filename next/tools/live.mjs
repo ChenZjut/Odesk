@@ -24,11 +24,40 @@ export class LiveSession {
   #kind;
   #nextProbe=0;
   #repair=false;
-  constructor(initial,kind,negotiate) {
+  #meter;
+  #sample;
+  #presented=0;
+  constructor(initial,kind,negotiate,meter) {
     this.initial=initial;
     this.key=hex(initial);
     this.#kind=kind;
     this.#negotiate=negotiate;
+    this.#meter=meter;
+  }
+  #record(op) {
+    // The initial, service-bound channel is unique to this admitted pair.
+    // Native S is process-local, and both ICE and G can change on recovery.
+    const generation=this.#owner?.generation??1;
+    if (op==="ready") {
+      if (this.#repair || generation<=this.#presented) return;
+      this.#presented=generation;
+    }
+    try {
+      if (this.#meter && (op==="admit" || op==="ready")) {
+        const meter=this.#meter;
+        this.#meter=undefined;
+        this.#sample=meter.session({binding:this.initial,kind:"pc"});
+      }
+      if (op==="ready") this.#sample?.ready(generation,this.#kind);
+      if (op==="pause") this.#sample?.pause();
+      if (op==="close") this.#sample?.close();
+    } catch {
+      // A failed counter must never close a healthy desktop connection.
+      if (op!=="close") {
+        try { this.#sample?.close(); } catch { /* best effort */ }
+      }
+      this.#sample=undefined;
+    }
   }
   async run(peers) {
     const done=new Promise(resolve=>{ this.#finish=resolve; });
@@ -50,6 +79,7 @@ export class LiveSession {
     this.#notify("end",{reason});
     this.#cancelMove();
     for(const peer of this.#peers.values()) peer.socket.end();
+    this.#record("close");
     this.#finish();
   }
   drop(role) { this.#peers.get(role)?.socket.destroy(); }
@@ -75,16 +105,31 @@ export class LiveSession {
       }
     }
   }
-  #control(p,{op,owner}) {
+  #control(p,{op,owner,generation}) {
     if (op==="done" || op==="revoke") return this.stop(op==="done" ? "closed":"revoked");
     if (op==="ping") return send(p.io,"event",{op:"pong"});
+    if (op==="admit" || op==="paint") {
+      if (p.role!=="host") return; // A viewer report alone cannot admit a session.
+      if (op==="admit") this.#record("admit");
+      // The host has verified the viewer's presentation receipt. Control
+      // availability may follow later, or be disabled for this session.
+      else if (generation===(this.#owner?.generation??1)) this.#record("ready");
+      return;
+    }
     if (op==="ready") {
-      check(valid(owner) && (!this.#owner || equal(this.#owner,owner)),"identity");
+      check(valid(owner),"identity");
+      // A delayed re-login on the previous generation cannot confirm a new
+      // path. Ignore it only for the same session, display and permission.
+      if (this.#owner && owner.generation<this.#owner.generation &&
+          equal({...this.#owner,generation:owner.generation},owner)) return;
+      check(this.#owner ? equal(this.#owner,owner) : owner.generation===1,"identity");
       this.#ready.set(p.role,owner);
       if (this.#ready.size===2) {
         check(equal(this.#ready.get("host"),this.#ready.get("client")),"identity");
         this.#owner=owner;
         this.#notify("synced",{generation:owner.generation});
+        // Older peers report only readiness. A matching pair also proves paint.
+        this.#record("ready");
       }
       return;
     }
@@ -93,6 +138,7 @@ export class LiveSession {
       this.#available.delete(p.role);
       if (!this.#repair) {
         this.#repair=true;
+        this.#record("pause");
         this.#deadline=setTimeout(()=>this.stop("expired"),45000);
         this.#available.clear();
         this.#notify("pause");
@@ -143,6 +189,9 @@ export class LiveSession {
       try {
         const kind=await this.#negotiate(pair,m);
         if (this.#move===m) {
+          // Probing does not interrupt working media. Stop its clock only
+          // after both parties have committed to replacing the transport.
+          if (!this.#repair) this.#record("pause");
           this.#kind=kind;
           this.#owner={...m.owner,generation:m.owner.generation+1};
           this.#ready.clear();

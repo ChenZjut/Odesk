@@ -135,7 +135,12 @@ try {
   try {
     writeFileSync(path,JSON.stringify({...profile,server:authority(real)}));
     assert.equal(await launch(out,"check",path),"verified");
+    assert.equal((await launch(out,"stats",config)).today.sessions,0);
   } finally { await real.close(); }
+  const started=(await launch(out,"stats",config)).started_ms;
+  const restarted=await launch(out,"server",config,undefined,()=>{});
+  try { assert.equal((await launch(out,"stats",config)).started_ms,started); }
+  finally { await restarted.close(); }
   await assert.rejects(launch(out,"replay",path),/profile-mismatch/);
   const sourceDir=join(folder,"host");
   mkdirSync(sourceDir);
@@ -144,6 +149,7 @@ try {
   writeFileSync(config,JSON.stringify({bind:v4,port:0,id:r.id,actor:r.actor,viewOnly:false,synthetic:true}));
   const lab=await launch(out,"server",config,undefined,()=>{});
   try {
+    await assert.rejects(launch(out,"stats",config),/stats-disabled/);
     await assert.rejects(probe({...opts,server:authority(lab)}),/identity/);
     const paths=[join(sourceDir,"host.json"),path];
     paths.forEach((file,i)=>writeFileSync(file,JSON.stringify({...profile,role:i?"client":"host",

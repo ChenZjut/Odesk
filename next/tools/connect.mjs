@@ -178,7 +178,7 @@ async function attempt(io,socket,options,msg,plan,run,move) {
     }
     onRoute?.(detail);
     socket.setTimeout(0);
-    if (msg.managed) return {value:await supervise({io,socket,ep,options,detail,initial,bound,
+    if (msg.managed) return {value:await supervise({io,socket,ep,options,detail,initial,bound,meter:plan.meter===true,
       shareBps:plan.shareBps,link,run,hello,stage:async (conn,net,opts,greeting,m)=>{
         for (let n=0;n<=7;n++) {
           const candidate=await receive(conn,"route",8000);

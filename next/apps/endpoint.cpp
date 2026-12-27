@@ -381,12 +381,33 @@ struct Effects final : Local, Transport {
 };
 #endif
 
+// The local broker knows admission before capture opens. A presentation is
+// stronger evidence than a candidate, a completed login or an input grant.
+struct MeterEvents final : Observer {
+    channel::Channel& channel;
+    bool managed = false;
+    explicit MeterEvents(channel::Channel& io) : channel(io) {}
+    void observe(Step step, Owner owner, Cause, Id) override {
+        bool browser = false;
+#ifdef ODESK_WEB_RTC
+        browser = channel.web();
+#endif
+        if (!(managed || browser)) return;
+        if (step == Step::admitted) puts("@admit");
+        else if (step != Step::presented) return;
+        else if (browser) printf("@web-paint %s %s\n",channel.local_type(),channel.remote_type());
+        else printf("@paint %u\n",unsigned(owner.generation));
+        fflush(stdout);
+    }
+};
+
 struct Endpoint {
     channel::Channel& rtc;
     const bool host;
     Claim claim{};
     devices::Directory directory;
     Effects effects;
+    MeterEvents events;
     Broker broker;
     Client client;
     Number handle = 0, sent_q = 0, ack_q = 0;
@@ -408,7 +429,8 @@ struct Endpoint {
         : rtc(rtc), host(is_host), claim(c),
           directory({1, is_host ? local_platform() : c.visitor.device.actor,
                      is_host ? c.host : c.visitor.device.peer}, c.attempt),
-          broker(directory, c.host_instance, effects, effects), client(directory) {}
+          events(rtc), broker(directory, c.host_instance, effects, effects, is_host ? &events : nullptr),
+          client(directory) {}
 
     bool send(const Frame& m, bool presented = false) {
         wire::Packet p;
@@ -480,6 +502,7 @@ struct Endpoint {
             unsigned share;
             char* args = start+8;
             if (!read_share(args,share) || !rtc.set_share(share)) return false;
+            events.managed = true;
             return screen::run(rtc,effects,broker,handle,client,join,link,host,args,&driver);
         }
         return screen::run(rtc, effects, broker, handle, client, join, link, host, start);

@@ -161,6 +161,11 @@ jobs:
           if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
           node tests/network.mjs "$out"
           node tests/routing.mjs "$out"
+      - name: Check durable path statistics and paired reports
+        run: |
+          exec > >(tee build/meter.log) 2>&1
+          node tests/meter.mjs
+          node tests/live_meter.mjs
       - name: Check same-session recovery, revocation and relay upgrade
         run: |
           exec > >(tee build/recovery.log) 2>&1

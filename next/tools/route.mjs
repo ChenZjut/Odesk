@@ -9,6 +9,7 @@ import {connectID,probe} from "./connect.mjs";
 import {rendezvous} from "./rendezvous.mjs";
 import {single,stream} from "./screen.mjs";
 import {nearby,publish} from "./nearby.mjs";
+import {openMeter,readMeter} from "./meter.mjs";
 
 function interfaces() {
   const all = Object.values(networkInterfaces()).flat().filter(n=>!n.internal && !n.scopeid);
@@ -39,6 +40,15 @@ function watchNetwork(profile,initial,change) {
 export async function launch(out,action,file,signal,report=console.log) {
   const profile=JSON.parse(readFileSync(file,"utf8"));
   const root=dirname(resolve(file)),folder=resolve(root,profile.folder??".");
+  // Keep each deployment independent. A local report never loads the keys,
+  // opens a listener or creates an empty database when the path is wrong.
+  const statsFile=()=>profile.statsFile===undefined ? resolve(file)+".routes.sqlite" :
+    resolve(root,profile.statsFile);
+  if (action==="stats") {
+    check(profile.statsFile!==false && !profile.synthetic,"stats-disabled");
+    try { return readMeter(statsFile()); }
+    catch { throw new NetworkError("stats-unavailable"); }
+  }
   const {network="both",id,actor="darwin",viewOnly=true,role}=profile;
   check(["ip","both","id"].includes(network) && typeof viewOnly==="boolean","invalid-profile");
   const replay=action==="replay";
@@ -75,10 +85,16 @@ export async function launch(out,action,file,signal,report=console.log) {
     const {bind,port=52888,turn,relayIPs,stun,maxRelays,mappedOnly}=profile;
     check(!turn || typeof profile.secretFile==="string","turn-secret");
     const secret=turn ? readFileSync(resolve(root,profile.secretFile),"utf8").trim():undefined;
-    const server=await rendezvous(bind,self,(profile.devices??[profile]).map(enrollment),
-      {port,turn,relayIPs,stun,maxRelays,mappedOnly,secret});
-    report("ready",server.port);
-    return server;
+    const records=(profile.devices??[profile]).map(enrollment);
+    const meter=synthetic || profile.statsFile===false ? undefined : openMeter(statsFile());
+    try {
+      const server=await rendezvous(bind,self,records,
+        {port,turn,relayIPs,stun,maxRelays,mappedOnly,secret,meter});
+      report("ready",server.port);
+      return {...server,async close() {
+        try { await server.close(); } finally { meter?.close(); }
+      }};
+    } catch (e) { meter?.close(); throw e; }
   }
   const proxy=profile.proxy ? {...profile.proxy}:undefined;
   if (proxy?.passwordFile) proxy.password=readFileSync(resolve(root,proxy.passwordFile),"utf8").trimEnd();
@@ -117,7 +133,7 @@ if (import.meta.url===pathToFileURL(process.argv[1]).href) {
     if (action==="server") {
       if (!abort.signal.aborted) await new Promise(resolve=>abort.signal.addEventListener("abort",resolve,{once:true}));
       await result.close();
-    } else console.log(result);
+      } else console.log(action==="stats"?JSON.stringify(result,null,2):result);
   } catch (e) {
     console.error(abort.signal.aborted ? "cancelled" : e instanceof NetworkError ? e.message :
       e.code==="EADDRINUSE" ? "port-in-use":"setup-failed");

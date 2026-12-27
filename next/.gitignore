@@ -1,2 +1,4 @@
 # One-day lab identities, deployment profiles and local TURN/proxy secrets.
 /lab/
+*.routes.sqlite
+*.routes.sqlite-*

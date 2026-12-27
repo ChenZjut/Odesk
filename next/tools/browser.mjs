@@ -5,7 +5,7 @@ import https from "node:https";
 import {randomBytes} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {isIPv4} from "node:net";
-import {resolve} from "node:path";
+import {isAbsolute,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {Endpoint} from "./path.mjs";
 import {Arrival} from "./arrival.mjs";
@@ -48,7 +48,28 @@ async function body(req) {
   return obj;
 }
 
-export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,temporary}={}) {
+// The browser never submits route, endpoint type, start time or counters. Only
+// the local worker knows when approval and the first presentation succeeded.
+function observeRoute(row,line,meter) {
+  if (line === "@admit") {
+    if (!row.closing && !row.admitted) {
+      row.admitted = true;
+      row.measure = meter?.session({binding:row.binding,kind:"web"});
+    }
+  } else if (line.startsWith("@web-paint ")) {
+    if (!row.closing && row.measure && !row.painted) {
+      const pair = line.split(" ").slice(1);
+      const path = pair.length !== 2 ? "unknown" :
+        pair.every(k => k === "relay") ? "relay" :
+        pair.every(k => ["host","srflx","prflx"].includes(k)) ? "direct" : "unknown";
+      row.painted = true;
+      row.measure.ready(1,path);
+    }
+  } else return false;
+  return true;
+}
+
+export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,temporary,meter}={}) {
   check(isIPv4(address) && address !== "0.0.0.0" && (address === "127.0.0.1" || (tls && !fixture)));
   check(!node || address === "127.0.0.1");
   const asset = name => resolve(out,"web",name);
@@ -66,6 +87,7 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,tem
     if (row.closing) return;
     row.closing = true;
     clearTimeout(row.timer);
+    row.measure?.close();
     try { await row.ep.close(); } catch { /* worker failed to start */ }
     if (current === row) current = undefined;
     fixture?.event("idle");
@@ -74,6 +96,7 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,tem
     try {
       for (;;) {
         const line = await row.ep.io.read(200000);
+        if (observeRoute(row,line,meter)) continue;
         fixture?.event(line);
         if (/^closed( |$)/.test(line)) break;
       }
@@ -132,6 +155,7 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,tem
       if (path === "/api/answer") {
         const answer = sanitize(data.answer,fixture);
         const expected = await scope({...row,answer:data.answer});
+        row.binding = Buffer.from(expected.channel);
         const remaining = Math.min(90000,(row.until ?? Infinity)-arrival.clock());
         check(remaining > 0);
         for (const line of [Buffer.from(answer).toString("hex"),hex(expected.channel),
@@ -189,7 +213,10 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,tem
   server.setTimeout(30000,socket => socket.destroy());
   await new Promise((ok,fail) => server.once("error",fail).listen(port,address,ok));
   origin = new URL((tls ? "https://" : "http://")+address+":"+server.address().port);
-  server.on("close",() => arrival.clear());
+  server.on("close",() => {
+    arrival.clear();
+    if (current) void release(current);
+  });
   return {url:origin.origin,id,password,pairCode,server};
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -204,7 +231,15 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const tls = cert && {cert:readFileSync(cert),key:readFileSync(key)};
   const node = simulation ? new SimulatedNode(simulation) : undefined;
   const temporary = node ? undefined : opts[0]?.slice(2);
-  const {url,id,password,pairCode} = await serve(out,{address,port:8443,tls,node,temporary});
+  const statsPath = process.env.ODESK_WEB_STATS;
+  if (statsPath && !isAbsolute(statsPath)) throw new Error("ODESK_WEB_STATS requires an absolute path");
+  const meter = statsPath ? (await import("./meter.mjs")).openMeter(statsPath) : undefined;
+  const {url,id,password,pairCode,server} = await serve(out,{address,port:8443,tls,node,temporary,meter})
+    .catch(error => { meter?.close(); throw error; });
+  server.once("close",() => meter?.close());
+  const stop = () => { server.close(); server.closeAllConnections(); };
+  process.once("SIGINT",stop);
+  process.once("SIGTERM",stop);
   console.log(url+"  ID "+id+"  临时密码 "+password+"  仅供本次调试，请勿转发终端输出。");
   if (node) console.log("模拟唤醒已开启，仅回环演示，不发送真实开机包。");
   if (temporary === "pair") console.log(url+"/#pair  一次性配对码 "+pairCode+"  5 分钟内有效。");
