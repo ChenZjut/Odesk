@@ -11,6 +11,7 @@ struct Platform::Impl {
     bool host;
     mutable unsigned checks = 0;
     std::chrono::steady_clock::time_point verdict_at{};
+    std::chrono::steady_clock::time_point stop_at{};
     bool asked = false, attached = false, opened = false, mapped = false, lost = false, reset = false;
     bool good = true;
     unsigned index = 0, idle = 0;
@@ -84,7 +85,16 @@ Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
     if (p->web() || p->is("bench")) {
-        if (i && p->is("web-stop") && ++p->idle > 120) p->lost = true;
+        if (i && p->is("web-stop")) {
+            // The sender resumes acquisition only after the first presentation ACK.
+            // Poll counts vary with the OS timer resolution and VM scheduling.
+            const auto now = std::chrono::steady_clock::now();
+            if (!p->idle) {
+                p->stop_at = now+std::chrono::milliseconds(1500);
+                p->idle = 1;
+            }
+            if (now >= p->stop_at) p->lost = true;
+        }
         if (i > p->ups || (p->is("web-refresh") && !p->refreshes)) return Capture::idle;
     }
     if ((p->is("broken") || p->is("silent")) && i) return Capture::idle;

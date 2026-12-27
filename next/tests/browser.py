@@ -99,7 +99,19 @@ def exercise(browser, info, case, queue):
     page = browser.new_page(viewport={"width": 390, "height": 844} if mobile else {"width": 1280, "height": 720},
                             has_touch=mobile, is_mobile=mobile, device_scale_factor=2 if mobile else 1)
     errors, requests = [], []
-    page.add_init_script(OBSERVE)
+    # The synthetic owner stops autonomously. Record the actual interactive
+    # transition even if the test driver is descheduled until after shutdown.
+    script = OBSERVE
+    if case == "stop":
+        script += """
+        const capture = """ + STATS + """;
+        new MutationObserver(() => {
+          if (document.querySelector('video[data-active]') && !seen.active) {
+            seen.active = capture();
+          }
+        }).observe(document,{subtree:true,attributes:true,attributeFilter:['data-active']});
+        """
+    page.add_init_script(script)
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.on("request", lambda r: requests.append(urlparse(r.url).path))
     page.set_default_timeout(24000)
@@ -161,10 +173,13 @@ def exercise(browser, info, case, queue):
             page.locator("#state:text-is('仅观看')").wait_for()
             video.tap() if mobile else video.click()
             assert page.evaluate("seen.edges === 0 && !seen.order.includes('control')")
+        elif case == "stop":
+            until(page,"!!seen.active")
+            assert page.evaluate("seen.order.includes('present') && seen.order.includes('control')")
         else:
             page.locator("video[data-active]").wait_for()
         assert page.evaluate("seen.videos === 1 && seen.track.kind === 'video'")
-        decoded, size, mime = page.evaluate(STATS)
+        decoded, size, mime = page.evaluate("seen.active" if case == "stop" else STATS)
         assert decoded >= 1 and size > 0 and mime.lower() == "video/h264", (decoded, size, mime)
         if case in ("control", "late", "resize"):
             order = page.evaluate("seen.order")

@@ -90,5 +90,58 @@
     "peakQueueBytes": 19515,
     "windowMs": 60332,
     "peakBps": 1803885
+  },
+  "msedge": {
+    "build": "159.0.4402.78",
+    "direct": {
+      "n": 20,
+      "firstMs": {
+        "p50": 1019.8,
+        "p95": 1108.8,
+        "maximum": 1364.4
+      },
+      "ackMs": {
+        "p50": 7.5,
+        "p95": 19.1,
+        "maximum": 19.8
+      },
+      "visibleMs": {
+        "p50": 103,
+        "p95": 116.8,
+        "maximum": 117.4
+      }
+    },
+    "turn": {
+      "n": 20,
+      "firstMs": {
+        "p50": 1789.1,
+        "p95": 1865.0,
+        "maximum": 2026.5
+      },
+      "ackMs": {
+        "p50": 84.1,
+        "p95": 86.0,
+        "maximum": 86.8
+      },
+      "visibleMs": {
+        "p50": 207.3,
+        "p95": 214.1,
+        "maximum": 214.8
+      },
+      "peakQueueBytes": 15789
+    },
+    "denied": {
+      "route": "turn",
+      "clean": true,
+      "reason": "rejected",
+      "frames": 0,
+      "inputs": 0,
+      "blocks": 0,
+      "stages": [
+        "submit",
+        "connected",
+        "prompt"
+      ]
+    }
   }
 }

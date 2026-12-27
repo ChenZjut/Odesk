@@ -40,7 +40,7 @@ jobs:
         include:
           - { runner: windows-2022, target: windows-x64, plat: windows, arch: x64 }
           - { runner: macos-26, target: macos-arm64, plat: macosx, arch: arm64 }
-          - { runner: macos-26, target: macos-arm64, plat: macosx, arch: arm64, profile: mac13 }
+          - { runner: macos-15, target: macos-arm64, plat: macosx, arch: arm64, profile: mac13 }
           - { runner: ubuntu-22.04, target: linux-x64, plat: linux, arch: x86_64 }
           - { runner: ubuntu-22.04-arm, target: linux-arm64, plat: linux, arch: arm64 }
     runs-on: ${{ matrix.runner }}
@@ -161,6 +161,9 @@ jobs:
           xmake -y web
           node tests/browser_contract.mjs "build/$PLAT-$ARCH/release"
           python tests/browser.py "build/$PLAT-$ARCH/release"
+      - name: Check Chrome direct and UDP TURN first feedback, audio and file transfer
+        if: matrix.target == 'windows-x64'
+        run: |
           python tests/integration.py "build/$PLAT-$ARCH/release"
       - name: Check SDK digest, link and release WebRTC runtime twice
         if: ${{ !cancelled() && steps.offline.outcome == 'success' }}
