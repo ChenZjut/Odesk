@@ -85,3 +85,11 @@ node tools/route.mjs "$out" connect lab/client.json
 - 本地节点共用 2.2 Mbps 模拟出站，保留 0.8 Mbps 给协议开销、抖动、信令和系统流量。真实 coturn 还须独立配置节点限额。按 [06C](integration-1.0.md) 的逐秒测法，测 CPU、可用内存、出口、排队、丢包及首次操作反馈。扩容先核实带宽与余量，再调并发上限。
 - 本地自动化覆盖数值双栈、离线 IP、域名、端口冲突、许可与取消、服务隔离、拒绝审批、代理认证、映射直连和断路回退。流式测试用本地 TCP/TLS 夹具转接真实 UDP TURN。尚未在实际 coturn、运营商 NAT、目标 ECS、Mac 实机或公网 Web 上验收。
 - 真机按 N0、N1、N2、N3 分组，各做 20 次冷连接。同网必须直连。N2 先保留备用中继，核对首个有效媒体路径。N3 阻断直连后先看自动回退，再分别用 `forceRelay:true` 和 `allow:["udp"]`、`["tcp"]`、`["tls"]` 核对部署。每次只计一个用户意图。分开记录提交至首帧、首次点击至回执及可见反馈、是否弹过多次审批、换路次数和失败阶段。另取同一宽带和 VPN 条件的 0.4.x 对照，不能从本机回环推算公网直连率。
+
+<a id="proxy-fragments"></a>
+
+## 代理分片回归
+
+[首轮联测](https://github.com/ChenZjut/Odesk/actions/runs/52169485075)中，Linux x64、ARM64 都在 TCP 中继通过后停留于 SOCKS5 经 TLS 的场景。可独立复现的情况是 SOCKS5 的两字节答复只到一字节时，重复等待读事件会让同一个字节持续触发回调，后续数据和超时都得不到处理。
+
+[代理读取](../../next/tools/network.mjs)现在先取走已到的前缀，只读到目标长度，下一段握手数据留给 TLS。[单测](../../next/tests/network.mjs)覆盖缺字节、提前关闭和紧接的 TLS 数据。[回环代理](../../next/tests/streams.mjs)把首字节和其余答复分开发送。CI 对整个 07A 步骤设 5 分钟上限，超时判失败。
