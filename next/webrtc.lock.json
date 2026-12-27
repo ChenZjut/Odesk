@@ -1,0 +1,29 @@
+{
+  "build": "m161.8219.0.0",
+  "recipe": "8d443add832343dfb2e7c0c1b27318a8d74a9e71",
+  "src": "4861d8c0bf592de7af462ca4f507f86f9f281796",
+  "libraries": {
+    "windows-x64": "3f7e07c33b75e9c5f2148a7368f218ee43f68ef20bc73f3a4321705601007d21",
+    "macos-arm64": "157990c6eb27d85238fd4574a6184dd9401892e4bd0d2fad844fe45560bfa1f0",
+    "linux-x64": "d1fc52ba6c8f2b27d9212825d0ab3b72ca6b4cd84623ced9ba27e25f866449be",
+    "linux-arm64": "fccd444823aa69b2404a1ab575700ccfdabc8c9aaf034a1cbf3a2fe84b108bc5"
+  },
+  "assets": {
+    "windows-x64": [
+      "webrtc.windows_x86_64.zip",
+      "213324fe085b06c3a278d427a16a8e86ce5374924fc137f80753d054f191ed8e"
+    ],
+    "macos-arm64": [
+      "webrtc.macos_arm64.tar.gz",
+      "eddb709b02ef010db6e41d88fde00ba9c01da96358f8ab5fae28a571cc8354f3"
+    ],
+    "linux-x64": [
+      "webrtc.ubuntu-22.04_x86_64.tar.gz",
+      "28cf39768711c3f83ee17b30bff0b9014b0945b7b923f3bb9f05ed14b7357815"
+    ],
+    "linux-arm64": [
+      "webrtc.ubuntu-22.04_armv8.tar.gz",
+      "752b228a3ee780a66a6efa18cb2c2ecec2a1bbbac7c9bc59104297005024e84e"
+    ]
+  }
+}

@@ -2,7 +2,7 @@
 
 [开发排期](plan-1.0.md#next) · [行为约束](session-1.0.md#handoff) · [开源对照](baseline-review.md#references) · [产物基线](#size) · [传输](#transport) · [编解码](#codec) · [采集与呈现](#graphics) · [界面](#ui) · [小服务器](#node) · [验证和成本](#gates)
 
-**结论适用于第一轮实现。** 本轮查了仓库源码、CI 包和上游接口。未编译候选库，未测首帧、待机、功耗或并发容量。03A 先确认能否构建和分发，06C 决定是否继续主路线，13B 用同条件数据定版。平台能力在 17–18 和集中真机验收后逐项开放。
+**03A 进度。** [基础构建与回放](plan-1.0.md#03a-status)已在 Windows 执行，两个 Linux 架构已交叉链接 libwebrtc 运行时。四端原生执行和分发审查仍待补齐。首帧、待机、功耗和容量尚无 1.0 实测。06C 决定是否继续主路线，13B 用同条件数据定版。平台能力在 17–18 和集中真机验收后逐项开放。
 
 | 决策 | 首选 | 什么结果会改变选择 |
 | --- | --- | --- |
@@ -56,6 +56,8 @@
 ### 2.2 先验证最容易推翻 A 的四件事
 
 1. **工具链可复现。** 本轮看到的[上游树](https://webrtc.googlesource.com/src/+/refs/heads/main/)头为 `ccd2657c2951`，仅作检索线索。03A 另锁可构建提交、DEPS、GN 参数、编译器、补丁、导出符号、包摘要和许可清单。Windows 核对 clang-cl 与 [H.264 / H.265 构建开关](https://webrtc.googlesource.com/src/+/refs/heads/main/webrtc.gni)，Mac 核部署目标，Linux 核 amd64 / arm64 和 glibc。GN / Ninja 独立出库供 xmake 消费。统一工具链和运行库，无法保证 C++ ABI 时仅传窄 C 接口、带释放回调的句柄和定宽值。CI 不在用户启动时下载工具链。
+
+**03A 实际选用的验证输入。** [四个 SDK 的归档与静态库摘要](../../next/webrtc.lock.json)锁定源提交 `4861d8c0bf59` 与构建配方 `8d443add8323`。配方[通用 GN 参数](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)设置 `rtc_use_h264=false`，关闭示例、测试与组件构建，启用 RTTI。归档 DEPS 指定 Mac 最低 14，不能覆盖 Mac 13。当前仅在[适配器](../../next/adapters/webrtc/runtime.cpp)内调线程与 SSL 生命周期，SDK 类型不穿越 C 接口。官方发行输入仍需验证锁定源码、补丁和 GN 参数可重建，补齐各平台编译器、符号与许可记录。05A 前确认可接外部 H.264 编码器或调整自建参数，Mac 13 单独出包验证。不得直接调低成品库的部署版本或删除原验收要求。
 2. **路径独立。** 同一后端比较在线 ID 和断公网 LAN IP。后者走已有本地监听与身份校验，仅交换本地候选，不能等公网 DNS、STUN 或云许可。另测多网卡、IPv6、代理、仅 TURN、换网重建、转直连。记录信令、候选对、媒体首帧、输入回执四个时点。信令断但媒体活跃时按原授权期限处理。仅统计断流不能归因为 VPN。
 3. **限制可执行。** 库拥有网络估计、重传和媒体发包。Odesk 按设备、场景、授权和节点份额设上界，在采集、编码和数据入队前执行。对齐 [RTP 编码上限](https://webrtc.googlesource.com/src/+/refs/heads/main/api/rtp_parameters.h)、[SetRates 回调](https://webrtc.googlesource.com/src/+/refs/heads/main/api/video_codecs/video_encoder.h)、发出字节、修复量和队列年龄。02A 的降档与试升只改变应用上界。库已因网络收紧且队列在下降时，禁止把同一损失再乘一次降幅。应用放宽也不能强迫编码器突破库当前分配。不能把目标码率当硬限速，也不能在库外再开同周期升降档。若必须侵入多个上游模块才能阻止长期超额，记录差异并转 B 对照。
 4. **退出可证明。** 会话串行处理决定，网络、编解码、UI 队列只交带代次的事件。按 [02A 编号](session-1.0.md#messages)检查 A/S/G/R/P/D，重连后旧路径不能污染新统计。先关发布与输入，再取消任务、解除回调、排空在途引用、归还设备。不能在 UI 线程同步等它自己要执行的回调。20 次取消、失败、重进后核对剩余对象。

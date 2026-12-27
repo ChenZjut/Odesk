@@ -2,7 +2,7 @@
 
 [开发排期](../engineering/plan-1.0.md#next) · [样本与回放](fixtures-1.0.md) · [设备](#hardware) · [网络](#network) · [M1–M7](#metrics) · [新旧对照](#compare) · [记录模板](#records)
 
-**冻结号 `02C-v1`，R0 复核版。** 这份文档规定如何取得证据。[排期 M1–M7](../engineering/plan-1.0.md#metrics)管理目标，[02A](../engineering/session-1.0.md#recovery)管理用户可见的失败与恢复，[02B](../engineering/selection-1.0.md#gates)管理候选去留。任何调整须同时记原值、样本版、理由和适用批次。本轮保留原始输入、时窗与数值目标。下列 R0 补充只拆分适用分组、前置和证据，批次卡标记 R0-1。03A 起才制作运行器，本轮没有 1.0 实测成绩。
+**冻结号 `02C-v1`，R0 复核版。** 这份文档规定如何取得证据。[排期 M1–M7](../engineering/plan-1.0.md#metrics)管理目标，[02A](../engineering/session-1.0.md#recovery)管理用户可见的失败与恢复，[02B](../engineering/selection-1.0.md#gates)管理候选去留。任何调整须同时记原值、样本版、理由和适用批次。本轮保留原始输入、时窗与数值目标。下列 R0 补充只拆分适用分组、前置和证据，批次卡标记 R0-1。03A 已加入[素材校验与 B01 运行器](../../next/README.md)，[工程验证结果](../engineering/plan-1.0.md#03a-status)单列。没有 1.0 真机性能成绩。
 
 <a id="start"></a>
 

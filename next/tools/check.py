@@ -1,0 +1,119 @@
+"""03A structural checks and 02C-v1 deterministic sample verification."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import struct
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parent
+# Only composition roots and tests connect multiple layers.
+ALLOW = {
+    "apps": {"desktop", "session", "adapters"},
+    "desktop": {"session/view.hpp"},
+    "session": {"ports"},
+    "ports": set(),
+    "adapters": {"ports"},
+    "server": set(),
+    "tests": {"session", "ports", "desktop"},
+}
+SYSTEM = {"stdint.h", "stdio.h", "string.h", "stddef.h"}
+SOURCES = {".h", ".hpp", ".hh", ".hxx", ".c", ".cc", ".cpp", ".cxx", ".mm", ".inl"}
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def violation(file, text):
+    layer = file.parts[0]
+    if layer not in ALLOW:
+        return "unclassified source"
+    # Disallow path traversal, macro includes and direct SDK use in business code.
+    code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text.replace("\\\n", ""), flags=re.S)
+    if layer in ("session", "ports", "desktop") and re.search(
+            r"\b(?:webrtc|slint|rtc)\s*::|\b(?:HWND|ID3D\w+|IOSurfaceRef|CVPixelBufferRef|wl_surface)\b", code):
+        return "foreign type"
+    for line in code.splitlines():
+        if not re.match(r"\s*#\s*(include|import)|\s*(?:export\s+)?import\b", line):
+            continue
+        match = re.fullmatch(r'\s*#\s*include\s*[<"]([\w./-]+)[>"]\s*', line)
+        if not match:
+            return "unresolved import " + line
+        name = match[1]
+        if name in SYSTEM:
+            continue
+        parts = name.split("/")
+        if set(parts) & {"", ".", ".."}:
+            return "unsafe include " + name
+        if layer == "adapters" and file.parts[1] == "webrtc" and parts[0] == "rtc_base":
+            continue
+        if parts[0] != layer and parts[0] not in ALLOW[layer] and name not in ALLOW[layer]:
+            return "forbidden dependency " + name
+        if not (ROOT / name).is_file():
+            return "unknown project header " + name
+
+
+def boundaries():
+    files = []
+    for directory, dirs, names in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in ("build", ".xmake", "__pycache__")]
+        files.extend(Path(directory) / name for name in names)
+    for path in sorted(files):
+        rel = path.relative_to(ROOT)
+        if path.suffix.lower() in SOURCES:
+            error = violation(rel, path.read_text(encoding="utf-8"))
+            require(not error, f"{rel}: {error}")
+        if path.suffix in (".lua", ".html", ".js", ".ts"):
+            text = path.read_text(encoding="utf-8")
+            require(not re.search(r"business[/\\]|minirtc|\.\./(?:desktop|server|web)/", text, re.I), rel)
+            if rel.parts[0] == "web":
+                require(not re.search(r"\.\.[/\\]|webrtc\.lib|libwebrtc|slint", text, re.I), rel)
+            if path.suffix == ".lua":
+                for target, rules in re.findall(r'^target\("([^"]+)"\)(.*?)(?=^target\(|^if |\Z)', text, re.M | re.S):
+                    if target in ("desktop", "session", "server", "web"):
+                        require(not re.search(r"adapters/|webrtc|rtc_sdk|add_(?:links|linkdirs|packages)\(", rules), target)
+    for file, bad in [
+        ("desktop/view.cpp", '#include "adapters/webrtc/runtime.h"'),
+        ("desktop/view.cpp", '#include "session/coordinator.hpp"'),
+        ("desktop/view.cpp", '# include "../adapters/webrtc/runtime.h"'),
+        ("session/coordinator.cpp", '#include <rtc_base/thread.h>'),
+        ("session/view.hpp", "slint::Window *window;"),
+        ("ports/ports.hpp", "HWND window;"),
+        ("server/main.cpp", '#include "desktop/view.hpp"'),
+    ]:
+        require(violation(Path(file), bad), f"missed illegal dependency {file}: {bad}")
+    print("Module boundaries and 7 negative checks passed")
+
+
+def block(name, i):
+    return hashlib.sha256(f"02C-v1/{name}/{i:08d}".encode("ascii")).digest()
+
+
+def fixtures():
+    spec = (REPO / "docs/testing/fixtures-1.0.md").read_text(encoding="utf-8")
+    for name, w, h in [("source", 960, 600), ("build-terminal", 960, 600), ("cpu-history", 1486, 948)]:
+        data = (REPO / f"desktop/docs/images/fixtures/{name}.png").read_bytes()
+        require(data[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", data[16:24]) == (w, h), name)
+        row = next(line for line in spec.splitlines() if "/" + name + ".png)" in line)
+        require(hashlib.sha256(data).hexdigest() in row, name + " SHA-256")
+    sample = spec.split("**I2 ")[1].split("```text\n")[1].split("```")[0]
+    require(hashlib.sha256(sample.encode()).hexdigest() in spec, "I2")
+    for name, size in [("F0", 0), ("F1", 4097), ("F2", 16777216), ("F3", 33554432), ("F4", 65536)]:
+        digest = hashlib.sha256()
+        for offset in range(0, size, 32):
+            digest.update(block(name, offset // 32)[:size-offset])
+        row = next(line for line in spec.splitlines() if line.startswith("| " + name + " |"))
+        require(digest.hexdigest() in row, name)
+    pcm = b"".join(struct.pack("<h", (b - 128) * 8) for i in range(3000) for b in block("A1", i))
+    require(hashlib.sha256(pcm).hexdigest() in spec, "A1")
+    for name in ("L1", "L2", "L3"):
+        lost = [i for i in range(1000) if int.from_bytes(block(name, i)[:4], "big") < 85899345]
+        require(f"| {name} | {len(lost)} | " + "、".join(map(str, lost[:6])) + " |" in spec, name)
+    print("02C-v1 P/T/H, I2, F0-F4, A1 and L1-L3 passed")
+
+
+if __name__ == "__main__":
+    boundaries()
+    fixtures()

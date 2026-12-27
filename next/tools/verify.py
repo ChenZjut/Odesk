@@ -1,0 +1,94 @@
+"""Validate native runs or, separately, inspect linked cross outputs."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import platform
+import struct
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def arch(data):
+    if data[:2] == b"MZ":
+        offset = struct.unpack_from("<I", data, 60)[0]
+        require(data[offset:offset+4] == b"PE\0\0", "invalid PE signature")
+        return {0x8664: "windows-x64"}[struct.unpack_from("<H", data, offset + 4)[0]]
+    if data[:6] == b"\x7fELF\x02\x01":
+        return {62: "linux-x64", 183: "linux-arm64"}[struct.unpack_from("<H", data, 18)[0]]
+    if data[:4] == b"\xcf\xfa\xed\xfe":
+        return {0x100000c: "macos-arm64"}[struct.unpack_from("<I", data, 4)[0]]
+    raise RuntimeError("not a supported executable")
+
+
+def measure(path, target):
+    data = path.read_bytes()
+    actual = arch(data)
+    require(actual == target, f"{path}: wanted {target}, got {actual}")
+    return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def smoke(out, binaries):
+    def run(name, *args, status=0):
+        proc = subprocess.run([str(binaries[name]), *args], capture_output=True, timeout=20)
+        (out / (name + ("-negative" if args else "") + ".log")).write_bytes(proc.stdout + proc.stderr)
+        require(proc.returncode == status, f"{name} exited {proc.returncode}, see {out}")
+        return proc.stdout, proc.stderr
+
+    run("empty")
+    for name in ["desktop", "server"]:
+        require((name + " | offline").encode() in run(name)[0], f"{name} failed to start")
+    trace = run("replay")[0]
+    require(trace == run("replay")[0], "non-deterministic B01 trace")
+    for accepted in (1, 2):
+        summary = f"accepted={accepted} operational=1 history=1 outstanding=0"
+        require(trace.count(summary.encode()) == 2, f"bad B01 count: {summary}")
+    error = run("replay", "--inject-stale-write", status=1)[1]
+    require(b"B01 failed" in error and b"probe.writes" in error, "stale write went undetected")
+    if "native" in binaries:
+        require(b"released twice" in run("native")[0], "native teardown failed")
+    return hashlib.sha256(trace.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--run", type=Path)
+    group.add_argument("--inspect", type=Path)
+    parser.add_argument("--target", required=True)
+    parser.add_argument("--rtc", action="store_true")
+    args = parser.parse_args()
+    out = (args.run or args.inspect).resolve()
+    if args.inspect and args.target.startswith(("x86_64-", "aarch64-")):
+        system = args.target.split("-")[1].split(".")[0]
+        machine = {"x86_64": "x64", "aarch64": "arm64"}[args.target.split("-")[0]]
+        target = system + "-" + machine
+    else:
+        target = args.target
+    names = ["empty", "desktop", "server", "replay"]
+    if args.rtc:
+        names.append("native")
+    binaries = {k: out / (k + (".exe" if target.startswith("windows") else "")) for k in names}
+    sizes = {k: measure(v, target) for k, v in binaries.items()}
+    stages = ["empty", "desktop", "native", "h264", "optional"]
+    deltas = {k: sizes[k]["bytes"] - sizes[prev]["bytes"]
+              if k in sizes and prev in sizes else None for prev, k in zip(stages, stages[1:])}
+    result = dict(target=target, validated_by="execution" if args.run else "headers-only",
+                  host=platform.platform(), artifacts=sizes, increment_bytes=deltas)
+    if args.run:
+        html = (out / "web/index.html").read_bytes()
+        require(html == (ROOT / "web/index.html").read_bytes(), "web output changed")
+        result["web_sha256"] = hashlib.sha256(html).hexdigest()
+        result["trace_sha256"] = smoke(out, binaries)
+    (out / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(target, result["validated_by"], {k: v["bytes"] for k, v in sizes.items()}, result.get("trace_sha256", ""))
+
+
+if __name__ == "__main__":
+    main()
