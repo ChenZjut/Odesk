@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
 # Only composition roots and tests connect multiple layers.
 ALLOW = {
-    "apps": {"desktop", "session", "adapters", "wire", "trace"},
+    "apps": {"desktop", "session", "adapters", "wire", "trace", "devices"},
+    "devices": set(),
     "trace": {"ports"},
     "wire": set(),
     "desktop": {"session/view.hpp"},
@@ -18,7 +19,8 @@ ALLOW = {
     "ports": set(),
     "adapters": {"ports"},
     "server": set(),
-    "tests": {"session", "ports", "desktop", "wire", "trace", "apps/observed_operation.hpp"},
+    "tests": {"session", "ports", "desktop", "wire", "trace", "devices",
+              "apps/observed_operation.hpp", "apps/connection.hpp"},
 }
 SYSTEM = {"stdint.h", "stdio.h", "string.h", "stddef.h"}
 SOURCES = {".h", ".hpp", ".hh", ".hxx", ".c", ".cc", ".cpp", ".cxx", ".mm", ".inl"}
@@ -35,7 +37,7 @@ def violation(file, text):
         return "unclassified source"
     # Disallow path traversal, macro includes and direct SDK use in business code.
     code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text.replace("\\\n", ""), flags=re.S)
-    if layer in ("session", "ports", "desktop", "wire", "trace") and re.search(
+    if layer in ("session", "ports", "desktop", "wire", "trace", "devices") and re.search(
             r"\b(?:webrtc|slint|rtc)\s*::|\b(?:HWND|ID3D\w+|IOSurfaceRef|CVPixelBufferRef|wl_surface)\b", code):
         return "foreign type"
     for line in code.splitlines():
@@ -46,6 +48,8 @@ def violation(file, text):
             return "unresolved import " + line
         name = match[1]
         if name in SYSTEM:
+            continue
+        if file.as_posix() == "devices/target.cpp" and name in ("winsock2.h", "ws2tcpip.h", "arpa/inet.h"):
             continue
         if file.as_posix() == "tests/h264.cpp" and name == "codec_api.h":
             continue
@@ -77,7 +81,7 @@ def boundaries():
                 require(not re.search(r"\.\.[/\\]|webrtc\.lib|libwebrtc|slint", text, re.I), rel)
             if path.suffix == ".lua":
                 for target, rules in re.findall(r'^target\("([^"]+)"\)(.*?)(?=^target\(|^if |\Z)', text, re.M | re.S):
-                    if target in ("desktop", "session", "server", "web", "wire", "tool", "trace"):
+                    if target in ("desktop", "session", "server", "web", "wire", "tool", "trace", "devices"):
                         require(not re.search(r"adapters/|webrtc|rtc_sdk|add_(?:links|linkdirs|packages)\(", rules), target)
     for file, bad in [
         ("desktop/view.cpp", '#include "adapters/webrtc/runtime.h"'),
@@ -91,9 +95,11 @@ def boundaries():
         ("desktop/view.cpp", '#include "wire/protocol.hpp"'),
         ("trace/recorder.cpp", '#include "wire/protocol.hpp"'),
         ("session/coordinator.cpp", '#include "trace/recorder.hpp"'),
+        ("devices/directory.cpp", '#include "wire/protocol.hpp"'),
+        ("session/coordinator.cpp", '#include "devices/directory.hpp"'),
     ]:
         require(violation(Path(file), bad), f"missed illegal dependency {file}: {bad}")
-    print("Module boundaries and 11 negative checks passed")
+    print("Module boundaries and 13 negative checks passed")
 
 
 def block(name, i):

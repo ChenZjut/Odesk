@@ -8,6 +8,7 @@ import struct
 import subprocess
 from macos import inspect
 from test_measurements import verify as verify_observations
+from test_directory import verify as verify_directory
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -80,7 +81,7 @@ def main():
         target = system + "-" + machine
     else:
         target = args.target
-    names = ["empty", "desktop", "server", "replay", "contract", "tool"]
+    names = ["empty", "desktop", "server", "replay", "contract", "tool", "directory"]
     if args.rtc:
         names.append("native")
     if args.h264:
@@ -99,10 +100,11 @@ def main():
         html = (out / "web/index.html").read_bytes()
         require(html == (ROOT / "web/index.html").read_bytes(), "web output changed")
         result["web_sha256"] = hashlib.sha256(html).hexdigest()
-        for name in ("wire.mjs", "schema.mjs"):
+        for name in ("wire.mjs", "schema.mjs", "recent.mjs"):
             require((out / "web" / name).read_bytes() == (ROOT / "web" / name).read_bytes(), name)
         result["trace_sha256"] = smoke(out, binaries)
         result["observations"] = verify_observations(binaries["replay"], out)
+        result["directory"] = verify_directory(binaries["directory"], out)
         print("03C passed", result["observations"]["totals"])
         require(result["trace_sha256"] == "058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f",
                 "B01 trace changed from 03A")

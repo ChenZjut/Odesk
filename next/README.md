@@ -1,6 +1,6 @@
 # Odesk 1.0 · 工程验证
 
-本目录只放 1.0 研发目标。0.4.x 保留在 `ci/real-device-043` 的 `ca62eed`，R0 设计快照为 `d4d36cf`。0.4.x 真机对照包仍以[原归档指纹](../docs/testing/fixtures-1.0.md#old)为准。研发版不会读取旧设置、打开端口、请求系统权限或触发安装更新。
+本目录只放 1.0 研发目标。0.4.x 保留在 `ci/real-device-043` 的 `ca62eed`，R0 设计快照为 `d4d36cf`。0.4.x 真机对照包仍以[原归档指纹](../docs/testing/fixtures-1.0.md#old)为准。默认构建与测试不会读取真实旧设置、打开端口、请求系统权限或触发安装更新。
 
 ## 本地运行
 
@@ -28,7 +28,7 @@ xmake -y
 python tools/verify.py --run build/mingw-x86_64/release --target windows-x64
 ```
 
-- `empty` 为体积对照。桌面目标 `desktop` 输出初始视图。服务端 `server` 仅自检后退出。单独执行 `xmake web` 生成 `web/index.html`、`wire.mjs` 和 `schema.mjs`，不依赖 npm 和外部服务。尚无 Slint 窗口、视频或实际连接。
+- `empty` 为体积对照。桌面目标 `desktop` 输出初始视图。服务端 `server` 仅自检后退出。单独执行 `xmake web` 生成 `web/index.html`、`wire.mjs`、`schema.mjs` 和 `recent.mjs`，不依赖 npm 和外部服务。尚无 Slint 窗口、视频或实际连接。
 - `replay` 输出匿名事件。验证器重启两次，逐字节比对轨迹并核对 03A 的固定摘要，再加 `--inject-stale-write`。反例必须以 1 退出并命中写历史次数断言，普通崩溃不能算通过。证据在同目录的 `summary.json` 和 `*.log`。
 - `python tools/cross.py` 用 Zig 补四个架构的编译和链接，结果在 `build/cross/`。单个平台可加 `--target aarch64-macos.13.0`。交叉验证只读文件头，不能证明可在该系统启动。目标机器可用 `--run` 验证原生 xmake 输出。
 
@@ -69,19 +69,32 @@ python tools/test_measurements.py build/mingw-x86_64/release/replay.exe
 
 [会话观察端口](ports/observation.hpp)不依赖协议、UI 或文件系统。[组装适配器](apps/observed_operation.hpp)只传递操作关联和裁决结果。[采集器](trace/recorder.hpp)在内存中保存有界匿名样本，[离线汇总](tools/measurements.py)生成报表。四份输出逐字节核对[冻结摘要](tests/observations.sha256)，修改样本前先审查口径和隐私边界。CI 只归档通过校验的回放报表，勿接入真实用户日志。
 
+<a id="directory04"></a>
+
+## 04A 设备与授权
+
+按页首命令构建，`tools/verify.py --run` 自动运行 [C++ 目录与模拟连接](tests/directory.cpp)、[旧版合成备份迁移](tools/test_directory.py)和 [Web 记录隔离](tests/recent.mjs)。成功后检查同目录的 `directory.log` 和 `summary.json`。验证不接入真实服务、用户配置或凭据库。
+
+仅在需要复核旧数据时，在私有目录里准备副本和新的输出路径，再从 `next/` 执行以下命令。`--config` 可省略。清单含设备信息，切勿上传或提交。详细筛选条件见[迁移规则](../docs/engineering/device-1.0.md#migration)。
+
+```sh
+python tools/migrate04.py --cache /private/backup/cache --config /private/backup/config --output /private/review.tsv
+```
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
 | --- | --- | --- |
 | [桌面视图](desktop/view.cpp) | 仅 [View](session/view.hpp) | 无活动会话时不可控制。Web 页面保持离线 |
 | [消息层](wire/protocol.hpp) | 仅自身及基础系统头，由组装入口和测试调用 | 版本、字段、权限前置、去重和顺序。视图、会话、服务端不直接依赖字节格式 |
+| [设备目录](devices/directory.hpp) | 独立目标，仅解析地址时使用系统地址转换函数 | [连接组装](apps/connection.hpp)向协调器传入临时编号。跨服务、换机、存档、撤权、拒绝和迁移测试使用合成身份 |
 | [最小协调器](session/coordinator.cpp) | 会话状态与[抽象端口](ports/ports.hpp) | 仅当前尝试和当前 S/G/P/D 能提交结果，停止先封闭回调再清资源 |
 | [回放驱动](tests/replay.cpp) | 模拟机主、传输、虚拟时钟、只读观察 | [B01](../docs/engineering/session-1.0.md#sim) 的两支各测 H1 与同名 H2，附加失效和乱序断言 |
 | [原生运行时](adapters/webrtc/runtime.cpp) | 仅适配器包含 SDK 头，向组装入口暴露 C 调用 | 独立进程初始化 SSL、绑定当前线程、解除和释放，重复两轮。拒绝重复取得或释放 |
 | [组装入口](apps/) | 选择实现 | `native` 只验证运行时生命周期。04C 才接真实通道 |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
-[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 11 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。正式超时、退避与恢复留给 04B 和 07B。
+[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 13 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。正式超时、退避与恢复留给 04B 和 07B。
 
 ## 原生库与非发布验证
 
@@ -124,4 +137,4 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status)

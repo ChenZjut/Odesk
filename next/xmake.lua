@@ -74,6 +74,16 @@ target("session")
     set_kind("static")
     add_files("session/coordinator.cpp")
 
+target("devices")
+    set_kind("static")
+    add_files("devices/target.cpp", "devices/directory.cpp", "devices/checkpoint.cpp", "devices/legacy.cpp")
+    if is_plat("windows", "mingw") then add_syslinks("ws2_32", {public = true}) end
+
+target("directory")
+    set_kind("binary")
+    add_deps("devices", "session")
+    add_files("tests/directory.cpp")
+
 target("trace")
     set_kind("static")
     add_files("trace/recorder.cpp")
@@ -90,6 +100,7 @@ target("web")
         os.cp("web/index.html", target:targetdir() .. "/web/index.html")
         os.cp("web/wire.mjs", target:targetdir() .. "/web/wire.mjs")
         os.cp("web/schema.mjs", target:targetdir() .. "/web/schema.mjs")
+        os.cp("web/recent.mjs", target:targetdir() .. "/web/recent.mjs")
     end)
 
 if get_config("rtc_sdk") and get_config("rtc_sdk") ~= "" then
