@@ -69,7 +69,7 @@ def prepare(archive, windows, openssl_archive=None):
                     if not item.startswith(("examples/", "test/", "deps/json/")):
                         z.extract(item, src)
                 sdk = tmp / "sdk"
-                flags = ["-DNO_WEBSOCKET=ON", "-DNO_MEDIA=ON", "-DNO_EXAMPLES=ON", "-DNO_TESTS=ON",
+                flags = ["-DNO_WEBSOCKET=ON", "-DNO_MEDIA=OFF", "-DNO_EXAMPLES=ON", "-DNO_TESTS=ON",
                          "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
                          "-DCMAKE_INSTALL_PREFIX=" + str(sdk), "-DCMAKE_INSTALL_LIBDIR=lib"]
                 if sys.platform == "darwin":

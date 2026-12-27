@@ -686,6 +686,12 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
          const Frame& join, const wire::Link& link, bool host, const char* mode) {
     auto& platform = local.platform;
     auto& stream = local.stream;
+#ifdef ODESK_SCREEN_TEST
+    if (io.probe.file >= 0 && !strcmp(mode,"bench-load")) {
+        io.probe.blocks = 1400;
+        mode = "bench";
+    }
+#endif
     if (!platform.init(mode,host)) return false;
     const auto end = now()+185000;
     const auto start = now()+6000;
@@ -701,6 +707,10 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     sender.late_control = !strcmp(mode,"web-late");
 #endif
     Viewer viewer{platform,stream,client,io,link};
+#ifdef ODESK_SCREEN_TEST
+    const bool test = io.probe.file >= 0;
+    uint64_t began = now(), admit = 0, picture = 0, click = 0, ack = 0, feedback = 0;
+#endif
     bool connected = !cancelled && io.screen_open() && (host || control(io,join));
     auto commands = [&]() {
         wire::Packet packet;
@@ -745,6 +755,26 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
             break;
         }
         if (!(host ? sender.tick() : viewer.tick())) break;
+#ifdef ODESK_SCREEN_TEST
+        if (test) {
+            const auto& o = stream.owner;
+            const auto ms = now()-began;
+            if (o.session && !admit) admit = ms;
+            if (stream.frames && !picture) picture = ms;
+            if (viewer.sent && !click) click = ms;
+            if (viewer.acknowledged == 2 && !ack) ack = ms;
+            if (stream.frames == 2 && !feedback) feedback = ms;
+            if (ms > (io.probe.blocks > 1 ? 90000u : 20000u)) break;
+            if (feedback) {
+                if (!stream.interactive || (host && !local.attached(o)) ||
+                    !io.probe.tick(link.local,link.remote,link.minor,o.session,o.generation,o.permission)) break;
+                if (!host && io.probe.completed && io.probe.done() && ack) {
+                    viewer.end(Notice::cancelled);
+                    break;
+                }
+            }
+        }
+#endif
         channel::pause();
     }
     auto reason = host ? sender.result : viewer.result;
@@ -782,6 +812,14 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
         } else if (io.drained() && now()+130 >= deadline) break;
         channel::pause();
     }
+#ifdef ODESK_SCREEN_TEST
+    if (test) {
+        const auto& p = io.probe;
+        printf("probe %u %u %u %u %u %u %u %u %u %u %u\n",unsigned(admit),unsigned(picture),
+               unsigned(click),unsigned(ack),unsigned(feedback),unsigned(p.received),unsigned(p.acknowledged),
+               p.samples,p.played,unsigned(p.decoded),unsigned(p.completed && p.done()));
+    }
+#endif
     io.close();
 #ifndef ODESK_SCREEN_TEST
     if (!host && reason != Notice::cancelled) {

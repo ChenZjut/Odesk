@@ -11,7 +11,13 @@ import {fixture} from "./fixture.mjs";
 export async function stream(ep, mode) {
   if (ep.state !== "connected") throw new Error("not connected");
   ep.io.send(mode);
-  const result = (await ep.io.read(200000)).split(" ");
+  let result = (await ep.io.read(200000)).split(" ");
+  let probe;
+  if (mode.startsWith("bench") && result[0] === "probe") {
+    const [admit,first,click,ack,feedback,received,acknowledged,sent,played,decoded,done] = result.slice(1).map(Number);
+    probe = {admit,first,click,ack,feedback,received,acknowledged,sent,played,decoded,done};
+    result = (await ep.io.read()).split(" ");
+  }
   const [closed,handles,kib] = (await ep.io.read()).split(" ");
   if (result.length !== 11 || result.shift() !== "screen" || closed !== "closed")
     throw new Error("invalid media result");
@@ -21,11 +27,12 @@ export async function stream(ep, mode) {
   if (clean !== 1) throw new Error("resources not released or invalid lifecycle: "+mode+" "+ep.role+" "+reason);
   const lifecycle = {reason,requests,freezes,confirmed,handles:Number(handles),kib:Number(kib),pid:ep.process.pid};
   const counts = {opens,frames,packets,keys,changes};
+  if (probe) counts.probe = probe;
   if (!handles) return {...counts,reason,requests};
   return {...counts,lifecycle};
 }
 
-export async function pair(out, binary, scenarios, check) {
+export async function pair(out, binary, scenarios, check, options={}) {
   const host = await fixture("screen-source",out), client = await fixture("screen-viewer",out);
   const site = await fixture("screen-directory",out);
   const pub = ({cert,pin}) => ({cert,pin});
@@ -34,13 +41,15 @@ export async function pair(out, binary, scenarios, check) {
   try {
     for (const [mode,useId,control=false] of scenarios) {
       const r = {mode:useId ? "id":"ip",id:"001234567",screen:true,viewOnly:!control,
+                 udpRelay:await options.route?.(), probe:mode.startsWith("bench"),
                  actor:control ? "darwin" : process.platform,
                  pin:useId ? site.pin:randomBytes(32),host:pub(host),client:pub(client)};
       const device = await hostListener(address,h,host,r);
-      let lookup;
+      let lookup, start = performance.now();
       try {
         if (useId) {
           lookup = await directory(address,site,[{...r,to:device}]);
+          start = performance.now();
           await connectById(c,client,r,{...pub(site),to:lookup});
         } else await connectByIP(c,client,r,device);
         await device.settled();
@@ -48,8 +57,9 @@ export async function pair(out, binary, scenarios, check) {
         if (lookup) await lookup.close();
         await device.close();
       }
+      const connected = performance.now();
       const [sent,received] = await Promise.all([stream(h,mode),stream(c,mode)]);
-      check(mode,sent,received);
+      check(mode,sent,received,{setup:Math.round(connected-start),total:Math.round(performance.now()-start)});
     }
   } finally {
     const codes = await Promise.all([c.close(),h.close()]);

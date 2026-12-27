@@ -83,7 +83,7 @@ void Platform::refresh() { ++p->refreshes; }
 Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
-    if (p->web()) {
+    if (p->web() || p->is("bench")) {
         if (i && p->is("web-stop") && ++p->idle > 120) p->lost = true;
         if (i > p->ups || (p->is("web-refresh") && !p->refreshes)) return Capture::idle;
     }
@@ -181,13 +181,13 @@ bool Platform::current_layout(unsigned, unsigned) {
     return true;
 }
 bool Platform::inject(Event e, unsigned w, unsigned h) {
-    if (p->web()) {
+    if (p->web() || p->is("bench")) {
         if (!visible() || !p->control || p->is("web-downgrade") || !p->index ||
             !w || !h || e.key != left_button) return p->good = false;
         return p->held.apply(e,[this](Event input) {
             if (input.down) ++p->downs;
             else ++p->ups;
-            printf("click %u %u %u\n",unsigned(input.down),input.point.x,input.point.y);
+            if (p->web()) printf("click %u %u %u\n",unsigned(input.down),input.point.x,input.point.y);
             fflush(stdout);
             return true;
         });
@@ -221,6 +221,14 @@ bool Platform::show(Notice n) {
 bool Platform::watching() {
     p->opened = true;
     events.focus(true);
+    if (p->is("bench") && p->index) {
+        if (events.active() && !p->sent) {
+            p->sent = events.push({left_button,true,{32768,32768}}) &&
+                      events.push({left_button,false,{32768,32768}});
+            if (!p->sent) return p->good = false;
+        }
+        return true;
+    }
     if (!p->controls() || !p->index) {
         if (events.push({65,true})) p->good = false;
     } else if (events.active()) {
@@ -264,6 +272,8 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
+    if (p->is("bench") && (p->index != 2 ||
+        (p->host ? p->downs != 1 || p->ups != 1 : !p->sent))) return false;
     if (p->web() && p->downs != p->ups) return false;
     if (p->first > 1) return false;
     if ((p->is("recover") || p->is("late-first") || p->is("bad-frame") || p->is("no-picture")) &&

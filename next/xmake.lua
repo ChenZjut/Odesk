@@ -155,7 +155,7 @@ if has_config("screen_probe") and has_config("h264_probe") and
                 end
                 if name == "screen_test" then
                     add_defines("ODESK_SCREEN_TEST")
-                    add_files("tests/screen_source.cpp", "tests/screen_resources.cpp")
+                    add_files("tests/screen_source.cpp", "tests/screen_resources.cpp", "tests/duplex.cpp")
                     if is_plat("windows", "mingw") then add_syslinks("psapi") end
                     if is_plat("macosx") then
                         add_defines("ODESK_MAC_TEST")

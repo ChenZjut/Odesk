@@ -68,9 +68,21 @@ bool description(channel::Channel& rtc, bool offer, bool send) {
         rtc.remote(offer, sdp);
 }
 bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const char* relay) {
+#ifdef ODESK_SCREEN_TEST
+    const bool test = relay && !strncmp(relay,"probe ",6) && !strcmp(bind_address,"127.0.0.1");
+    if (test) relay = relay[6] ? relay+6 : nullptr;
+    bool web_test = false;
+#endif
 #ifdef ODESK_WEB_RTC
     const char* browser = host && relay && !strncmp(relay,"web ",4) ? relay+4 : nullptr;
     if (browser) relay = nullptr;
+#ifdef ODESK_SCREEN_TEST
+    if (test && host && relay && !strncmp(relay,"browser:",8)) {
+        web_test = true;
+        browser = bind_address;
+        relay = relay[8] ? relay+8 : nullptr;
+    }
+#endif
 #endif
     if (!rtc.create(bind_address, relay)) return false;
 #ifdef ODESK_SCREEN
@@ -82,6 +94,9 @@ bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const 
         if (!rtc.add_web(browser)) return false;
         offer = true;
     }
+#endif
+#ifdef ODESK_SCREEN_TEST
+    if (test && !rtc.add_probe(host,web_test)) return false;
 #endif
     if (!description(rtc, true, offer) ||
         !description(rtc, false, !offer)) return false;

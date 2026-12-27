@@ -32,5 +32,5 @@
 
 - [构建脚本](../../next/tools/channel.py)校验上游归档 SHA-256。Windows x64 使用官方 DLL，Linux 和 macOS 从源码关闭媒体、WebSocket、示例和测试后编译。Mac 上为 13.0 目标单独从[已校验的 OpenSSL 3.5.10 源码](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10)构建静态依赖，检查动态库未再引用外部 libssl、libcrypto，并校验通道动态库与端点的 Mach-O 最低版本。仅供验证。发行前复核 [MPL-2.0](https://github.com/paullouisageneau/libdatachannel/blob/v0.25.0/LICENSE)、依赖通知、源码义务和实际二进制清单。
 - [适配器](../../next/adapters/channel/channel.cpp)显式协商流 0，协议 `odesk.control.v1`，可靠有序。单包最多 4,352 字节，待发量加当前包超过 64 KiB 时拒绝入队，不推进按键序号。设置 2 个工作线程的线程池参数，SDP 小于 16 KiB，收集、选路、单次读等待分别限制为 7、10、6 秒。超时或认证失败终止本次测试，不能自动降级。
-- 06C 可在本地 ID 测试记录上单独注入 `udpRelay` 短期凭据，强制 UDP TURN 并要求双方选中 relay。禁止写入命令行、日志和远端记录。本轮没有使用公网中继，没有测量 3 Mbps、2 GB、2 核主机的吞吐或并发。
+- [06C](integration-1.0.md) 已在本地 ID 测试记录上单独注入 `udpRelay` 短期凭据，强制 UDP TURN 并要求双方选中 relay。禁止写入命令行、日志和远端记录。04C 没有使用公网中继，没有测量 3 Mbps、2 GB、2 核主机的吞吐或并发。
 - [自动用例](../../next/tests/path.mjs)覆盖常规 7 次建连和独立冷启动 5 次。Linux CI 额外新建无默认路由的网络命名空间，仅给回环接口配置两个本地地址，降权后执行冷启动。保留测试摘要，不保存证书、密钥、SDP、操作内容或安装包。跨机防火墙、IPv6、多网卡、断线时的排队与延迟、文件任务跨代查询仍需后续验证。

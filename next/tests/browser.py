@@ -312,16 +312,17 @@ def arrival(browser, case):
 
 
 starts = []
-with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(executable_path=ENGINE,headless=True)
-    print(ENGINE.name, browser.version, flush=True)
-    try:
-        if "--arrival" not in sys.argv:
-            with host(["web-wait" if c == "early" else "web-"+c for c in CASES]) as (info, events):
-                for scenario in CASES:
-                    exercise(browser, info, scenario, events)
-                print("form ready, ms", starts)
-        for case in ("reload","connect","cancel","stop","unknown","pair","assist","nodeOffline","serviceOffline","loginRequired"):
-            arrival(browser,case)
-    finally:
-        browser.close()
+if __name__ == "__main__":
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=ENGINE,headless=True)
+        print(ENGINE.name, browser.version, flush=True)
+        try:
+            if "--arrival" not in sys.argv:
+                with host(["web-wait" if c == "early" else "web-"+c for c in CASES]) as (info, events):
+                    for scenario in CASES:
+                        exercise(browser, info, scenario, events)
+                    print("form ready, ms", starts)
+            for case in ("reload","connect","cancel","stop","unknown","pair","assist","nodeOffline","serviceOffline","loginRequired"):
+                arrival(browser,case)
+        finally:
+            browser.close()

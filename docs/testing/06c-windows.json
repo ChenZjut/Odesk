@@ -1,0 +1,94 @@
+{
+  "network": "synthetic-loopback",
+  "native": {
+    "build": "win32",
+    "direct": {
+      "n": 20,
+      "firstMs": {
+        "p50": 201,
+        "p95": 229,
+        "maximum": 282
+      },
+      "ackMs": {
+        "p50": 31,
+        "p95": 32,
+        "maximum": 47
+      },
+      "visibleMs": {
+        "p50": 109,
+        "p95": 110,
+        "maximum": 140
+      }
+    },
+    "turn": {
+      "n": 20,
+      "firstMs": {
+        "p50": 1095,
+        "p95": 1143,
+        "maximum": 1154
+      },
+      "ackMs": {
+        "p50": 94,
+        "p95": 94,
+        "maximum": 110
+      },
+      "visibleMs": {
+        "p50": 203,
+        "p95": 204,
+        "maximum": 204
+      },
+      "peakQueueBytes": 12887
+    }
+  },
+  "chrome": {
+    "build": "159.0.8154.113",
+    "direct": {
+      "n": 20,
+      "firstMs": {
+        "p50": 1026.0,
+        "p95": 1105.5,
+        "maximum": 1988.6
+      },
+      "ackMs": {
+        "p50": 7.5,
+        "p95": 19.3,
+        "maximum": 19.4
+      },
+      "visibleMs": {
+        "p50": 103.2,
+        "p95": 110.3,
+        "maximum": 116.5
+      }
+    },
+    "turn": {
+      "n": 20,
+      "firstMs": {
+        "p50": 1789.6,
+        "p95": 1859.9,
+        "maximum": 1865.4
+      },
+      "ackMs": {
+        "p50": 84.5,
+        "p95": 87.6,
+        "maximum": 91.6
+      },
+      "visibleMs": {
+        "p50": 207.3,
+        "p95": 215.0,
+        "maximum": 219.0
+      },
+      "peakQueueBytes": 15890
+    }
+  },
+  "load": {
+    "platform": "win32",
+    "bytesEach": 5734400,
+    "bps": 1769703,
+    "peakRssBytes": 3846144,
+    "peakCpuPctOfTwo": 2.35,
+    "budget": 2200000,
+    "peakQueueBytes": 19515,
+    "windowMs": 60332,
+    "peakBps": 1803885
+  }
+}

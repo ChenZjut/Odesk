@@ -143,6 +143,17 @@ jobs:
           fi
           node tests/screen.mjs "build/$PLAT-$ARCH/release"
           node tests/screen_lifecycle.mjs "build/$PLAT-$ARCH/release"
+      - name: Check duplex RTP, file receipts and first feedback over direct and UDP TURN
+        run: |
+          exec > >(tee build/integration.log) 2>&1
+          out="build/$PLAT-$ARCH/release"
+          if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
+          python tools/turn.py "$out"
+          node tests/integration.mjs "$out"
+          if [ "$TARGET" = linux-x64 ]; then
+            python -m pip install --disable-pip-version-check psutil==6.1.1
+            python tests/load.py "$out"
+          fi
       - name: Check Web first connection with Windows synthetic video and real Chrome
         if: matrix.target == 'windows-x64'
         run: |
@@ -150,6 +161,7 @@ jobs:
           xmake -y web
           node tests/browser_contract.mjs "build/$PLAT-$ARCH/release"
           python tests/browser.py "build/$PLAT-$ARCH/release"
+          python tests/integration.py "build/$PLAT-$ARCH/release"
       - name: Check SDK digest, link and release WebRTC runtime twice
         if: ${{ !cancelled() && steps.offline.outcome == 'success' }}
         run: |
@@ -183,6 +195,8 @@ jobs:
             next/build/sdk/*/sdk.json
             next/build/*/release/*.log
             next/build/*/release/summary.json
+            next/build/*/release/integration-*.json
+            next/build/*/release/*-LICENSE
             next/build/*/release/observations/batch.json
             next/build/*/release/observations/runs.csv
             next/build/*/release/observations/events.csv

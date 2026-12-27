@@ -13,18 +13,26 @@ import {SimulatedNode} from "./wake.mjs";
 
 const files = ["index.html","style.css","entry.mjs","session.mjs","arrival.mjs","binding.mjs","wire.mjs","schema.mjs","login.mjs"];
 function check(ok) { if (!ok) throw new Error("invalid negotiation"); }
-function sanitize(sdp) {
+function sanitize(sdp,fixture) {
   check(typeof sdp === "string" && sdp.length < 16384 && !/[^\x20-\x7e\r\n]/.test(sdp));
   const lines = sdp.trimEnd().split(/\r?\n/);
   check(lines[0] === "v=0" && lines.every(l => /^[a-z]=[ -~]+$/.test(l)));
   const media = lines.filter(l => l.startsWith("m="));
-  check(media.length === 2 && media.some(l => /^m=video [1-9]\d* UDP\/TLS\/RTP\/SAVPF 102$/.test(l)) &&
+  if (fixture?.probe) check(media.some(l => /^m=audio [1-9]\d* UDP\/TLS\/RTP\/SAVPF 0$/.test(l)) &&
+    lines.includes("a=rtpmap:0 PCMU/8000"));
+  check(media.length === (fixture?.probe ? 3 : 2) && media.some(l => /^m=video [1-9]\d* UDP\/TLS\/RTP\/SAVPF 102$/.test(l)) &&
     media.some(l => /^m=application [1-9]\d* UDP\/DTLS\/SCTP webrtc-datachannel$/.test(l)) &&
     lines.includes("a=recvonly") && !lines.some(l => /^a=(sendrecv|sendonly|inactive|ice-lite|remote-candidates)/i.test(l)) &&
     lines.includes("a=rtpmap:102 H264/90000") && lines.some(l => /^a=group:BUNDLE /.test(l)) &&
     lines.some(l => /^a=fingerprint:sha-256 ([a-f0-9]{2}:){31}[a-f0-9]{2}$/i.test(l)) &&
     ["ufrag","pwd"].every(k => lines.some(l => l.startsWith("a=ice-"+k+":"))));
-  // No TURN, public STUN, mDNS lookup or client-supplied dial target.
+  if (fixture?.probe && fixture.relay) {
+    const candidates = lines.filter(l => /candidate:/i.test(l));
+    check(candidates.length > 0 && candidates.every(l =>
+      /^a=candidate:\S+ 1 udp \d+ 127\.0\.0\.1 \d{1,5} typ relay( |$)/i.test(l) && Number(l.split(" ")[5]) <= 65535));
+    return lines.join("\r\n")+"\r\n";
+  }
+  // Normal connections never use a client-supplied dial target.
   return lines.filter(l => !/^a=(candidate:|end-of-candidates)/i.test(l)).join("\r\n")+"\r\n";
 }
 async function body(req) {
@@ -109,15 +117,20 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,tem
     try {
       if (path === "/api/offer") {
         const clientPin = await pin(row.client);
-        for (const line of ["start",address,id,"id",servicePin,hostPin,clientPin,"web "+peer]) io.send(line);
+        const route = fixture?.probe ? "probe browser:"+(fixture.relay?.uri ?? "") : "web "+peer;
+        for (const line of ["start",address,id,"id",servicePin,hostPin,clientPin,route]) io.send(line);
         const offer = row.offer = Buffer.from(await io.read(),"hex").toString("ascii");
         const candidates = offer.split(/\r?\n/).filter(l => l.startsWith("a=candidate:"));
-        check(candidates.length && candidates.every(l => l.split(" ")[4] === address));
+        check(candidates.length && candidates.every(l => {
+          const f = l.split(" ");
+          return f[4] === address && f[2].toLowerCase() === "udp" && f[7] === (fixture?.relay ? "relay":"host");
+        }));
         row.next = "/api/answer";
-        return reply(200,{offer,id,token:row.token,service:row.service,host:row.host});
+        return reply(200,{offer,id,token:row.token,service:row.service,host:row.host,
+          probe:fixture?.probe,ice:fixture?.relay?.ice});
       }
       if (path === "/api/answer") {
-        const answer = sanitize(data.answer);
+        const answer = sanitize(data.answer,fixture);
         const expected = await scope({...row,answer:data.answer});
         const remaining = Math.min(90000,(row.until ?? Infinity)-arrival.clock());
         check(remaining > 0);

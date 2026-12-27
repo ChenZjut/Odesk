@@ -37,7 +37,13 @@ export async function connect(credentials,signal,show,finish,report) {
   const client = await identity();
   const result = await arrive(credentials,client.raw,signal,show,finish,report);
   signal.throwIfAborted();
-  const pc = new RTCPeerConnection({iceServers:[],bundlePolicy:"max-bundle"});
+  // A synthetic host may supply one ephemeral, loopback-only TURN allocation.
+  if (result.probe || result.ice) check(location.hostname === "127.0.0.1" && result.probe === true);
+  if (result.ice) check(typeof result.ice.urls === "string" &&
+    /^turn:127\.0\.0\.1:\d{1,5}\?transport=udp$/.test(result.ice.urls));
+  const pc = new RTCPeerConnection({iceServers:result.ice ? [result.ice] : [],
+    iceTransportPolicy:result.ice ? "relay":"all",bundlePolicy:"max-bundle"});
+  let testAudio;
   const video = document.querySelector("video");
   let token,ctrl,meta,track,link,own,peer,join,owner,attempt,callback,clock,fingerprint;
   let input = false, interactive = false, suspended = false;
@@ -59,6 +65,7 @@ export async function connect(credentials,signal,show,finish,report) {
     video.pause();
     video.srcObject = null;
     track?.stop();
+    testAudio?.stop();
     const release = () => {
       ctrl?.close();
       meta?.close();
@@ -119,6 +126,10 @@ export async function connect(credentials,signal,show,finish,report) {
     update();
   });
   pc.ontrack = on(event => {
+    if (result.probe && event.track.kind === "audio" && !testAudio) {
+      testAudio = event.track;
+      return;
+    }
     check(!track && event.track.kind === "video");
     track = event.track;
     track.onended = lost;
@@ -309,8 +320,18 @@ export async function connect(credentials,signal,show,finish,report) {
   signal.throwIfAborted();
   show("正在连接","正在建立安全连接");
   await pc.setRemoteDescription({type:"offer",sdp:result.offer});
-  const answer = await pc.createAnswer();
+  let answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
+  if (result.ice) {
+    const until = performance.now()+7000;
+    while (pc.iceGatheringState !== "complete") {
+      signal.throwIfAborted();
+      check(performance.now() < until);
+      await new Promise(resolve => setTimeout(resolve,20));
+    }
+    answer = pc.localDescription;
+    check(answer.sdp.includes(" typ relay"));
+  }
   const expected = await scope({...result,viewOnly:credentials.viewOnly,client:client.raw,answer:answer.sdp});
   attempt = expected.attempt;
   fingerprint = hex(expected.client.slice(0,6)).toUpperCase().match(/[0-9A-F]{4}/g).join(" ");

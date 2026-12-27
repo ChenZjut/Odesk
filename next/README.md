@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22+（互测和 06A/B 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
+命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22+（互测和 06A–C 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
 
 ```sh
 python tools/check.py
@@ -243,6 +243,28 @@ node tools/browser.mjs $out --assist
 
 [06B 状态与凭据规则](../docs/engineering/arrival-1.0.md) · [阶段证据](../docs/engineering/plan-1.0.md#06b-status)
 
+<a id="integration06c"></a>
+## 06C 强制 UDP TURN 与首帧回归
+
+沿用 05A 的 `screen_test`、`web` 和输出目录。Linux、Mac 必须重新执行 `python tools/channel.py` 并重建目标以启用 SRTP。回环节点复用校验过的 0.25.0 源码包，独立于发布和开机服务。Windows 使用 MinGW GCC 或给构建节点命令加 `--zig`，离线时传 `--archive 文件路径`。每个条件默认 20 轮，只做冒烟时在集成测试命令末尾加 `1`。不带参数的汇总工具只读完整原生批次。
+
+```sh
+python tools/turn.py "$out"
+node tests/integration.mjs "$out"
+python tools/integration_report.py "$out"
+```
+
+Windows 另按 [06A](#web06a) 准备本机 Chrome 和 Playwright。浏览器脚本可加 `--edge` 指定 Edge。持续传输测试可单独在 Linux x64、Windows 运行，使用 psutil 采样回环 TURN 子进程。
+
+```powershell
+python tests/integration.py $out
+python -m pip install psutil==6.1.1
+python tests/load.py $out
+python tools/integration_report.py $out --chrome --load
+```
+
+结果写入构建目录的 `integration-*.json`。只有合成程序可启用附加轨道。测试节点使用回环地址和一次性凭据，不对外部署。[数据口径与剩余真机项](../docs/engineering/integration-1.0.md)
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -258,6 +280,7 @@ node tools/browser.mjs $out --assist
 | [05A/B 共享与控制](apps/screen.cpp) | 复用现有信令和通道，采集与编码在[适配器](adapters/screen/) | Windows 发端、Mac 收端与合成测试分别链接，测试程序不接触桌面 |
 | [06A 浏览器](web/session.mjs) | 浏览器标准 API 和 03B/04B 模块，独立[本地服务](tools/browser.mjs)协调身份 | [真实浏览器](tests/browser.py)验证视频轨、点击和退出。页面不包含批准入口 |
 | [06B 模拟节点](tools/wake.mjs) | [本地入口](tools/arrival.mjs)绑定任务，原生授权层控制恢复与便携期限 | [B08 回放](tests/arrival.mjs)不加载真实固件，节点执行权和会话授权独立 |
+| [06C 首次集成](tests/integration.mjs) | 合成宿主、真实传输与[受限 UDP TURN](tests/relay.mjs) | [浏览器](tests/integration.py)与原生各核对首帧、点击后的像素和双向片段 |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。
@@ -303,4 +326,4 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status) · [05C 结果](../docs/engineering/plan-1.0.md#05c-status) · [06A 结果](../docs/engineering/plan-1.0.md#06a-status) · [06B 结果](../docs/engineering/plan-1.0.md#06b-status)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status) · [05C 结果](../docs/engineering/plan-1.0.md#05c-status) · [06A 结果](../docs/engineering/plan-1.0.md#06a-status) · [06B 结果](../docs/engineering/plan-1.0.md#06b-status) · [06C 结果](../docs/engineering/plan-1.0.md#06c-status)

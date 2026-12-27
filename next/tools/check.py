@@ -1,4 +1,4 @@
-"""03A–06A boundaries, message bindings and 02C-v1 deterministic samples."""
+"""03A–06C boundaries, message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path
@@ -49,6 +49,11 @@ def violation(file, text):
             return "unresolved import " + line
         name = match[1]
         if name in SYSTEM:
+            continue
+        if file.as_posix() == "tests/turn.c" and name == "juice/juice.h":
+            continue
+        if file.as_posix() == "tests/duplex.cpp" and name in (
+                "rtc/rtc.h", "adapters/channel/channel.hpp", "adapters/screen/codec.hpp", "stdlib.h"):
             continue
         if file.as_posix() == "adapters/channel/channel.cpp" and name in (
                 "rtc/rtc.h", "windows.h", "time.h"):

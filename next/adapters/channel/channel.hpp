@@ -19,6 +19,25 @@ public:
     ~Channel() { close(); }
     bool create(const char* bind_address, const char* udp_relay = nullptr);
     bool add_screen();
+#ifdef ODESK_SCREEN_TEST
+    // Available only in the synthetic endpoint. No device or filesystem access.
+    bool add_probe(bool host, bool browser);
+    struct Probe {
+        int file = -1, audio = -1, picture = -1;
+        bool host = false, browser = false, completed = false;
+        bool decoded = false;
+        unsigned blocks = 1, received = 0, acknowledged = 0, sent = 0;
+        unsigned samples = 0, played = 0, size = 0;
+        uint64_t start = 0;
+        uint8_t unit[4096]{};
+        bool tick(uint64_t local, uint64_t remote, uint8_t minor, uint64_t session,
+                  uint64_t generation, uint64_t permission);
+        bool done() const {
+            return received == blocks && acknowledged == blocks && samples == 8 &&
+                   (browser || (decoded && played == 8));
+        }
+    } probe;
+#endif
 #ifdef ODESK_WEB_RTC
     bool add_web(const char* peer);
     bool web() const { return track >= 0; }

@@ -109,7 +109,10 @@ bool Channel::web_supervisor_open() const {
            PeekNamedPipe(input,nullptr,0,nullptr,&pending,nullptr) && !pending;
 }
 bool Channel::add_web(const char* peer) {
-    if (pc < 0 || relay || video < 0 || web() || !peer || !*peer || strlen(peer) > 15 ||
+#ifndef ODESK_SCREEN_TEST
+    if (relay) return false;
+#endif
+    if (pc < 0 || video < 0 || web() || !peer || !*peer || strlen(peer) > 15 ||
         strspn(peer,"0123456789.") != strlen(peer)) return false;
     memcpy(remote_socket,peer,strlen(peer)+1);
     rtcTrackInit t{};
@@ -166,8 +169,18 @@ bool Channel::local(bool offer, char (&sdp)[max_sdp]) {
     return false;
 }
 bool Channel::remote(bool offer, const char* sdp) {
-    if (pc < 0 || !sdp || strlen(sdp) >= max_sdp || !strstr(sdp, "a=fingerprint:") ||
-        strstr(sdp, "m=audio ")) return false;
+    if (pc < 0 || !sdp || strlen(sdp) >= max_sdp || !strstr(sdp, "a=fingerprint:")) return false;
+#ifdef ODESK_SCREEN_TEST
+    if (probe.file >= 0) {
+        if (!strstr(sdp,"m=audio ") || !strstr(sdp,"PCMU/8000") || !strstr(sdp,"m=video ") ||
+            !strstr(sdp,"H264/90000") || !strstr(sdp,"m=application ")) return false;
+        if (probe.browser && !relay) {
+            if (offer || strstr(sdp,"candidate:")) return false;
+        } else if (!candidate(sdp,remote_socket,relay,false)) return false;
+        return rtcSetRemoteDescription(pc,sdp,offer ? "offer":"answer") == 0;
+    }
+#endif
+    if (strstr(sdp,"m=audio ")) return false;
 #ifdef ODESK_WEB_RTC
     // Browser initiates ICE. Do not resolve arbitrary names or probe addresses from SDP.
     if (web()) return !offer && !strstr(sdp,"candidate:") && strstr(sdp,"m=video ") &&
@@ -186,7 +199,7 @@ bool Channel::selected() {
     stage = "local candidate mismatch";
     if (!candidate(a, local_socket, relay, true)) return false;
     stage = "remote candidate mismatch";
-    return candidate(b, remote_socket, relay, true, track >= 0);
+    return candidate(b, remote_socket, relay, true, track >= 0 && !relay);
 }
 bool Channel::send(const uint8_t* bytes, size_t n) {
     if (dc < 0 || !n || n > max_packet || !rtcIsOpen(dc)) return false;
@@ -204,6 +217,12 @@ bool Channel::drained() const {
     return dc < 0 || rtcGetBufferedAmount(dc) <= 0;
 }
 void Channel::close() {
+#ifdef ODESK_SCREEN_TEST
+    if (probe.file >= 0 && rtcDeleteDataChannel(probe.file)) delete_error = true;
+    if (probe.audio >= 0 && rtcDeleteTrack(probe.audio)) delete_error = true;
+    if (probe.picture >= 0 && rtcDeleteTrack(probe.picture)) delete_error = true;
+    probe = {};
+#endif
 #ifdef ODESK_WEB_RTC
     if (track >= 0) { if (rtcDeleteTrack(track)) delete_error = true; track = -1; }
 #endif

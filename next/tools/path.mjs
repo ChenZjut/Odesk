@@ -221,7 +221,7 @@ async function handshake(ep, tls, socket, self, record, locator, serviceIO) {
   if (relay && (record.mode !== "id" || relay.length > 1000 ||
       !/^turn:[^@\s?:]+:[^@\s?]+@[^@\s?]+\?transport=udp$/.test(relay))) fail("invalid relay fixture");
   for (const line of ["start", address, locator, record.mode, hex(record.pin),
-                      hex(record.host.pin),hex(record.client.pin),relay]) native.send(line);
+                      hex(record.host.pin),hex(record.client.pin),record.probe ? "probe "+relay : relay]) native.send(line);
   let offer, answer;
   if (host) {
     offer = validateSdp(await tls.read(), socket.remoteAddress, relay);
