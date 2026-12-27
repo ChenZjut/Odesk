@@ -38,6 +38,10 @@ input[type=checkbox] { margin:0; width:17px; height:17px; accent-color:#00996c }
 .primary { width:100%; color:white; font-weight:650; background:#00875f; height:48px }
 .primary:hover { background:#007251 }
 #message { min-height:22px; color:#a33c20 }
+#ordinary { color:#007251; font-size:14px; text-align:center; padding-top:12px }
+#ordinary:not([hidden]) { display:block }
+#wake { width:auto; padding:0 28px }
+#veil:has(#wake:not([hidden])) span:first-child { animation:none; border-color:#56cba5 }
 #session { position:fixed; inset:0; background:#0c1716; color:white; display:flex; flex-direction:column }
 header { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:6px 16px;
   padding-top:max(6px,env(safe-area-inset-top)); padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right)); background:#142724; font-size:14px }

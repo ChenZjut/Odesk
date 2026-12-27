@@ -385,6 +385,103 @@ bool leases() {
     return true;
 }
 
+bool browser_tickets() {
+    for (int i = 0; i < 8; ++i) {
+        Setup x(Origin::web);
+        x.entry.uses = 1;
+        if (i == 1 || i == 2) x.entry.visit = Visit::pairing;
+        if (i == 3) x.entry.visit = Visit::invitation;
+        if (i == 4) x.entry.visit = Visit::limited_password;
+        if (i == 5) x.entry.session_until = 3000;
+        CHECK(x.start() && x.ask() && x.accept());
+        auto& b = x.broker;
+        auto h = x.handle;
+        auto o = x.owner(2);
+        RecoveryTicket ticket{}, other_ticket{};
+        CHECK(!b.issue_ticket(h,o,2,ticket) && x.ready(3));
+        if (i != 2) CHECK(b.issue_ticket(h,o,4,ticket) == (i != 3 && i != 4));
+        if (i < 2 || i >= 5) CHECK(!b.issue_ticket(h,o,4,other_ticket));
+        CHECK(b.disconnected(h,o,false,10) && !x.ui.streams);
+        if (i >= 2 && i <= 4) {
+            CHECK(b.status(h,11).state == State::ended && x.ui.clean());
+            continue;
+        }
+        Number t = i == 5 ? 2999 : i == 6 ? 45009 : 11;
+        CHECK(b.poll(h,t,true) == Action::reconnect);
+        auto try_resume = [&](Number when, const RecoveryTicket* pass) {
+            Login proof;
+            return auth(proof,x.resume_claim(o),when) && b.resume(h,proof,when,pass);
+        };
+        if (i >= 5) {
+            if (i == 7) CHECK(b.cancel(h));
+            CHECK(!try_resume(t+1,&ticket) && x.ui.clean());
+            continue;
+        }
+        CHECK(!try_resume(12,nullptr) && !try_resume(13,&other_ticket));
+        auto swapped = x.resume_claim(o);
+        ++swapped.visitor.instance;
+        Login bad;
+        CHECK(auth(bad,swapped,14) && !b.resume(h,bad,14,&ticket));
+        CHECK(!x.ui.streams && try_resume(15,&ticket));
+        auto next = x.owner(16);
+        CHECK(next.session == o.session && next.generation == o.generation+1);
+        CHECK(!b.publish(h,o,16) && x.ready(17) && x.ui.prompts == 1);
+        CHECK(b.issue_ticket(h,next,18,other_ticket) && b.disconnected(h,next,false,19));
+        CHECK(b.poll(h,20,true) == Action::reconnect);
+        o = next;
+        CHECK(!try_resume(21,&ticket) && !x.ui.streams);
+        b.revoke(x.peer);
+        CHECK(!try_resume(22,&other_ticket) && x.ui.clean());
+    }
+    return true;
+}
+
+bool portable_supervision() {
+    Setup resident;
+    CHECK(resident.start() && resident.ask() && resident.accept() && resident.ready(3));
+    for (unsigned i = 0; i < 6; ++i) {
+        Setup x(Origin::portable);
+        auto& b = x.broker;
+        x.entry.device = x.peer;
+        x.entry.uses = 1;
+        x.entry.visit = Visit::portable;
+        CHECK(!b.issue(x.entry,0));
+        x.entry.presence = 72;
+        x.entry.session_until = 900001;
+        CHECK(!b.issue(x.entry,0));
+        x.entry.session_until = 900000;
+        CHECK(x.start() && x.ask());
+        const auto h = x.handle;
+        if (i == 0) {
+            b.unplug(72);
+            CHECK(!b.decide(h,72,Access::control,2) && !x.ui.opens);
+        } else {
+            CHECK(x.accept() && x.ready(4));
+            CHECK(!b.portable_present(x.credential,71,2000));
+            CHECK(b.portable_present(x.credential,72,2000));
+            auto o = x.owner(2001);
+            if (i == 1) b.unplug(72);
+            if (i == 2) CHECK(b.disconnected(h,o,false,3000));
+            if (i == 3) CHECK(b.publish(h,o,7999));
+            if (i >= 4) {
+                const Number end = i == 4 ? 10000 : 900000;
+                for (Number at = 4000; at < end; at += 2000)
+                    CHECK(b.portable_present(x.credential,72,at));
+                CHECK(b.publish(h,o,end-1));
+                if (i == 4) b.unplug(72);
+                CHECK(!b.portable_present(x.credential,72,end) && !b.publish(h,o,end));
+                RecoveryTicket stale{};
+                CHECK(!b.issue_ticket(h,o,end,stale) && x.ui.clean());
+                continue;
+            }
+            CHECK(!b.portable_present(x.credential,72,8000) && !b.publish(h,o,8000));
+        }
+        CHECK(x.ui.clean() && b.status(h,8001).state == State::ended);
+    }
+    CHECK(resident.broker.publish(resident.handle,resident.owner(11000),11000));
+    return true;
+}
+
 bool bounded() {
     Setup x;
     for (Number a = 1; a <= 4; ++a) {
@@ -483,7 +580,8 @@ int main() {
         !bytes(second.bytes,32) || !bytes(other.bytes,32)) return 2;
     if (!identity() || !b01(false,false) || !b01(true,false) || !b01(false,true) ||
         !b01(true,true) || !restrictions() || !timeouts() || !recovery() || !leases() ||
-        !simultaneous() || !bounded() || !reordered()) return 1;
+        !simultaneous() || !bounded() || !reordered() ||
+        !browser_tickets() || !portable_supervision()) return 1;
     puts("04B ok");
     return 0;
 }

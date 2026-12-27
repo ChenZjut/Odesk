@@ -1,4 +1,5 @@
-"""06A. Actual browser + native synthetic host. Never launch screen.exe from this test."""
+"""06A/B. Actual browser + native synthetic host. Never launch screen.exe from this test."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -123,7 +124,7 @@ def exercise(browser, info, case, queue):
         page.click("#submit")
         page.locator("#home:not([hidden])").wait_for()
         assert "不正确" in page.inner_text("#message") and not page.input_value("#password")
-        assert page.evaluate("seen.pc.signalingState === 'closed'")
+        assert page.evaluate("seen.calls === 0")
         assert "/api/answer" not in requests
         requests.clear()
     page.fill("#password", info["password"])
@@ -213,24 +214,114 @@ def exercise(browser, info, case, queue):
     page.close()
 
 
-starts = []
-with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(executable_path=ENGINE,headless=True)
-    print(ENGINE.name, browser.version, flush=True)
-    modes = ["web-wait" if c == "early" else "web-"+c for c in CASES]
+@contextmanager
+def host(modes):
     proc = subprocess.Popen(["node", ROOT/"web_server.mjs", OUT, *modes],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     events = Queue()
     try:
         info = json.loads(proc.stdout.readline())
-        threading.Thread(target=lambda: [events.put(line.strip()) for line in proc.stdout], daemon=True).start()
-        for scenario in CASES:
-            exercise(browser, info, scenario, events)
-        print("form ready, ms", starts)
+        def read():
+            for line in proc.stdout:
+                events.put(line.strip())
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        yield info, events
     finally:
-        browser.close()
         proc.stdin.close()
         proc.wait(timeout=32)
-        while not events.empty():
-            print(events.get())
+        reader.join(timeout=2)
     assert proc.returncode == 0
+
+
+def arrival(browser, case):
+    temporary = case in ("assist", "pair")
+    mode = case if temporary or case in ("unknown", "loginRequired", "nodeOffline", "serviceOffline") else "normal"
+    requests = []
+    wake = not temporary and case != "reload"
+    with host(["web-control"] if case == "reload" else ["--"+mode, "web-control"]) as (info, events):
+        page = browser.new_page(viewport={"width":390, "height":844}, has_touch=True, is_mobile=True)
+        page.set_default_timeout(18000)
+        page.add_init_script(OBSERVE)
+        page.on("request", lambda r: requests.append(urlparse(r.url).path))
+        page.goto(info["url"] + ("/#"+case if temporary else ""))
+        if case != "pair":
+            page.fill("#device", info["id"])
+        if case != "assist":
+            page.fill("#password", info.get("pairCode", info["password"]))
+        page.click("#submit")
+        if wake:
+            page.locator("#wake").wait_for()
+            assert page.evaluate("seen.calls === 0") and not page.input_value("#password")
+            page.tap("#wake")
+            page.get_by_text("等待家中节点上线").wait_for()
+            if case in ("unknown","loginRequired"):
+                prompt = "开机结果未知" if case == "unknown" else "请先在远端电脑登录"
+                page.get_by_text(prompt,exact=False).wait_for()
+            else:
+                if case not in ("cancel","nodeOffline"):
+                    page.get_by_text("请求已发送，等待电脑响应").wait_for()
+                    assert page.inner_text("#exit") == "停止等待"
+                if case in ("connect","serviceOffline"):
+                    page.get_by_text("电脑已响应，等待远控服务启动").wait_for()
+                    assert page.evaluate("seen.calls === 0")
+                if case != "connect":
+                    page.click("#exit")
+                    before = case in ("cancel","nodeOffline")
+                    page.get_by_text("唤醒任务已取消" if before else "已停止等待",exact=False).wait_for()
+                    page.wait_for_timeout(3000 if case == "stop" else 400)
+            assert requests.count("/api/wake") == 1
+        if case not in ("connect","assist","pair","reload"):
+            assert page.is_visible("#home") and page.evaluate("seen.calls === 0")
+            assert "/api/answer" not in requests
+        else:
+            page.locator("#state:text('等待对方确认')").wait_for()
+            assert page.evaluate(STATS)[:2] == [0,0]
+            page.locator("video[data-active]").wait_for()
+            page.tap("video")
+            until(page,"seen.ack === 2 && seen.order.filter(x=>x==='present').length === 2")
+            if case == "reload":
+                page.reload()
+                page.get_by_text("没有可用的恢复凭据",exact=False).wait_for()
+                assert not page.input_value("#password") and page.evaluate("seen.calls === 0")
+                assert page.evaluate("!history.state")
+            else:
+                page.click("#exit")
+            clicks, counts, reason, _ = results(events)
+            # A reload can close SCTP before the cancel receipt, just like pagehide.
+            # Require the same clean worker exit and no second offer in either order.
+            if case == "reload":
+                assert requests.count("/api/offer") == 1
+                assert reason in ("cancelled","interrupted"), reason
+            else:
+                assert reason == "cancelled", reason
+            assert len(clicks) == 2 and counts[:3] == [1,2,2], (clicks,counts)
+            if temporary:
+                if case == "pair":
+                    page.fill("#password", info["pairCode"])
+                page.click("#submit")
+                page.get_by_text("配对码已失效" if case == "pair" else "本次现场协助未开放",exact=False).wait_for()
+                assert page.evaluate("seen.calls === 1")
+            assert requests.count("/api/answer") == requests.count("/api/prove") == 1
+        assert page.evaluate("!localStorage.length && !sessionStorage.length")
+        page.close()
+    if wake:
+        assert events.get(timeout=2) == ("sends 0" if case in ("cancel","nodeOffline") else "sends 1")
+    assert events.empty()
+    print("06B", case, "passed", flush=True)
+
+
+starts = []
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(executable_path=ENGINE,headless=True)
+    print(ENGINE.name, browser.version, flush=True)
+    try:
+        if "--arrival" not in sys.argv:
+            with host(["web-wait" if c == "early" else "web-"+c for c in CASES]) as (info, events):
+                for scenario in CASES:
+                    exercise(browser, info, scenario, events)
+                print("form ready, ms", starts)
+        for case in ("reload","connect","cancel","stop","unknown","pair","assist","nodeOffline","serviceOffline","loginRequired"):
+            arrival(browser,case)
+    finally:
+        browser.close()

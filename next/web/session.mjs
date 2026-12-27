@@ -1,6 +1,7 @@
-import {Role,Kind,Phase,hello,encode,decode,negotiate,incoming,pending} from "./wire.mjs";
+import {Role,Kind,Phase,Reason,hello,encode,decode,negotiate,incoming,pending} from "./wire.mjs";
 import {identity,scope,verify,hex,unhex} from "./binding.mjs";
 import {signLogin} from "./login.mjs";
+import {post as exchange,arrive} from "./arrival.mjs";
 
 const media = {ready:1,video:2,presented:3,heartbeat:4,interactive:5,pulse:8,refresh:9,retry:10,checkControl:11};
 const owners = ["a","s","g","p","d"];
@@ -32,7 +33,10 @@ export function point(rect,p,x,y) {
     return [normalize(px,p.width),normalize(py,p.height)];
 }
 
-export async function connect(credentials,signal,show,finish) {
+export async function connect(credentials,signal,show,finish,report) {
+  const client = await identity();
+  const result = await arrive(credentials,client.raw,signal,show,finish,report);
+  signal.throwIfAborted();
   const pc = new RTCPeerConnection({iceServers:[],bundlePolicy:"max-bundle"});
   const video = document.querySelector("video");
   let token,ctrl,meta,track,link,own,peer,join,owner,attempt,callback,clock,fingerprint;
@@ -88,17 +92,7 @@ export async function connect(credentials,signal,show,finish) {
     release();
   }
   signal.addEventListener("abort",close,{once:true});
-  async function post(path,data) {
-    signal.throwIfAborted();
-    const res = await fetch("/api/"+path,{method:"POST",signal,
-      headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
-    if (!res.ok) {
-      const failure = {403:"设备 ID 或临时密码不正确",409:"对方正在连接中，请稍后再试",429:"尝试次数过多，请稍后重试"};
-      stop(path === "offer" && failure[res.status] || "无法建立安全连接，请检查设备和网络");
-      throw new Error("connection failed");
-    }
-    return res.json();
-  }
+  const post = (path,data) => exchange(path,data,signal,stop);
   function enabled() {
     return owner?.control && !viewFallback && picture && !rendered && input && interactive && !suspended &&
       !document.hidden && !signal.aborted && pc.connectionState === "connected";
@@ -212,7 +206,11 @@ export async function connect(credentials,signal,show,finish) {
         if (m.phase === Phase.received)
           return show("等待对方确认","请与对方核对本次设备指纹 "+fingerprint);
         if (m.phase === Phase.completed) return;
-        return stop("对方未同意本次连接");
+        if (m.reason === Reason.expired)
+          return stop(credentials.entry === "password" ? "等待确认超时，请重新输入密码" :
+            credentials.entry === "pair" ? "等待确认超时，请申请新配对码" : "等待确认超时，请对方重新开启协助");
+        return stop(credentials.entry === "pair" ? "对方未同意本次连接，请申请新配对码" :
+          credentials.entry === "assist" ? "本次现场协助已结束，请对方重新开启" : "对方未同意本次连接");
       }
       const key = keys.get(m.q);
       check(key && key.apply(bytes) && key.phase === Phase.completed);
@@ -307,16 +305,13 @@ export async function connect(credentials,signal,show,finish) {
     }
   }),250);
 
-  const client = await identity();
-  const result = await post("offer",{...credentials,client:client.raw});
-  credentials.password = "";
   token = result.token;
   signal.throwIfAborted();
   show("正在连接","正在建立安全连接");
   await pc.setRemoteDescription({type:"offer",sdp:result.offer});
   const answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
-  const expected = await scope({...result,...credentials,client:client.raw,answer:answer.sdp});
+  const expected = await scope({...result,viewOnly:credentials.viewOnly,client:client.raw,answer:answer.sdp});
   attempt = expected.attempt;
   fingerprint = hex(expected.client.slice(0,6)).toUpperCase().match(/[0-9A-F]{4}/g).join(" ");
   own = hello(Role.web,expected.instance,expected.hostInstance);

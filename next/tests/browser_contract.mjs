@@ -19,7 +19,7 @@ const client = await identity(), host = await identity(), service = await identi
 const local = {client:client.raw,host:host.raw,service:service.raw,token:"fresh",
   id:"123456789",viewOnly:false,offer:"one",answer:"two"};
 const expected = await scope(local);
-for (const change of [{viewOnly:true},{id:"987654321"},{token:"other"},{offer:"x"},{answer:"y"}])
+for (const change of [{viewOnly:true},{visit:1},{visit:2},{id:"987654321"},{token:"other"},{offer:"x"},{answer:"y"}])
   assert.notDeepEqual((await scope({...local,...change})).channel,expected.channel);
 assert.equal(client.signer.extractable,false);
 assert.throws(() => unhex("zz",1));
@@ -42,6 +42,10 @@ try {
   assert.equal((await fetch(url+"/recent.mjs")).status,403);
   await status(403,"offer",data,"https://example.invalid");
   await status(403,"approve",data);
+  assert.equal((await status(410,"offer",{...data,entry:"resume"})).reason,"resumeExpired");
+  assert.equal((await status(410,"offer",{...data,entry:"pair"})).reason,"pairExpired");
+  assert.equal((await status(410,"offer",{...data,entry:"assist"})).reason,"assistExpired");
+  await status(410,"wake",{token:"old"});
   await status(400,"offer",{...data,viewOnly:0});
   await status(400,"offer",{...data,client:"x".repeat(25000)});
   const {token} = await status(200,"offer",data);

@@ -2,14 +2,16 @@
 // Only the local native approval card decides access. No API for approving or injecting.
 import http from "node:http";
 import https from "node:https";
-import {randomBytes,randomInt,timingSafeEqual} from "node:crypto";
+import {randomBytes} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {isIPv4} from "node:net";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {Endpoint} from "./path.mjs";
+import {Arrival} from "./arrival.mjs";
+import {SimulatedNode} from "./wake.mjs";
 
-const files = ["index.html","style.css","entry.mjs","session.mjs","binding.mjs","wire.mjs","schema.mjs","login.mjs"];
+const files = ["index.html","style.css","entry.mjs","session.mjs","arrival.mjs","binding.mjs","wire.mjs","schema.mjs","login.mjs"];
 function check(ok) { if (!ok) throw new Error("invalid negotiation"); }
 function sanitize(sdp) {
   check(typeof sdp === "string" && sdp.length < 16384 && !/[^\x20-\x7e\r\n]/.test(sdp));
@@ -38,8 +40,9 @@ async function body(req) {
   return obj;
 }
 
-export async function serve(out,{address="127.0.0.1",port=0,tls,fixture}={}) {
+export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,temporary}={}) {
   check(isIPv4(address) && address !== "0.0.0.0" && (address === "127.0.0.1" || (tls && !fixture)));
+  check(!node || address === "127.0.0.1");
   const asset = name => resolve(out,"web",name);
   const assets = new Map(files.map(name => ["/"+name,readFileSync(asset(name))]));
   const {identity,scope,digest,hex,unhex} = await import(pathToFileURL(asset("binding.mjs")));
@@ -47,9 +50,10 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture}={}) {
   const service = await identity(), host = await identity();
   const pin = async key => hex(await digest(unhex(key,65)));
   const servicePin = await pin(service.raw), hostPin = await pin(host.raw);
-  const id = String(randomInt(100000000,1000000000));
-  const password = String(randomInt(1000000)).padStart(6,"0");
-  let current, origin, failures = 0, windowEnd = 0;
+  const wire = await import(pathToFileURL(asset("wire.mjs")));
+  const arrival = new Arrival({service:servicePin,host:hostPin,wire,node,temporary});
+  const {id,password,pairCode} = arrival;
+  let current, origin;
   async function release(row) {
     if (row.closing) return;
     row.closing = true;
@@ -68,26 +72,25 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture}={}) {
     } catch { /* native process closed */ }
     finally { await release(row); }
   }
-  function credentials(data) {
-    if (Date.now() >= windowEnd) { failures = 0; windowEnd = Date.now()+60000; }
-    if (failures >= 6) return 429;
-    if (typeof data.id !== "string" || typeof data.password !== "string" ||
-        !/^\d{9}$/.test(data.id) || !/^\d{6}$/.test(data.password) ||
-        !timingSafeEqual(Buffer.from(data.id+data.password),Buffer.from(id+password))) {
-      ++failures;
-      return 403;
-    }
-    return 0;
-  }
   async function api(path,data,peer,reply,res) {
     let row = current;
+    if (path === "/api/wake" || path === "/api/progress" ||
+        (path === "/api/cancel" && arrival.pending?.token === data.token && data.token)) {
+      const result = arrival.wake(path.slice(5),data.token,peer);
+      return reply(result.status || 200,result);
+    }
     if (path === "/api/offer") {
-      const status = credentials(data);
-      if (status) return reply(status);
-      if (row) return reply(409);
       check(typeof data.viewOnly === "boolean" && unhex(data.client,65)[0] === 4);
+      const admission = arrival.offer(data,peer,!!row);
+      if (admission.status) return reply(admission.status,{reason:admission.reason});
+      if (admission.asleep) {
+        res.once("close",() => {
+          if (!res.writableFinished) arrival.wake("cancel",admission.token,peer);
+        });
+        return reply(200,admission);
+      }
       const ep = new Endpoint(resolve(out,fixture ? "screen_test.exe" : "screen.exe"),"host");
-      row = current = {ep,peer,id,viewOnly:data.viewOnly,client:data.client,
+      row = current = {ep,peer,id,viewOnly:data.viewOnly,client:data.client,...admission,
         service:service.raw,host:host.raw,token:randomBytes(32).toString("hex")};
       ep.exit.catch(() => release(row));
       row.timer = setTimeout(() => release(row),25000);
@@ -111,13 +114,15 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture}={}) {
         const candidates = offer.split(/\r?\n/).filter(l => l.startsWith("a=candidate:"));
         check(candidates.length && candidates.every(l => l.split(" ")[4] === address));
         row.next = "/api/answer";
-        return reply(200,{offer,token:row.token,service:row.service,host:row.host});
+        return reply(200,{offer,id,token:row.token,service:row.service,host:row.host});
       }
       if (path === "/api/answer") {
         const answer = sanitize(data.answer);
         const expected = await scope({...row,answer:data.answer});
+        const remaining = Math.min(90000,(row.until ?? Infinity)-arrival.clock());
+        check(remaining > 0);
         for (const line of [Buffer.from(answer).toString("hex"),hex(expected.channel),
-            "web",row.viewOnly ? "view" : "control"]) io.send(line);
+            "web",row.viewOnly ? "view" : "control",String(row.visit),String(remaining)]) io.send(line);
         const challenge = await io.read();
         const sign = async key => hex(await signLogin(key.signer,unhex(challenge,228),expected));
         const a = await sign(service), b = await sign(host);
@@ -125,7 +130,7 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture}={}) {
         row.next = "/api/prove";
         return reply(200,{challenge,service:a,host:b});
       }
-      check(path === "/api/prove" && unhex(data.signature,64));
+      check(path === "/api/prove" && unhex(data.signature,64) && (!row.until || arrival.clock() < row.until));
       io.send(row.proofs+data.signature);
       check(await io.read() === "authenticated" && !row.closing);
       clearTimeout(row.timer);
@@ -136,7 +141,9 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture}={}) {
     } catch (error) {
       fixture?.event("failed "+path+" "+error.message);
       await release(row);
-      reply(400);
+      if (row.until && arrival.clock() >= row.until)
+        reply(410,{reason:row.visit === 2 ? "pairExpired" : "assistExpired"});
+      else reply(400);
     }
   }
   const handler = async (req,res) => {
@@ -158,7 +165,7 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture}={}) {
         return res.end(assets.get(path));
       }
       if (req.method !== "POST" || req.headers.origin !== origin.origin ||
-          !/^\/api\/(offer|answer|prove|cancel)$/.test(path)) return reply(403);
+          !/^\/api\/(offer|answer|prove|cancel|wake|progress)$/.test(path)) return reply(403);
       const peer = req.socket.remoteAddress;
       check(isIPv4(peer));
       await api(path,await body(req),peer,reply,res);
@@ -169,12 +176,24 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture}={}) {
   server.setTimeout(30000,socket => socket.destroy());
   await new Promise((ok,fail) => server.once("error",fail).listen(port,address,ok));
   origin = new URL((tls ? "https://" : "http://")+address+":"+server.address().port);
-  return {url:origin.origin,id,password,server};
+  server.on("close",() => arrival.clear());
+  return {url:origin.origin,id,password,pairCode,server};
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [out,address,cert,key] = process.argv.slice(2);
-  check(out && (!address || (cert && key)));
+  const args = process.argv.slice(2);
+  const opts = args.filter(s => s.startsWith("--"));
+  const [out,address,cert,key] = args.filter(s => !s.startsWith("--"));
+  const scenarios = ["normal","nodeOffline","hostOffline","serviceOffline","loginRequired","unknown"];
+  const simulation = opts[0] === "--simulate-wake" ? "normal" :
+    opts[0]?.startsWith("--simulate-wake=") ? opts[0].slice("--simulate-wake=".length) : undefined;
+  check(out && (!address || (cert && key)) && opts.length <= 1 &&
+        (!opts.length || scenarios.includes(simulation) || ["--pair","--assist"].includes(opts[0])));
   const tls = cert && {cert:readFileSync(cert),key:readFileSync(key)};
-  const {url,id,password} = await serve(out,{address,port:8443,tls});
+  const node = simulation ? new SimulatedNode(simulation) : undefined;
+  const temporary = node ? undefined : opts[0]?.slice(2);
+  const {url,id,password,pairCode} = await serve(out,{address,port:8443,tls,node,temporary});
   console.log(url+"  ID "+id+"  临时密码 "+password+"  仅供本次调试，请勿转发终端输出。");
+  if (node) console.log("模拟唤醒已开启，仅回环演示，不发送真实开机包。");
+  if (temporary === "pair") console.log(url+"/#pair  一次性配对码 "+pairCode+"  5 分钟内有效。");
+  if (temporary === "assist") console.log(url+"/#assist  已开放一次现场协助，5 分钟内有效。");
 }

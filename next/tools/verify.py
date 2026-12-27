@@ -101,7 +101,7 @@ def main():
         require(html == (ROOT / "web/index.html").read_bytes(), "web output changed")
         result["web_sha256"] = hashlib.sha256(html).hexdigest()
         for name in ("wire.mjs", "schema.mjs", "recent.mjs", "login.mjs",
-                     "style.css", "entry.mjs", "binding.mjs", "session.mjs"):
+                     "style.css", "entry.mjs", "binding.mjs", "session.mjs", "arrival.mjs"):
             require((out / "web" / name).read_bytes() == (ROOT / "web" / name).read_bytes(), name)
         first = sum((out / "web" / f).stat().st_size for f in ("index.html", "entry.mjs", "style.css"))
         require(first <= 64 * 1024, "browser entry exceeded uncompressed budget")
@@ -116,6 +116,12 @@ def main():
         result["signaling"] = signals.stdout.decode("ascii").strip()
         (out / "signaling.log").write_text(result["signaling"] + "\n", encoding="utf-8")
         print(result["signaling"])
+        arrival = subprocess.run(["node", str(ROOT / "tests/arrival.mjs"), str(out)],
+                                 capture_output=True, timeout=30)
+        require(arrival.returncode == 0 and b"06B passed" in arrival.stdout,
+                "06B failed, run node tests/arrival.mjs with the build directory")
+        result["arrival"] = arrival.stdout.decode("ascii").strip()
+        print(result["arrival"])
         print("03C passed", result["observations"]["totals"])
         require(result["trace_sha256"] == "058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f",
                 "B01 trace changed from 03A")

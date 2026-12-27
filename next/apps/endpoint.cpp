@@ -173,7 +173,7 @@ struct Endpoint {
         }
         return false;
     }
-    bool authenticate(const devices::Target& target) {
+    bool authenticate(const devices::Target& target, Number join_until) {
         const auto& who = claim.visitor;
         auto role = host ? wire::Role::host : wire::Role::desktop;
         auto expected = host ? wire::Role::desktop : wire::Role::host;
@@ -185,7 +185,7 @@ struct Endpoint {
         if (!send(own) || !receive(peer, echo) || echo ||
             wire::negotiate(own, peer, expected, link) != wire::Error::ok) return false;
         if (host) {
-            Number id = broker.issue({who.device, Visit::ordinary, claim.access, now()+90000,
+            Number id = broker.issue({who.device, claim.visit, claim.access, join_until ? join_until : now()+90000,
                                       now()+180000, 1, false}, now());
             if (id != claim.credential) return false;
         }
@@ -393,6 +393,11 @@ int attempt(bool host) {
     devices::Target target{};
     if (!devices::parse(service, locator, target)) return 3;
     channel::Channel rtc;
+    Visit visit = Visit::ordinary;
+    Number join_until = 0;
+#ifdef ODESK_WEB_RTC
+    const Number began = now();
+#endif
     char route[1024]{};
     if (!line(route, sizeof(route)) || (lan && *route) ||
         !exchange(rtc, host, address, *route ? route : nullptr)) return 4;
@@ -419,11 +424,30 @@ int attempt(bool host) {
     if (!line(intent,sizeof(intent)) || (strcmp(intent,"view") && strcmp(intent,"control"))) return 5;
     const Access request = !strcmp(intent,"control") ? Access::control : Access::view;
     if (request == Access::control && origin != Origin::mac && origin != Origin::web) return 5;
+#ifdef ODESK_WEB_RTC
+    if (rtc.web()) {
+        // Only the local issuer supplies the signed entry type and remaining lifetime.
+        // Count from before ICE so that a slow exchange cannot extend a grant.
+        char kind[4]{}, budget[8]{};
+        if (!line(kind,sizeof(kind)) || !line(budget,sizeof(budget)) || !*budget) return 5;
+        if (!strcmp(kind,"1")) visit = Visit::invitation;
+        else if (!strcmp(kind,"2")) visit = Visit::pairing;
+        else if (!strcmp(kind,"4")) visit = Visit::limited_password;
+        else return 5;
+        unsigned duration = 0;
+        for (const char* p = budget; *p; ++p) {
+            if (*p < '0' || *p > '9') return 5;
+            duration = duration*10+unsigned(*p-'0');
+        }
+        if (!duration || duration > 90000) return 5;
+        join_until = began+duration;
+    }
 #endif
-    Claim c{{visitor, ci}, server, hi, Visit::ordinary, request, 1, a};
+#endif
+    Claim c{{visitor, ci}, server, hi, visit, request, 1, a};
     c.channel = binding;
     Endpoint app(rtc, host, c);
-    if (!app.authenticate(target)) return 6;
+    if (!app.authenticate(target,join_until)) return 6;
     if (!app.pump()) return 7;
     rtc.close();
     return 0;

@@ -28,7 +28,9 @@ struct Entry {
     Number join_until, session_until; // absolute monotonic deadlines, exclusive
     unsigned uses;
     bool central; // additionally require a renewable <=30 s service lease
+    Number presence = 0; // local portable supervisor instance, never supplied by the visitor
 };
+struct RecoveryTicket { uint8_t bytes[32]{}; };
 struct Card {
     Number handle, desktop, until;
     devices::Verified visitor;
@@ -75,7 +77,10 @@ public:
     bool presented(Number handle, Owner, Number now);
     bool input_ready(Number handle, Owner, Number now);
     bool disconnected(Number handle, Owner, bool signaling_only, Number now);
-    bool resume(Number handle, Login&, Number now);
+    bool issue_ticket(Number handle, Owner, Number now, RecoveryTicket&);
+    bool resume(Number handle, Login&, Number now, const RecoveryTicket* = nullptr);
+    bool portable_present(Number credential, Number instance, Number now);
+    void unplug(Number instance);
     bool retry_failed(Number handle, Owner, Number started, Number now);
     Action poll(Number handle, Number now, bool network_available);
     void tick(Number now);
@@ -100,6 +105,9 @@ private:
         bool frame = false, input = false, queried = false, checked = false, success = false;
         bool before_login = false;
         bool revoke_confirmed = false;
+        Number presence_until = 0;
+        RecoveryTicket ticket{};
+        bool ticket_live = false;
     };
     struct Rate { devices::Device source{}; Number until = 0; unsigned count = 0; };
     Rate limits[capacity]{};

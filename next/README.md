@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22+（互测和 06A 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
+命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22+（互测和 06A/B 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
 
 ```sh
 python tools/check.py
@@ -217,6 +217,32 @@ node tools/browser.mjs $out 192.168.1.20 C:\OdeskTest\lan.crt C:\OdeskTest\lan.k
 
 [06A 链路、限制和验收](../docs/engineering/browser-1.0.md) · [排期](../docs/engineering/plan-1.0.md#06a-status)
 
+<a id="arrival06b"></a>
+## 06B 离线唤醒、临时入口和断开
+
+在 `next/` 按 [06A](#web06a) 构建，额外构建签名测试。自动化使用合成宿主，不会启动真实共享或发送开机包。直接运行上节的浏览器测试会包含本轮回放，加 `--arrival` 只执行新增场景。
+
+```powershell
+xmake -j 3 -y signal_test
+node tests/signaling.mjs $out
+node tests/arrival.mjs $out
+python tests/browser.py $out --arrival
+```
+
+**手动联调会在批准后共享真实主屏。** 下面三项每次仅运行一条，使用终端给出的地址和凭据。默认启动不开放配对、协助或唤醒。服务只供开发验证，请勿公开到互联网。
+
+```powershell
+node tools/browser.mjs $out --simulate-wake
+node tools/browser.mjs $out --pair
+node tools/browser.mjs $out --assist
+```
+
+- 模拟唤醒仅限回环。输入本次 ID 与密码，点「唤醒并连接」。可分别在节点领取前取消、发送后停止等待，或等到远控服务上线后再由机主确认。每次重启测试服务恢复初始场景。
+- 故障复现用 `--simulate-wake=nodeOffline`、`--simulate-wake=hostOffline`、`--simulate-wake=serviceOffline`、`--simulate-wake=loginRequired`、`--simulate-wake=unknown`。
+- 配对使用 `/#pair` 和 8 位码。现场协助使用 `/#assist` 和 ID。机主需主动开启对应入口，5 分钟内一次，仍须现场批准。普通密码入口继续独立工作。
+
+[06B 状态与凭据规则](../docs/engineering/arrival-1.0.md) · [阶段证据](../docs/engineering/plan-1.0.md#06b-status)
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -231,6 +257,7 @@ node tools/browser.mjs $out 192.168.1.20 C:\OdeskTest\lan.crt C:\OdeskTest\lan.k
 | [组装入口](apps/) | 选择实现 | `native` 只验证运行时生命周期。`endpoint` 单独接入[有序通道](adapters/channel/channel.cpp) |
 | [05A/B 共享与控制](apps/screen.cpp) | 复用现有信令和通道，采集与编码在[适配器](adapters/screen/) | Windows 发端、Mac 收端与合成测试分别链接，测试程序不接触桌面 |
 | [06A 浏览器](web/session.mjs) | 浏览器标准 API 和 03B/04B 模块，独立[本地服务](tools/browser.mjs)协调身份 | [真实浏览器](tests/browser.py)验证视频轨、点击和退出。页面不包含批准入口 |
+| [06B 模拟节点](tools/wake.mjs) | [本地入口](tools/arrival.mjs)绑定任务，原生授权层控制恢复与便携期限 | [B08 回放](tests/arrival.mjs)不加载真实固件，节点执行权和会话授权独立 |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。
@@ -276,4 +303,4 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status) · [05C 结果](../docs/engineering/plan-1.0.md#05c-status) · [06A 结果](../docs/engineering/plan-1.0.md#06a-status)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status) · [05C 结果](../docs/engineering/plan-1.0.md#05c-status) · [06A 结果](../docs/engineering/plan-1.0.md#06a-status) · [06B 结果](../docs/engineering/plan-1.0.md#06b-status)

@@ -31,6 +31,7 @@
       </div>
       <label class="option"><input type="checkbox" id="view">仅观看</label>
       <button class="primary" id="submit" disabled>连接</button>
+      <a id="ordinary" href="./" hidden>使用设备 ID 和密码连接</a>
       <div id="message" role="status"></div>
       <noscript>请启用 JavaScript 后连接。</noscript>
     </form>
@@ -38,7 +39,9 @@
   <section hidden id="session" aria-label="远程桌面">
     <header><span id="state" role="status"></span><button id="exit">取消</button></header>
     <div id="stage"><video autoplay muted playsinline disablepictureinpicture aria-label="远程画面"></video>
-      <div id="veil"><span aria-hidden="true"></span><span id="hint"></span></div>
+      <div id="veil"><span aria-hidden="true"></span><span id="hint"></span>
+        <button class="primary" id="wake" hidden>唤醒并连接</button>
+      </div>
     </div>
   </section>
 </body>

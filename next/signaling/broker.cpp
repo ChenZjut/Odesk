@@ -10,6 +10,11 @@ Number after(Number now, Number delay) { return UINT64_MAX - now < delay ? UINT6
 Number earlier(Number a, Number b) { return a < b ? a : b; }
 bool live(State state) { return state != State::idle && state != State::ended; }
 bool admitted(State state) { return live(state) && state != State::joining && state != State::waiting; }
+bool matches_ticket(const RecoveryTicket& x, const RecoveryTicket& y) {
+    unsigned diff = 0;
+    for (unsigned i = 0; i < sizeof(x.bytes); ++i) diff |= x.bytes[i] ^ y.bytes[i];
+    return diff == 0;
+}
 bool valid(const wire::Link& link, const Frame& frame) {
     wire::Packet encoded;
     return wire::encode(frame, encoded) == wire::Error::ok && wire::incoming(link, frame) == wire::Error::ok;
@@ -68,6 +73,8 @@ Number Broker::issue(const Entry& entry, Number now) {
         entry.visit > Visit::limited_password || (entry.limit != Access::view && entry.limit != Access::control) ||
         (d.actor == devices::Origin::wall && entry.limit != Access::view) ||
         (d.actor == devices::Origin::portable && entry.visit != Visit::portable) ||
+        ((entry.visit == Visit::portable) != (entry.presence != 0)) ||
+        (entry.presence && (entry.uses != 1 || entry.session_until > after(now,900000))) ||
         (d.service.realm == devices::Realm::lan && (entry.central || d.actor == devices::Origin::web)) ||
         ((entry.visit == Visit::invitation || entry.visit == Visit::pairing) && entry.uses != 1) ||
         serial == UINT64_MAX) return 0;
@@ -85,7 +92,29 @@ Number Broker::issue(const Entry& entry, Number now) {
     *free = {};
     free->credential = ++serial;
     free->entry = entry;
+    if (entry.presence) free->presence_until = after(now,6000);
     return free->credential;
+}
+
+// Trusted local supervision only. An expired instance cannot renew itself.
+bool Broker::portable_present(Number credential, Number instance, Number now) {
+    if (!instance || !advance(now)) return false;
+    tick(now);
+    for (auto& r : rows) {
+        if (r.credential != credential || r.entry.presence != instance || now >= r.presence_until ||
+            now >= r.entry.session_until || r.status.state == State::ended ||
+            (!live(r.status.state) && (!r.entry.uses || now >= r.entry.join_until))) continue;
+        r.presence_until = after(now,6000);
+        return true;
+    }
+    return false;
+}
+void Broker::unplug(Number instance) {
+    if (!instance) return;
+    for (auto& r : rows) if (r.entry.presence == instance) {
+        r.entry.uses = r.presence_until = 0;
+        close(r,Cause::revoked);
+    }
 }
 
 Number Broker::login(Login& proof, Number now) {
@@ -107,7 +136,10 @@ Number Broker::login(Login& proof, Number now) {
     if ((record && record->revoked) || entry.device != c.visitor.device || c.visit != entry.visit ||
         c.access > entry.limit || c.attempt <= r.high || !entry.uses ||
         now >= entry.join_until || now >= entry.session_until) return 0;
+    const auto presence_until = r.presence_until;
+    if (entry.presence && now >= presence_until) return 0;
     r = {};
+    r.presence_until = presence_until;
     r.entry = entry;
     r.credential = c.credential;
     r.claim = c;
@@ -214,6 +246,10 @@ void Broker::freeze(Row& r) {
 void Broker::close(Row& r, Cause cause) {
     auto& s = r.status;
     if (!live(s.state)) return;
+    r.ticket = {};
+    r.ticket_live = false;
+    if (r.entry.presence || r.entry.visit == Visit::pairing || r.entry.visit == Visit::invitation)
+        r.entry.uses = 0;
     s.state = State::ended;
     s.access = Access::none;
     s.online = false;
@@ -250,6 +286,11 @@ bool Broker::revoke(devices::Device key) {
 }
 
 void Broker::check(Row& r) {
+    if (r.entry.presence && clock >= r.presence_until) {
+        r.entry.uses = 0;
+        close(r,Cause::expired);
+        return;
+    }
     auto& s = r.status;
     if (!live(s.state)) return;
     const auto* record = directory.find(r.entry.device);
@@ -415,6 +456,18 @@ Frame Broker::admission(Number handle, Number now) {
     return m;
 }
 
+bool Broker::issue_ticket(Number handle, Owner owner, Number now, RecoveryTicket& out) {
+    out = {};
+    auto* r = current(handle,now);
+    if (!r || r->entry.device.actor != devices::Origin::web || r->status.owner != owner ||
+        (r->entry.visit != Visit::ordinary && r->entry.visit != Visit::pairing) ||
+        (r->status.state != State::viewing && r->status.state != State::ready) ||
+        !r->status.online || r->ticket_live || !nonce(out.bytes)) return false;
+    r->ticket = out;
+    r->ticket_live = true;
+    return true;
+}
+
 bool Broker::disconnected(Number handle, Owner owner, bool signaling_only, Number now) {
     auto* r = current(handle, now);
     if (!r || owner != r->status.owner || !live(r->status.state)) return false;
@@ -430,7 +483,10 @@ bool Broker::disconnected(Number handle, Owner owner, bool signaling_only, Numbe
         return true;
     }
     if (s.state == State::recovering) return false;
-    if (r->entry.visit != Visit::ordinary) { close(*r, Cause::network); return true; }
+    // Pairing never doubles as a reconnect credential. A tab needs a separately
+    // issued ticket and must still sign a fresh challenge on the replacement link.
+    if (r->entry.device.actor == devices::Origin::web ? !r->ticket_live :
+        r->entry.visit != Visit::ordinary) { close(*r, Cause::network); return true; }
     if (r->retries >= 4) { close(*r, Cause::network); return true; }
     if (!r->recovery_end) r->recovery_end = after(now, 45000);
     s.state = State::recovering;
@@ -445,7 +501,7 @@ bool Broker::disconnected(Number handle, Owner owner, bool signaling_only, Numbe
     return true;
 }
 
-bool Broker::resume(Number handle, Login& proof, Number now) {
+bool Broker::resume(Number handle, Login& proof, Number now, const RecoveryTicket* ticket) {
     auto* r = current(handle, now);
     Claim c{};
     wire::Link next{};
@@ -454,6 +510,9 @@ bool Broker::resume(Number handle, Login& proof, Number now) {
     auto& o = s.owner;
     const auto& old = r->claim;
     const bool replace = s.state == State::recovering;
+    const bool web_replace = replace && r->entry.device.actor == devices::Origin::web;
+    if (web_replace ? (!ticket || !r->ticket_live || !matches_ticket(*ticket,r->ticket)) :
+                      ticket != nullptr) return false;
     if (c.host != old.host || c.host_instance != old.host_instance || c.channel == old.channel ||
         c.visitor.device != old.visitor.device || c.visitor.instance != old.visitor.instance ||
         c.visit != old.visit || c.credential != r->credential || c.access != s.access ||
@@ -468,6 +527,8 @@ bool Broker::resume(Number handle, Login& proof, Number now) {
     lease(*r);
     emit(Step::signaling_ready, *r);
     if (!replace) return true;
+    r->ticket_live = false;
+    r->ticket = {};
     if (o.generation == UINT32_MAX) { close(*r, Cause::expired); return false; }
     ++o.generation;
     s.state = State::connecting;
