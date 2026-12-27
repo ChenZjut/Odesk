@@ -2,7 +2,7 @@
 
 [开发排期](plan-1.0.md#next) · [行为约束](session-1.0.md#handoff) · [开源对照](baseline-review.md#references) · [产物基线](#size) · [传输](#transport) · [编解码](#codec) · [采集与呈现](#graphics) · [界面](#ui) · [小服务器](#node) · [验证和成本](#gates)
 
-**03A–03B 进度。** [原生 CI 与回放](plan-1.0.md#03a-status)已覆盖 Windows x64、macOS arm64、Linux x64 和 arm64。03A 覆盖 SDK 运行时、独立 H.264 往返和匿名模拟。[03B](protocol-1.0.md)已在本地验证跨端字节互通与回执。真实端到端互通、首帧、待机、功耗和容量待测。06C 决定是否继续主路线，13B 用同条件数据定版。平台能力在 17–18 和集中真机验收后逐项开放。
+**03A–03C 进度。** [原生 CI 与回放](plan-1.0.md#03a-status)已覆盖 Windows x64、macOS arm64、Linux x64 和 arm64。03A 覆盖 SDK 运行时、独立 H.264 往返和匿名模拟。[03B 消息契约](protocol-1.0.md)和[03C 匿名回放](plan-1.0.md#03c-status)已通过四平台五组原生 CI。真实端到端互通、首帧、待机、功耗和容量待测。06C 决定是否继续主路线，13B 用同条件数据定版。平台能力在 17–18 和集中真机验收后逐项开放。
 
 | 决策 | 首选 | 什么结果会改变选择 |
 | --- | --- | --- |
