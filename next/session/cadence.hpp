@@ -30,6 +30,7 @@ struct FrameCost {
     unsigned return_ms;   // last send through presentation ACK
     unsigned bytes = 0;   // access unit only, never the desktop content
     unsigned paced_ms = 0; // authorized waits inside the local byte pacer
+    unsigned depth = 1;    // independent outstanding frames allowed on this route
 };
 
 class Cadence {
@@ -63,7 +64,7 @@ class Cadence {
         // or a low number of changed frames cannot lower this subscription.
         const bool hot = w.work*fps > uint64_t(1050)*n;
         const bool slow = w.cycle*fps > uint64_t(1150)*n;
-        // With one AU in flight a narrow link can saturate before any
+        // Even a narrow link can saturate before any
         // sender queue fills. Require both payload and increased latency.
         const bool pressure = (w.over >= 2 && w.over*3 >= n) ||
             (!hot && slow && w.loaded*2 >= n);
@@ -177,7 +178,7 @@ public:
         if (!w.count) w.start = ms;
         ++w.count;
         base = lower(cost.return_ms,base);
-        // Stable high RTT limits the one-outstanding-frame transport but is
+        // Stable high RTT limits the bounded flight window but is
         // not a growing queue. Charge excess RTT and local stalls only once.
         const unsigned queued = cost.blocked_ms ?
             higher(cost.blocked_ms,cost.return_ms-base) : 0;
@@ -187,7 +188,11 @@ public:
         w.loaded += uint64_t(cost.bytes)*8*p.target*2 >= p.bps &&
                     (cost.return_ms-base >= 15 || cost.blocked_ms >= 40);
         w.work += cost.work_ms;
-        w.cycle += uint64_t(cost.work_ms)+cost.blocked_ms+cost.paced_ms+cost.return_ms;
+        // Only the presentation round trip overlaps. Local capture, encode
+        // and buffer pressure are paid once per frame regardless of depth.
+        const auto depth = lower(4,higher(1,cost.depth));
+        w.cycle += uint64_t(cost.work_ms)+cost.blocked_ms+cost.paced_ms+
+                   (uint64_t(cost.return_ms)+depth-1)/depth;
         if (ms-w.start >= 1000 && w.count >= 3) decide(ms);
     }
 };

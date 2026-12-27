@@ -244,7 +244,7 @@ int Channel::write_screen(const uint8_t* data, size_t n, bool status, bool* pace
         if (n > 80) return -1;
         if (size_t(queued)+n > 65536) return 0;
     } else {
-        const auto ceiling = leased_generation() ? 8192u : 65536u;
+        const auto ceiling = relay || leased_generation() ? 8192u : 16384u;
         if (size_t(queued)+n > ceiling) return 0;
         if (!pacer.allow(now(),unsigned(n))) {
             if (paced) *paced = true;
@@ -322,6 +322,9 @@ bool Channel::selected() {
     if (!matched(a,local_socket,relay,stun,local_kind)) return false;
     stage = "remote candidate mismatch";
     return matched(b,remote_socket,relay,stun,remote_kind,track >= 0 && !relay);
+}
+unsigned Channel::control_buffered() const {
+    return dc < 0 ? UINT32_MAX : unsigned(rtcGetBufferedAmount(dc));
 }
 bool Channel::send(const uint8_t* bytes, size_t n) {
     if (dc < 0 || !n || n > max_packet || !rtcIsOpen(dc)) return false;

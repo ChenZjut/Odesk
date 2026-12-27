@@ -22,6 +22,7 @@ const pub=({cert,pin})=>({cert,pin});
 const records=clients.map((client,i)=>({mode:"id",id:String(800000121+i),pin:service.pin,
   host:pub(host),client:pub(client),actor:"darwin",synthetic:true,screen:true,viewOnly:true}));
 const relay=await startRelay(out),cap=new ProcessBudget(pool);
+const burst={...records[1],id:"800000123",viewOnly:false};
 const controller=new AbortController(),{signal}=controller;
 const trace=[[],[],[],[]],tasks=[];
 let site,begin,connected=0;
@@ -81,7 +82,7 @@ function check(kind,sent,received) {
 }
 
 try {
-  site=await rendezvous(ip,service,records,{turn:{udp:relay.ice.urls.slice(5).split("?")[0]},
+  site=await rendezvous(ip,service,[...records,burst],{turn:{udp:relay.ice.urls.slice(5).split("?")[0]},
     relayIPs:[ip],issue:()=>relay.ice});
   for (const [i,record] of records.entries()) {
     for (const [j,self] of [host,clients[i]].entries()) {
@@ -106,6 +107,14 @@ try {
     assert.equal(events.some(m=>m.stage==="quota"),i>=2);
     if (!(i%2)) {
       const samples=events.filter(m=>m.stage==="cadence");
+      const queue=events.filter(m=>m.stage==="queue");
+      assert.ok(queue.length>=4);
+      for (const q of queue) {
+        assert.equal(q.loss,null);
+        assert.equal(q.generation,1);
+        assert.ok(q.inFlight<=q.peakFrames && q.peakFrames<=4 && q.peakBytes<=65536);
+      }
+      if (i===2) assert.ok(queue.some(q=>q.peakFrames>=2));
       assert.ok(samples.length>=4);
       const ceiling=i===0?60:30;
       console.log("08B",i===0?"direct":"udp","budget/target/poll/acquired/encoded/ACKs per window",
@@ -131,6 +140,18 @@ try {
   const stats=relay.stats();
   assert.equal(stats.flows,2);
   console.log("08B simultaneous direct + UDP TURN, local 2.2→1→2.2 Mbps, idle/resume passed",stats);
+  const pair=[host,clients[1]].map((self,j)=>connectID({
+    role:j?"client":"host",self,record:burst,service:pub(service),server:authority(site),
+    binary,recovery:true,signal,addresses:[],allow:["udp"],forceRelay:true
+  },ep=>stream(ep,"burst")));
+  tasks.push(...pair);
+  const [sender,viewer]=await Promise.all(pair);
+  assert.equal(sender.frames,2);
+  assert.equal(viewer.frames,2);
+  assert.equal(sender.keys,2);
+  assert.ok(sender.packets>5);
+  await wait("burst release",()=>!site.quota().leases && !site.stats().active);
+  console.log("08C UDP TURN keyframe, pointer, Ctrl and drag release passed",sender.packets);
 } catch (error) {
   console.error(trace.map(rows=>rows.map(m=>[m.stage,m.kind,m.videoBps,m.reason].filter(Boolean).join("/"))));
   throw error;

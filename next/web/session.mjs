@@ -3,7 +3,7 @@ import {identity,scope,verify,hex,unhex} from "./binding.mjs";
 import {signLogin} from "./login.mjs";
 import {post as exchange,arrive} from "./arrival.mjs";
 
-const media = {ready:1,video:2,presented:3,heartbeat:4,interactive:5,pulse:8,refresh:9,retry:10,checkControl:11};
+const media = {ready:1,video:2,presented:3,heartbeat:4,interactive:5,pulse:8,refresh:9,retry:10,checkControl:11,skipped:14};
 const owners = ["a","s","g","p","d"];
 function check(ok) { if (!ok) throw new Error("invalid session"); }
 function magic(v,text) { return Array.from(text).every((c,i) => c.charCodeAt(0) === v[i]); }
@@ -33,6 +33,45 @@ export function point(rect,p,x,y) {
     return [normalize(px,p.width),normalize(py,p.height)];
 }
 
+// SRTP can precede the ordered layout stream. A compositor may skip frames.
+// Only a matching timestamp and size confirm presentation. Never invent
+// presentation receipts for older frames removed from the window.
+export class Pictures {
+  pending=[];
+  depth=1;
+  negotiated=false;
+  failed=0;
+  last;
+  get head() { return this.pending[0]; }
+  add(p) {
+    const prev=this.last;
+    check(p.serial===(prev?.serial??0)+1 && p.stamp>(prev?.stamp??0n));
+    const change=p.epoch!==prev?.epoch;
+    if (change) check(!this.head && p.key && p.epoch===(prev?.epoch??0)+1);
+    else check(p.width===prev.width && p.height===prev.height && p.w===prev.w && p.h===prev.h);
+    this.last=p;
+    if (p.epoch===this.failed) return false;
+    check(this.pending.length<this.depth);
+    this.pending.push(p);
+    return change;
+  }
+  retry() {
+    this.failed=this.head.epoch;
+    this.pending.length=0;
+  }
+  take(frame) {
+    const index=this.pending.findIndex(p=>p.w===frame.width && p.h===frame.height &&
+      (frame.rtpTimestamp==null ? this.depth===1 :
+        frame.rtpTimestamp===Number(p.stamp*90n & 0xffffffffn)));
+    if (index<0) return;
+    const skipped=this.pending.splice(0,index);
+    const picture=this.pending.shift();
+    if (!this.negotiated && frame.rtpTimestamp!=null) this.depth=4;
+    this.negotiated=true;
+    return {picture,skipped};
+  }
+}
+
 export async function connect(credentials,signal,show,finish,report) {
   const client = await identity();
   const result = await arrive(credentials,client.raw,signal,show,finish,report);
@@ -48,7 +87,8 @@ export async function connect(credentials,signal,show,finish,report) {
   let token,ctrl,meta,track,link,own,peer,join,owner,attempt,callback,clock,fingerprint;
   let input = false, interactive = false, suspended = false;
   let firstVisible, admittedAt, controlSeen = false, checked = false, viewFallback = false;
-  let picture, awaiting, rendered, requested = false, serial = 0, seq = 0n;
+  const pictures=new Pictures();
+  let picture, rendered, requested = false, seq = 0n;
   let deadline = performance.now()+25000, lastPulse, lastBeat = 0, waitSince;
   const keys = new Map();
   const stop = text => { if (!signal.aborted) finish(text); };
@@ -138,9 +178,11 @@ export async function connect(credentials,signal,show,finish,report) {
     video.play().catch(() => stop("播放受限，请允许视频播放后重试"));
     callback = video.requestVideoFrameCallback(frame);
   });
-  function signalMedia(type,p) {
+  function signalMedia(type,p,depth=0) {
     check(meta.readyState === "open" && meta.bufferedAmount < 16384);
-    meta.send(header(type,owner,p));
+    const bytes=header(type,owner,p);
+    bytes[64]=depth;
+    meta.send(bytes);
   }
   function frame(_,info) {
     if (signal.aborted) return;
@@ -150,17 +192,20 @@ export async function connect(credentials,signal,show,finish,report) {
     try { present(); } catch { lost(); }
   }
   function present() {
-    if (!awaiting || !rendered || document.hidden) return;
-    const p = awaiting;
-    if (rendered.rtpTimestamp != null && rendered.rtpTimestamp !== Number(p.stamp*90n & 0xffffffffn)) return;
-    if (rendered.width !== p.w || rendered.height !== p.h) return;
+    if (!pictures.head || !rendered || document.hidden) return;
+    const first=!firstVisible;
+    const match=pictures.take(rendered);
+    if (!match) return;
+    const {picture:p,skipped}=match;
     // A track, SDP or metadata alone never opens the input gate.
     picture = p;
     if (!firstVisible) firstVisible = performance.now();
     suspended = false;
-    awaiting = rendered = undefined;
+    rendered = undefined;
     requested = false;
-    signalMedia(media.presented,p);
+    for (const old of skipped) signalMedia(media.skipped,old);
+    signalMedia(media.presented,p,first && pictures.depth===4 ? 4 : 0);
+    if (pictures.head) waitSince=pictures.head.since;
     update();
   }
   meta.onmessage = on(({data}) => {
@@ -173,22 +218,20 @@ export async function connect(credentials,signal,show,finish,report) {
       interactive = true;
       return update();
     }
-    check(bytes[4] === media.video && !awaiting && bytes[5] <= 1 && bytes[6] <= 1 && bytes[7] <= 1);
+    check(bytes[4] === media.video && bytes[5] <= 1 && bytes[6] <= 1 && bytes[7] <= 1);
     const p = {epoch:v.getUint32(48),serial:v.getUint32(52),stamp:v.getBigUint64(56),
-      w:v.getUint32(64),h:v.getUint32(68)};
+      w:v.getUint32(64),h:v.getUint32(68),key:bytes[5],since:performance.now()};
     p.width = p.w-bytes[6];
     p.height = p.h-bytes[7];
     check(same(bytes.slice(8,48),header(media.video,owner).slice(8,48)) &&
-      p.serial === ++serial && p.stamp > (picture?.stamp ?? 0n) && v.getUint32(72) && !v.getUint32(76) &&
+      v.getUint32(72) && !v.getUint32(76) &&
       p.width > 1 && p.height > 1 && p.w <= 16384 && p.h <= 16384);
-    if (p.epoch !== picture?.epoch) {
-      check(bytes[5] && p.epoch > (picture?.epoch ?? 0));
+    if (pictures.add(p)) {
       interactive = false;
       picture = undefined;
       update();
-    } else check(p.width === picture.width && p.height === picture.height);
-    awaiting = p;
-    waitSince = performance.now();
+    }
+    if (pictures.head===p) waitSince = p.since;
     present();
   });
   // HTTPS proof and the peer hello travel independently. Either may arrive first.
@@ -285,7 +328,7 @@ export async function connect(credentials,signal,show,finish,report) {
     if (now-lastPulse >= 5000 && !suspended) {
       suspended = true;
       clearPress();
-      if (picture && !awaiting) {
+      if (picture && !pictures.head) {
         signalMedia(media.refresh,picture);
         requested = true;
         waitSince = now;
@@ -300,14 +343,15 @@ export async function connect(credentials,signal,show,finish,report) {
       }
       if (now-firstVisible >= 20000) { viewFallback = true; update(); }
     }
-    if (!picture || awaiting || suspended) {
+    if (!picture || pictures.head || suspended) {
       const age = firstVisible ? now-waitSince : now-admittedAt;
       if (age >= (firstVisible ? 15000 : 20000)) return stop("等待画面超时，请重新连接");
       if (!requested && age >= (firstVisible ? 3000 : 5000) && !document.hidden) {
         requested = true;
-        if (awaiting) {
-          signalMedia(media.retry,awaiting);
-          awaiting = rendered = undefined;
+        if (pictures.head) {
+          signalMedia(media.retry,pictures.head);
+          pictures.retry();
+          rendered = undefined;
           picture = undefined;
           interactive = false;
         } else signalMedia(media.refresh);

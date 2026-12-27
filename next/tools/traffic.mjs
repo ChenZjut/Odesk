@@ -272,7 +272,8 @@ class Sender {
       }
     }
     const bps=budget.fileBps;
-    if (!bps || pending.release || pending.control || pending.fileBlocked || now<this.#due.file) return;
+    if (!bps || pending.release || pending.control || pending.fileBlocked || pending.videoBlocked ||
+        pending.keyframe || pending.repair || now<this.#due.file) return;
     const f=this.#queue.find(job=>!job.update)??this.#queue[0];
     if (!f || (f.update && this.#busy()) || this.#expired(f,now)) return;
     // Aim at 50 ms per chunk, 4 KiB maximum and 16 KiB outstanding.

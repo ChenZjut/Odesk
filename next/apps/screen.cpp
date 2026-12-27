@@ -1,6 +1,6 @@
 #include "apps/screen.hpp"
 #include "adapters/screen/media_clock.hpp"
-#include "session/cadence.hpp"
+#include "session/send_queue.hpp"
 #include "session/screen_wait.hpp"
 #ifdef ODESK_SCREEN_TEST
 #include "adapters/screen/avcc.hpp"
@@ -119,11 +119,11 @@ bool Host::key(Owner o, uint16_t code, bool down) {
 
 namespace {
 // Private screen probe media envelope on stream 2.
-// Fixed big endian fields, no native ABI padding. At most one unacknowledged AU.
+// Fixed big endian fields, no native ABI padding. One partial AU at a time.
 constexpr unsigned header = 80, fragment = 4096;
 static_assert(header+fragment <= channel::Channel::max_packet);
 enum Type : uint8_t { ready = 1, video, presented, heartbeat, interactive, hidden, resumed,
-                      pulse, refresh, retry_picture, check_control, pending_picture, abandon_picture };
+                      pulse, refresh, retry_picture, check_control, pending_picture, abandon_picture, skipped };
 struct Message {
     uint8_t data[header+fragment]{};
     void put(unsigned pos, Id value, unsigned n = 4) {
@@ -178,24 +178,19 @@ bool closing(channel::Channel& io, const Frame& m, Notice reason) {
 }
 
 struct Sampling {
-    uint64_t started = 0, encoded_at = 0, waiting = 0, sent = 0;
+    uint64_t started = 0, encoded_at = 0, waiting = 0;
     unsigned blocked_ms = 0, paced_ms = 0;
     bool valid = false, pacing = false;
     int write(channel::Channel& io, const uint8_t* bytes, unsigned size) {
         bool paced = false;
         const int result = io.write_screen(bytes,size,false,&paced);
-        if (valid && (waiting || !result)) {
+        if (waiting || !result) {
             const auto t = media_now();
             if (waiting) (pacing ? paced_ms : blocked_ms) += unsigned(t-waiting);
             waiting = result ? 0 : t;
             pacing = paced;
         }
         return result;
-    }
-    void complete(Cadence& cadence, uint64_t ms, unsigned bytes) {
-        if (valid && started <= encoded_at && encoded_at <= sent && sent <= ms)
-            cadence.presented(ms,{unsigned(encoded_at-started),blocked_ms,unsigned(ms-sent),bytes,paced_ms});
-        valid = false;
     }
 };
 
@@ -231,7 +226,13 @@ struct RateStats {
 };
 
 struct SenderState {
-    bool receiving = false, awaiting = false, paused = false;
+    bool receiving = false, paused = false, finished = false;
+    SendWindow flights{};
+    CaptureSlot raw{};
+    unsigned depth = 4, confirmed_epoch = 0, peak = 0, dropped = 0, superseded = 0;
+    unsigned peak_queue = 0, peak_age = 0, peak_block = 0, peak_pace = 0, peak_encode = 0;
+    unsigned repair_bytes = 0, video_bytes = 0;
+    bool repairing = false;
     bool abandon = false;
     Id retry_after = 0, skip_since = 0, until = 0, last_peer = 0;
     Cadence rate{};
@@ -249,6 +250,7 @@ struct SenderState {
     bool input_announced = false;
 #ifdef ODESK_SCREEN_TEST
     unsigned applied = 0;
+    bool burst = false, released_in_burst = false, backlog = false;
     bool stall_packet = false;
     bool drop_pulses = false;
     bool late_control = false;
@@ -264,17 +266,22 @@ struct Sender : SenderState {
     channel::Channel& io;
 
     bool end(Notice reason) { result = reason; return false; }
+    void invalidate_samples() {
+        sample.valid = false;
+        flights.invalidate_samples();
+    }
     void interrupt() {
         rate.interrupt();
         schedule = {};
         sample = {};
+        flights.invalidate_samples();
         skip_since = 0;
     }
     void check_input_budget() {
         const auto limit = io.video_limit();
         const bool enabled = limit != 0;
         if (enabled != local.input_budget) interrupt();
-        if (rate.budget(limit)) sample.valid = false;
+        if (rate.budget(limit)) invalidate_samples();
         // The local deadline applies even without a controller release. Keep
         // the confirmed display epoch so a renewal can resume a static screen.
         if (!enabled && local.input_budget && local.stream.interactive &&
@@ -289,7 +296,9 @@ struct Sender : SenderState {
         s.offset = s.unit.size = 0;
         first = true;
         skips = 0;
-        awaiting = false;
+        flights = {};
+        raw = {};
+        finished = false;
         retry_after = 0;
         interrupt();
     }
@@ -315,8 +324,11 @@ struct Sender : SenderState {
         if (response.kind == Kind::receipt && response[F::phase] == unsigned(wire::Phase::completed))
             rate.activity();
 #ifdef ODESK_SCREEN_TEST
-        if (fresh && response.kind == Kind::receipt && response[F::phase] == unsigned(wire::Phase::completed))
+        if (fresh && response.kind == Kind::receipt && response[F::phase] == unsigned(wire::Phase::completed)) {
             ++applied;
+            if (burst && event.key == release_all && s.unit.key && s.offset && s.unit.size > 8192)
+                released_in_burst = true;
+        }
 #endif
         if (response.kind == Kind::receipt &&
             response[F::phase] == unsigned(wire::Phase::rejected) &&
@@ -362,28 +374,45 @@ struct Sender : SenderState {
     }
     bool feedback() {
         Stream& s = local.stream;
+#ifdef ODESK_SCREEN_TEST
+        // Hold media ACKs after first paint until ten captures have completed.
+        // Stream 0 (including stop) remains live throughout the test.
+        if (backlog && s.frames == 1 && !finished) return true;
+#endif
         Message msg;
         const int n = io.read_screen(msg.data,sizeof(msg.data));
         if (n == 0) return true;
         if (n != int(header) || !msg.valid(s,n)) return false;
         Type type = Type(msg.data[4]);
+        bool web = false;
+#ifdef ODESK_WEB_RTC
+        web = io.web();
+#endif
+        const bool skip = web && type == skipped && depth > 1 && flights.size() > 1 &&
+                          !flights.front().barrier;
         if (type != ready && type != presented && type != heartbeat && type != hidden && type != resumed &&
-            type != refresh && type != retry_picture && type != check_control)
+            type != refresh && type != retry_picture && type != check_control && !skip)
             return false;
         // Reliable media can cross a request issued while the next picture
         // was being sent. Never discard half of a packet sequence.
         if (type == refresh && msg.get(52) < s.serial) return true;
         Message expected;
         expected.set(type,s);
+        const bool enable_window = web && type == presented && !s.shown && msg.data[64] == 4;
+        if (enable_window) expected.data[64] = 4;
+        if (type == presented || type == retry_picture || skip) {
+            if (!flights.size()) return false;
+            const auto& f = flights.front();
+            expected.put(48,f.epoch);
+            expected.put(52,f.serial);
+            expected.put(56,f.stamp,8);
+        }
         FrameIntent intent{60,60,device};
         if (type == ready) {
             // Default all-zero ready stays byte-compatible with existing
             // native pairs and browsers. Only desktop peers may lower caps.
-#ifdef ODESK_WEB_RTC
-            if (io.web()) intent.receiver = 30;
-            else
-#endif
-            if (msg.data[48] || msg.data[49]) {
+            if (web) intent.receiver = 30;
+            else if (msg.data[48] || msg.data[49]) {
                 intent.requested = expected.data[48] = msg.data[48];
                 intent.receiver = expected.data[49] = msg.data[49];
             }
@@ -392,12 +421,21 @@ struct Sender : SenderState {
         last_peer = now();
         if (type == refresh || type == retry_picture) {
             if (!receiving || paused || !local.publish(s.owner)) return false;
-            if (type == retry_picture && !awaiting) return false;
-            if (type == refresh && (awaiting || abandon)) return true;
+            if (type == refresh && (flights.size() || abandon)) return true;
             if (last_peer < next_reset) return type == refresh;
             next_reset = last_peer+1000;
             ++s.requests;
-            if (type == refresh && s.unit.size) {
+            repairing = true;
+            // A failed decode invalidates the remaining prediction chain.
+            // The peer drains already published siblings through the next IDR.
+            flights = {};
+            if (s.unit.size && !s.offset) {
+                // No envelope has left this endpoint. Reuse its serial.
+                --s.serial;
+                if (s.epoch != confirmed_epoch) { --s.epoch; --s.changes; }
+                s.unit.size = 0;
+            }
+            if (s.unit.size) {
                 // An AU partially written on the reliable stream must end
                 // with an explicit boundary before a replacement IDR.
                 if (!s.offset || s.offset >= s.unit.size) return false;
@@ -419,29 +457,40 @@ struct Sender : SenderState {
         }
         if (type == ready) {
             if (receiving || !rate.begin(intent,io.relayed(),sustainable)) return false;
+            depth = web ? 1 : 4;
             rate.budget(io.video_limit());
             receiving = true;
         } else if (type == hidden || type == resumed) {
             if (!receiving || paused == (type == hidden)) return false;
             paused = type == hidden;
             interrupt();
-            if (!paused && (awaiting || s.unit.size)) until = last_peer+15000;
-        } else if (type == presented) {
-            if (!awaiting || !s.serial) return false;
+            if (!paused) {
+                until = last_peer+15000;
+                flights.resume(until);
+            }
+        } else if (type == presented || skip) {
+            Flight f;
+            if (!flights.retire(unsigned(msg.get(48)),unsigned(msg.get(52)),msg.get(56,8),f)) return false;
+            if (skip) { ++superseded; return true; }
+            if (enable_window) depth = 4;
             if (!s.shown && !broker.presented(handle,s.owner,now())) return false;
             auto state = broker.status(handle,now());
-            if (state.access == Access::control && !s.interactive && s.epoch != local.suspended) {
+            if (state.access == Access::control && f.barrier && f.epoch == s.epoch &&
+                !s.interactive && s.epoch != local.suspended) {
                 if (!s.shown && !input_announced && !announce_input()) return false;
                 if (broker.status(handle,now()).state != State::ready) return false;
                 msg.set(interactive,s);
                 if (io.write_screen(msg.data,header,true) != 1) return false;
                 s.interactive = s.epoch;
             }
-            awaiting = false;
+            confirmed_epoch = f.epoch;
             s.shown = true;
-            sample.complete(rate,media_now(),s.unit.size);
+            const auto ms = media_now();
+            if (f.sample && ms >= f.sent) {
+                f.cost.return_ms = unsigned(ms-f.sent);
+                rate.presented(ms,f.cost);
+            }
             ++s.frames;
-            s.offset = s.unit.size = 0;
         }
         return true;
     }
@@ -449,12 +498,12 @@ struct Sender : SenderState {
     bool acquire() {
         Stream& s = local.stream;
         Image src{};
-        sample = {};
-        sample.started = media_now();
+        const auto began = media_now();
         const auto result = local.platform.acquire(src);
+        if (result == Capture::finished) { finished = true; return true; }
         if (result == Capture::idle) {
             ++stats.idle;
-            rate.idle(media_now());
+            if (!raw.stamp) rate.idle(media_now());
             return true;
         }
         if (result == Capture::rebuild) {
@@ -463,6 +512,7 @@ struct Sender : SenderState {
             s.codec.reset();
             first = true;
             skips = 0;
+            raw = {};
             retry_after = now()+150;
             interrupt();
             return ++rebuilds <= 8;
@@ -471,26 +521,44 @@ struct Sender : SenderState {
         ++stats.acquired;
         rate.activity();
         rate.source(src.refresh_fps);
-        bool changed = first || src.width != s.width || src.height != s.height;
+        bool changed = first || raw.changed || src.width != s.width || src.height != s.height;
         if (changed) {
             rate.interrupt();
             local.release_inputs(s.owner);
             s.codec.reset();
         }
-        const bool copied = src.time_ms > s.unit.stamp && s.codec.convert(src,rate.limits().negotiated());
+#ifdef ODESK_SCREEN_TEST
+        if (burst && s.serial == 1) s.codec.reset(); // same layout, new IDR
+#endif
+        const bool copied = src.time_ms > s.unit.stamp && src.time_ms > raw.stamp &&
+                            s.codec.convert(src,rate.limits().negotiated());
         local.platform.release();
         if (!copied || !local.attached(s.owner)) return false;
-        s.width = src.width;
-        s.height = src.height;
-        s.unit.stamp = src.time_ms;
+        if (raw.stamp || skips) ++dropped;
+        if (skips) {
+            skips = 0;
+            if (changed) skip_since = 0;
+        }
+        raw = {src.width,src.height,src.time_ms,media_now(),changed};
+        sample = {};
+        sample.started = began;
         sample.valid = !changed;
-        return encode(changed);
+        return true;
     }
     bool encode(bool changed) {
         Stream& s = local.stream;
         const auto p = rate.plan();
-        if (!s.codec.encode(s.unit,media_now(),p.bps,p.target) || (changed && !s.unit.key)) return false;
+        const auto began = media_now();
+        if (raw.stamp) {
+            s.width = raw.width;
+            s.height = raw.height;
+            s.unit.stamp = raw.stamp;
+            sample.started += began-raw.ready; // exclude time waiting for admission
+            raw = {};
+        }
+        if (!s.codec.encode(s.unit,began,p.bps,p.target) || (changed && !s.unit.key)) return false;
         sample.encoded_at = media_now();
+        peak_encode = higher(peak_encode,unsigned(sample.encoded_at-began));
         if (!s.unit.size) {
             if (!skip_since) skip_since = sample.encoded_at;
             sample.valid = false;
@@ -506,6 +574,25 @@ struct Sender : SenderState {
         first = false;
         rebuilds = 0;
         until = now()+(s.shown ? 15000 : 20000);
+        return true;
+    }
+
+    bool published(Stream& s) {
+        const auto ms = media_now();
+        Flight f{s.epoch,s.serial,s.unit.stamp,ms,until,s.unit.size};
+        f.barrier = s.epoch != confirmed_epoch;
+        f.sample = sample.valid && !f.barrier;
+        f.cost = {unsigned(sample.encoded_at-sample.started),sample.blocked_ms,0,
+                  s.unit.size,sample.paced_ms,depth};
+        if (!flights.push(f)) return false;
+        peak = higher(peak,flights.size());
+        peak_queue = higher(peak_queue,flights.bytes());
+        peak_block = higher(peak_block,sample.blocked_ms);
+        peak_pace = higher(peak_pace,sample.paced_ms);
+        (repairing ? repair_bytes : video_bytes) += s.unit.size;
+        repairing = false;
+        s.offset = s.unit.size = 0;
+        sample = {};
         return true;
     }
 
@@ -538,7 +625,7 @@ struct Sender : SenderState {
             return true;
         }
 #ifdef ODESK_SCREEN_TEST
-        if (late_control && awaiting && !input_announced) {
+        if (late_control && flights.size() && !input_announced) {
             if (!release_control) release_control = now()+750;
             if (now() < release_control) return true;
         }
@@ -552,14 +639,30 @@ struct Sender : SenderState {
             local.release_inputs(s.owner);
             silent = true;
         }
-        if (silent && t-last_peer < 5000 && !s.unit.size && !awaiting) {
+        if (silent && t-last_peer < 5000 && !s.unit.size && !flights.size()) {
             silent = false;
             rebuild();
         }
         if (!receiving || paused) return true;
         const auto video_bps = io.video_limit();
-        if (rate.budget(video_bps)) sample.valid = false;
+#ifdef ODESK_SCREEN_TEST
+        if (io.probe.start && video_bps && s.interactive && local.attached(s.owner) &&
+            !io.probe.audio_tick()) return false;
+#endif
+        if (rate.budget(video_bps)) invalidate_samples();
         const auto ms = media_now();
+        if (flights.size()) peak_age = higher(peak_age,unsigned(ms-flights.front().sent));
+        if (raw.stamp) peak_age = higher(peak_age,unsigned(ms-raw.ready));
+        if (s.unit.size && sample.encoded_at) peak_age = higher(peak_age,unsigned(ms-sample.encoded_at));
+        if (managed && stats.next && ms >= stats.next) {
+            printf("@queue %u %u %u %u %u %u %u %u %u %u %u %u\n",unsigned(s.owner.generation),
+                   flights.size(),peak,peak_queue,peak_age,peak_block,peak_pace,peak_encode,
+                   dropped,superseded,video_bytes,repair_bytes);
+            fflush(stdout);
+            peak = flights.size(); peak_queue = flights.bytes();
+            peak_age = peak_block = peak_pace = peak_encode = 0;
+            dropped = superseded = video_bytes = repair_bytes = 0;
+        }
         stats.record(rate,managed,s,ms);
         bool due = t >= next_beat;
 #ifdef ODESK_SCREEN_TEST
@@ -579,7 +682,7 @@ struct Sender : SenderState {
             if (written < 0) return false;
             if (written) next_beat = t+1000;
         }
-        if ((s.unit.size || awaiting) && t >= until) return end(Notice::media_error);
+        if ((s.unit.size && t >= until) || flights.expired(t)) return end(Notice::media_error);
         if (abandon) {
             Message msg;
             msg.set(abandon_picture,s);
@@ -591,22 +694,39 @@ struct Sender : SenderState {
         }
         // Keep processing approvals, cancel, input, feedback and pulses even
         // while the lease is absent. Do not capture work that cannot be sent.
-        if (awaiting || !video_bps) return true;
+        // On return finish an already started unit and drain feedback before
+        // rebuilding. Never start another acquisition for a silent peer.
+        if (!video_bps || (silent && (t-last_peer >= 5000 || !s.unit.size))) return true;
         if (!s.unit.size) {
+            if (finished && !raw.stamp && !flights.size()) return end(Notice::stopped);
+            if (flights.size() && (flights.front().barrier || depth == 1)) return true;
+            const bool room = flights.room(depth,video_bps);
             const unsigned needs[] = {rate.plan().capture};
-            if (t < retry_after || !schedule.poll(ms,needs)) return true;
+            if (t < retry_after || (raw.changed && flights.size())) return true;
+            const bool poll = !finished && schedule.poll(ms,needs);
+            if (!poll && !raw.stamp) return true;
             // Recheck the authenticated owner before acquisition and again AFTER
             // conversion/encode. A close can free s.unit while checking the gate.
             if (status.owner != s.owner || !local.publish(s.owner)) return false;
             // Rate control can skip the last change on a static desktop. In that
             // case retry the owned I420 copy without waiting for another DXGI event.
-            if (skips ? !encode(false) : !acquire()) return end(Notice::media_error);
+            const bool resampled = skips && poll && !finished && ms >= skip_since+100;
+            if (resampled && !acquire()) return end(Notice::media_error);
+            if (skips) {
+                if (room && !encode(false)) return end(Notice::media_error);
+                return true;
+            }
+            if (!resampled && !finished && ((!raw.changed && poll) || (room && raw.stale(ms))) && !acquire())
+                return end(Notice::media_error);
+            if (room && raw.stamp && !(raw.changed && flights.size()) && !encode(raw.changed))
+                return end(Notice::media_error);
             return true; // service queued cancellation before sending anything
         }
+        if (!s.offset && !flights.room(depth,video_bps,s.unit.size)) return true;
 #ifdef ODESK_WEB_RTC
         if (io.web()) {
-            // Stream 2 carries ownership and layout only. Send one AU over SRTP,
-            // waiting for a compositor acknowledgement before advancing.
+            // Stream 2 carries ownership and layout. The browser explicitly
+            // enables pipelining after matching the first RTP timestamp.
             if (!broker.publish(handle,s.owner,now()) || !local.attached(s.owner)) return false;
             Message msg;
             msg.set(video,s);
@@ -615,20 +735,20 @@ struct Sender : SenderState {
             if (!local.attached(s.owner) || !io.send_h264(s.unit.bytes,s.unit.size,s.unit.stamp))
                 return end(Notice::media_error);
             ++s.packets;
-            sample.sent = media_now();
-            awaiting = true;
-            return true;
+            return published(s);
         }
 #endif
-        for (unsigned batch = 0; batch < 16; ++batch) {
+        for (unsigned batch = 0; batch < 2; ++batch) {
 #ifdef ODESK_SCREEN_TEST
             if (stall_packet && s.frames == 1 && !s.requests && s.offset) return true;
+            // Hold the link between fragments to exercise release under backpressure.
+            if (burst && s.serial == 2 && s.offset && !released_in_burst) return true;
 #endif
             if (!broker.publish(handle,s.owner,now())) return false;
             Message msg;
             msg.set(video,s);
             unsigned chunk = s.unit.size-s.offset;
-            if (chunk > fragment) chunk = fragment;
+            chunk = lower(chunk,Dispatch::fragment(io.relayed(),video_bps));
 #ifdef ODESK_SCREEN_TEST
             if (stall_packet && s.frames == 1 && !s.requests) chunk = 1;
 #endif
@@ -639,7 +759,7 @@ struct Sender : SenderState {
             if (!sent) return true;
             s.offset += chunk;
             ++s.packets;
-            if (s.offset == s.unit.size) { sample.sent = media_now(); awaiting = true; break; }
+            if (s.offset == s.unit.size) return published(s);
         }
         return true;
     }
@@ -650,11 +770,11 @@ struct ViewerState {
     Notice shown = Notice::approval, result = Notice::interrupted;
     Id pause_begin = 0;
     bool retrying = false, control_seen = false;
-    Id motion = 0, sent = 0, acknowledged = 0;
+    Id motion = 0, sent = 0, acknowledged = 0, release_fence = 0;
 #ifdef ODESK_SCREEN_TEST
     unsigned receipts = 0;
 #endif
-    unsigned outstanding[128]{};
+    unsigned outstanding[Dispatch::control_slots]{};
     Id beat = 0;
     bool buffering = false, paused = false, restart = false, deferred_refresh = false;
 };
@@ -707,7 +827,10 @@ struct Viewer : ViewerState {
         if (!s.interactive || s.interactive != s.epoch || client.status().state != State::ready) return false;
         // Discard work queued by a native event pump that crossed expiry.
         if (e.key != release_all && !io.video_limit()) return true;
+        if (release_fence > acknowledged) return true;
+        const auto buffered = io.control_buffered();
         if (e.key == move) {
+            if (buffered >= Dispatch::motion_high_water) return true;
             auto m = input(Kind::move,++motion);
             m[F::layout] = m[F::stream] = s.epoch;
             m[F::d] = s.owner.display; m[F::x] = e.point.x; m[F::y] = e.point.y;
@@ -715,9 +838,14 @@ struct Viewer : ViewerState {
         }
         // ODI1 binds a 03B ordered key to the visible generation, click position
         // and optional scalar. It is private to this pair of screen probes.
-        if (sent-acknowledged >= 128) return false;
+        // On overload replace unsent work with an ordered release fence.
+        // No Q holes, fabricated receipts or replay after the pressure ends.
+        if (sent-acknowledged >= Dispatch::normal_slots || buffered >= Dispatch::control_high_water) {
+            e = {release_all};
+            release_fence = sent+1;
+        }
         auto m = input(Kind::key,++sent);
-        outstanding[sent%128] = s.epoch;
+        outstanding[sent%Dispatch::control_slots] = s.epoch;
         m[F::key] = e.key; m[F::down] = e.down;
         wire::Packet packet;
         Message msg;
@@ -744,7 +872,7 @@ struct Viewer : ViewerState {
             if (m[F::phase] == unsigned(wire::Phase::rejected)) {
                 // A raced key is retired in order, never replayed after renewal.
                 if (m[F::reason] == unsigned(wire::Reason::stale)) {
-                    if (outstanding[q%128] == s.epoch) s.interactive = 0;
+                    if (outstanding[q%Dispatch::control_slots] == s.epoch) s.interactive = 0;
                 } else if (!io.leased_generation() || m[F::reason] != unsigned(wire::Reason::busy)) return false;
             } else if (m[F::phase] != unsigned(wire::Phase::completed)) return false;
             if (q > acknowledged && !paused && !wait.progress(now())) return end(wait.notice);
@@ -799,7 +927,6 @@ struct Viewer : ViewerState {
             msg.get(76) != s.offset || s.offset >= size || length > size-s.offset) return false;
         if (!buffering) {
             restart = epoch == s.epoch+1;
-            if (retrying && !restart) return false;
             const unsigned visible_w = width-msg.data[6], visible_h = height-msg.data[7];
             if (!dimensions(visible_w,visible_h) ||
                 (!restart && (visible_w != s.width || visible_h != s.height))) return false;
@@ -823,6 +950,13 @@ struct Viewer : ViewerState {
         s.offset += length;
         ++s.packets;
         if (s.offset < size) return true;
+        if (retrying && !restart) {
+            // Ordered fragments already on the wire belong to the failed
+            // chain. Validate framing but never decode or acknowledge them.
+            s.offset = 0;
+            buffering = false;
+            return true;
+        }
         platform.events.configure(io.video_limit() && !wait.blocked() && s.interactive &&
                                   client.status().state == State::ready,
                                   s.width,s.height);
@@ -902,7 +1036,7 @@ struct Viewer : ViewerState {
             } else if (msg.data[4] == abandon_picture) {
                 Message expected;
                 expected.set(abandon_picture,s);
-                if (!buffering || !wait.asked || retrying || n != int(header) ||
+                if (!buffering || !wait.asked || n != int(header) ||
                     memcmp(expected.data,msg.data,header)) return false;
                 retrying = true;
                 buffering = false;
@@ -965,6 +1099,8 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     sender.managed = migration != nullptr;
 #ifdef ODESK_SCREEN_TEST
     sender.drop_pulses = !strcmp(mode,"silent");
+    sender.burst = !strcmp(mode,"burst");
+    sender.backlog = !strcmp(mode,"backlog");
     sender.stall_packet = !strcmp(mode,"stall-packet");
     sender.late_control = !strcmp(mode,"web-late");
 #endif
@@ -1106,7 +1242,8 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
             if (feedback) {
                 if (io.probe.quota && !io.video_limit()) break;
                 if (!stream.interactive || (host && !local.attached(o)) ||
-                    !io.probe.tick(link.local,link.remote,link.minor,o.session,o.generation,o.permission)) break;
+                    !io.probe.tick(link.local,link.remote,link.minor,o.session,o.generation,o.permission,
+                                   host && stream.unit.size)) break;
                 if (!host && io.probe.completed && io.probe.done() && ack) {
                     viewer.end(Notice::cancelled);
                     break;
@@ -1184,6 +1321,9 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     }
 #endif
     platform.close_view();
+#ifdef ODESK_SCREEN_TEST
+    if (host && sender.burst && !sender.released_in_burst) return false;
+#endif
     const bool clean = platform.clean() && !local.captured && !local.notice.session &&
                        !stream.unit.bytes && !stream.owner.session && stream.codec.empty() &&
                        !broker.active() && io.released() && !platform.events.allowed() &&

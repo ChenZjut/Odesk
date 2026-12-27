@@ -180,7 +180,8 @@ int main() {
     CHECK(input.flush([](Event){ return false; }));
     input.configure(true,640,359);
     for (unsigned n = 0; n < 128; ++n) CHECK(input.push({unicode_text,true,{},0x4e2d}));
-    CHECK(!input.push({16,false}) && !input.flush([](Event){ return true; }));
+    CHECK(!input.push({16,false}) && input.flush([](Event e){ return e.key == release_all; }));
+    CHECK(input.push({16,true}) && input.flush([](Event e){ return e.key == 16 && e.down; }));
 
     Held held;
     int balance = 0;

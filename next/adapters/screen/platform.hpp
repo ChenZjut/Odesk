@@ -6,7 +6,7 @@
 
 namespace odesk::screen {
 enum class Decision { pending, allow_view, allow_control, stop };
-enum class Capture { idle, image, rebuild, failed };
+enum class Capture { idle, image, rebuild, failed, finished };
 struct Image {
     const uint8_t* bgra;
     unsigned width, height, pitch;

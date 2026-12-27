@@ -90,7 +90,13 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
   ep.manage=value=>{
     try {
       if (value.startsWith("@need-lease ")) lease.need(Number(value.slice(12)));
-      else if (role==="host" && value.startsWith("@fps ")) {
+      else if (role==="host" && value.startsWith("@queue ")) {
+        const [generation,inFlight,peakFrames,peakBytes,oldestMs,blockedMs,pacedMs,encodeMs,
+          replaced,skipped,videoBytes,repairBytes]=value.slice(7).split(" ").map(Number);
+        if (generation===owner?.generation)
+          report("queue",{generation,inFlight,peakFrames,peakBytes,oldestMs,blockedMs,pacedMs,
+            encodeMs,replaced,skipped,videoBytes,repairBytes,loss:null});
+      } else if (role==="host" && value.startsWith("@fps ")) {
         const [generation,elapsedMs,requested,negotiated,device,source,budget,target,capture,videoBps,
           acquired,encoded,presented,axis]=value.slice(5).split(" ").map(Number);
         if (generation===owner?.generation)

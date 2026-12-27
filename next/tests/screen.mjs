@@ -12,7 +12,7 @@ const out = resolve(process.argv[2]);
 const binary = join(out, process.platform === "win32" ? "screen_test.exe" : "screen_test");
 function media({lifecycle,...counts}) { return counts; }
 const cases = ["reject","cancel","no-card","no-notice","no-source","source-error","stop-mapped",
-               "lost-loop","disconnect","normal","normal","hd","downgrade","control","control"];
+               "lost-loop","disconnect","normal","normal","hd","downgrade","control","control","backlog"];
 let passed = 0;
 await pair(out,binary,cases.map((mode,i) =>
   [mode,i%2 === 0,["downgrade","control"].includes(mode)]),(mode,h,c) => {
@@ -22,6 +22,11 @@ await pair(out,binary,cases.map((mode,i) =>
     assert.equal(h.changes,4);
     assert.ok(h.keys >= 4 && h.keys < h.frames);
     assert.ok(h.packets > h.frames);
+    assert.deepEqual({...media(h),opens:0},media(c));
+  } else if (mode === "backlog") {
+    // First frame, four outstanding dependencies, latest of five raw changes.
+    assert.equal(h.frames,6);
+    assert.equal(h.changes,1);
     assert.deepEqual({...media(h),opens:0},media(c));
   } else if (mode === "hd") {
     assert.equal(h.frames,3);

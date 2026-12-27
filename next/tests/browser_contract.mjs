@@ -6,10 +6,32 @@ import {serve} from "../tools/browser.mjs";
 
 const out = resolve(process.argv[2]);
 const asset = name => import(pathToFileURL(resolve(out,"web",name+".mjs")));
-const {point} = await asset("session");
+const {point,Pictures} = await asset("session");
 const {identity,scope,verify,unhex} = await asset("binding");
 const rect = {left:5,top:8,width:640,height:480};
 const pic = {w:640,h:360,width:639,height:359};
+{
+  const q=new Pictures(),fallback=new Pictures();
+  const make=serial=>({...pic,serial,epoch:1,stamp:47721857n+BigInt(serial),key:serial===1});
+  const frame=n=>({width:640,height:360,rtpTimestamp:Number(make(n).stamp*90n & 0xffffffffn)});
+  for (const p of [q,fallback]) {
+    assert.ok(p.add(make(1)));
+    assert.equal(p.take(frame(2)),undefined);
+  }
+  fallback.take({width:640,height:360});
+  fallback.add(make(2));
+  fallback.take(frame(2));
+  assert.equal(fallback.depth,1);
+  q.take(frame(1));
+  for (let i=2;i<=5;++i) q.add(make(i));
+  assert.deepEqual(q.take(frame(4)),{skipped:[make(2),make(3)],picture:make(4)});
+  assert.equal(q.take(frame(3)),undefined);
+  q.retry();
+  assert.equal(q.add(make(6)),false);
+  assert.equal(q.head,undefined);
+  assert.ok(q.add({...make(7),epoch:2,key:true}));
+  assert.throws(()=>q.add({...make(8),epoch:3,key:true}));
+}
 assert.deepEqual(point(rect,pic,5,68),[0,0]);
 assert.deepEqual(point(rect,pic,643,426),[65535,65535]);
 for (const [x,y] of [[5,67],[644,100],[10,427],[4,68],[645,428]])

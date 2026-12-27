@@ -91,6 +91,26 @@ void Platform::refresh() { ++p->refreshes; }
 Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
+    if (p->is("backlog")) {
+        if (i >= 10) return Capture::finished;
+        memset(p->data,i == 9 ? 224 : 32+i*4,320*180*4);
+        out = {p->data,320,180,1280,1+34*i};
+        p->mapped = true;
+        ++p->index;
+        return Capture::image;
+    }
+    if (p->is("burst")) {
+        if (i >= 2) return Capture::finished;
+        unsigned rng = 1234;
+        for (unsigned j = 0; j < 320*180; ++j) {
+            rng = rng*1664525u+1013904223u;
+            memset(p->data+j*4,i ? int(rng>>24) : 128,4);
+        }
+        out = {p->data,320,180,1280,1+100*i};
+        p->mapped = true;
+        ++p->index;
+        return Capture::image;
+    }
     if (p->is("cadence")) {
         // Use elapsed time, not poll counts. A quiet desktop has no image to
         // encode. A changed corner on resume proves a fresh frame reached display().
@@ -98,7 +118,7 @@ Capture Platform::acquire(Image& out) {
         if (!i) p->stop_at = now+std::chrono::seconds(8);
         const auto start = p->stop_at-std::chrono::seconds(8);
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now-start).count();
-        if (now >= p->stop_at) { p->lost = true; return Capture::idle; }
+        if (now >= p->stop_at) return Capture::finished;
         if (ms >= 4000 && ms < 6000) { ++p->idle; return Capture::idle; }
         constexpr unsigned w = 320, h = 180, pitch = 4*w;
         memset(p->data,128,pitch*h);
@@ -151,7 +171,7 @@ Capture Platform::acquire(Image& out) {
     if (p->is("no-picture") || p->is("cancel-first") ||
         (p->is("late-first") && !p->refreshes)) return Capture::idle;
     if (p->rgb) {
-        if (i == 2) { p->lost = true; return Capture::idle; }
+        if (i == 2) return Capture::finished;
         for (unsigned j = 0; j < 960*600; ++j) {
             auto src = p->rgb+(i*960*600+j)*3;
             auto dst = p->data+j*4;
@@ -168,7 +188,7 @@ Capture Platform::acquire(Image& out) {
         if (++p->idle > 3000) { p->good = false; return Capture::failed; }
         return Capture::idle;
     }
-    if (i == (p->is("hd") ? 3u : 7u)) { p->lost = true; return Capture::idle; }
+    if (i == (p->is("hd") ? 3u : 7u)) return Capture::finished;
     if (p->is("source-error")) return Capture::failed;
     if (p->is("lost-loop")) return Capture::rebuild;
     if (i == 1 && p->idle++ < 4) return Capture::idle;
@@ -207,6 +227,12 @@ bool Platform::display(const Picture& frame) {
     // replacement must contain image 2, never the truncated image 1.
     if (p->is("stall-packet") && p->index == 1) ++p->index;
     const auto i = p->index++;
+    if (p->is("backlog")) {
+        const unsigned marker = frame.y[frame.stride*16+16];
+        if (i < 5 ? marker > 100 : marker < 170) p->good = false;
+        return p->good;
+    }
+    if (p->is("burst")) return !p->host && p->opened && frame.width == 320 && frame.height == 180;
     if (p->is("cadence")) {
         if (p->host || !p->opened || frame.width != 320 || frame.height != 180) return p->good = false;
         const unsigned marker = frame.y[frame.stride*16+16];
@@ -275,7 +301,7 @@ bool Platform::inject(Event e, unsigned w, unsigned h) {
             return true;
         });
     }
-    if (!visible() || !p->control || !(p->controls() || p->is("stall-packet")) || !p->index ||
+    if (!visible() || !p->control || !(p->controls() || p->is("stall-packet") || p->is("burst")) || !p->index ||
         w != width(p->index-1,false) || h != (w == 640 ? 359u : 180u)) return p->good = false;
     if (e.key == release_all) return release_inputs();
     return p->held.apply(e,[this](Event input) {
@@ -313,6 +339,18 @@ bool Platform::show(Notice n) {
 bool Platform::watching() {
     p->opened = true;
     events.focus(true);
+    if (p->is("burst")) {
+        if (events.active() && !p->sent) {
+            p->sent = events.push({move,false,{99,198}}) && events.push({left_button,true,{1,2}}) &&
+                      events.push({17,true});
+            if (!p->sent) return p->good = false;
+            p->stop_at = std::chrono::steady_clock::now()+std::chrono::milliseconds(150);
+        } else if (p->sent && !p->dragged && std::chrono::steady_clock::now() >= p->stop_at) {
+            events.focus(false);
+            p->dragged = true;
+        }
+        return true;
+    }
     if (p->is("lease-hold")) {
         if (events.active() && !p->sent) {
             p->sent = events.push({left_button,true,{1,2}});
@@ -395,7 +433,10 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
-    if (p->is("cadence") && (p->host ? !p->idle || !p->lost || p->refreshes :
+    if (p->is("backlog") && p->index != (p->host ? 10u : 6u)) return false;
+    if (p->is("burst") && (p->index != 2 || (p->host ?
+        p->moves != 1 || p->downs != 2 || p->ups != 2 || p->releases != 2 : !p->dragged))) return false;
+    if (p->is("cadence") && (p->host ? !p->idle || p->refreshes :
         p->before_idle < 2 || p->after_idle < 2 || p->retry)) return false;
     if (p->is("lease-hold") && (p->index != 2 || (p->host ?
         p->downs != 2 || p->ups != 2 || p->releases != 1 : !p->resized))) return false;

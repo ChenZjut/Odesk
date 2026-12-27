@@ -176,7 +176,7 @@ jobs:
           if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
           node tests/recovery.mjs
           node tests/handoff.mjs "$out"
-      - name: Check shared relay leases, priority, recovery and duplex load at 1, 2 and 4 pairs
+      - name: Check shared leases, duplex load, frame pacing and key release during TURN bursts
         timeout-minutes: 5
         run: |
           exec > >(tee build/resources.log) 2>&1

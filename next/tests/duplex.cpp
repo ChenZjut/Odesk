@@ -153,10 +153,22 @@ bool Channel::Probe::permit(const char* args) {
     return true;
 }
 
+bool Channel::Probe::audio_tick() {
+    const auto ms = now();
+    if (samples >= 8 || (quota && !permits) || ms < next_audio) return true;
+    uint8_t pcmu[160];
+    for (unsigned i = 0; i < 160; ++i) pcmu[i] = sample(host,samples,i);
+    if (!transmit(audio,host,false,samples,!samples,pcmu,sizeof(pcmu))) return false;
+    if (quota) --permits;
+    ++samples;
+    next_audio = ms+20; // never catch up by bursting old audio
+    return true;
+}
+
 // Called only after control permission, a presented image, and the first click.
 // 03B fileBlock has a different byte pattern and transfer id in each direction.
 bool Channel::Probe::tick(uint64_t local, uint64_t remote, uint8_t minor, uint64_t session,
-                          uint64_t generation, uint64_t permission) {
+                          uint64_t generation, uint64_t permission, bool video_busy) {
     if (!rtcIsOpen(file) || !rtcIsOpen(audio) || (!browser && !rtcIsOpen(picture))) return false;
     Frame m{Kind::fileBlock,minor};
     m[F::source] = local; m[F::target] = remote;
@@ -167,10 +179,10 @@ bool Channel::Probe::tick(uint64_t local, uint64_t remote, uint8_t minor, uint64
         puts("@payload ready");
         fflush(stdout);
     }
-    if (!sent) start = now();
-    // 06C keeps its fixed 4 KiB/45 ms schedule. In 08A a queued audio
-    // permit wins over file data if two local commands arrive together.
-    if (quota ? next_bytes && !permits : sent < blocks && sent-acknowledged < 6 && now() >= start+45*sent) {
+    if (!start) start = now();
+    if (!audio_tick()) return false;
+    if (!video_busy && (quota ? next_bytes && !permits :
+        sent < blocks && sent-acknowledged < 6 && now() >= start+45*sent)) {
         m[F::q] = sent+1;
         m[F::offset] = quota ? outbound : uint64_t(sent)*block;
         const auto length = quota ? next_bytes : block;
@@ -183,13 +195,6 @@ bool Channel::Probe::tick(uint64_t local, uint64_t remote, uint8_t minor, uint64
         outbound += length;
         next_bytes = 0;
         m.data = nullptr; m.size = 0;
-    }
-    if (quota ? permits != 0 : samples < 8 && now() >= start+20*samples) {
-        uint8_t pcmu[160];
-        for (unsigned i = 0; i < 160; ++i) pcmu[i] = sample(host,samples,i);
-        if (!transmit(audio,host,false,samples,!samples,pcmu,sizeof(pcmu))) return false;
-        if (quota) --permits;
-        ++samples;
     }
     if (!browser && (!receive(*this,false) || !receive(*this,true))) return false;
     Packet p;

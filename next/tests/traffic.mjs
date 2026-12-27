@@ -80,7 +80,9 @@ for (const n of [1,2,4]) {
         assert.equal(sender.next(t,{control:32}).kind,"control");
         assert.equal(sender.next(t,{control:32}),undefined);
       }
-      if (t%20===0) assert.equal(sender.next(t,{audio:160}).kind,"audio");
+      if (t%20===0) assert.equal(sender.next(t,{audio:160,videoBlocked:true,keyframe:true}).kind,"audio");
+      if (!t) for (const reason of ["videoBlocked","keyframe","repair"])
+        assert.equal(sender.next(t,{[reason]:true}),undefined);
       const block=sender.next(t);
       if (block) {
         bytes+=block.bytes;

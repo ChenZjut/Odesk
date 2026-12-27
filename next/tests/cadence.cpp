@@ -1,4 +1,5 @@
 #include "session/cadence.hpp"
+#include "session/send_queue.hpp"
 #include "adapters/channel/pacing.hpp"
 #include <stdio.h>
 
@@ -7,6 +8,48 @@ using namespace odesk::screen;
 
 namespace {
 constexpr unsigned pool = 1760000;
+
+bool queue() {
+    SendWindow w;
+    Flight ack{};
+    CHECK(!w.room(4,0) && !w.room(0,pool));
+    Flight first{1,1,100,1,200,90000};
+    first.barrier = true;
+    CHECK(w.push(first) && !w.room(4,pool));
+    CHECK(!w.push({1,2,101,2,201,200}) && !w.retire(2,1,100,ack));
+    CHECK(!w.expired(199) && w.expired(200));
+    CHECK(w.retire(1,1,100,ack) && !w.retire(1,1,100,ack));
+    CHECK(w.push({1,2,101,2,201,8000}));
+    CHECK(!w.room(4,320000,193) && w.room(4,320000,192));
+    CHECK(!w.push({1,4,102,3,202,192}) && !w.push({1,3,101,3,202,192}));
+    CHECK(w.push({1,3,102,3,202,192}) && !w.room(4,320000));
+    CHECK(!w.retire(1,3,102,ack) && !w.retire(1,2,102,ack));
+    CHECK(w.size()==2 && w.bytes()==8192 && w.expired(201));
+    CHECK(w.retire(1,2,101,ack) && !w.expired(201) && w.expired(202));
+    CHECK(w.retire(1,3,102,ack) && !w.bytes());
+    // 30 fps source, fixed 100 ms RTT, ten seconds of continuous motion.
+    for (unsigned depth = 1; depth <= 4; depth += 3) {
+        unsigned sent = 0;
+        for (unsigned t = 0; t < 10000; ++t) {
+            if (w.size() && w.front().sent+100 <= t)
+                CHECK(w.retire(1,w.front().serial,w.front().stamp,ack));
+            if (t*30/1000 != (t+1)*30/1000 && w.room(depth,pool,2000)) {
+                ++sent;
+                CHECK(w.push({1,sent,t,t,t+1000,2000}));
+            }
+            CHECK(w.size()<=depth && w.bytes()<=8000 && !w.expired(t));
+        }
+        CHECK(sent == (depth == 1 ? 100u : 300u));
+        w = {};
+        CHECK(!w.retire(1,sent,9999,ack));
+    }
+    CaptureSlot slot{320,180,1,100};
+    CHECK(!slot.stale(199) && slot.stale(200) && !CaptureSlot{}.stale(500));
+    CHECK(Dispatch::fragment(true,320000)==512 && Dispatch::fragment(true,pool)==1760);
+    CHECK(Dispatch::fragment(true,4000000)==2048 && Dispatch::fragment(false,pool)==4096);
+    puts("08C bounded window, stale sample, layout and 100 ms RTT: 100 vs 300 frames passed");
+    return true;
+}
 
 // One source, two independently scheduled consumers. The feedback below is
 // deterministic simulated work, not a physical measurement of display FPS.
@@ -229,7 +272,7 @@ bool disturbance(Condition mode) {
 } // namespace
 
 int main() {
-    if (!b04() || !scheduling() || !limits() || !feedback() ||
+    if (!queue() || !b04() || !scheduling() || !limits() || !feedback() ||
         !disturbance(Condition::link) || !disturbance(Condition::persistent) ||
         !disturbance(Condition::latency)) return 1;
     puts("08B B04 shared capture, lag, per-path limits, idle, cooldown and weak link recovery passed");

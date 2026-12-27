@@ -39,10 +39,11 @@ public:
         bool quota = false, announced = false;
         unsigned permits = 0, next_bytes = 0, outbound = 0, inbound = 0;
         bool permit(const char* args);
-        uint64_t start = 0;
+        uint64_t start = 0, next_audio = 0;
+        bool audio_tick();
         uint8_t unit[4096]{};
         bool tick(uint64_t local, uint64_t remote, uint8_t minor, uint64_t session,
-                  uint64_t generation, uint64_t permission);
+                  uint64_t generation, uint64_t permission, bool video_busy);
         bool done() const {
             const bool files = quota ? outbound == quota_size && inbound == quota_size && sent == acknowledged
                                      : received == blocks && acknowledged == blocks;
@@ -77,6 +78,7 @@ public:
     bool selected();
     const char* progress() const { return stage; }
     bool send(const uint8_t*, size_t);
+    unsigned control_buffered() const;
     int read(uint8_t* bytes, int capacity); // 0 if nothing is pending, negative on failure
     void close();
     bool released() const { return pc < 0 && dc < 0 && video < 0 && track < 0 && !delete_error; }

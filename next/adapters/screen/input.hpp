@@ -91,7 +91,13 @@ public:
         return true;
     }
     bool flush(auto send, uint64_t now = 0) {
-        if (overflow) return false;
+        if (overflow) {
+            // Discard the burst as a unit. Dropping just its tail can strand
+            // modifiers even though the authenticated control pipe is healthy.
+            count = 0;
+            overflow = false;
+            return !enabled || send(Event{release_all});
+        }
         for (unsigned i = 0; i < count; ++i) {
             if (queue[i].key == move && now) {
                 // Keep the last sample until its slot. A later edge forces it
