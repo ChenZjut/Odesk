@@ -27,12 +27,58 @@ export class LiveSession {
   #meter;
   #sample;
   #presented=0;
-  constructor(initial,kind,negotiate,meter) {
+  #slot;
+  #requests=new Map();
+  #acks=new Set();
+  #released=new Set();
+  #version=0;
+  #drain;
+  constructor(initial,kind,negotiate,meter,slot) {
     this.initial=initial;
     this.key=hex(initial);
     this.#kind=kind;
     this.#negotiate=negotiate;
     this.#meter=meter;
+    this.#slot=slot;
+  }
+  #bind() {
+    this.#requests.clear();
+    this.#acks.clear();
+    this.#released.clear();
+    this.#version=0;
+    if (this.#kind==="direct" || !this.#slot?.seat) return;
+    const generation=this.#owner?.generation??1;
+    this.#slot.seat.bind(generation,()=>{
+      if (this.#version && !this.#ended && !this.#repair) this.#notify("quota-due",{generation});
+    });
+  }
+  #quota(p,m) {
+    const seat=this.#slot?.seat,g=this.#owner?.generation??1;
+    if (!seat || this.#repair || this.#kind==="direct" || m.generation!==g || m.route!==g ||
+        m.key!==this.key || !p.leases) return;
+    if (m.op==="quota-ack") {
+      if (!this.#version || m.version!==this.#version || this.#acks.has(p.role)) return;
+      this.#acks.add(p.role);
+      if (this.#acks.size===2) seat.confirm(g,this.#version);
+      return;
+    }
+    // No synchronized system clocks required. Each endpoint starts its own
+    // 15 s clock *before* requesting. The node starts its hold on issuance.
+    if (!Number.isSafeInteger(m.request) || m.request<1 || m.request<=(p.lastRequest??0)) return;
+    p.lastRequest=m.request;
+    this.#requests.set(p.role,m.request);
+    if (this.#requests.size!==2 || this.#peers.size!==2) return;
+    const grant=seat.issue(g);
+    if (!grant) return;
+    this.#version=grant.version;
+    this.#slot.issued=true;
+    this.#acks.clear();
+    for (const peer of this.#peers.values()) {
+      const request=this.#requests.get(peer.role);
+      try { send(peer.io,"event",{op:"quota",key:this.key,request,...grant}); }
+      catch { peer.socket.destroy(); }
+    }
+    this.#requests.clear();
   }
   #record(op) {
     // The initial, service-bound channel is unique to this admitted pair.
@@ -63,6 +109,7 @@ export class LiveSession {
     const done=new Promise(resolve=>{ this.#finish=resolve; });
     this.#clock=setTimeout(()=>this.stop("expired"),185000);
     for (const peer of peers) this.attach(peer,true).catch(()=>this.stop("identity"));
+    try { this.#bind(); } catch { this.stop("relay-busy"); }
     await done;
   }
   #notify(op,extra={}) {
@@ -78,8 +125,19 @@ export class LiveSession {
     clearTimeout(this.#deadline);
     this.#notify("end",{reason});
     this.#cancelMove();
-    for(const peer of this.#peers.values()) peer.socket.end();
     this.#record("close");
+    // A lost signaling socket is not evidence that the sender has stopped.
+    // Allow a short drain for native close receipts, then quarantine its hold.
+    if (this.#slot?.issued && this.#slot.seat && this.#released.size<2 &&
+        ["host","client"].every(role=>this.#released.has(role) || this.#peers.has(role)))
+      this.#drain=setTimeout(()=>this.#finishClose(),900);
+    else this.#finishClose();
+  }
+  #finishClose() {
+    clearTimeout(this.#drain);
+    this.#drain=undefined;
+    if (this.#released.size===2 && this.#slot) this.#slot.issued=false;
+    for(const peer of this.#peers.values()) peer.socket.end();
     this.#finish();
   }
   drop(role) { this.#peers.get(role)?.socket.destroy(); }
@@ -87,25 +145,36 @@ export class LiveSession {
     check(!this.#ended && (first || p.key===this.key),"identity");
     const old=this.#peers.get(p.role);
     this.#peers.set(p.role,p);
+    this.#requests.delete(p.role);
     old?.socket.destroy();
     p.socket.setTimeout(0);
     if (!first) send(p.io,"resumed",{generation:this.#owner?.generation,repair:this.#repair});
+    if (!first && this.#slot?.seat && !this.#repair)
+      this.#notify("quota-due",{generation:this.#owner?.generation??1});
     try {
-      while (!this.#ended && this.#peers.get(p.role)===p) {
+      while ((!this.#ended || this.#drain) && this.#peers.get(p.role)===p) {
         const message=await receive(p.io,"control",200000);
-        if (this.#ended || this.#peers.get(p.role)!==p) break;
-        this.#control(p,message);
+        if (this.#peers.get(p.role)!==p) break;
+        if (message.op==="released" && this.#slot && message.key===this.key &&
+            message.generation===(this.#owner?.generation??1)) {
+          this.#released.add(p.role);
+          if (this.#ended && this.#released.size===2) this.#finishClose();
+        } else if (!this.#ended) this.#control(p,message);
       }
     } catch (e) {
-      if (e instanceof NetworkError && this.#peers.get(p.role)===p) this.stop("identity");
+      if (e instanceof NetworkError && this.#peers.get(p.role)===p)
+        this.stop(e.message==="relay-busy"?"relay-busy":"identity");
     } finally {
       if (this.#peers.get(p.role)===p) {
         this.#peers.delete(p.role);
+        this.#requests.delete(p.role);
         this.#available.delete(p.role);
       }
     }
   }
-  #control(p,{op,owner,generation}) {
+  #control(p,message) {
+    const {op,owner,generation}=message;
+    if (op==="quota-request" || op==="quota-ack") return this.#quota(p,message);
     if (op==="done" || op==="revoke") return this.stop(op==="done" ? "closed":"revoked");
     if (op==="ping") return send(p.io,"event",{op:"pong"});
     if (op==="admit" || op==="paint") {
@@ -196,6 +265,7 @@ export class LiveSession {
           this.#owner={...m.owner,generation:m.owner.generation+1};
           this.#ready.clear();
           this.#repair=false;
+          this.#bind();
           clearTimeout(this.#deadline);
           m.done=true;
           this.#cancelMove();

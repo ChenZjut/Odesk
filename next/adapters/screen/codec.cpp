@@ -34,7 +34,8 @@ bool Codec::configure(unsigned w, unsigned h) {
     cfg.iPicWidth = int(w);
     cfg.iPicHeight = int(h);
     cfg.iRCMode = RC_BITRATE_MODE;
-    cfg.iTargetBitrate = 1800000;
+    target_bps = max_bps;
+    cfg.iTargetBitrate = int(target_bps);
     cfg.fMaxFrameRate = 15;
     cfg.iMultipleThreadIdc = 1;
     cfg.iSpatialLayerNum = cfg.iTemporalLayerNum = 1;
@@ -85,9 +86,17 @@ bool Codec::convert(const Image& src) {
     return true;
 }
 
-bool Codec::encode(Unit& out, uint64_t encoder_ms) {
+bool Codec::encode(Unit& out, uint64_t encoder_ms, unsigned video_bps) {
     auto* e = static_cast<ISVCEncoder*>(encoder);
-    if (!e || !pixels || !out.bytes) return false;
+    if (!e || !pixels || !out.bytes || !video_bps) return false;
+    // Keep the encoder and its prediction history across lease updates. A
+    // target is not a hard wire limit, so fragments are also paced on send.
+    const auto target = video_bps < max_bps ? video_bps : max_bps;
+    if (target != target_bps) {
+        SBitrateInfo rate{SPATIAL_LAYER_ALL,int(target)};
+        if (e->SetOption(ENCODER_OPTION_BITRATE,&rate)) return false;
+        target_bps = target;
+    }
     SSourcePicture src{};
     src.iColorFormat = videoFormatI420;
     src.iPicWidth = src.iStride[0] = int(width);

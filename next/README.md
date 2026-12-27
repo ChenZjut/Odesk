@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22.13+（互测和 06A–07C 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
+命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22.13+（互测和 06A–08A 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
 
 ```sh
 python tools/check.py
@@ -307,6 +307,22 @@ node tests/handoff.mjs "$out"
 
 [报表字段和校验方法](../docs/engineering/metering-1.0.md)区分首次直连、曾经直连、中继升级和回落次数。只读查询不需要启动服务。模拟回放不自动计入正式数据。Node 可能在标准错误输出内置 SQLite 的实验性提示。
 
+<a id="resources08a"></a>
+
+## 08A 共享带宽与回收
+
+在 `next/` 执行。前两项使用固定时钟和临时库。其余三项复用 06C 的 `screen_test`、`turn_test` 和 07A 的输出目录，使用本机回环与合成画面。并发项最多同时启动 8 个原生端点。过期项需实际等待约 16 秒。
+
+```sh
+node tests/quota.mjs
+node tests/traffic.mjs
+node tests/concurrent.mjs "$out"
+node tests/lease_gate.mjs "$out"
+node tests/mixed.mjs "$out"
+```
+
+[分配表与测试配置](../docs/engineering/resources-1.0.md)说明如何共用节点租约文件、查看配置、复测 1/2/4 对及到期重登。真实 ID 配置默认开放一对中继，设置 `maxRelays` 改变接纳上限，实际配额按活跃数分配。旧版实验端不支持新中继租约，需同步更新两端和信令服务。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -323,6 +339,7 @@ node tests/handoff.mjs "$out"
 | [06A 浏览器](web/session.mjs) | 浏览器标准 API 和 03B/04B 模块，独立[本地服务](tools/browser.mjs)协调身份 | [真实浏览器](tests/browser.py)验证视频轨、点击和退出。页面不包含批准入口 |
 | [06B 模拟节点](tools/wake.mjs) | [本地入口](tools/arrival.mjs)绑定任务，原生授权层控制恢复与便携期限 | [B08 回放](tests/arrival.mjs)不加载真实固件，节点执行权和会话授权独立 |
 | [06C 首次集成](tests/integration.mjs) | 合成宿主、真实传输与[受限 UDP TURN](tests/relay.mjs) | [浏览器](tests/integration.py)与原生各核对首帧、点击后的像素和双向片段 |
+| [08A 共享资源](tools/quota.mjs) | 节点只发总额，[进程分配器](tools/traffic.mjs)分到流，[原生端](adapters/channel/pacing.hpp)执行视频上限 | [并发与恢复](tests/concurrent.mjs)、[租期](tests/lease_gate.mjs)、[双向混合](tests/mixed.mjs) |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。

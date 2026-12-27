@@ -75,21 +75,23 @@ export async function launch(out,action,file,signal,report=console.log) {
   const self=await identity(readFileSync(join(folder,"public.crt")),readFileSync(join(folder,"private.pem")),signLogin);
   const readPeer=name=>peerIdentity(readFileSync(join(folder,name+".crt")));
   const service=action==="server"?self:readPeer("service");
-  const enrollment=({id,actor="darwin",viewOnly=true,host="host",client="client"})=>{
+  const enrollment=({id,actor="darwin",viewOnly=true,host="host",client="client",traffic})=>{
     check(typeof viewOnly==="boolean" && ["darwin","win32"].includes(actor),"invalid-profile");
-    return {id,mode:"id",pin:service.pin,actor,viewOnly,screen:true,synthetic,
+    return {id,mode:"id",pin:service.pin,actor,viewOnly,screen:true,synthetic,traffic,
       host:action!=="server" && role==="host" ? self:readPeer(host),
       client:action!=="server" && role==="client" ? self:readPeer(client)};
   };
   if (action==="server") {
-    const {bind,port=52888,turn,relayIPs,stun,maxRelays,mappedOnly}=profile;
+    const {bind,port=52888,turn,relayIPs,stun,maxRelays,relayBps,mappedOnly}=profile;
     check(!turn || typeof profile.secretFile==="string","turn-secret");
     const secret=turn ? readFileSync(resolve(root,profile.secretFile),"utf8").trim():undefined;
     const records=(profile.devices??[profile]).map(enrollment);
+    const relayState=!synthetic && turn ?
+      resolve(root,profile.relayState??"odesk-relay.sqlite"):undefined;
     const meter=synthetic || profile.statsFile===false ? undefined : openMeter(statsFile());
     try {
       const server=await rendezvous(bind,self,records,
-        {port,turn,relayIPs,stun,maxRelays,mappedOnly,secret,meter});
+        {port,turn,relayIPs,stun,maxRelays,relayBps,relayState,mappedOnly,secret,meter});
       report("ready",server.port);
       return {...server,async close() {
         try { await server.close(); } finally { meter?.close(); }
@@ -99,7 +101,7 @@ export async function launch(out,action,file,signal,report=console.log) {
   const proxy=profile.proxy ? {...profile.proxy}:undefined;
   if (proxy?.passwordFile) proxy.password=readFileSync(resolve(root,proxy.passwordFile),"utf8").trimEnd();
   const opts={role,record:enrollment({id,actor,viewOnly}),self,service,signal,binary,network,
-    server:profile.server,addresses:profile.addresses??interfaces(),udpPorts:profile.udpPorts,
+    server:profile.server,addresses:profile.addresses??interfaces(),udpPorts:profile.udpPorts,deviceBps:profile.deviceBps,
     proxy,allow:profile.allow,forceRelay:profile.forceRelay,relayBind:profile.relayBind,
     turnCA:profile.turnCA ? readFileSync(resolve(root,profile.turnCA)):undefined,
     onRoute:({session,display,permission,...safe})=>report("route",safe)};
@@ -108,6 +110,7 @@ export async function launch(out,action,file,signal,report=console.log) {
     await settings.apply({...profile,network},()=>probe(opts));
     return "verified";
   }
+  opts.recovery=true;
   if (replay) {
     const began=performance.now();
     return connectID(opts,async (ep,route)=>{
@@ -119,7 +122,6 @@ export async function launch(out,action,file,signal,report=console.log) {
     });
   }
   check(role==="host" ? process.platform==="win32" : process.platform===actor,"unsupported-platform");
-  opts.recovery=true;
   opts.watch=change=>watchNetwork(profile,opts.addresses,change);
   return connectID(opts,ep=>stream(ep,"watch"));
 }

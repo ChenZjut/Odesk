@@ -81,7 +81,7 @@ export async function receive(io,step,timeout=20000) {
   const msg = JSON.parse(await io.read(timeout));
   check(Array.isArray(msg) && msg.length===2,"protocol");
   if (msg[0] === "error") {
-    const known = ["busy","no-route","relay-busy","offline","identity","authentication","candidate-policy","cancelled","revoked","expired"];
+    const known = ["busy","no-route","relay-busy","invalid-capacity","offline","identity","authentication","candidate-policy","cancelled","revoked","expired"];
     check(false,known.includes(msg[1]) ? msg[1] : "setup");
   }
   check(msg[0] === step,"protocol");

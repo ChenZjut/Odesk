@@ -174,6 +174,17 @@ jobs:
           if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
           node tests/recovery.mjs
           node tests/handoff.mjs "$out"
+      - name: Check shared relay leases, priority, recovery and duplex load at 1, 2 and 4 pairs
+        timeout-minutes: 5
+        run: |
+          exec > >(tee build/resources.log) 2>&1
+          out="build/$PLAT-$ARCH/release"
+          if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
+          node tests/quota.mjs
+          node tests/traffic.mjs
+          node tests/concurrent.mjs "$out"
+          node tests/lease_gate.mjs "$out"
+          node tests/mixed.mjs "$out"
       - name: Check Web first connection with Windows synthetic video and real Chrome
         if: matrix.target == 'windows-x64'
         run: |

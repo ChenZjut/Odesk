@@ -19,6 +19,8 @@ class Codec {
     void* decoder = nullptr;
     uint8_t* pixels = nullptr;
     unsigned width = 0, height = 0;
+    static constexpr unsigned max_bps = 1800000;
+    unsigned target_bps = max_bps;
     uint64_t encoded = 0;
     bool configure(unsigned w, unsigned h);
 public:
@@ -27,7 +29,7 @@ public:
     Codec& operator=(const Codec&) = delete;
     ~Codec() { reset(); }
     bool convert(const Image&);
-    bool encode(Unit&, uint64_t encoder_ms);
+    bool encode(Unit&, uint64_t encoder_ms, unsigned video_bps = max_bps);
     bool decode(const Unit&, bool restart, Picture&);
     void reset();
     bool empty() const { return !encoder && !decoder && !pixels; }

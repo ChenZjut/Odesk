@@ -7,6 +7,8 @@ import {turnTicket} from "./turn-link.mjs";
 import {routes,policy,hex,description,selected,binding,receive,send,resumption} from "./routes.mjs";
 import {LiveSession} from "./live.mjs";
 import {RouteCache} from "./recovery.mjs";
+import {RelayPool,MIN_PAIR_BPS} from "./quota.mjs";
+import {splitTraffic} from "./traffic.mjs";
 
 const waitMs = 90000;
 function validate(deployment) {
@@ -29,7 +31,7 @@ async function negotiate(service,r,peers,deployment,capacity,slot,move) {
   const both = step => Promise.all(peers.map(p => receive(p.io,step)));
   const reply = (step,values) => peers.forEach((p,i) => send(p.io,step,values[i]));
   const result = (step,value) => reply(step,[value,value]);
-  const held = slot.reserved;
+  const held = slot.seat;
   const authorized=()=>{
     check(!capacity.revoked.has(r.id),"revoked");
     check(!move?.cancelled,"cancelled");
@@ -45,16 +47,21 @@ async function negotiate(service,r,peers,deployment,capacity,slot,move) {
     for (const route of plans) {
       authorized();
       const relay = route.kind !== "direct";
-      if (relay && !slot.reserved) {
-        check(capacity.used < capacity.max,"relay-busy");
-        ++capacity.used;
-        slot.reserved = true;
+      if (relay && !slot.seat) {
+        const managed=peers.every(p=>p.managed && p.leases);
+        // Legacy lab replays have no grant receiver. Never multiplex them
+        // with managed sessions or silently fall back to unlimited sending.
+        check(managed || (!deployment.relayState && peers.every(p=>!p.managed)),"invalid-capacity");
+        slot.seat=capacity.pool.reserve(!managed);
       }
+      if (relay && move) slot.seat.prepare();
       for (const peer of peers) {
         const ticket = !relay ? undefined : deployment.issue ? deployment.issue() : turnTicket(deployment.secret);
         // Only the initial negotiation opts into the new control reports.
         const meter=deployment.meter && peer.managed && !move ? true:undefined;
-        send(peer.io,"route",{route,nonces,ticket,meter,shareBps:relay?Math.floor(2200000/capacity.max):0});
+        // 1 is the native gated state, not a usable bit rate.
+        send(peer.io,"route",{route,nonces,ticket,meter,shareBps:relay?1:0,
+          leases:relay && peer.managed,traffic:!move && peer.managed ? r.traffic:undefined});
       }
       // Both workers must leave each barrier together before either can retry.
       const [ready,offer] = await both("offer");
@@ -86,7 +93,7 @@ async function negotiate(service,r,peers,deployment,capacity,slot,move) {
         check((await both("switched")).every(v=>v===true),"authentication");
         authorized();
         result("committed",true);
-        if (!relay && slot.reserved) { --capacity.used; slot.reserved=false; }
+        if (!relay && slot.seat) slot.release(true);
         keep=true;
         capacity.cache.remember(cacheKey,route.kind,route.family,performance.now());
         return route.kind;
@@ -97,7 +104,7 @@ async function negotiate(service,r,peers,deployment,capacity,slot,move) {
       if (peers[0].managed) {
         capacity.cache.remember(cacheKey,route.kind,route.family,performance.now());
         const session=new LiveSession(fresh,route.kind,(pair,m)=>
-          negotiate(service,r,pair,deployment,capacity,slot,m),deployment.meter);
+          negotiate(service,r,pair,deployment,capacity,slot,m),deployment.meter,slot);
         capacity.sessions.set(r.id,session);
         try { await session.run(peers); }
         finally { capacity.sessions.delete(r.id); }
@@ -110,19 +117,26 @@ async function negotiate(service,r,peers,deployment,capacity,slot,move) {
     }
     throw new NetworkError("no-route");
   } finally {
-    if (!keep && !held && slot.reserved) { --capacity.used; slot.reserved=false; }
+    if (!keep && !held && slot.seat) slot.release(!slot.issued);
   }
 }
 
 export async function rendezvous(address,service,records,deployment={}) {
   validate(deployment);
+  for (const r of records) if (r.traffic!==undefined) {
+    // Both directions use the same trusted subscription profile. This only
+    // reserves bandwidth and never authorizes a track or a transfer.
+    const plan=splitTraffic(MIN_PAIR_BPS,r.traffic);
+    check(plan.screens.some(s=>s.id===1 && !s.preview && s.bps>=64000),"invalid-capacity");
+  }
   const table = new Map(records.map(r => [r.id,r]));
   check(table.size === records.length && records.every(r => r.mode==="id" && /^\d{9}$/.test(r.id) &&
     r.pin.equals(service.pin) && !r.host.pin.equals(r.client.pin) &&
     ![r.host,r.client].some(p => p.pin.equals(service.pin))),"invalid-enrollment");
   const enrolled = [...new Map(records.flatMap(r => [r.host,r.client]).map(p => [hex(p.pin),p])).values()];
   const pending=new Map(), active=new Set(), revoked=new Set();
-  const capacity={used:0,max:deployment.maxRelays??1,cache:new RouteCache(),sessions:new Map(),revoked};
+  const pool=new RelayPool(deployment);
+  const capacity={pool,cache:new RouteCache(),sessions:new Map(),revoked};
   function fail(io,code) { try { send(io,"error",code); } catch { /* disconnected */ } }
   async function serve(io,socket,caller) {
     try {
@@ -135,7 +149,7 @@ export async function rendezvous(address,service,records,deployment={}) {
       check(!revoked.has(id),"revoked");
       if (probe) return send(io,"verified");
       check(/^[0-9a-f]{64}$/.test(nonce),"identity");
-      const p = {role,nonce,io,socket,egress:socket.remoteAddress,managed:hello.managed===true,
+      const p = {role,nonce,io,socket,egress:socket.remoteAddress,managed:hello.managed===true,leases:hello.leases===1,
         key:hello.rejoin,...policy({addresses:direct,allow:relays})};
       if (p.key!==undefined) {
         const session=capacity.sessions.get(id);
@@ -167,7 +181,13 @@ export async function rendezvous(address,service,records,deployment={}) {
       active.add(id);
       try {
         check(first.nonce !== nonce && !first.socket.destroyed,"cancelled");
-        await negotiate(service,r,role==="host" ? [p,first]:[first,p],deployment,capacity,{reserved:false});
+        const slot={release(confirmed) {
+          const seat=this.seat;
+          if (!seat) return;
+          this.seat=undefined;
+          seat.release(confirmed);
+        }};
+        await negotiate(service,r,role==="host" ? [p,first]:[first,p],deployment,capacity,slot);
       } catch (e) {
         const code = e instanceof NetworkError ? e.message : "authentication";
         fail(first.io,code);
@@ -181,11 +201,14 @@ export async function rendezvous(address,service,records,deployment={}) {
   const listeners = [];
   try {
     for (const ip of Array.isArray(address) ? address:[address]) {
-      listeners.push(await listen(ip,service,enrolled,serve,listeners[0]?.port ?? deployment.port,waitMs+10000));
+      // Leave room for a parallel ICE replacement per active pair.
+      listeners.push(await listen(ip,service,enrolled,serve,listeners[0]?.port ?? deployment.port,
+        waitMs+10000,Math.max(8,4*(deployment.maxRelays??1)+2)));
     }
     check(listeners.length,"invalid-interface");
     return {address:listeners[0].address,port:listeners[0].port,
-      stats:()=>({pending:pending.size,active:active.size,relays:capacity.used}),
+      stats:()=>({pending:pending.size,active:active.size,relays:pool.localCount()}),
+      quota:()=>pool.stats(),
       dropSignal:(id,role)=>capacity.sessions.get(id)?.drop(role),
       revoke(id) {
         if (!table.has(id)) return false;
@@ -197,10 +220,11 @@ export async function rendezvous(address,service,records,deployment={}) {
       },
       close:()=>{
         for (const session of capacity.sessions.values()) session.stop("closed");
-        return Promise.all(listeners.map(l => l.close()));
+        return Promise.all(listeners.map(l => l.close())).finally(()=>pool.close());
       }};
   } catch (e) {
     await Promise.all(listeners.map(l => l.close()));
+    pool.close();
     throw e;
   }
 }

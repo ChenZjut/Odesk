@@ -14,7 +14,7 @@ function hello(options,probe) {
   check(i >= 0 && r.mode === "id" && /^\d{9}$/.test(r.id) && service.pin.equals(r.pin) &&
     self.pin.equals(r[role].pin) && !self.pin.equals(r[peer(i)].pin),"identity");
   return {id:r.id,role,other:hex(r[peer(i)].pin),view:!!r.viewOnly,actor:r.actor,
-    synthetic:!!r.synthetic,managed:!!options.recovery && !!r.screen,nonce:nonce(),probe,...allowed};
+    synthetic:!!r.synthetic,managed:!!options.recovery && !!r.screen,leases:1,nonce:nonce(),probe,...allowed};
 }
 export async function probe(options) {
   const msg = hello(options,true);
@@ -79,7 +79,9 @@ async function attempt(io,socket,options,msg,plan,run,move) {
   permitted(msg,i,plan);
   const relay = route.kind!=="direct";
   if (msg.managed) check(Number.isInteger(plan.shareBps) && (relay ?
-    plan.shareBps>0 && plan.shareBps<=2200000 : plan.shareBps===0),"invalid-capacity");
+    plan.leases===true && plan.shareBps===1 : plan.shareBps===0),"invalid-capacity");
+  if (msg.managed && !relay && (options.processBudget || options.deviceBps!==undefined))
+    plan.shareBps=2; // local only, no node slot or network renewal
   const info = {kind:route.kind,family:route.family,peerTransport:"udp"};
   onRoute?.({...info,stage:"trying"});
   let link,ep,reason,response,bound;
@@ -134,7 +136,9 @@ async function attempt(io,socket,options,msg,plan,run,move) {
       if (!link?.bind) bound=address;
       check(isIP(address) && target(address).address===address,"invalid-interface");
       const url = relay ? link.url : route.stun ? "stun:"+authority(target(route.stun,3478)) : "";
-      const line = iceLine(options.udpPorts,relay ? (move?2500:4500):options.directWait??(move?1500:2500),url);
+      const probe=r.synthetic && r.probe && !move && address==="127.0.0.1";
+      const line = iceLine(options.udpPorts,relay ? (move?2500:4500):options.directWait??(move?1500:2500),
+        probe ? "":url)+(probe ? "probe "+url:"");
       if (move) {
         ep=move.ep;
         response=await move.call("begin "+plan.shareBps+" "+address+" "+line);
@@ -179,7 +183,7 @@ async function attempt(io,socket,options,msg,plan,run,move) {
     onRoute?.(detail);
     socket.setTimeout(0);
     if (msg.managed) return {value:await supervise({io,socket,ep,options,detail,initial,bound,meter:plan.meter===true,
-      shareBps:plan.shareBps,link,run,hello,stage:async (conn,net,opts,greeting,m)=>{
+      shareBps:plan.shareBps,traffic:plan.traffic,link,run,hello,stage:async (conn,net,opts,greeting,m)=>{
         for (let n=0;n<=7;n++) {
           const candidate=await receive(conn,"route",8000);
           check(n<7 && (!m.upgrade || candidate.route.kind==="direct"),"candidate-policy");

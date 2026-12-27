@@ -74,7 +74,7 @@ function tlsOptions(self, peers) {
   return {key:self.key, cert:self.cert, ca:peers.map(p => p.cert), minVersion:"TLSv1.3",
           requestCert:true, rejectUnauthorized:true};
 }
-export async function listen(address, self, peers, serve, port=0, timeout=25000) {
+export async function listen(address, self, peers, serve, port=0, timeout=25000, maxConnections=8) {
   if (!isIP(address)) fail("numeric bind address required");
   const sockets = new Set();
   const server = createServer({...tlsOptions(self, peers),handshakeTimeout:5000}, socket => {
@@ -83,7 +83,7 @@ export async function listen(address, self, peers, serve, port=0, timeout=25000)
     const io = lines(socket,socket);
     serve(io,socket,peer).then(() => socket.end(), () => socket.destroy());
   });
-  server.maxConnections = 8;
+  server.maxConnections = maxConnections;
   server.on("connection", socket => {
     sockets.add(socket);
     socket.setTimeout(timeout, () => socket.destroy());

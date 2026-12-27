@@ -20,7 +20,7 @@ function flight(fields) {
 
 export class Recovery {
   #path; #mode; #view; #resumable; #expires; #release; #jitter;
-  #device; #share; #rate=Infinity; #sampleUntil=0;
+  #device; #share; #local=Infinity; #rate=Infinity; #sampleUntil=0;
   #clock=0; #status="ready"; #reason; #online=true; #tries=0; #serial=0;
   #due=Infinity; #end=Infinity; #present=Infinity; #stable=Infinity; #probe=0; #flight;
   #held; #frame=false; #input=false;
@@ -53,7 +53,7 @@ export class Recovery {
     const active=this.#status==="ready" || this.#status==="connecting";
     // Node share is an already granted gross rate, never a per-video entitlement.
     const budgetBps=active ? Math.min(this.#device,this.#rate,
-      this.#path.kind==="direct" ? Infinity : Math.min(2200000,this.#share)) : 0;
+      this.#path.kind==="direct" ? this.#local : Math.min(2200000,this.#share)) : 0;
     return Object.freeze({...this.#path,status:this.#status,reason:this.#reason,
       tries:this.#clock>=this.#stable ? 0:this.#tries,
       online:this.#online,budgetBps,deadline:this.#deadline(),
@@ -183,6 +183,7 @@ export class Recovery {
     // Both a planned upgrade and a repair replace SCTP in the 07A adapter.
     this.#path=Object.freeze({...p,generation,route,kind:proof.kind});
     this.#share=proof.shareBps??0;
+    this.#local=Infinity;
     this.#held=proof.kind!=="direct";
     this.#rate=Infinity;
     this.#sampleUntil=0;
@@ -210,6 +211,14 @@ export class Recovery {
     if (!this.#frame || !(this.#input || this.#view)) return false;
     this.#status="ready";
     this.#stable=now+10000;
+    return true;
+  }
+  quota(generation,bps) {
+    if (generation!==this.#path.generation || !rate(bps) ||
+        !["connecting","ready"].includes(this.#status)) return false;
+    if (this.#path.kind==="direct") this.#local=bps;
+    else if (bps<=2200000) this.#share=bps;
+    else return false;
     return true;
   }
   // Ignore delayed estimates from an old path. No estimate can raise a lease.

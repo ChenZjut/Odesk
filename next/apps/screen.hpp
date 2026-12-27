@@ -25,6 +25,7 @@ struct Host final : signaling::Local, Transport {
     Id generation = 0;
     unsigned opens = 0;
     bool prompting = false, captured = false;
+    bool input_budget = true; // transient send budget, independent of approval
     signaling::Surface surface() const override;
     bool prompt(const signaling::Card&) override;
     void dismiss(Id) override;

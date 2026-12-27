@@ -90,6 +90,17 @@ void Platform::refresh() { ++p->refreshes; }
 Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
+    if (p->is("lease-hold") && i) {
+        if (i == 2) {
+            if (p->ups == 2) p->lost = true;
+            return Capture::idle;
+        }
+        // The old lease may expire a few ticks apart on the two peers.
+        // A fresh capture after release must wait for renewal.
+        if (!p->releases || std::chrono::steady_clock::now() < p->stop_at) return Capture::idle;
+        puts("@hold-capture");
+        fflush(stdout);
+    }
     if (p->migration() && i >= p->acquisitions) return Capture::idle;
     if (i == 1 && (p->is("stall-source") || p->is("stall-timeout"))) {
         if (!p->idle++) return Capture::rebuild;
@@ -210,6 +221,18 @@ bool Platform::current_layout(unsigned, unsigned) {
     return true;
 }
 bool Platform::inject(Event e, unsigned w, unsigned h) {
+    if (p->is("lease-hold")) {
+        if (!visible() || !p->control || !p->index || e.key != left_button)
+            return p->good = false;
+        return p->held.apply(e,[this](Event input) {
+            if (input.down && ++p->downs == 1) {
+                puts("@hold-pressed");
+                fflush(stdout);
+            }
+            if (!input.down) ++p->ups;
+            return true;
+        });
+    }
     if (p->web() || p->is("bench") || p->migration()) {
         if (!visible() || !p->control || p->is("web-downgrade") || !p->index ||
             !w || !h || e.key != left_button) return p->good = false;
@@ -239,7 +262,16 @@ bool Platform::inject(Event e, unsigned w, unsigned h) {
     });
 }
 bool Platform::release_inputs() {
-    return p->held.clear([this](Event){ ++p->releases; ++p->ups; return true; });
+    return p->held.clear([this](Event) {
+        ++p->releases;
+        ++p->ups;
+        if (p->is("lease-hold")) {
+            p->stop_at = std::chrono::steady_clock::now()+std::chrono::milliseconds(250);
+            puts("@hold-released");
+            fflush(stdout);
+        }
+        return true;
+    });
 }
 bool Platform::show(Notice n) {
     if (n == Notice::first) ++p->first;
@@ -250,6 +282,21 @@ bool Platform::show(Notice n) {
 bool Platform::watching() {
     p->opened = true;
     events.focus(true);
+    if (p->is("lease-hold")) {
+        if (events.active() && !p->sent) {
+            p->sent = events.push({left_button,true,{1,2}});
+            if (!p->sent) return p->good = false;
+        } else if (p->sent && !events.active() && !p->dragged) {
+            if (events.push({right_button,true,{1,2}})) return p->good = false;
+            p->dragged = true;
+            puts("@hold-paused");
+            fflush(stdout);
+        } else if (p->dragged && events.active() && p->index == 2 && !p->resized) {
+            p->resized = events.push({left_button,true,{1,2}}) && events.push({left_button,false,{1,2}});
+            if (!p->resized) return p->good = false;
+        }
+        return true;
+    }
     if (p->is("stall-packet")) {
         if (events.active() && !p->sent) {
             p->sent = events.push({16,true});
@@ -317,6 +364,8 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
+    if (p->is("lease-hold") && (p->index != 2 || (p->host ?
+        p->downs != 2 || p->ups != 2 || p->releases != 1 : !p->resized))) return false;
     if (p->is("migrate-display") && (p->index != 1 || (p->host && p->acquisitions != 2))) return false;
     if (p->is("migrate-twice") && (p->index != 3 || (p->host &&
         (p->acquisitions != 3 || p->downs != 3 || p->ups != 3)))) return false;

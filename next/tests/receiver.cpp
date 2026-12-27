@@ -15,6 +15,51 @@ int main() {
     CHECK(budget.reset(true,1100000,60000) && budget.allow(60000,8192));
     CHECK(!budget.allow(60001,111) && budget.allow(60001,110));
     CHECK(budget.reset(false,0,60001) && budget.allow(60001,8192) && budget.allow(60001,8192));
+    {
+        using odesk::channel::VideoLease;
+        VideoLease grant;
+        CHECK(!grant.parse("0 1 10000 1") && !grant.parse("1 0 10000 1"));
+        CHECK(!grant.parse("1 2 10000 -1") && !grant.parse("1 2 10000 2200001"));
+        CHECK(!grant.parse("1 2 10000 0 extra") && !grant.parse("1 2  0"));
+        CHECK(!grant.parse("4294967296 2 10000 0") && !grant.parse("1 9007199254740992 10000 1"));
+        CHECK(grant.parse("1 42 1700000015000 800000"));
+        constexpr uint64_t wall = 1700000000000ull;
+        CHECK(!budget.reset(true,1,0,0));
+        CHECK(budget.reset(true,1,0) && budget.leased_generation() == 1);
+        CHECK(!budget.allow(0,1) && !budget.video_limit(1000));
+        CHECK(!budget.apply({2,999,wall+15000,100000},1000,wall+1000));
+        CHECK(budget.apply(grant,1000,wall+1000));
+        CHECK(budget.video_limit(1000) == 800000 && !budget.allow(1000,1));
+        CHECK(budget.allow(1010,1000) && !budget.allow(1010,1));
+        CHECK(!budget.apply(grant,1010,wall+1010) && !budget.allow(1010,1));
+        // Renewal accrues at the old rate, without creating extra credit.
+        CHECK(budget.apply({1,43,wall+16020,1600000},1020,wall+1020));
+        CHECK(!budget.allow(1020,1001) && budget.allow(1020,1000));
+        CHECK(budget.allow(1021,200) && !budget.allow(1021,1));
+        CHECK(budget.apply({1,44,wall+17000,400000},2000,wall+2000));
+        CHECK(!budget.allow(2000,1) && budget.allow(2001,50));
+        CHECK(!budget.apply(grant,2001,wall+2001)); // a stale revision cannot restore the high rate
+        CHECK(budget.apply({1,45,wall+17001,0},2001,wall+2001));
+        CHECK(!budget.video_limit(2010) && !budget.allow(2010,1));
+        // The pipe consumed all but one millisecond; the deadline is exclusive.
+        CHECK(budget.apply({1,46,wall+2101,400000},2100,wall+2100));
+        CHECK(!budget.allow(2100,1) && !budget.allow(2101,1));
+        CHECK(budget.apply({1,47,wall+90000,800000},3000,wall+3000));
+        CHECK(budget.allow(17999,8192) && !budget.allow(18000,1));
+        CHECK(budget.apply({1,48,wall+19000,800000},18000,wall+18000));
+        CHECK(!budget.allow(18000,1) && budget.allow(18001,100));
+        CHECK(budget.apply({1,49,wall+18002,800000},18002,wall+18002));
+        CHECK(!budget.allow(18003,1)); // late grant supersedes the older still-live one
+        CHECK(budget.reset(false,0,19000,2) && !budget.leased_generation());
+        CHECK(!budget.apply({1,50,wall+20000,0},19000,wall+19000) && budget.allow(19000,8192));
+        CHECK(budget.reset(false,2,19000,2) && !budget.allow(19000,1));
+        CHECK(budget.apply({2,1,wall+30000,400000},19000,wall+19000));
+        CHECK(budget.allow(19100,5000) && !budget.allow(19100,1));
+        CHECK(budget.reset(true,1,20000,3) && !budget.allow(20000,1));
+        CHECK(!budget.apply({1,51,wall+30000,800000},20000,wall+20000));
+        CHECK(budget.apply({3,1,wall+30000,400000},20000,wall+20000));
+        CHECK(!budget.allow(20000,1) && budget.allow(20100,5000));
+    }
     Wait first;
     CHECK(first.poll(90000,true) == Action::none);
     first.admit(90000);
@@ -157,4 +202,5 @@ int main() {
     u.size = 3;
     CHECK(!avc.parse(u,out,64));
     puts("05B/C + 07B viewport, keys, release, Annex B, first picture and liveness clocks passed");
+    puts("08A native video leases, revisions, expiry, pacing, direct and relay handoff passed");
 }

@@ -2,6 +2,7 @@ import {dial} from "./path.mjs";
 import {target,NetworkError,requireRoute as check} from "./network.mjs";
 import {hex,send,receive} from "./routes.mjs";
 import {Recovery,SignalLogins} from "./recovery.mjs";
+import {LeaseReceiver} from "./lease.mjs";
 
 const now=()=>performance.now();
 const fatal=e=>e instanceof NetworkError &&
@@ -10,7 +11,7 @@ const matches=(a,b)=>a && b && ["session","generation","permission","display","a
 
 // Runs for the lifetime of one original screen process. The control socket is
 // replaceable. Neither opening one nor staging a new PC invokes run() again.
-export async function supervise({io,socket,ep,options,detail,initial,bound,meter,shareBps,link,run,hello,stage}) {
+export async function supervise({io,socket,ep,options,detail,initial,bound,meter,shareBps,traffic,link,run,hello,stage}) {
   const {service,self,record,role,signal,proxy,onRoute}=options;
   const identity=hex(service.pin)+"/"+hex(self.pin);
   const key=hex(initial);
@@ -32,9 +33,17 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
     if (ep.state!=="connected") return false;
     try { ep.io.send(command); return true; } catch { return false; }
   }
+  const lease=new LeaseReceiver({service:hex(service.pin),key,role,emit,local,report,
+    processBudget:options.processBudget,deviceBps:options.deviceBps,demand:traffic,
+    onRate:(g,bps)=>policy?.quota(g,bps)});
+  lease.switchTo(1,detail.kind);
+  ep.traffic=lease.sender;
+  let drained;
+  const closed=new Promise(resolve=>{ drained=resolve; });
   function stop(reason) {
     if (stopped) return;
     stopped=true;
+    lease.close();
     if (reason!=="closed" || waiting || active) local(reason==="revoked" ? "revoke":"stop");
     emit(reason==="revoked" ? "revoke":"done");
     logins.stop(identity);
@@ -51,6 +60,7 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
       waiting=true;
       requested=false;
       local("pause");
+      lease.pause();
       policy.lost(now(),{online,since:silentSince});
       report("recovering",{generation:owner.generation});
       if (!fromPeer) emit("pause");
@@ -63,8 +73,9 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
       [1,2].includes(next.access) && !(record.viewOnly && next.access!==1),"identity");
     if (!owner) {
       check(next.generation===1,"identity");
-      policy=new Recovery({...next,kind:detail.kind,viewOnly:next.access===1,expires:until,shareBps,
-        target:key,release:p=>report("released",{route:p.route,kind:p.kind})});
+      policy=new Recovery({...next,kind:detail.kind,viewOnly:next.access===1,expires:until,shareBps:lease.rate,
+        deviceBps:options.deviceBps,target:key,release:p=>report("released",{route:p.route,kind:p.kind})});
+      if (shareBps===2) policy.quota(next.generation,lease.rate);
     } else {
       check(matches(next,owner) && policy.ready(now(),{...next,route:policy.state.route,frame:true,
         input:next.access===2}),"identity");
@@ -78,7 +89,11 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
   ep.shareBps=shareBps;
   ep.manage=value=>{
     try {
-      if (meter && role==="host" && value==="@admit") {
+      if (value.startsWith("@need-lease ")) lease.need(Number(value.slice(12)));
+      else if (value.startsWith("@lease ")) {
+        const [generation,serial]=value.slice(7).split(" ").map(Number);
+        lease.ack(generation,serial);
+      } else if (meter && role==="host" && value==="@admit") {
         admitted=true;
         emit("admit");
       } else if (meter && role==="host" && /^@paint [1-9]\d*$/.test(value)) {
@@ -138,13 +153,14 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
       },abort,proxy);
       abort.throwIfAborted();
       const next={...owner,generation:owner.generation+1};
-      check(policy.commit(now(),token,{...next,kind:result.detail.kind,target:key,shareBps:result.shareBps}),"expired");
+      check(policy.commit(now(),token,{...next,kind:result.detail.kind,target:key,shareBps:0}),"expired");
       link?.close();
       link=result.link;
       bound=result.bound;
       owner=next;
       silentSince=undefined;
       synced=waiting=requested=false;
+      lease.switchTo(next.generation,result.detail.kind);
       active=undefined;
       onRoute?.(result.detail);
       if (readyEarly) { const seen=readyEarly; readyEarly=undefined; ready(seen); }
@@ -160,7 +176,9 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
   }
   function event(m) {
     if (stopped) return;
-    if (m.op==="end") return stop(["closed","revoked","expired"].includes(m.reason)?m.reason:"authentication");
+    if (m.op==="end") return stop(["closed","revoked","expired","relay-busy"].includes(m.reason)?m.reason:"authentication");
+    if (m.op==="quota-due") lease.request(m.generation);
+    if (m.op==="quota") lease.accept(m);
     if (m.op==="pause") pause(true);
     if (m.op==="synced" && m.generation===owner?.generation) {
       synced=true;
@@ -187,6 +205,9 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
     } catch(e) {
       if (!stopped && fatal(e)) stop(e.message);
     } finally {
+      // Keep the authenticated socket until the native transport has really
+      // closed. A command to stop is not a receipt for released resources.
+      if (stopped && control===entry) await closed;
       if (control===entry) {
         control=undefined;
         if (!stopped) {
@@ -219,7 +240,7 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
           if (waiting || state.repair) { pause(true); emit("pause"); }
         }
         await pending;
-      },AbortSignal.any([token.signal,lifetime.signal]),proxy);
+      },token.signal,proxy); // An established replacement must flush its close receipt.
     } catch (e) {
       if (!stopped && fatal(e)) stop(e.message);
     } finally {
@@ -255,6 +276,7 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
   }
   function tick() {
     if (stopped) return;
+    lease.tick();
     const t=now();
     if (!waiting && silentSince!==undefined && (!control || t-lastSeen>=10000)) {
       pause();
@@ -288,7 +310,10 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
     clearInterval(timer);
     signal?.removeEventListener("abort",close);
     unwatch?.();
+    if (ep.state==="idle") emit("released",{key,generation:owner?.generation??1});
+    drained();
     stop("closed");
     ep.manage=undefined;
+    ep.traffic=undefined;
   }
 }

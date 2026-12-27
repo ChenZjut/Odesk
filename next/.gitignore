@@ -2,3 +2,5 @@
 /lab/
 *.routes.sqlite
 *.routes.sqlite-*
+odesk-relay.sqlite
+odesk-relay.sqlite-*

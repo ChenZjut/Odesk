@@ -129,9 +129,16 @@ bool ice_options(const char*& ice, unsigned& first, unsigned& last, unsigned& wa
         for (size_t i = 0; i < n; ++i) *value = *value*10+unsigned(ice[i]-'0');
         ice += n+1;
     }
-    if (first > last || last > 65535 || wait < 300 || wait > 10000 ||
-        (*ice && strncmp(ice,"stun:",5) && strncmp(ice,"turn:",5))) return false;
-    return true;
+    if (first > last || last > 65535 || wait < 300 || wait > 10000) return false;
+#ifdef ODESK_SCREEN_TEST
+    // The managed mixed probe is restricted to its loopback TURN fixture.
+    // exchange() separately requires a loopback bind for the probe prefix.
+    if (!strncmp(ice,"probe turn:",11)) {
+        const char* at = strchr(ice,'@');
+        return at && !strncmp(at,"@127.0.0.1:",11) && !strchr(at+1,'@');
+    }
+#endif
+    return !*ice || !strncmp(ice,"stun:",5) || !strncmp(ice,"turn:",5);
 }
 #ifdef ODESK_SCREEN
 bool read_share(char*& args, unsigned& share) {
@@ -170,6 +177,12 @@ struct HandoffDriver final : screen::Migration {
         : live(io), broker(b), client(c), handle(h), host(sender), claim(initial) {}
 
     Status status() { return host ? broker.status(handle,now()) : client.status(); }
+    void request_lease() {
+        if (const auto g = live.leased_generation()) {
+            printf("@need-lease %u\n",unsigned(g));
+            fflush(stdout);
+        }
+    }
     void reply(const char* value) {
         printf("@%u %s\n",tag,value);
         fflush(stdout);
@@ -207,7 +220,8 @@ struct HandoffDriver final : screen::Migration {
         if (!ice_options(ice,first,last,wait)) return false;
         gather_end = now()+(!strncmp(ice,"stun:",5) ? 1250 : 3500);
         if (!spare.create(args,*ice ? ice : nullptr,uint16_t(first),uint16_t(last)) ||
-            !spare.set_share(share) || !spare.add_screen() || (!host && !spare.start_local(true))) return false;
+            previous.generation >= UINT32_MAX || !spare.set_share(share,uint32_t(previous.generation)+1) ||
+            !spare.add_screen() || (!host && !spare.start_local(true))) return false;
         stage = host ? Stage::offer : Stage::gathering;
         if (host) reply("ok");
         return true;
@@ -292,6 +306,21 @@ struct HandoffDriver final : screen::Migration {
             return false;
         }
         if (!strcmp(line,"pause")) return freeze();
+#ifdef ODESK_SCREEN_TEST
+        if (!strncmp(line,"payload ",8))
+            return !frozen && live.video_limit() && live.probe.permit(line+8);
+#endif
+        if (!strncmp(line,"lease ",6)) {
+            // Accept updates before first paint and while a spare is probing.
+            // The spare can receive no credit until the authenticated switch.
+            channel::VideoLease lease;
+            if (!lease.parse(line+6)) return false;
+            if (live.apply(lease)) {
+                printf("@lease %u %llu\n",unsigned(lease.generation),(unsigned long long)lease.version);
+                fflush(stdout);
+            }
+            return true;
+        }
         if (!strcmp(line,"discard") && stage != Stage::proof && stage != Stage::verified) {
             discard();
             return true;
@@ -322,6 +351,7 @@ struct HandoffDriver final : screen::Migration {
             switching = true;
             stage = Stage::empty;
             reply("ok");
+            request_lease();
         } else return false;
         return true;
     }
@@ -503,6 +533,7 @@ struct Endpoint {
             char* args = start+8;
             if (!read_share(args,share) || !rtc.set_share(share)) return false;
             events.managed = true;
+            driver.request_lease();
             return screen::run(rtc,effects,broker,handle,client,join,link,host,args,&driver);
         }
         return screen::run(rtc, effects, broker, handle, client, join, link, host, start);

@@ -34,12 +34,18 @@ public:
         bool decoded = false;
         unsigned blocks = 1, received = 0, acknowledged = 0, sent = 0;
         unsigned samples = 0, played = 0, size = 0;
+        static constexpr unsigned quota_size = 8192;
+        bool quota = false, announced = false;
+        unsigned permits = 0, next_bytes = 0, outbound = 0, inbound = 0;
+        bool permit(const char* args);
         uint64_t start = 0;
         uint8_t unit[4096]{};
         bool tick(uint64_t local, uint64_t remote, uint8_t minor, uint64_t session,
                   uint64_t generation, uint64_t permission);
         bool done() const {
-            return received == blocks && acknowledged == blocks && samples == 8 &&
+            const bool files = quota ? outbound == quota_size && inbound == quota_size && sent == acknowledged
+                                     : received == blocks && acknowledged == blocks;
+            return files && samples == 8 &&
                    (browser || (decoded && played == 8));
         }
     } probe;
@@ -51,13 +57,16 @@ public:
     bool send_h264(const uint8_t*, unsigned, uint64_t);
 #endif
     bool screen_open() const;
-    int write_screen(const uint8_t*, size_t); // 1 accepted, 0 backpressure, -1 closed
+    int write_screen(const uint8_t*, size_t, bool status = false); // 1 accepted, 0 backpressure, -1 closed
     int read_screen(uint8_t*, int capacity);
     bool local(bool offer, char (&sdp)[max_sdp]);
     bool start_local(bool offer);
     int gather(char (&sdp)[max_sdp], bool timeout);
     bool replace(Channel& staged);
-    bool set_share(unsigned bps) { return pacer.reset(relay,bps,now()); }
+    bool set_share(unsigned bps, uint32_t g = 1) { return pacer.reset(relay,bps,now(),g); }
+    uint32_t leased_generation() const { return pacer.leased_generation(); }
+    unsigned video_limit() const { return pacer.video_limit(now()); }
+    bool apply(const VideoLease&);
     bool remote(bool offer, const char* sdp);
     bool selected();
     const char* progress() const { return stage; }

@@ -4,6 +4,7 @@
 #include "adapters/screen/codec.hpp"
 #include "wire/protocol.hpp"
 #include <rtc/rtc.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -64,6 +65,9 @@ int packet(int id, uint8_t* data, int cap) {
 }
 uint8_t sample(bool host, unsigned seq, unsigned i) {
     return uint8_t((host ? 35 : 97) + ((seq*160+i)%31));
+}
+uint8_t file_byte(unsigned offset, uint64_t transfer) {
+    return uint8_t(offset*17 + (offset>>8)*13 + transfer);
 }
 
 bool receive(Channel::Probe& p, bool video) {
@@ -129,6 +133,26 @@ bool Channel::add_probe(bool host, bool browser) {
     return probe.file >= 0 && probe.audio >= 0 && (browser || probe.picture >= 0);
 }
 
+// The quota fixture consumes permits from the local scheduler. Only lengths
+// enter the worker. Each direction allows a single outstanding file block.
+bool Channel::Probe::permit(const char* args) {
+    if (!quota || !announced || completed) return false;
+    if (!strcmp(args,"audio")) {
+        if (samples+permits >= 8) return false;
+        ++permits;
+        return true;
+    }
+    if (strncmp(args,"file ",5) || sent != acknowledged || next_bytes) return false;
+    args += 5;
+    const auto n = strspn(args,"0123456789");
+    if (!n || n > 4 || args[n]) return false;
+    unsigned bytes = 0;
+    for (unsigned i = 0; i < n; ++i) bytes = bytes*10+unsigned(args[i]-'0');
+    if (!bytes || bytes > block || bytes > quota_size-outbound) return false;
+    next_bytes = bytes;
+    return true;
+}
+
 // Called only after control permission, a presented image, and the first click.
 // 03B fileBlock has a different byte pattern and transfer id in each direction.
 bool Channel::Probe::tick(uint64_t local, uint64_t remote, uint8_t minor, uint64_t session,
@@ -138,22 +162,33 @@ bool Channel::Probe::tick(uint64_t local, uint64_t remote, uint8_t minor, uint64
     m[F::source] = local; m[F::target] = remote;
     m[F::s] = session; m[F::g] = generation; m[F::p] = permission;
     m[F::t] = host ? 1 : 2;
+    if (quota && !announced) {
+        announced = true;
+        puts("@payload ready");
+        fflush(stdout);
+    }
     if (!sent) start = now();
-    // One 4 KiB block every 45 ms each way. Never build an unbounded SCTP backlog.
-    if (sent < blocks && sent-acknowledged < 6 && now() >= start+45*sent) {
+    // 06C keeps its fixed 4 KiB/45 ms schedule. In 08A a queued audio
+    // permit wins over file data if two local commands arrive together.
+    if (quota ? next_bytes && !permits : sent < blocks && sent-acknowledged < 6 && now() >= start+45*sent) {
         m[F::q] = sent+1;
-        m[F::offset] = uint64_t(sent)*block;
+        m[F::offset] = quota ? outbound : uint64_t(sent)*block;
+        const auto length = quota ? next_bytes : block;
         uint8_t bytes[block];
-        for (unsigned i = 0; i < block; ++i) bytes[i] = uint8_t(i*17 + m[F::t] + sent);
-        m.data = bytes; m.size = block;
+        for (unsigned i = 0; i < length; ++i)
+            bytes[i] = quota ? file_byte(outbound+i,m[F::t]) : uint8_t(i*17 + m[F::t] + sent);
+        m.data = bytes; m.size = length;
         if (!write(file,m) || (!sent && !browser && !image(picture,host))) return false;
         ++sent;
+        outbound += length;
+        next_bytes = 0;
         m.data = nullptr; m.size = 0;
     }
-    if (samples < 8 && now() >= start+20*samples) {
+    if (quota ? permits != 0 : samples < 8 && now() >= start+20*samples) {
         uint8_t pcmu[160];
         for (unsigned i = 0; i < 160; ++i) pcmu[i] = sample(host,samples,i);
         if (!transmit(audio,host,false,samples,!samples,pcmu,sizeof(pcmu))) return false;
+        if (quota) --permits;
         ++samples;
     }
     if (!browser && (!receive(*this,false) || !receive(*this,true))) return false;
@@ -172,13 +207,20 @@ bool Channel::Probe::tick(uint64_t local, uint64_t remote, uint8_t minor, uint64
         m[F::q] = acknowledged+1;
         if (acknowledged >= sent || !matches(m,f) || f[F::phase] != unsigned(Phase::completed)) return false;
         ++acknowledged;
+        if (quota) {
+            puts("@payload ack");
+            fflush(stdout);
+        }
         return true;
     }
-    if (received >= blocks || f.kind != Kind::fileBlock || f[F::s] != session || f[F::g] != generation ||
+    if (f.kind != Kind::fileBlock || f[F::s] != session || f[F::g] != generation ||
         f[F::p] != permission || f[F::q] != received+1 || f[F::t] != (host ? 2u : 1u) ||
-        f[F::offset] != uint64_t(received)*block || f.size != block) return false;
-    for (unsigned i = 0; i < block; ++i)
-        if (f.data[i] != uint8_t(i*17 + f[F::t] + received)) return false;
+        f[F::offset] != inbound || !f.size || f.size > block) return false;
+    if (quota ? f.size > quota_size-inbound : received >= blocks || f.size != block) return false;
+    for (unsigned i = 0; i < f.size; ++i)
+        if (f.data[i] != (quota ? file_byte(inbound+i,f[F::t]) : uint8_t(i*17 + f[F::t] + received)))
+            return false;
+    inbound += unsigned(f.size);
     ++received;
     return write(file,receipt(f,Phase::completed));
 }

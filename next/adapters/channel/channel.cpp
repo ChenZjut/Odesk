@@ -194,11 +194,35 @@ bool Channel::send_h264(const uint8_t* bytes, unsigned size, uint64_t stamp) {
 bool Channel::screen_open() const {
     return video >= 0 && dc >= 0 && rtcIsOpen(dc) && rtcIsOpen(video);
 }
-int Channel::write_screen(const uint8_t* data, size_t n) {
+bool Channel::apply(const VideoLease& lease) {
+    const auto t = now();
+    // The parent and worker share a wall clock, not a monotonic origin.
+    // Use the former once, then enforce a local monotonic deadline.
+    uint64_t wall = 0;
+#ifdef _WIN32
+    FILETIME ft{};
+    GetSystemTimeAsFileTime(&ft);
+    const auto ticks = uint64_t(ft.dwHighDateTime)<<32 | ft.dwLowDateTime;
+    wall = ticks/10000-11644473600000ull;
+#else
+    timespec ts{};
+    if (!clock_gettime(CLOCK_REALTIME,&ts)) wall = uint64_t(ts.tv_sec)*1000 + ts.tv_nsec/1000000;
+#endif
+    return pacer.apply(lease,t,wall);
+}
+int Channel::write_screen(const uint8_t* data, size_t n, bool status) {
     if (!screen_open() || !data || !n || n > max_packet) return -1;
     const int queued = rtcGetBufferedAmount(video);
     if (queued < 0) return -1;
-    if (size_t(queued)+n > 65536 || !pacer.allow(now(),unsigned(n))) return 0;
+    // Keep space on stream 2 for bounded status/receipt envelopes even if
+    // media is paused. Ordered key releases use their own stream (0).
+    if (status) {
+        if (n > 80) return -1;
+        if (size_t(queued)+n > 65536) return 0;
+    } else {
+        const auto ceiling = leased_generation() ? 8192u : 65536u;
+        if (size_t(queued)+n > ceiling || !pacer.allow(now(),unsigned(n))) return 0;
+    }
     return rtcSendMessage(video, reinterpret_cast<const char*>(data), int(n)) == 0 ? 1 : -1;
 }
 int Channel::read_screen(uint8_t* data, int capacity) {
@@ -287,6 +311,7 @@ bool Channel::drained() const {
     return dc < 0 || rtcGetBufferedAmount(dc) <= 0;
 }
 void Channel::close() {
+    pacer = {};
 #ifdef ODESK_SCREEN_TEST
     if (probe.file >= 0 && rtcDeleteDataChannel(probe.file)) delete_error = true;
     if (probe.audio >= 0 && rtcDeleteTrack(probe.audio)) delete_error = true;
