@@ -52,6 +52,9 @@ export async function launch(out,action,file,signal,report=console.log) {
   const {network="both",id,actor="darwin",viewOnly=true,role}=profile;
   check(["ip","both","id"].includes(network) && typeof viewOnly==="boolean","invalid-profile");
   const replay=action==="replay";
+  const {requestedFps=60,deviceFps=60}=profile;
+  check([requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && v<=60),"invalid-profile");
+  const limits={requestedFps,deviceFps};
   const binary=join(out,(replay ? "screen_test":"screen")+(process.platform==="win32"?".exe":""));
   if (["find","ip-client","ip-host"].includes(action)) {
     check(network!=="id","ip-disabled");
@@ -65,7 +68,7 @@ export async function launch(out,action,file,signal,report=console.log) {
     check(to && (!host || Array.isArray(listeners)),"invalid-interface");
     return single(out,binary,"watch",folder,host,to.address,to.port,
       port=>report("listening",port),actor,!viewOnly,profile.udpPorts,host?listeners:undefined,
-      async l=>publish(discovery(l.address),l.port).catch(()=>report("discovery-unavailable")));
+      async l=>publish(discovery(l.address),l.port).catch(()=>report("discovery-unavailable")),limits);
   }
   check(network!=="ip","id-disabled");
   check(["server","check","connect","replay"].includes(action),"invalid-action");
@@ -115,7 +118,7 @@ export async function launch(out,action,file,signal,report=console.log) {
     const began=performance.now();
     return connectID(opts,async (ep,route)=>{
       const setupMs=Math.round(performance.now()-began);
-      const result=await stream(ep,viewOnly ? "normal":"control");
+      const result=await stream(ep,viewOnly ? "normal":"control",limits);
       check(result.frames===7 && result.changes===4 && result.packets>result.frames &&
         result.opens===(role==="host" ? 1:0),"replay-failed");
       return {synthetic:true,route,setupMs,frames:result.frames,packets:result.packets};
@@ -123,7 +126,7 @@ export async function launch(out,action,file,signal,report=console.log) {
   }
   check(role==="host" ? process.platform==="win32" : process.platform===actor,"unsupported-platform");
   opts.watch=change=>watchNetwork(profile,opts.addresses,change);
-  return connectID(opts,ep=>stream(ep,"watch"));
+  return connectID(opts,ep=>stream(ep,"watch",limits));
 }
 
 if (import.meta.url===pathToFileURL(process.argv[1]).href) {

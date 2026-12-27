@@ -1,5 +1,6 @@
 // Local synthetic frames only. This test does not participate in SDP negotiation.
 #include "codec_api.h"
+#include "adapters/screen/codec.hpp"
 #include <stdio.h>
 #include <string.h>
 
@@ -98,11 +99,50 @@ int roundtrip() {
     }
     return inter ? 0 : 11;
 }
+
+int rate_changes() {
+    using namespace odesk::screen;
+    Codec sender, viewer;
+    static uint8_t bytes[max_bytes];
+    uint8_t bgra[pixels*4]{};
+    Image src{bgra,width,height,width*4,1};
+    Unit unit{bytes};
+    Picture picture{};
+    if (sender.convert(src,0) || sender.convert(src,61) || !sender.empty()) return 12;
+    // Same layout and negotiated ceiling across recovery. A target change
+    // must not reissue the first IDR or leave the decoder needing a restart.
+    struct Target { unsigned fps, bps; };
+    constexpr Target sequence[] = {{12,243250},{24,880000},{30,1760000},{60,1800000},
+                                   {60,1800000},{17,614500},{1,64000},{30,880000},{60,1800000}};
+    bool first = true;
+    for (const auto& goal : sequence) {
+        if (!sender.convert(src,60)) return 13;
+        for (unsigned retry = 0;; ++retry) {
+            src.time_ms += 1000/goal.fps;
+            if (!sender.encode(unit,src.time_ms,goal.bps,goal.fps)) return 14;
+            if (unit.size) break;
+            if (unit.key || first || retry >= 15) return 15;
+        }
+        if (unit.key != first || !viewer.decode(unit,first,picture) ||
+            picture.width != width || picture.height != height) return 16;
+        first = false;
+        bgra[4*width] ^= 0xff;
+    }
+    if (!sender.convert(src,30) || sender.encode(unit,src.time_ms,880000,31) ||
+        sender.encode(unit,src.time_ms,880000,0) || sender.encode(unit,src.time_ms,0,30) ||
+        unit.size || unit.key) return 17;
+    if (!sender.encode(unit,src.time_ms+34,880000,30) || !unit.key ||
+        !viewer.decode(unit,true,picture)) return 18;
+    sender.reset();
+    viewer.reset();
+    return sender.empty() && viewer.empty() ? 0 : 19;
+}
 } // namespace
 
 int main() {
-    const int result = roundtrip();
+    int result = roundtrip();
+    if (!result) result = rate_changes();
     if (result) fprintf(stderr, "H264 failed check %d\n", result);
-    else puts("H264 constrained baseline: SPS PPS IDR inter, 3 decoded frames");
+    else puts("H264 constrained baseline: SPS PPS IDR inter, 3 decoded frames, 1-60 fps rate changes");
     return result;
 }

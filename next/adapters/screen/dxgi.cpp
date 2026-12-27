@@ -1,4 +1,5 @@
 #include "adapters/screen/dxgi.hpp"
+#include "adapters/screen/media_clock.hpp"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -55,7 +56,7 @@ struct Duplication::State {
     Com<IDXGIOutputDuplication> duplicate;
     Com<ID3D11Texture2D> staging;
     Duplication& session;
-    UINT width = 0, height = 0;
+    UINT width = 0, height = 0, refresh = 60;
     bool held = false, mapped = false, invalid = false;
 
     explicit State(Duplication& owner) : session(owner) {}
@@ -113,6 +114,12 @@ struct Duplication::State {
                 if (FAILED(hr)) return hr;
                 hr = out->DuplicateOutput(device.ptr,&duplicate.ptr);
                 if (SUCCEEDED(hr)) {
+                    DXGI_OUTDUPL_DESC mode{};
+                    duplicate->GetDesc(&mode);
+                    const auto hz = mode.ModeDesc.RefreshRate;
+                    const auto fps = hz.Denominator ?
+                        (uint64_t(hz.Numerator)+hz.Denominator/2)/hz.Denominator : 0;
+                    refresh = fps && fps < 60 ? unsigned(fps) : 60;
                     session.gpu_low = desc.AdapterLuid.LowPart;
                     session.gpu_high = desc.AdapterLuid.HighPart;
                     session.gpu_bound = true;
@@ -135,7 +142,9 @@ struct Duplication::State {
         }
         DXGI_OUTDUPL_FRAME_INFO info{};
         Com<IDXGIResource> frame;
-        HRESULT hr = duplicate->AcquireNextFrame(8,&info,&frame.ptr);
+        // The subscription clock already schedules polls. Never hold up
+        // input, withdrawal or a different subscriber waiting for a change.
+        HRESULT hr = duplicate->AcquireNextFrame(0,&info,&frame.ptr);
         if (hr == DXGI_ERROR_WAIT_TIMEOUT) return Capture::idle;
         if (FAILED(hr)) return fault(hr);
         held = true;
@@ -173,7 +182,7 @@ struct Duplication::State {
         if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return fault(DXGI_ERROR_DEVICE_RESET);
         if (FAILED(hr)) return fault(hr);
         mapped = true;
-        out = {static_cast<const uint8_t*>(map.pData),width,height,map.RowPitch,GetTickCount64()};
+        out = {static_cast<const uint8_t*>(map.pData),width,height,map.RowPitch,media_now(),refresh};
         return Capture::image;
     }
 };

@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22.13+（互测和 06A–08A 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
+命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22.13+（互测和 06A–08B 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
 
 ```sh
 python tools/check.py
@@ -323,6 +323,25 @@ node tests/mixed.mjs "$out"
 
 [分配表与测试配置](../docs/engineering/resources-1.0.md)说明如何共用节点租约文件、查看配置、复测 1/2/4 对及到期重登。真实 ID 配置默认开放一对中继，设置 `maxRelays` 改变接纳上限，实际配额按活跃数分配。旧版实验端不支持新中继租约，需同步更新两端和信令服务。
 
+<a id="cadence08b"></a>
+
+## 08B 每路帧率与采集
+
+在 `next/` 执行，沿用 08A 的 `out` 目录和 06C 的 `turn_test`。固定时钟测试可单独构建，联测需启用 OpenH264 与屏幕测试目标。
+
+```sh
+xmake -y cadence_test
+"$out/cadence_test"
+xmake -y h264
+"$out/h264"
+xmake -y screen_test
+node tests/cadence.mjs "$out"
+```
+
+[分配与恢复规则](../docs/engineering/resources-1.0.md#cadence08b)列出 1/2/4 对预算和复测边界。07A 桌面调试配置可选 `requestedFps`（控制端请求）和 `deviceFps`（各自设备上限），均为 1–60 的整数，默认 60。只有控制端向宿主发送请求和接收上限。覆盖默认值需两端更新。Web 保持原消息，宿主限到 30。调试参数无需最终用户设置。
+
+托管 ID 宿主每秒向本地启动器输出 `stage=cadence`。先核对 `generation`、`elapsedMs`，再对照请求 `requested`、协商 `negotiated`、宿主 `device`、源刷新率上限 `source`、预算上限 `budget`、调节目标 `target` 和轮询需求 `capture`。窗口内实取、编码和已确认呈现数为 `acquired`、`encoded`、`presented`，换算帧率时乘 1000 再除以实际时长。报文可能跨窗口，`pressure` 描述当前收紧的限制，`videoBps` 是编码目标。没有逐帧上报服务器。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -340,6 +359,7 @@ node tests/mixed.mjs "$out"
 | [06B 模拟节点](tools/wake.mjs) | [本地入口](tools/arrival.mjs)绑定任务，原生授权层控制恢复与便携期限 | [B08 回放](tests/arrival.mjs)不加载真实固件，节点执行权和会话授权独立 |
 | [06C 首次集成](tests/integration.mjs) | 合成宿主、真实传输与[受限 UDP TURN](tests/relay.mjs) | [浏览器](tests/integration.py)与原生各核对首帧、点击后的像素和双向片段 |
 | [08A 共享资源](tools/quota.mjs) | 节点只发总额，[进程分配器](tools/traffic.mjs)分到流，[原生端](adapters/channel/pacing.hpp)执行视频上限 | [并发与恢复](tests/concurrent.mjs)、[租期](tests/lease_gate.mjs)、[双向混合](tests/mixed.mjs) |
+| [08B 帧率](session/cadence.hpp) | 每路独立调节，采集按活跃需求调度，不引入平台 SDK | [固定时钟](tests/cadence.cpp)、[双路回环](tests/cadence.mjs)、[动态编码](tests/h264.cpp) |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。

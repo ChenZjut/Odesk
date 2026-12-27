@@ -11,6 +11,7 @@ struct Image {
     const uint8_t* bgra;
     unsigned width, height, pitch;
     uint64_t time_ms;
+    unsigned refresh_fps = 60;
 };
 struct Picture {
     const uint8_t* y;

@@ -22,6 +22,7 @@ struct Platform::Impl {
     bool control = false, sent = false, resized = false, dragged = false, stale = false;
     unsigned moves = 0, typed = 0, downs = 0, ups = 0, releases = 0;
     unsigned acquisitions = 0, clicked = 0;
+    unsigned before_idle = 0, after_idle = 0;
     uint8_t* data = nullptr;
     uint8_t* rgb = nullptr;
     bool is(const char* expected) const { return !strcmp(mode,expected); }
@@ -90,6 +91,28 @@ void Platform::refresh() { ++p->refreshes; }
 Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
+    if (p->is("cadence")) {
+        // Use elapsed time, not poll counts. A quiet desktop has no image to
+        // encode. A changed corner on resume proves a fresh frame reached display().
+        const auto now = std::chrono::steady_clock::now();
+        if (!i) p->stop_at = now+std::chrono::seconds(8);
+        const auto start = p->stop_at-std::chrono::seconds(8);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now-start).count();
+        if (now >= p->stop_at) { p->lost = true; return Capture::idle; }
+        if (ms >= 4000 && ms < 6000) { ++p->idle; return Capture::idle; }
+        constexpr unsigned w = 320, h = 180, pitch = 4*w;
+        memset(p->data,128,pitch*h);
+        const unsigned left = 48+(i*8)%240;
+        for (unsigned y = 0; y < h; ++y) {
+            auto* row = p->data+y*pitch;
+            if (y < 32) memset(row,ms < 4000 ? 32 : 224,32*4);
+            memset(row+4*left,208,24*4);
+        }
+        out = {p->data,w,h,pitch,uint64_t(ms)+1};
+        p->mapped = true;
+        ++p->index;
+        return Capture::image;
+    }
     if (p->is("lease-hold") && i) {
         if (i == 2) {
             if (p->ups == 2) p->lost = true;
@@ -184,6 +207,14 @@ bool Platform::display(const Picture& frame) {
     // replacement must contain image 2, never the truncated image 1.
     if (p->is("stall-packet") && p->index == 1) ++p->index;
     const auto i = p->index++;
+    if (p->is("cadence")) {
+        if (p->host || !p->opened || frame.width != 320 || frame.height != 180) return p->good = false;
+        const unsigned marker = frame.y[frame.stride*16+16];
+        if (marker < 80 && !p->after_idle) ++p->before_idle;
+        else if (marker > 170 && p->before_idle) ++p->after_idle;
+        else p->good = false;
+        return p->good;
+    }
     if (p->is("bad-frame") || (p->is("recover") && i == 1)) {
         p->failed_once = true;
         return false;
@@ -364,6 +395,8 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
+    if (p->is("cadence") && (p->host ? !p->idle || !p->lost || p->refreshes :
+        p->before_idle < 2 || p->after_idle < 2 || p->retry)) return false;
     if (p->is("lease-hold") && (p->index != 2 || (p->host ?
         p->downs != 2 || p->ups != 2 || p->releases != 1 : !p->resized))) return false;
     if (p->is("migrate-display") && (p->index != 1 || (p->host && p->acquisitions != 2))) return false;

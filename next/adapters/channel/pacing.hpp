@@ -57,7 +57,7 @@ public:
     }
     uint32_t leased_generation() const { return generation; }
     unsigned video_limit(uint64_t ms) const {
-        if (!generation) return UINT32_MAX; // no dynamic encoder cap
+        if (!generation) return bps ? bps : UINT32_MAX; // static TURN or unmetered direct
         return ms >= stamp && ms < until ? bps : 0;
     }
     bool apply(VideoLease lease, uint64_t ms, uint64_t wall) {

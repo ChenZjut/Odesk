@@ -24,6 +24,7 @@ public:
                 uint16_t first_port = 0, uint16_t last_port = 0);
     const char* local_type() const { return local_kind; }
     const char* remote_type() const { return remote_kind; }
+    bool relayed() const { return relay; }
     bool add_screen();
 #ifdef ODESK_SCREEN_TEST
     // Available only in the synthetic endpoint. No device or filesystem access.
@@ -57,7 +58,9 @@ public:
     bool send_h264(const uint8_t*, unsigned, uint64_t);
 #endif
     bool screen_open() const;
-    int write_screen(const uint8_t*, size_t, bool status = false); // 1 accepted, 0 backpressure, -1 closed
+    void screen_pause(bool active);
+    // 1 accepted, 0 deferred, -1 closed. Identify local budget waits separately.
+    int write_screen(const uint8_t*, size_t, bool status = false, bool* paced = nullptr);
     int read_screen(uint8_t*, int capacity);
     bool local(bool offer, char (&sdp)[max_sdp]);
     bool start_local(bool offer);
@@ -65,7 +68,10 @@ public:
     bool replace(Channel& staged);
     bool set_share(unsigned bps, uint32_t g = 1) { return pacer.reset(relay,bps,now(),g); }
     uint32_t leased_generation() const { return pacer.leased_generation(); }
-    unsigned video_limit() const { return pacer.video_limit(now()); }
+    unsigned video_limit() const {
+        const auto bps = pacer.video_limit(now());
+        return bps < 32000 ? 0 : bps;
+    }
     bool apply(const VideoLease&);
     bool remote(bool offer, const char* sdp);
     bool selected();
@@ -77,6 +83,10 @@ public:
     bool drained() const;
 private:
     bool delete_error = false;
+#ifdef _WIN32
+    void* media_timer = nullptr;
+    bool timer_checked = false;
+#endif
     ScreenPacer pacer{};
     int pc = -1, dc = -1, video = -1, track = -1;
     bool relay = false, stun = false;

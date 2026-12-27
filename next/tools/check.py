@@ -1,4 +1,4 @@
-"""03A–07B boundaries, message bindings and 02C-v1 deterministic samples."""
+"""03A–08B boundaries, message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path
@@ -62,6 +62,8 @@ def violation(file, text):
             continue
         if file.as_posix() == "tests/screen_source.cpp" and name in ("adapters/screen/platform.hpp", "stdlib.h", "chrono"):
             continue
+        if file.as_posix() == "tests/cadence.cpp" and name == "adapters/channel/pacing.hpp":
+            continue
         if file.as_posix() == "tests/screen_resources.cpp" and name in (
                 "windows.h", "psapi.h", "fcntl.h", "unistd.h", "mach/mach.h"):
             continue
@@ -93,7 +95,9 @@ def violation(file, text):
                 "windows.h", "bcrypt.h", "Security/Security.h", "CommonCrypto/CommonDigest.h",
                 "openssl/rand.h", "openssl/evp.h", "openssl/x509.h"):
             continue
-        if file.as_posix() == "tests/h264.cpp" and name == "codec_api.h":
+        if file.as_posix() == "tests/h264.cpp" and name in ("codec_api.h", "adapters/screen/codec.hpp"):
+            continue
+        if file.as_posix() == "adapters/screen/media_clock.hpp" and name == "chrono":
             continue
         parts = name.split("/")
         if set(parts) & {"", ".", ".."}:

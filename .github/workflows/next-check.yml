@@ -126,6 +126,8 @@ jobs:
         run: |
           xmake -j 3 -y receiver_test
           "build/$PLAT-$ARCH/release/receiver_test"
+          xmake -j 3 -y cadence_test
+          "build/$PLAT-$ARCH/release/cadence_test"
       - name: Replay video, recovery, cancellation and 20 consecutive sessions
         run: |
           exec > >(tee build/screen.log) 2>&1
@@ -185,6 +187,7 @@ jobs:
           node tests/concurrent.mjs "$out"
           node tests/lease_gate.mjs "$out"
           node tests/mixed.mjs "$out"
+          node tests/cadence.mjs "$out"
       - name: Check Web first connection with Windows synthetic video and real Chrome
         if: matrix.target == 'windows-x64'
         run: |

@@ -20,10 +20,11 @@ void Codec::reset() {
     free(pixels);
     pixels = nullptr;
     width = height = 0;
+    ceiling_fps = target_fps = 0;
     encoded = 0;
 }
 
-bool Codec::configure(unsigned w, unsigned h) {
+bool Codec::configure(unsigned w, unsigned h, unsigned ceiling) {
     reset();
     ISVCEncoder* e = nullptr;
     if (WelsCreateSVCEncoder(&e) || !e) return false;
@@ -36,12 +37,15 @@ bool Codec::configure(unsigned w, unsigned h) {
     cfg.iRCMode = RC_BITRATE_MODE;
     target_bps = max_bps;
     cfg.iTargetBitrate = int(target_bps);
-    cfg.fMaxFrameRate = 15;
+    // OpenH264 chooses its level at initialization. A weak first lease must
+    // not leave the SPS describing a lower rate than a later recovery.
+    cfg.fMaxFrameRate = float(ceiling);
     cfg.iMultipleThreadIdc = 1;
     cfg.iSpatialLayerNum = cfg.iTemporalLayerNum = 1;
     cfg.bEnableFrameSkip = true;
     cfg.bEnableSceneChangeDetect = false;
-    cfg.uiIntraPeriod = 60;
+    // Retain at least four seconds between periodic IDRs at full speed.
+    cfg.uiIntraPeriod = ceiling > 15 ? 4*ceiling : 60;
     auto& layer = cfg.sSpatialLayers[0];
     layer.iVideoWidth = int(w);
     layer.iVideoHeight = int(h);
@@ -53,14 +57,16 @@ bool Codec::configure(unsigned w, unsigned h) {
     if (!pixels) return false;
     width = w;
     height = h;
+    ceiling_fps = target_fps = ceiling;
     return true;
 }
 
-bool Codec::convert(const Image& src) {
-    if (!src.bgra || !dimensions(src.width,src.height) || src.pitch < 4*src.width ||
-        src.pitch > 65536) return false;
+bool Codec::convert(const Image& src, unsigned ceiling) {
+    if (!ceiling || ceiling > 60 || !src.bgra || !dimensions(src.width,src.height) ||
+        src.pitch < 4*src.width || src.pitch > 65536) return false;
     const unsigned w = (src.width+1) & ~1u, h = (src.height+1) & ~1u;
-    if ((w != width || h != height) && !configure(w,h)) return false;
+    if ((w != width || h != height || ceiling != ceiling_fps) && !configure(w,h,ceiling))
+        return false;
     // Limited-range BT.601, 2x2 chroma averaging. Replicate an odd last column or row.
     auto* u = pixels+w*h;
     auto* v = u+w*h/4;
@@ -86,11 +92,19 @@ bool Codec::convert(const Image& src) {
     return true;
 }
 
-bool Codec::encode(Unit& out, uint64_t encoder_ms, unsigned video_bps) {
+bool Codec::encode(Unit& out, uint64_t encoder_ms, unsigned video_bps, unsigned fps) {
     auto* e = static_cast<ISVCEncoder*>(encoder);
-    if (!e || !pixels || !out.bytes || !video_bps) return false;
+    out.size = 0;
+    out.key = false;
+    if (!e || !pixels || !out.bytes || !fps || fps > ceiling_fps || video_bps < fps) return false;
     // Keep the encoder and its prediction history across lease updates. A
     // target is not a hard wire limit, so fragments are also paced on send.
+    if (fps != target_fps) {
+        float rate = float(fps);
+        if (e->SetOption(ENCODER_OPTION_FRAME_RATE,&rate) ||
+            e->GetOption(ENCODER_OPTION_FRAME_RATE,&rate) || rate != float(fps)) return false;
+        target_fps = fps;
+    }
     const auto target = video_bps < max_bps ? video_bps : max_bps;
     if (target != target_bps) {
         SBitrateInfo rate{SPATIAL_LAYER_ALL,int(target)};
@@ -105,17 +119,17 @@ bool Codec::encode(Unit& out, uint64_t encoder_ms, unsigned video_bps) {
     src.pData[0] = pixels;
     src.pData[1] = pixels+width*height;
     src.pData[2] = pixels+width*height*5/4;
-    src.uiTimeStamp = static_cast<long long>(encoder_ms);
+    // OpenH264's first statistics interval starts at zero. Do not include
+    // machine uptime (or a previous encoder's time) in its rate calculation.
+    if (!encoded) origin_ms = encoder_ms;
+    if (encoder_ms < origin_ms) return false;
+    src.uiTimeStamp = static_cast<long long>(encoder_ms-origin_ms+1);
     if (!encoded && e->ForceIntraFrame(true)) return false;
     SFrameBSInfo info{};
     if (e->EncodeFrame(&src,&info)) return false;
-    if (info.eFrameType == videoFrameTypeSkip && encoded) {
-        out.size = 0;
-        return true;
-    }
+    if (info.eFrameType == videoFrameTypeSkip && encoded) return true;
     if (info.iFrameSizeInBytes <= 0 || info.iFrameSizeInBytes > int(max_bytes)) return false;
     out.width = width; out.height = height;
-    out.size = 0;
     bool sps = false, pps = false, idr = false;
     for (int l = 0; l < info.iLayerNum; ++l) {
         const auto& layer = info.sLayerInfo[l];

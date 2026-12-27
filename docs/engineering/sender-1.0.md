@@ -20,7 +20,7 @@
 - [DXGI](../../next/adapters/screen/dxgi.cpp)校验批准时的显示器设备接口路径，首次复制时再绑定适配器 LUID 和输出。设备移除、画面旋转、保护内容被遮盖或身份不能确认时停止，不改抓其他屏幕。当前仅接 BGRA8、未旋转的主屏，不自动改系统分辨率。
 - [取帧](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutputduplication-acquirenextframe)等待 8 毫秒。静态超时和纯指针更新不触发后端轮换。复制到自有 staging 纹理后[释放复制帧](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutputduplication-releaseframe)，只读映射遇忙最多重试 120 毫秒。按实际 RowPitch 转为 I420，解除映射后才编码。时间戳按取帧端单调毫秒记录，不能跨机直接相减。
 - 可恢复的复制失效或显卡重置会释放旧 D3D 对象，每隔至少 150 毫秒重试，连续超过 8 次结束。原始宽高变化、同尺寸重建均更换流代次、清编码器，首个访问单元必须带 SPS、PPS 和 IDR。收端只接受连续代次并重建解码器。奇数宽高复制最后一列或一行补到偶数，最大边 4096 像素，总像素不超过 4096 × 2160。
-- [软件编码](../../next/adapters/screen/codec.cpp)复用已锁定的 OpenH264 2.7.0，单线程、单层 Baseline。初始目标 15 fps、1.8 Mbps。码控跳帧时保留当前 I420 副本有限重试，避免静态桌面最后一次变化永远等不到下一帧。这里没有测出真实帧率和出口上界，分发许可沿用 [03A 审核项](selection-1.0.md#sdk03)。
+- [软件编码](../../next/adapters/screen/codec.cpp)复用已锁定的 OpenH264 2.7.0，单线程、单层 Baseline。[08B](resources-1.0.md#cadence08b) 已将固定 15 fps 改为按路调帧，编码上限 60 fps、1.8 Mbps。DXGI 根据订阅需求轮询，按当前输出刷新率限制采集。码控跳帧时保留当前 I420 副本，按本路时钟重试约 3 秒，避免静态桌面最后一次变化永远等不到下一帧。这里没有测出真实帧率和出口上界，分发许可沿用 [03A 审核项](selection-1.0.md#sdk03)。
 
 ## 传输和资源
 

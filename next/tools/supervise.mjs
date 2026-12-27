@@ -90,7 +90,13 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
   ep.manage=value=>{
     try {
       if (value.startsWith("@need-lease ")) lease.need(Number(value.slice(12)));
-      else if (value.startsWith("@lease ")) {
+      else if (role==="host" && value.startsWith("@fps ")) {
+        const [generation,elapsedMs,requested,negotiated,device,source,budget,target,capture,videoBps,
+          acquired,encoded,presented,axis]=value.slice(5).split(" ").map(Number);
+        if (generation===owner?.generation)
+          report("cadence",{generation,elapsedMs,requested,negotiated,device,source,budget,target,capture,
+            videoBps,acquired,encoded,presented,pressure:["none","queue","device","presentation"][axis]});
+      } else if (value.startsWith("@lease ")) {
         const [generation,serial]=value.slice(7).split(" ").map(Number);
         lease.ack(generation,serial);
       } else if (meter && role==="host" && value==="@admit") {

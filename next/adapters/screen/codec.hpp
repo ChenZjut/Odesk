@@ -21,15 +21,18 @@ class Codec {
     unsigned width = 0, height = 0;
     static constexpr unsigned max_bps = 1800000;
     unsigned target_bps = max_bps;
-    uint64_t encoded = 0;
-    bool configure(unsigned w, unsigned h);
+    unsigned ceiling_fps = 0, target_fps = 0;
+    uint64_t encoded = 0, origin_ms = 0;
+    bool configure(unsigned w, unsigned h, unsigned ceiling);
 public:
     Codec() = default;
     Codec(const Codec&) = delete;
     Codec& operator=(const Codec&) = delete;
     ~Codec() { reset(); }
-    bool convert(const Image&);
-    bool encode(Unit&, uint64_t encoder_ms, unsigned video_bps = max_bps);
+    // The negotiated ceiling sizes the SPS. The active target may change on
+    // any frame (including a retry of the current I420 copy).
+    bool convert(const Image&, unsigned ceiling = 60);
+    bool encode(Unit&, uint64_t encoder_ms, unsigned video_bps = max_bps, unsigned fps = 15);
     bool decode(const Unit&, bool restart, Picture&);
     void reset();
     bool empty() const { return !encoder && !decoder && !pixels; }

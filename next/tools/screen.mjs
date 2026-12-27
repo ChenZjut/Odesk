@@ -9,11 +9,22 @@ import {target} from "./network.mjs";
 import {Endpoint,hostListener,bindLAN,connectByIP,connectById,directory,identity,peerIdentity} from "./path.mjs";
 import {fixture} from "./fixture.mjs";
 
-export async function stream(ep, mode) {
+export async function stream(ep, mode, {requestedFps=60,deviceFps=60}={}) {
   if (ep.state !== "connected") throw new Error("not connected");
-  ep.io.send(ep.manage ? "managed "+ep.shareBps+" "+mode : mode);
+  if (![requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && v<=60))
+    throw new RangeError("invalid frame limit");
+  const requested=ep.role==="host"?60:requestedFps;
+  const rate=requested===60 && deviceFps===60 ? "" : `rate ${requested} ${deviceFps} `;
+  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+rate+mode);
   let result = (await ep.io.read(200000)).split(" ");
-  let probe;
+  let probe,cadence;
+  if (mode==="cadence" && ep.role==="host" && result[0]==="cadence" && result.length===13) {
+    const [requested,negotiated,target,capture,acquired,encoded,presented,idle,elapsed,
+      minimumTarget,minimumBudgetTarget,finalBudgetTarget]=result.slice(1).map(Number);
+    cadence={requested,negotiated,target,capture,acquired,encoded,presented,idle,elapsed,
+      minimumTarget,minimumBudgetTarget,finalBudgetTarget};
+    result=(await ep.io.read()).split(" ");
+  }
   if (mode.startsWith("bench") && result[0] === "probe") {
     const [admit,first,click,ack,feedback,received,acknowledged,sent,played,decoded,done] = result.slice(1).map(Number);
     probe = {admit,first,click,ack,feedback,received,acknowledged,sent,played,decoded,done};
@@ -28,6 +39,7 @@ export async function stream(ep, mode) {
   if (clean !== 1) throw new Error("resources not released or invalid lifecycle: "+mode+" "+ep.role+" "+reason);
   const lifecycle = {reason,requests,freezes,confirmed,handles:Number(handles),kib:Number(kib),pid:ep.process.pid};
   const counts = {opens,frames,packets,keys,changes};
+  if (cadence) counts.cadence = cadence;
   if (probe) counts.probe = probe;
   if (!handles) return {...counts,reason,requests};
   return {...counts,lifecycle};
@@ -81,7 +93,7 @@ export async function provision(out, folder) {
 }
 
 export async function single(out, binary, mode, folder, host, address, port, report,
-                             actor=process.platform, control=false, udpPorts,interfaces,advertise) {
+                             actor=process.platform, control=false, udpPorts,interfaces,advertise,limits) {
   const to = target(address,host && port===0 ? 52888 : port);
   if (host && !isIP(to.address)) throw new Error("Choose a local address");
   const {signLogin} = await import(pathToFileURL(join(out,"web/login.mjs")));
@@ -115,7 +127,7 @@ export async function single(out, binary, mode, folder, host, address, port, rep
         await Promise.all(listeners.map(l=>l.close()));
       }
     } else await connectByIP(ep,self,r,to);
-    return await stream(ep,mode);
+    return await stream(ep,mode,limits);
   } finally {
     if (await ep.close() !== 0) process.exitCode = 1;
   }

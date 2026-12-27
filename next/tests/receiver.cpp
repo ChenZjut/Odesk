@@ -10,6 +10,7 @@ int main() {
     odesk::channel::ScreenPacer budget;
     CHECK(!budget.reset(true,0,0) && !budget.reset(false,2200000,0) && !budget.reset(true,2200001,0));
     CHECK(budget.reset(true,2200000,0) && budget.allow(0,8192) && !budget.allow(0,1));
+    CHECK(budget.video_limit(0) == 1760000);
     for (unsigned ms=1; ms<=1000; ++ms) CHECK(budget.allow(ms,220) && !budget.allow(ms,1));
     CHECK(budget.allow(60000,8192) && !budget.allow(60000,1));
     CHECK(budget.reset(true,1100000,60000) && budget.allow(60000,8192));

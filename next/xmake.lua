@@ -49,7 +49,7 @@ if has_config("h264_probe") then
     end
     target("h264")
         set_kind("binary")
-        add_files("tests/h264.cpp")
+        add_files("tests/h264.cpp", "adapters/screen/codec.cpp")
         add_includedirs(src .. "api/wels")
         add_deps("oh_encoder", "oh_decoder", "oh_processing", "oh_common")
         if is_plat("linux") then add_syslinks("pthread", "m") end
@@ -62,6 +62,10 @@ target("empty")
 target("receiver_test")
     set_kind("binary")
     add_files("tests/receiver.cpp")
+
+target("cadence_test")
+    set_kind("binary")
+    add_files("tests/cadence.cpp")
 
 target("wire")
     set_kind("static")

@@ -35,6 +35,29 @@ void initialize() {
 }
 void shutdown() { rtcCleanup(); }
 
+void Channel::screen_pause(bool active) {
+#ifdef _WIN32
+    // Sleep(1) can cost an entire ~16 ms clock tick on each side of an
+    // acknowledged frame. Use a private one-shot timer only during activity.
+    // No process-wide timer resolution changes, no spin and no extra thread.
+    if (active) {
+        if (!timer_checked) {
+            timer_checked = true;
+            constexpr DWORD high_resolution = 0x00000002;
+            media_timer = CreateWaitableTimerExW(nullptr,nullptr,high_resolution,
+                                                 TIMER_MODIFY_STATE | SYNCHRONIZE);
+        }
+        LARGE_INTEGER interval{};
+        interval.QuadPart = -10000; // relative 1 ms
+        if (media_timer && SetWaitableTimer(media_timer,&interval,0,nullptr,nullptr,FALSE) &&
+            WaitForSingleObject(media_timer,16) == WAIT_OBJECT_0) return;
+    }
+#else
+    (void)active;
+#endif
+    pause();
+}
+
 int parent_input(char* bytes, int capacity) {
     if (capacity <= 0) return -1;
 #ifdef _WIN32
@@ -210,7 +233,8 @@ bool Channel::apply(const VideoLease& lease) {
 #endif
     return pacer.apply(lease,t,wall);
 }
-int Channel::write_screen(const uint8_t* data, size_t n, bool status) {
+int Channel::write_screen(const uint8_t* data, size_t n, bool status, bool* paced) {
+    if (paced) *paced = false;
     if (!screen_open() || !data || !n || n > max_packet) return -1;
     const int queued = rtcGetBufferedAmount(video);
     if (queued < 0) return -1;
@@ -221,7 +245,11 @@ int Channel::write_screen(const uint8_t* data, size_t n, bool status) {
         if (size_t(queued)+n > 65536) return 0;
     } else {
         const auto ceiling = leased_generation() ? 8192u : 65536u;
-        if (size_t(queued)+n > ceiling || !pacer.allow(now(),unsigned(n))) return 0;
+        if (size_t(queued)+n > ceiling) return 0;
+        if (!pacer.allow(now(),unsigned(n))) {
+            if (paced) *paced = true;
+            return 0;
+        }
     }
     return rtcSendMessage(video, reinterpret_cast<const char*>(data), int(n)) == 0 ? 1 : -1;
 }
@@ -311,6 +339,11 @@ bool Channel::drained() const {
     return dc < 0 || rtcGetBufferedAmount(dc) <= 0;
 }
 void Channel::close() {
+#ifdef _WIN32
+    if (media_timer && !CloseHandle(media_timer)) delete_error = true;
+    media_timer = nullptr;
+    timer_checked = false;
+#endif
     pacer = {};
 #ifdef ODESK_SCREEN_TEST
     if (probe.file >= 0 && rtcDeleteDataChannel(probe.file)) delete_error = true;
