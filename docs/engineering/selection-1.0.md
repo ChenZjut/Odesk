@@ -2,7 +2,7 @@
 
 [开发排期](plan-1.0.md#next) · [行为约束](session-1.0.md#handoff) · [开源对照](baseline-review.md#references) · [产物基线](#size) · [传输](#transport) · [编解码](#codec) · [采集与呈现](#graphics) · [界面](#ui) · [小服务器](#node) · [验证和成本](#gates)
 
-**03A 进度。** [基础构建与回放](plan-1.0.md#03a-status)已在 Windows 执行，两个 Linux 架构已交叉链接 libwebrtc 运行时。四端原生执行和分发审查仍待补齐。首帧、待机、功耗和容量尚无 1.0 实测。06C 决定是否继续主路线，13B 用同条件数据定版。平台能力在 17–18 和集中真机验收后逐项开放。
+**03A 进度。** [原生 CI 与回放](plan-1.0.md#03a-status)已覆盖 Windows x64、macOS arm64、Linux x64 和 arm64。当前证据止于 SDK 运行时、独立 H.264 往返和匿名模拟。真实端到端互通、首帧、待机、功耗和容量待测。06C 决定是否继续主路线，13B 用同条件数据定版。平台能力在 17–18 和集中真机验收后逐项开放。
 
 | 决策 | 首选 | 什么结果会改变选择 |
 | --- | --- | --- |
@@ -57,7 +57,17 @@
 
 1. **工具链可复现。** 本轮看到的[上游树](https://webrtc.googlesource.com/src/+/refs/heads/main/)头为 `ccd2657c2951`，仅作检索线索。03A 另锁可构建提交、DEPS、GN 参数、编译器、补丁、导出符号、包摘要和许可清单。Windows 核对 clang-cl 与 [H.264 / H.265 构建开关](https://webrtc.googlesource.com/src/+/refs/heads/main/webrtc.gni)，Mac 核部署目标，Linux 核 amd64 / arm64 和 glibc。GN / Ninja 独立出库供 xmake 消费。统一工具链和运行库，无法保证 C++ ABI 时仅传窄 C 接口、带释放回调的句柄和定宽值。CI 不在用户启动时下载工具链。
 
-**03A 实际选用的验证输入。** [四个 SDK 的归档与静态库摘要](../../next/webrtc.lock.json)锁定源提交 `4861d8c0bf59` 与构建配方 `8d443add8323`。配方[通用 GN 参数](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)设置 `rtc_use_h264=false`，关闭示例、测试与组件构建，启用 RTTI。归档 DEPS 指定 Mac 最低 14，不能覆盖 Mac 13。当前仅在[适配器](../../next/adapters/webrtc/runtime.cpp)内调线程与 SSL 生命周期，SDK 类型不穿越 C 接口。官方发行输入仍需验证锁定源码、补丁和 GN 参数可重建，补齐各平台编译器、符号与许可记录。05A 前确认可接外部 H.264 编码器或调整自建参数，Mac 13 单独出包验证。不得直接调低成品库的部署版本或删除原验收要求。
+<a id="sdk03"></a>
+
+**03A 的构建选择和许可范围**
+
+| 输入与来源 | 验证证据 | 分发和后续条件 |
+| --- | --- | --- |
+| [主线 M161](../../next/webrtc.lock.json) · [构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614) | 四架构各自核对归档、静态库、源码提交和 NOTICE。只在[适配器](../../next/adapters/webrtc/runtime.cpp)调用 SSL 初始化、当前线程绑定和释放，C 接口不传 SDK 对象 | [构建工具许可](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/LICENSE)为 Apache-2.0。WebRTC 的 [LICENSE](https://webrtc.googlesource.com/src/+/4861d8c0bf592de7af462ca4f507f86f9f281796/LICENSE)、[PATENTS](https://webrtc.googlesource.com/src/+/4861d8c0bf592de7af462ca4f507f86f9f281796/PATENTS) 和各静态依赖分别核验。发行前按实际链接组件复核全部通知、对应源码及专利范围 |
+| [Mac 13 专项 M140](../../next/webrtc-macos13.lock.json) · [上游最低系统变更](https://github.com/shiguredo-webrtc-build/webrtc-build/commit/b545512590) | M161 的 3,653 个对象中 3,441 个要求 14.0。M140 的 3,278 个对象均标 12.0，校验目标设为 13.0。两组独立构建，检查最终 Mach-O 文件 | 历史版本只验证兼容性，禁止做自动回退或混合链接。目标仍为同一维护版本覆盖 13 和较新系统。05B 前评估当前源码重建，18A 在 13 真机核验动态加载、权限与图形栈，失败按 B 路线复估 |
+| [OpenH264 2.7.0 源码](../../next/openh264.lock.json) · [BSD-2-Clause 原文](https://github.com/cisco/openh264/blob/1bca62311e447fd9c39fc93de2c4b96cd5ce971c/LICENSE) | 两套 SDK 都关闭内置 H.264。隔离测试目标按上游 Meson 清单编译通用 C++ 源，验证受限基线编码和解码。产品进程不加载该测试库 | [Cisco FAQ](https://www.openh264.org/faq.html)区分源码自建和 Cisco 分发的二进制。不能将其二进制授权条件套用到自编版本。本轮无产品分发许可结论。05A 核对外部编解码接口与软硬路径，06C 另验浏览器协商与传输 |
+
+[输入和结果摘要](../testing/03a-native.json)的补丁指纹按配方列出的目标顺序拼接原始字节后取 SHA-256。源码 DEPS 与 SDK 内的部署目标文件同名，分别记录。配方选择 Release、静态组件、RTTI、关闭示例和内置 H.264。上游配方、补丁与源码依赖已经核对，CI 使用校验过的预编译库。尚未用固定 depot_tools、编译器和 GN/Ninja 从头生成同一库。重建时应归档 `args.gn`、实际工具链、补丁差异、导出符号和链接清单，再复跑五组验证。现有 CI 只保留诊断记录及许可文件，不能作为安装包通道。
 2. **路径独立。** 同一后端比较在线 ID 和断公网 LAN IP。后者走已有本地监听与身份校验，仅交换本地候选，不能等公网 DNS、STUN 或云许可。另测多网卡、IPv6、代理、仅 TURN、换网重建、转直连。记录信令、候选对、媒体首帧、输入回执四个时点。信令断但媒体活跃时按原授权期限处理。仅统计断流不能归因为 VPN。
 3. **限制可执行。** 库拥有网络估计、重传和媒体发包。Odesk 按设备、场景、授权和节点份额设上界，在采集、编码和数据入队前执行。对齐 [RTP 编码上限](https://webrtc.googlesource.com/src/+/refs/heads/main/api/rtp_parameters.h)、[SetRates 回调](https://webrtc.googlesource.com/src/+/refs/heads/main/api/video_codecs/video_encoder.h)、发出字节、修复量和队列年龄。02A 的降档与试升只改变应用上界。库已因网络收紧且队列在下降时，禁止把同一损失再乘一次降幅。应用放宽也不能强迫编码器突破库当前分配。不能把目标码率当硬限速，也不能在库外再开同周期升降档。若必须侵入多个上游模块才能阻止长期超额，记录差异并转 B 对照。
 4. **退出可证明。** 会话串行处理决定，网络、编解码、UI 队列只交带代次的事件。按 [02A 编号](session-1.0.md#messages)检查 A/S/G/R/P/D，重连后旧路径不能污染新统计。先关发布与输入，再取消任务、解除回调、排空在途引用、归还设备。不能在 UI 线程同步等它自己要执行的回调。20 次取消、失败、重进后核对剩余对象。

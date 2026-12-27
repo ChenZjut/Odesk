@@ -56,10 +56,34 @@ xmake -r -y
 python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --rtc
 ```
 
-其他原生平台使用表中参数和对应目标名。Mac 运行时探针需改用 `--target_minver=14.0`。Windows 使用原生工具链。关掉 SDK 时重配 `--rtc_sdk=` 或使用独立配置目录。用 Zig 交叉验证 Linux 两架构时先分别准备 SDK，再执行 `python tools/cross.py --rtc`。需要与 xmake 对比时用上表的 Linux 参数另加 `--toolchain=zigcc`，验证器改用 `--inspect`。
+其他原生平台使用表中参数和对应目标名。Windows 使用原生工具链。主线 M161 在 Mac 运行时探针需改用 `--target_minver=14.0`。使用独立配置目录隔离不同版本，切换 SDK 后强制重建。用 Zig 交叉验证 Linux 两架构时先分别准备 SDK，再执行 `python tools/cross.py --rtc`。需要与 xmake 对比时用上表的 Linux 参数另加 `--toolchain=zigcc`，验证器改用 `--inspect`。
 
-[独立工作流](../.github/workflows/next-check.yml)只自动响应 `dev/1.0` 的相关变更和以该分支为目标的 PR。四个原生运行器各自先跑无 SDK 的构建及回放，再取得 SDK、重新构建和运行 `native`。两次结果独立，失败保留日志。只上传诊断记录，不上传 SDK、可执行文件或安装包。旧工作流不变。
+### Mac 13 兼容检查
 
-SDK 取自[锁定构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)，对应[上游源码](https://webrtc.googlesource.com/src/+/4861d8c0bf592de7af462ca4f507f86f9f281796/)。保留上游补丁与构建记录，Odesk 未打补丁。每个 SDK 的 `NOTICE`、`DEPS`、`VERSIONS` 和库指纹写入 `build/sdk/<目标>/sdk.json`。包内 DEPS 只描述部署目标，完整源依赖见[上游 DEPS](https://webrtc.googlesource.com/src/+/4861d8c0bf592de7af462ca4f507f86f9f281796/DEPS)。配方关闭了内置 H.264。后续需补可复现的 GN/Ninja 构建、工具链与补丁清单、导出符号、完整许可和媒体能力核验。沿用[组件许可边界](../docs/ARCHITECTURE.md)，此验证不批准重新分发。
+在 Apple Silicon 和 Xcode 上单独运行。兼容目标锁定 [M140](webrtc-macos13.lock.json)，仅验证运行时，不分发、不与 M161 同进程链接。工具先读归档中每个 Mach-O 对象的部署目标，再读成品。超出 13.0、元数据缺失或架构错误均停止。[检查逻辑](tools/macos.py)不改写版本信息。新系统执行同一文件无法覆盖旧系统上的动态符号和权限行为。
+
+```sh
+sdk=$(python tools/sdk.py macos-arm64 --mac13)
+xmake f -p macosx -a arm64 --target_minver=13.0 -m release --rtc_sdk="$sdk" -y
+xmake -r -y
+python tools/verify.py --run build/macosx-arm64/release --target macos-arm64 --rtc --mac13
+```
+
+### 独立 H.264 往返
+
+先构建无 SDK 目标，再在同一平台加测。下面以 Linux x64 为例。Mac 两组均用最低目标 13.0。脚本支持 `--archive` 指向[固定源码](openh264.lock.json)的本地归档。
+
+```sh
+python tools/openh264.py
+xmake f -p linux -a x86_64 -m release --h264_probe=y -y
+xmake -j 3 -y h264
+python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h264
+```
+
+[测试](tests/h264.cpp)以 OpenH264 2.7.0 自建 86 个 C++ 源文件，关闭汇编路径，单线程编码合成的 160 × 96 I420 图像。检查受限基线 SPS、PPS、IDR、帧间片、解码尺寸与三帧亮度误差。该程序独立链接，测试结果不作为协商能力上报。桌面、服务端和 Web 不加载 OpenH264，CI 不上传编码器二进制。
+
+[非发布工作流](../.github/workflows/next-check.yml)响应 `dev/1.0` 相关变更和以该分支为目标的 PR。四个平台、五组任务，依次验证无 SDK、H.264 和原生运行时。失败保留独立日志。诊断包包含三份测量、依赖摘要及许可原文，保留 7 天。没有 SDK、可执行文件和安装包。旧工作流不变。
+
+[M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
 [03A 本轮证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates)

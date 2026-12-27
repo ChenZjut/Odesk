@@ -1,0 +1,470 @@
+{
+  "run": "https://github.com/ChenZjut/Odesk/actions/runs/52049503041",
+  "commit": "183bfdb57ccf9ff9b6cedb5654ce7f95b5d32430",
+  "scope": "non-release runtime and standalone codec probes",
+  "recipes": {
+    "m161.8219.0.0": {
+      "recipe": "8d443add832343dfb2e7c0c1b27318a8d74a9e71",
+      "src": "4861d8c0bf592de7af462ca4f507f86f9f281796",
+      "source_DEPS_sha256": "ca22587ea59ec1f69fc6be7ea1f5e3542e74fbfecb47986d5ad45ae6028c4b52",
+      "recipe_archive_sha256": "bf8847a33a822b4e7c4d14a8fa10fe56aa526230554472cf4c452c7908d1f173",
+      "run_py_sha256": "0dca54631a8c9f7b213a10e0676b1caa310e2ec5c9f6c66e21f67b7f7b2b2d00",
+      "recipe_license_sha256": "5129bd4751caa19044c73c4c8b0669a5a16b15961ddbe8244c2ebc8ee4c39a7e",
+      "macos_deployment_target": "14",
+      "rtc_use_h264": false,
+      "patches": {
+        "macos_arm64": {
+          "order": [
+            "add_deps.patch",
+            "4k.patch",
+            "revive_proxy.patch",
+            "macos_screen_capture.patch",
+            "ios_simulcast.patch",
+            "ssl_verify_callback_with_native_handle.patch",
+            "h265.patch",
+            "h265_ios.patch",
+            "arm_neon_sve_bridge.patch",
+            "dav1d_config_change.patch",
+            "remove_crel.patch",
+            "unsafe_buffers_optout_list.patch",
+            "turn_tls_client_certificate.patch"
+          ],
+          "concatenated_sha256": "fb9d3c206683c4cd8f84b3e7aff0dba5e4d88cb8c59fafda6f4d220156a2b3d0"
+        },
+        "windows_x86_64": {
+          "order": [
+            "4k.patch",
+            "revive_proxy.patch",
+            "windows_add_deps.patch",
+            "windows_silence_warnings.patch",
+            "windows_fix_audio_device.patch",
+            "ssl_verify_callback_with_native_handle.patch",
+            "h265.patch",
+            "remove_crel.patch",
+            "windows_fix_adm_device_count.patch",
+            "unsafe_buffers_optout_list.patch",
+            "turn_tls_client_certificate.patch"
+          ],
+          "concatenated_sha256": "fec914c3b0a8a71c0d906628a52dff1555835f4c4472c71511e3e6161e49d9cd"
+        },
+        "ubuntu-22.04_armv8": {
+          "order": [
+            "add_deps.patch",
+            "4k.patch",
+            "revive_proxy.patch",
+            "ssl_verify_callback_with_native_handle.patch",
+            "h265.patch",
+            "remove_crel.patch",
+            "unsafe_buffers_optout_list.patch",
+            "turn_tls_client_certificate.patch"
+          ],
+          "concatenated_sha256": "b9fc88661cd3bb032ae0a72d09aee1121e00b58ceaff61d26ee28c1cce7d22dc"
+        },
+        "ubuntu-22.04_x86_64": {
+          "order": [
+            "add_deps.patch",
+            "4k.patch",
+            "revive_proxy.patch",
+            "ssl_verify_callback_with_native_handle.patch",
+            "h265.patch",
+            "remove_crel.patch",
+            "unsafe_buffers_optout_list.patch",
+            "turn_tls_client_certificate.patch"
+          ],
+          "concatenated_sha256": "b9fc88661cd3bb032ae0a72d09aee1121e00b58ceaff61d26ee28c1cce7d22dc"
+        }
+      }
+    },
+    "m140.7339.2.1": {
+      "recipe": "9b685620c559401040307db6359fb447cb5b6cbe",
+      "src": "36ea4535a500ac137dbf1f577ce40dc1aaa774ef",
+      "source_DEPS_sha256": "bb17c9a62f0b7d2565b9493de559cec5a53253c4645e41974d7a055e0332c6fd",
+      "recipe_archive_sha256": "bee82b995c8ea0451d6e72dfda9dbba08dd473b2a2ff9a0e3a4b3ca7b8ad0d8e",
+      "run_py_sha256": "935348ecab320b9913390be6980df05d12f946fec2678412cb7739bf71a062ef",
+      "recipe_license_sha256": "5129bd4751caa19044c73c4c8b0669a5a16b15961ddbe8244c2ebc8ee4c39a7e",
+      "macos_deployment_target": "12",
+      "rtc_use_h264": false,
+      "patches": {
+        "macos_arm64": {
+          "order": [
+            "add_deps.patch",
+            "4k.patch",
+            "revive_proxy.patch",
+            "add_license_dav1d.patch",
+            "macos_screen_capture.patch",
+            "ios_simulcast.patch",
+            "ssl_verify_callback_with_native_handle.patch",
+            "h265.patch",
+            "h265_ios.patch",
+            "arm_neon_sve_bridge.patch",
+            "dav1d_config_change.patch",
+            "fix_perfetto.patch",
+            "fix_moved_function_call.patch",
+            "remove_crel.patch"
+          ],
+          "concatenated_sha256": "be97b51276794adbc46c25f26f9363d5a12a48e48999896b84f94d0b2738784d"
+        }
+      }
+    }
+  },
+  "checks": {
+    "checks-linux-arm64-main": {
+      "job_id": 160937005145,
+      "runner": "ubuntu-22.04-arm",
+      "runner_image": "20261213.219.1",
+      "artifact_sha256": "7b5dd60007111a9cd1527379039036895ff3bffb225849d06eee4a8c3b6b5dd6",
+      "sdk_build": "m161.8219.0.0",
+      "sdk_components": [
+        "webrtc",
+        "abseil-cpp",
+        "boringssl",
+        "compiler-rt",
+        "dav1d",
+        "fft",
+        "fiat",
+        "g711",
+        "g722",
+        "libaom",
+        "libc++",
+        "libc++abi",
+        "libjpeg_turbo",
+        "libsrtp",
+        "libvpx",
+        "libyuv",
+        "llvm-libc",
+        "ooura",
+        "opus",
+        "perfetto",
+        "pffft",
+        "protobuf",
+        "rnnoise",
+        "rust/cxx/v1",
+        "rust/foldhash/v0_2",
+        "rust_stdlib",
+        "sframe",
+        "spl_sqrt_floor",
+        "zlib"
+      ],
+      "sdk_notice_sha256": "bcbdf77486f13300934ef733789e1e3f8dbba7fe8fcdfa5d30538e1c36287bec",
+      "archive_sha256": "752b228a3ee780a66a6efa18cb2c2ecec2a1bbbac7c9bc59104297005024e84e",
+      "static_library_sha256": "fccd444823aa69b2404a1ab575700ccfdabc8c9aaf034a1cbf3a2fe84b108bc5",
+      "sdk_versions_sha256": "abeba14ac50f28511547fb6dd57c2f113747bd8c4d7e96a07cc55e4f7b71a4e2",
+      "sdk_object_minos": null,
+      "runtime_minos": null,
+      "codec_minos": null,
+      "trace_sha256": "058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f",
+      "web_sha256": "5f47ed52141f6557cdd24d98ed593890e49a6b5d40960762acaae4d4b975865b",
+      "shell": {
+        "bytes": 6056,
+        "sha256": "f5ac77678b8f861471ff84c8500d839e521f664a02300fc2b3a817a7b004c1ca"
+      },
+      "desktop": {
+        "bytes": 6056,
+        "sha256": "6ffb0545840e4278b3140a0e90f5393bf7b9f4812cbcbaf033d117140e53fd84"
+      },
+      "server": {
+        "bytes": 6056,
+        "sha256": "c4e4ca5c274f35a6df4addb8a53cb4d60242c5826f853ecaa465582c93f61475"
+      },
+      "runtime": {
+        "bytes": 3226768,
+        "sha256": "4d41f1bf59f3c94ce8c51cfb9568e06c92dfa40d00c2a41bdb1addc4b783144c"
+      },
+      "standalone_h264": {
+        "bytes": 1054832,
+        "sha256": "55de94ddc6f5cabeb90997ed75caeb18248892d5856ba47b2b971665feffc1f5"
+      }
+    },
+    "checks-linux-x64-main": {
+      "job_id": 160937005147,
+      "runner": "ubuntu-22.04",
+      "runner_image": "20261213.390.1",
+      "artifact_sha256": "0191081153680db647af1b9c41d24aee5bb1a717d0031e8aafa9da4ce896322e",
+      "sdk_build": "m161.8219.0.0",
+      "sdk_components": [
+        "webrtc",
+        "abseil-cpp",
+        "boringssl",
+        "compiler-rt",
+        "dav1d",
+        "fft",
+        "fiat",
+        "g711",
+        "g722",
+        "libaom",
+        "libc++",
+        "libc++abi",
+        "libjpeg_turbo",
+        "libsrtp",
+        "libvpx",
+        "libyuv",
+        "llvm-libc",
+        "nasm",
+        "ooura",
+        "opus",
+        "perfetto",
+        "pffft",
+        "protobuf",
+        "rnnoise",
+        "rust/cxx/v1",
+        "rust/foldhash/v0_2",
+        "rust_stdlib",
+        "sframe",
+        "spl_sqrt_floor",
+        "zlib"
+      ],
+      "sdk_notice_sha256": "132071c3ebe54a8f71ca7f338e977e0831a810abd3f092710adbd6d5959268f3",
+      "archive_sha256": "28cf39768711c3f83ee17b30bff0b9014b0945b7b923f3bb9f05ed14b7357815",
+      "static_library_sha256": "d1fc52ba6c8f2b27d9212825d0ab3b72ca6b4cd84623ced9ba27e25f866449be",
+      "sdk_versions_sha256": "abeba14ac50f28511547fb6dd57c2f113747bd8c4d7e96a07cc55e4f7b71a4e2",
+      "sdk_object_minos": null,
+      "runtime_minos": null,
+      "codec_minos": null,
+      "trace_sha256": "058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f",
+      "web_sha256": "5f47ed52141f6557cdd24d98ed593890e49a6b5d40960762acaae4d4b975865b",
+      "shell": {
+        "bytes": 14336,
+        "sha256": "57216bb27b7b02046ca0c3ff30adb5124fc1aad72f0027259835a8ad5ee1d130"
+      },
+      "desktop": {
+        "bytes": 14472,
+        "sha256": "9b9b607ea4ebdfac152d2bab8c342124555e663bfa96190f4d7d424d16a8d33c"
+      },
+      "server": {
+        "bytes": 14472,
+        "sha256": "3c28eae4df86a7823efb3928eee35e24954e74cfb1467b044067e50aa883794f"
+      },
+      "runtime": {
+        "bytes": 3460408,
+        "sha256": "9b0df9e26534e4aa9045be96f95b5a5cc731083588318313a3de35a7c7f04a0c"
+      },
+      "standalone_h264": {
+        "bytes": 1169720,
+        "sha256": "7b44f6c24afd3917566e09a54f43650bd0a9a9a52933c6a4709a686a9aec8301"
+      }
+    },
+    "checks-macos-arm64-mac13": {
+      "job_id": 160937005095,
+      "runner": "macos-26",
+      "runner_image": "20261215.0569.1",
+      "artifact_sha256": "c82e45fe0808e7af9416729c10a9eeb86c8a7f7df86292d21df8f122e184f589",
+      "sdk_build": "m140.7339.2.1",
+      "sdk_components": [
+        "webrtc",
+        "abseil-cpp",
+        "boringssl",
+        "crc32c",
+        "dav1d",
+        "fft",
+        "fiat",
+        "g711",
+        "g722",
+        "libaom",
+        "libc++",
+        "libc++abi",
+        "libjpeg_turbo",
+        "libsrtp",
+        "libvpx",
+        "libyuv",
+        "llvm-libc",
+        "ooura",
+        "opus",
+        "perfetto",
+        "pffft",
+        "portaudio",
+        "protobuf",
+        "rnnoise",
+        "sigslot",
+        "spl_sqrt_floor",
+        "zlib"
+      ],
+      "sdk_notice_sha256": "3b8cc40188c177d2204187edc47a08c0264be33222a4741cdb517f666f078c38",
+      "archive_sha256": "a87706f454c5899d41554426f57cd1bead7eb2756bf88355e4ae4a1c55120c82",
+      "static_library_sha256": "17bdf6134518ad9a64cf37f50f513aa959b6ba40f824f52bc158c10c5db62660",
+      "sdk_versions_sha256": "ebb06087e00772c129fc766fc615f91076a796e32075767769b60183acd4fed4",
+      "sdk_object_minos": {
+        "12.0.0": 3278
+      },
+      "runtime_minos": {
+        "13.0.0": 1
+      },
+      "codec_minos": {
+        "13.0.0": 1
+      },
+      "trace_sha256": "058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f",
+      "web_sha256": "5f47ed52141f6557cdd24d98ed593890e49a6b5d40960762acaae4d4b975865b",
+      "shell": {
+        "bytes": 16808,
+        "sha256": "abd99dd7281862179aba4efea25586221d90dba4f719d049ef47862e47f927c5"
+      },
+      "desktop": {
+        "bytes": 33384,
+        "sha256": "6b783696b79fec59d1e6dffc75b1bf8a29771c77f6bc1901386a83ae310abaaa"
+      },
+      "server": {
+        "bytes": 33384,
+        "sha256": "826555f3e9d271e0481f3f67c8622551a43467f4f70687c28a2ddae3465c4ee4"
+      },
+      "runtime": {
+        "bytes": 274520,
+        "sha256": "3985c172f650d4ed5dd05e44d39f2e7e6e47e1ff7180aa0efbfd6118539f7d7a"
+      },
+      "standalone_h264": {
+        "bytes": 781624,
+        "sha256": "218c85abc423019f4f988db261633f21a113738abe89c0063b88c25e79d5910b"
+      }
+    },
+    "checks-macos-arm64-main": {
+      "job_id": 160937005108,
+      "runner": "macos-26",
+      "runner_image": "20261215.0569.1",
+      "artifact_sha256": "45d398a36231f70df6c982d9aa2387ca5997014b87828dc660ad0bdea651889b",
+      "sdk_build": "m161.8219.0.0",
+      "sdk_components": [
+        "webrtc",
+        "abseil-cpp",
+        "boringssl",
+        "dav1d",
+        "fft",
+        "fiat",
+        "g711",
+        "g722",
+        "libaom",
+        "libc++",
+        "libjpeg_turbo",
+        "libsrtp",
+        "libvpx",
+        "libyuv",
+        "llvm-libc",
+        "ooura",
+        "opus",
+        "perfetto",
+        "pffft",
+        "protobuf",
+        "rnnoise",
+        "rust/cxx/v1",
+        "rust/foldhash/v0_2",
+        "rust_stdlib",
+        "sframe",
+        "spl_sqrt_floor",
+        "zlib"
+      ],
+      "sdk_notice_sha256": "bc7117ed004ee75a4f1353b96f4356cfa939f1e556dc1803c4c139ec73e98185",
+      "archive_sha256": "eddb709b02ef010db6e41d88fde00ba9c01da96358f8ab5fae28a571cc8354f3",
+      "static_library_sha256": "157990c6eb27d85238fd4574a6184dd9401892e4bd0d2fad844fe45560bfa1f0",
+      "sdk_versions_sha256": "abeba14ac50f28511547fb6dd57c2f113747bd8c4d7e96a07cc55e4f7b71a4e2",
+      "sdk_object_minos": {
+        "11.0.0": 212,
+        "14.0.0": 3441
+      },
+      "runtime_minos": {
+        "14.0.0": 1
+      },
+      "codec_minos": {
+        "13.0.0": 1
+      },
+      "trace_sha256": "058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f",
+      "web_sha256": "5f47ed52141f6557cdd24d98ed593890e49a6b5d40960762acaae4d4b975865b",
+      "shell": {
+        "bytes": 16808,
+        "sha256": "abd99dd7281862179aba4efea25586221d90dba4f719d049ef47862e47f927c5"
+      },
+      "desktop": {
+        "bytes": 33384,
+        "sha256": "6b783696b79fec59d1e6dffc75b1bf8a29771c77f6bc1901386a83ae310abaaa"
+      },
+      "server": {
+        "bytes": 33384,
+        "sha256": "826555f3e9d271e0481f3f67c8622551a43467f4f70687c28a2ddae3465c4ee4"
+      },
+      "runtime": {
+        "bytes": 187336,
+        "sha256": "718e1a391e3b101b61471d45efe0e499f6b9ddc13bd3cf457b75065039ab0839"
+      },
+      "standalone_h264": {
+        "bytes": 781624,
+        "sha256": "218c85abc423019f4f988db261633f21a113738abe89c0063b88c25e79d5910b"
+      }
+    },
+    "checks-windows-x64-main": {
+      "job_id": 160937005131,
+      "runner": "windows-2022",
+      "runner_image": "20261213.394.1",
+      "artifact_sha256": "b22f094c7de2359137139d7527d638d3ba1f2cf000593abf05eac0bc86c309cf",
+      "sdk_build": "m161.8219.0.0",
+      "sdk_components": [
+        "webrtc",
+        "abseil-cpp",
+        "boringssl",
+        "compiler-rt",
+        "dav1d",
+        "fft",
+        "fiat",
+        "g711",
+        "g722",
+        "libaom",
+        "libc++",
+        "libjpeg_turbo",
+        "libsrtp",
+        "libvpx",
+        "libyuv",
+        "llvm-libc",
+        "nasm",
+        "ooura",
+        "opus",
+        "perfetto",
+        "pffft",
+        "protobuf",
+        "rnnoise",
+        "rust/cxx/v1",
+        "rust/foldhash/v0_2",
+        "rust_stdlib",
+        "sframe",
+        "spl_sqrt_floor",
+        "zlib"
+      ],
+      "sdk_notice_sha256": "8f46d42ac2738b1402d53af7404038be5616174415beb9fbc481b87862e36adf",
+      "archive_sha256": "213324fe085b06c3a278d427a16a8e86ce5374924fc137f80753d054f191ed8e",
+      "static_library_sha256": "3f7e07c33b75e9c5f2148a7368f218ee43f68ef20bc73f3a4321705601007d21",
+      "sdk_versions_sha256": "2fd1f1f2aa8960691b4efdbb465a854bb7f0a2246bcf21af2644ea4af60ace60",
+      "sdk_object_minos": null,
+      "runtime_minos": null,
+      "codec_minos": null,
+      "trace_sha256": "058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f",
+      "web_sha256": "b1f73a172a0268085d06f86637681397af49c67a12d4c3788c77196c298a8772",
+      "shell": {
+        "bytes": 9728,
+        "sha256": "55b75740ed58de8308b437a38996a728493aeac4e804de708c729fb0d5516bf3"
+      },
+      "desktop": {
+        "bytes": 10240,
+        "sha256": "a9cddcc2ecf29f5d679c5fae3c7730e19a3a88062e153f570736c6b04af34f83"
+      },
+      "server": {
+        "bytes": 9728,
+        "sha256": "a2a2129055f252cd4afec8bd69bfee4187aad4ca9550a4baf5b5af312189f460"
+      },
+      "runtime": {
+        "bytes": 399360,
+        "sha256": "12489782b37174529789c01cfd4d9c9779143fdaaf837a1f53c94bf883e6fc4c"
+      },
+      "standalone_h264": {
+        "bytes": 711680,
+        "sha256": "683ee3b8960fd692a632eab77840b4caa263b4ea958ee4998ec42bab4fbbe56c"
+      }
+    }
+  },
+  "M161_upstream_files": {
+    "LICENSE": "ab00a482b6a3902e40211b43c5d0441962ea99b6cc7c25c0f243fa270b78d482",
+    "PATENTS": "01462e2068d1a04c2274f3389773014c14ed9bc3446b28303543bd3e3c064145"
+  },
+  "codec": {
+    "version": "2.7.0",
+    "commit": "1bca62311e447fd9c39fc93de2c4b96cd5ce971c",
+    "url": "https://codeload.github.com/cisco/openh264/tar.gz/refs/tags/v2.7.0",
+    "archive_sha256": "5178775c8b440073e70920e97d195efff721c0e56d0a78cc82c919e95d54924d",
+    "license_sha256": "dd5c1c9668512530fa5a96e4c29ac4033d70a7eeb0eed7a42fddb6dd794ebdbb",
+    "license": "BSD-2-Clause",
+    "scope": "source-test-only"
+  }
+}

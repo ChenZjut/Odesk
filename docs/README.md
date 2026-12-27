@@ -22,7 +22,7 @@
 | 主题 | 文档 |
 | --- | --- |
 | 1.0 开发排期 | [任务、依赖与验收](engineering/plan-1.0.md) · [R0 复核和 03A 交接](engineering/plan-1.0.md#r0-review) · [功能调整顺序](engineering/plan-1.0.md#changes) · [下一项工作](engineering/plan-1.0.md#next) · [集中真机清单](engineering/plan-1.0.md#field) |
-| 1.0 研发 | [03A 本地构建与回放](../next/README.md) · [验证结果与缺口](engineering/plan-1.0.md#03a-status) · [非发布工作流](../.github/workflows/next-check.yml) |
+| 1.0 研发 | [03A 本地构建与回放](../next/README.md) · [验证结果与缺口](engineering/plan-1.0.md#03a-status) · [原生 CI 指纹](testing/03a-native.json) · [非发布工作流](../.github/workflows/next-check.yml) |
 | 1.0 交互原型 | [桌面与 Web 离线原型](engineering/prototype-1.0.html)（下载后用浏览器打开） · [自动调节与用户授权](engineering/web-design.md#defaults) · [入口规则](engineering/flows-1.0.md#decisions) · [四条流程](engineering/flows-1.0.md) · [局域网、设置、权限与安装](engineering/flows-1.0.md#coverage) · [走查记录](engineering/flows-1.0.md#handoff) |
 | 1.0 产品设计 | [产品与单引擎设计](engineering/odesk-rtc.md) · [02A 身份、权限与故障恢复](engineering/session-1.0.md) · [02B 技术选型与取舍](engineering/selection-1.0.md) · [小服务器预算](engineering/selection-1.0.md#node) · [远程开机和便携硬件](engineering/odesk-rtc.md#hardware) |
 | 1.0 验收基线 | [02C 执行方法](testing/acceptance-1.0.md) · [固定素材与异常时序](testing/fixtures-1.0.md) · [新旧配对](testing/acceptance-1.0.md#compare) · [记录模板](testing/acceptance-1.0.md#records) |

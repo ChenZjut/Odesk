@@ -1,6 +1,6 @@
 # Odesk 1.0 开发排期
 
-**当前进度　03A 工程骨架进行中 · 已完成前 3 轮设计，共 25 轮。** [构建与回放证据](#03a-status) · [运行方法](../../next/README.md) · **R0 已通过。** [放行依据与缺口](#r0-review) · [验收基线](../testing/acceptance-1.0.md) · [技术选型与退出条件](selection-1.0.md) · [会话规则与异常回放](session-1.0.md) · [被控端确认](session-1.0.md#incoming) · [打开桌面与 Web 原型](prototype-1.0.html) · [自动与手动边界](web-design.md#defaults) · [功能调整顺序](#changes) · [基线能力清单](flows-1.0.md#coverage)。任务编号用于提交、测试记录和后续排期。每轮结束直接更新本页，不另建进度表。
+**当前进度　03A 自动验证通过 · 下一项 03B 消息契约 · 已完成前 3 轮设计，共 25 轮。** [构建与回放证据](#03a-status) · [运行方法](../../next/README.md) · **R0 已通过。** [放行依据与缺口](#r0-review) · [验收基线](../testing/acceptance-1.0.md) · [技术选型与退出条件](selection-1.0.md) · [会话规则与异常回放](session-1.0.md) · [被控端确认](session-1.0.md#incoming) · [打开桌面与 Web 原型](prototype-1.0.html) · [自动与手动边界](web-design.md#defaults) · [功能调整顺序](#changes) · [基线能力清单](flows-1.0.md#coverage)。任务编号用于提交、测试记录和后续排期。每轮结束直接更新本页，不另建进度表。
 
 [产品设计](#product) · [时间与依赖](#schedule) · [R0 设计](#r0) · [R1 首次可控](#r1) · [R2 性能](#r2) · [R3 完整产品](#r3) · [R4 发布](#r4) · [验收口径](#metrics) · [下一步与记录](#next)
 
@@ -255,24 +255,27 @@
 
 <a id="03a-status"></a>
 
-### 03A · 工程骨架进行中
+### 03A · 工程骨架自动验证通过
 
 [研发目录与命令](../../next/README.md) · [模块检查](../../next/tools/check.py) · [最小协调器](../../next/session/coordinator.cpp) · [回放](../../next/tests/replay.cpp) · [原生验证工作流](../../.github/workflows/next-check.yml)
 
 **隔离完成。** 从 `ci/real-device-043` 的 `ca62eed` 建本地 `dev/1.0`，`d4d36cf` 固定 R0 文档、原型和 02C 输入。旧桌面、Web、服务端、固件、开机中心和发布工作流保持不变。SDK、日志和测试包不进源码。7 个越界反例均被拒绝，原仓库许可边界脚本通过。
 
-**首轮证据。** Windows 主机，xmake 3.1.3、Zig 0.13.0、Python 3.8.5，Release。下表为可执行文件字节数，按行从左向右列出体积。桌面只呈现终端初始状态。Web 验证静态页与源文件一致，服务端自检不监听。Mac 行用 Zig 直接交叉构建。两个 Linux 目标使用 xmake 的 zigcc 工具链，另有独立 Zig 复验。跨工具链不比较增量。
+**本机首轮。** Windows 主机，xmake 3.1.3、Zig 0.13.0、Python 3.8.5，Release。Windows 完成基础执行，Linux 两架构交叉链接，Mac 基础程序交叉构建。本机缺 Windows SDK 和 Apple 系统框架，以下采用 GitHub 原生结果。
 
-| 目标 | 空程序 | 桌面 | 加运行时 | H.264 | 其他格式 | 当前证据 |
+**原生 CI。** [首次运行](https://github.com/ChenZjut/Odesk/actions/runs/52048690896)有三组通过，Mac 排队时被新提交替代，整次记取消。[正式验证 183bfdb](https://github.com/ChenZjut/Odesk/actions/runs/52049503041)通过模块边界和五组执行。[指纹与配方](../testing/03a-native.json)保留提交、镜像、静态库来源、补丁顺序与产物摘要。下表是各个独立可执行文件的字节数，H.264 列为单独构建，不能与桌面体积相加。尚未集成 Slint、网络收发和硬件编解码。
+
+| 目标 | 空程序 | 离线桌面 | 运行时探针 | 独立 H.264 | 集成媒体 | 本批执行范围 |
 | --- | ---: | ---: | ---: | --- | --- | --- |
-| Windows x64 | 19,968 | 20,480 | 缺测 | 缺测 | 缺测 | MinGW 本机执行桌面、服务端和 B01。真实 SDK 编译返回 `WindowsSdkNotFound`，待 MSVC 与 Windows SDK |
-| macOS arm64 | 49,880 | 50,248 | 缺测 | 缺测 | 缺测 | macOS 13 目标 Mach-O 已链接。SDK 探针要求 14，缺少 Apple 系统框架与 `pthread_spis.h`，待 Mac 原生执行 |
-| Linux x64 | 3,440 | 4,192 | 3,312,160 | 缺测 | 缺测 | 已链接 libwebrtc，ELF 架构正确。首次单独链接缺异常展开支持，改用 C++ 链接驱动通过 |
-| Linux arm64 | 3,944 | 4,344 | 3,223,216 | 缺测 | 缺测 | 已链接 libwebrtc，ELF 架构正确。两种 Linux 均待目标系统执行 |
+| Windows x64 | 9,728 | 10,240 | 399,360 | 711,680 | 缺测 | Windows Server 2022，M161 |
+| macOS arm64 · 主线 | 16,808 | 33,384 | 187,336 | 781,624 | 缺测 | macOS 26，M161 运行时最低 14，离线与编码测试最低 13 |
+| macOS arm64 · 13 兼容 | 16,808 | 33,384 | 274,520 | 781,624 | 缺测 | macOS 26 执行，M140 隔离探针和其他成品最低均为 13.0，尚无 13 真机证据 |
+| Linux x64 | 14,336 | 14,472 | 3,460,408 | 1,169,720 | 缺测 | Ubuntu 22.04，M161 |
+| Linux arm64 | 6,056 | 6,056 | 3,226,768 | 1,054,832 | 缺测 | Ubuntu 22.04 ARM，M161 |
 
 **B01 模拟通过。** 两支分别以 H1、同名 H2 重置执行，整组重复两次，规范化 LF 后轨迹 SHA-256 为 `058b932c5284be16f8ad51130943638a2d21a6415570ff4eff3c0ca9783f428f`。接纳分别 1 / 2 次，可操作与写历史均 1 次，最终资源 0。注入 600 ms 旧回调写入后断言失败。提醒、停止入口或传输打开失败均未开放操作。P/T/H、I2、F0–F4、A1 和 L1–L3 校验通过。没有将模拟结果写入 M1–M7 真机表。
 
-**下一步仍为 03A。** 先在四个原生运行器验证桌面与服务端启动、回放和 SDK 初始化释放，归档日志、版本、体积与摘要。再补[后端构建与许可缺口](selection-1.0.md#gates)。只验 SDK 运行时，不提前计入 04C 通道和 06C 媒体。若 Mac 13 或编码开关无法通过锁定源构建满足，按 02B 的退出条件启动 B 窄验证。原估 3 人日不变，未填实耗、未计整轮完成，03B 仍依赖 03A 自动验证。
+**下一项 03B · 消息契约。** 五组均完成离线启动与回放、独立 H.264 三帧往返、SDK 运行时两轮创建和释放。03A 的研发构建通过，可进入消息定义与兼容样例。04C 需真实通道，05A 需同一编解码路径接入，05B 前评估统一版本的 Mac 13 源构建，06C 验 Web 互通，18A 仍需 macOS 13 实机。按[依赖清单](selection-1.0.md#sdk03)在发行前补全干净环境重构建、许可证和分发审查。验证用 M140 与 OpenH264 测试二进制均不得随产品发布。原估 3 人日不变，未记录实际人日，不提前结算第 03 轮。
 
 <a id="r0-review"></a>
 
@@ -298,7 +301,7 @@
 2. **最小构建。** Windows x64、Mac arm64、Linux amd64 / arm64 分别生成最小可启动程序和传输适配器链接证据，Web、服务端有独立最小目标。记录锁定提交、工具链、依赖、许可、产物摘要与体积增量。原生传输先验创建和释放，完整媒体与系统权限后续按轮验。失败时保留平台、首个错误和备选成本。
 3. **可重复回放。** 用[模拟输入输出](session-1.0.md#sim)执行 B01 两支，各自重置后再跑一次。事件次序、关联号、效果计数及最终资源相同。另把旧回调误设为可写，确认断言能抓到。03B 接消息样例，03C 接[记录表](../testing/acceptance-1.0.md#records)，04B 接真实协调器。
 
-**验证入口。** [桌面](../../.github/workflows/desktop-build.yml#L3)、[Web](../../.github/workflows/web-build.yml#L2)、[服务端](../../.github/workflows/server-build.yml#L3)沿用旧筛选。新增 [1.0 非发布检查](../../.github/workflows/next-check.yml)，覆盖 `next/**`、固定样本和边界规则。工作流已落盘，尚未在 GitHub 运行。对照[许可边界](../ARCHITECTURE.md)核实完整依赖清单，未确认的 SDK 二进制不进包。
+**验证入口。** [桌面](../../.github/workflows/desktop-build.yml#L3)、[Web](../../.github/workflows/web-build.yml#L2)、[服务端](../../.github/workflows/server-build.yml#L3)沿用旧筛选。新增 [1.0 非发布检查](../../.github/workflows/next-check.yml)，覆盖 `next/**`、固定样本和边界规则。已在 GitHub 验证，不发布安装包。对照[许可边界](../ARCHITECTURE.md)核实完整依赖清单，未确认的 SDK 二进制不进包。
 
 **设备和资源。** 按[设备缺口与截止轮次](../testing/acceptance-1.0.md#hardware)安排。先验 W-I 发端与 Mac / Web 收端，09C 补最小 Windows 接收窗口。13A 在隔离环境复现 2 核、2 GB、3 Mbps 共用出口，控制、视频、文件和下载同时核账，不能把 2.2 Mbps 乘以宿主数。20 轮前补实物，21 轮前补签名。缺实机、运行器或发布核验均不得记为通过。
 
@@ -350,4 +353,5 @@ R0 决定保留 50 个工作周原计划。前三轮之后，基础工作量剩 
 | 02B | 设计走查完成 | [技术选型、证据与退出方案](selection-1.0.md) · [参考机制](baseline-review.md#references) | 03A 验构建与许可，06C 验最小收发，13B 实测决策，17–18 补平台能力。未编译候选 |
 | 02C | 设计走查完成 | [验收基线与结果表](../testing/acceptance-1.0.md) · [样本指纹、时钟和八组事件](../testing/fixtures-1.0.md) · [复估](#cost02) | R0 已复核交互与依赖，03A 制作回放入口，03C 对齐计时。未执行候选或真机测试 |
 | R0 | 设计走查完成 | [集成复核与放行条件](#r0-review) · [剩余工作量](#cost02) | 允许启动 03A，未改代码，未验构建与实际性能 |
-| 03A | 进行中 | [工程证据与缺口](#03a-status) · [复现命令](../../next/README.md) | 独立研发线、模块检查与 B01 通过。四架构基础链接完成，待原生 SDK 运行验证与分发审查 |
+| 03A | 自动验证通过 | [工程证据与缺口](#03a-status) · [复现命令](../../next/README.md) | 四平台五组原生 CI 通过。Mac 13 真机、媒体互通、源码重建与发行许可单列跟踪 |
+| 03B | 待启动 | [消息契约](session-1.0.md#messages) | 按原 3 人日计划推进，保留 03A 固定测试 |

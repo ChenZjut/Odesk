@@ -2,7 +2,7 @@
 
 [开发排期](../engineering/plan-1.0.md#next) · [样本与回放](fixtures-1.0.md) · [设备](#hardware) · [网络](#network) · [M1–M7](#metrics) · [新旧对照](#compare) · [记录模板](#records)
 
-**冻结号 `02C-v1`，R0 复核版。** 这份文档规定如何取得证据。[排期 M1–M7](../engineering/plan-1.0.md#metrics)管理目标，[02A](../engineering/session-1.0.md#recovery)管理用户可见的失败与恢复，[02B](../engineering/selection-1.0.md#gates)管理候选去留。任何调整须同时记原值、样本版、理由和适用批次。本轮保留原始输入、时窗与数值目标。下列 R0 补充只拆分适用分组、前置和证据，批次卡标记 R0-1。03A 已加入[素材校验与 B01 运行器](../../next/README.md)，[工程验证结果](../engineering/plan-1.0.md#03a-status)单列。没有 1.0 真机性能成绩。
+**冻结号 `02C-v1`，R0 复核版。** 这份文档规定如何取得证据。[排期 M1–M7](../engineering/plan-1.0.md#metrics)管理目标，[02A](../engineering/session-1.0.md#recovery)管理用户可见的失败与恢复，[02B](../engineering/selection-1.0.md#gates)管理候选去留。任何调整须同时记原值、样本版、理由和适用批次。本轮保留原始输入、时窗与数值目标。下列 R0 补充只拆分适用分组、前置和证据，批次卡标记 R0-1。03A 用[独立工作流](../../.github/workflows/next-check.yml)分阶段运行离线、独立 H.264、SDK 探针。核对构建提交、归档及许可摘要、三段 B01 轨迹和 Mac 最低系统版本。[指纹](03a-native.json)与[任务记录](../engineering/plan-1.0.md#03a-status)单列。没有 1.0 真机性能成绩。
 
 <a id="start"></a>
 
@@ -31,7 +31,7 @@
 | W-I · 有历史日志 | Windows x64、Intel UHD Graphics 770，#84 两份日志中主窗 OpenGL Build `32.0.101.7088`。先核 Quick Sync H.264 / H.265、DXGI / WGC，再验同机软件回退 | OpenGL 版本不能代替媒体驱动记录。CI 可回放帧，05A 前锁 Windows 宿主，09A 前补真实驱动 |
 | M · 有 Mac 记录 | macOS arm64 → W-I，Mac 作为控制端与被控端各测。13 和 14/15 分组，Retina、中文输入、锁屏与休眠 | 现有日志不足以确认具体芯片和 OS 版本。05B 前锁首台，18A 补另一系统。模拟不能验系统授权和功耗 |
 | W-N / W-A · 部分历史 | Windows NVIDIA 新驱动与旧驱动分组，NVENC 发、NVDEC 收。AMD R5 430 软件回退，另加可硬编 AMD。W-N → W-I 重建历史中继情境 | 强制软编仅验证错误处理。09A/B 需实卡判定硬件，11A 前补 120 Hz 两端，17B 前补异 DPI 双屏、热插拔和待机机型 |
-| L · 需确认实机 | Linux amd64 X11 与 Wayland 分开，GNOME / KDE 各记门户和驱动。arm64 另测软编、解码和空闲 | 03A 先看标准包和无显示构建。18B 前补登录页、实际合成器与硬件。虚拟 X11 不能代表 Wayland |
+| L · 需确认实机 | Linux amd64 X11 与 Wayland 分开，GNOME / KDE 各记门户和驱动。arm64 另测软编、解码和空闲 | 03A 两架构无显示自检可运行，标准包另验。18B 前补登录页、实际合成器与硬件。虚拟 X11 不能代表 Wayland |
 | Wb · 需锁版本 | 桌面 Chrome / Edge、iPhone Safari、Android Chrome → W-I。桌面 1280 × 720，手机 390 × 844 和横屏，另验 320 px 窄屏 | 06A 先用固定内核桌面与模拟视口，15B 两台实机核软键盘、后台、触控和文件。真机记实际 CSS 视口与 DPR |
 | S · 已知云规格 | Linux 2 vCPU、2 GB、3 Mbps 公网出站，信令、TURN、反代、Web 和下载同机。另两台独立宿主与最多四个控制实例 | 04C 可本地双端，06C 需 TURN，08A 前备多宿主，13A 前隔离复现配置。模拟链路不能证明阿里云实际吞吐 |
 | P · 样机待核 | 局域网唤醒节点、可唤醒电脑、免安装便携介质、带已有服务的 Windows、无服务 Windows、签名升级包 | 06B 节点模拟，13B 复核供应，20 轮前到实物，21 轮前到签名。模拟不能验供电、拔出、驱动或整机回滚 |
