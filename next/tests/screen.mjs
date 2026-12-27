@@ -5,15 +5,18 @@ import {pair,provision,single,stream} from "../tools/screen.mjs";
 import {Endpoint,hostListener,connectByIP} from "../tools/path.mjs";
 import {fixture} from "../tools/fixture.mjs";
 import {randomBytes} from "node:crypto";
+import {execFileSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
 
 const out = resolve(process.argv[2]);
 const binary = join(out, process.platform === "win32" ? "screen_test.exe" : "screen_test");
 const cases = ["reject","cancel","no-card","no-notice","no-source","source-error","stop-mapped",
-               "lost-loop","disconnect","normal","normal","hd"];
+               "lost-loop","disconnect","normal","normal","hd","downgrade","control","control"];
 let passed = 0;
-await pair(out,binary,cases.map((mode,i) => [mode,i%2 === 0]),(mode,h,c) => {
+await pair(out,binary,cases.map((mode,i) =>
+  [mode,i%2 === 0,["downgrade","control"].includes(mode)]),(mode,h,c) => {
   assert.equal(c.opens,0);
-  if (mode === "normal") {
+  if (["normal","control","downgrade"].includes(mode)) {
     assert.equal(h.frames,7);
     assert.equal(h.changes,4);
     assert.ok(h.keys >= 4 && h.keys < h.frames);
@@ -43,7 +46,7 @@ assert.equal(passed,cases.length);
 async function abruptExit() {
   const host = await fixture("source",out), client = await fixture("viewer",out);
   const pub = ({cert,pin}) => ({cert,pin});
-  const r = {mode:"ip",viewOnly:true,actor:process.platform,pin:randomBytes(32),
+  const r = {mode:"ip",screen:true,viewOnly:true,actor:process.platform,pin:randomBytes(32),
              host:pub(host),client:pub(client)};
   const h = new Endpoint(binary,"host"), c = new Endpoint(binary,"client");
   const device = await hostListener("127.0.0.1",h,host,r);
@@ -82,5 +85,17 @@ try {
   assert.equal(sent.frames,7);
   assert.deepEqual({...sent,opens:0},received);
   ++passed;
+  const recording = join(tmp,"pt.rgb");
+  const decoder = fileURLToPath(new URL("../tools/screen_fixture.py",import.meta.url));
+  execFileSync(process.platform === "win32" ? "python" : "python3",["-B",decoder,recording]);
+  process.env.ODESK_SCREEN_FIXTURE = recording;
+  try {
+    await pair(out,binary,[["recorded",false]],(_,h,c) => {
+      assert.equal(h.frames,2);
+      assert.equal(h.changes,1);
+      assert.deepEqual({...h,opens:0},c);
+      ++passed;
+    });
+  } finally { delete process.env.ODESK_SCREEN_FIXTURE; }
 } finally { rmSync(tmp,{recursive:true,force:true}); }
-if (!process.exitCode) console.log("05A passed:",passed,"sessions, approval, LAN pins, H264 decode, IDR, resize, stop, cleanup");
+if (!process.exitCode) console.log("05A/B passed:",passed,"sessions, approval, H264, resize, downgrade, input, blur, cleanup");

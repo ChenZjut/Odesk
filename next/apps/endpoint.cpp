@@ -85,7 +85,6 @@ bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const 
 
 #ifdef ODESK_SCREEN
 using Effects = screen::Host;
-constexpr Access request = Access::view;
 #else
 constexpr Access request = Access::control;
 struct Effects final : Local, Transport {
@@ -164,7 +163,7 @@ struct Endpoint {
         if (!send(own) || !receive(peer, echo) || echo ||
             wire::negotiate(own, peer, expected, link) != wire::Error::ok) return false;
         if (host) {
-            Number id = broker.issue({who.device, Visit::ordinary, request, now()+90000,
+            Number id = broker.issue({who.device, Visit::ordinary, claim.access, now()+90000,
                                       now()+180000, 1, false}, now());
             if (id != claim.credential) return false;
         }
@@ -387,6 +386,12 @@ int attempt(bool host) {
     else if (!strcmp(actor, "linux")) origin = Origin::linux;
     else return 5;
     const devices::Device visitor{service, client, origin, devices::Direction::incoming};
+#ifdef ODESK_SCREEN
+    char intent[12]{};
+    if (!line(intent,sizeof(intent)) || (strcmp(intent,"view") && strcmp(intent,"control"))) return 5;
+    const Access request = !strcmp(intent,"control") ? Access::control : Access::view;
+    if (request == Access::control && origin != Origin::mac) return 5;
+#endif
     Claim c{{visitor, ci}, server, hi, Visit::ordinary, request, 1, a};
     c.channel = binding;
     Endpoint app(rtc, host, c);

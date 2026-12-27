@@ -121,7 +121,7 @@ ODESK_OFFLINE_ONLY=1 node tests/path.mjs "$out"
 
 ## 05A Windows 主屏共享
 
-独立研发样例，只允许本机现场批准观看。需要 Windows 10/11 交互式控制台、Node 22+、Python、OpenSSL 命令行、xmake 与 MSVC。以下命令在 `next/` 用 PowerShell 执行。两项依赖均可用 `--archive` 指定已校验的本地归档。
+独立研发样例，默认只读，Mac 键鼠操作单独申请并由机主现场批准。需要 Windows 10/11 交互式控制台、Node 22+、Python、OpenSSL 命令行、xmake 与 MSVC。以下命令在 `next/` 用 PowerShell 执行。两项依赖均可用 `--archive` 指定已校验的本地归档。
 
 ```powershell
 python tools/openh264.py
@@ -134,7 +134,7 @@ $out = "build/windows-x64/release"
 node tests/screen.mjs $out
 ```
 
-本地 Zig 验证用 `-p mingw -a x86_64 --toolchain=zigcc`，输出目录换成 `build/mingw-x86_64/release`。测试只启动 `screen_test`，使用临时身份和合成画面。真实程序只接受观看请求，不提供脚本批准。手动运行 `node tools/screen.mjs $out --local` 可在同一台 Windows 上用两个进程预览。需机主用本机鼠标同意。初次测试请先关闭敏感内容。
+本地 Zig 验证用 `-p mingw -a x86_64 --toolchain=zigcc`，输出目录换成 `build/mingw-x86_64/release`。测试只启动 `screen_test`，使用临时身份和合成画面。两台 Windows 的入口只允许观看，不提供脚本批准。手动运行 `node tools/screen.mjs $out --local` 可在同一台 Windows 上用两个进程预览。需机主用本机鼠标同意。初次测试请先关闭敏感内容。
 
 ### 两台 Windows 断公网复测
 
@@ -153,6 +153,33 @@ node tools/screen.mjs $out --prepare $identity
 
 结束时 `opens` 表示发端尝试打开采集的次数，`frames` 分别为发端确认数和收端呈现数，`packets` 为视频分片数，`keys` 和 `changes` 分别为关键帧数和视频代次数。真实内容不会写入日志。被拒绝的会话不能以「程序正常退出」代替出画验收。
 
+<a id="screen05b"></a>
+## 05B Mac 控制 Windows
+
+Windows 沿用上方构建和创建身份步骤。Mac 使用 Apple Silicon、macOS 13 起、Xcode 命令行工具、Node 22+、Python、OpenSSL 和 xmake，在 `next/` 运行以下命令。仅使用 05A/B 研发目标，不需要下载 WebRTC 运行时包。
+
+```bash
+python3 tools/openh264.py
+sdk=$(python3 tools/channel.py)
+export DYLD_LIBRARY_PATH="$sdk/lib"
+xmake f -p macosx -a arm64 -m release --target_minver=13.0 --h264_probe=y --screen_probe=y --channel_sdk="$sdk" -y
+for target in web receiver_test screen screen_test; do xmake -j 3 -y "$target" || exit 1; done
+out=build/macosx-arm64/release
+"$out/receiver_test"
+node tests/screen.mjs "$out"
+identity="$HOME/.odesk-05b-test"
+node tools/screen.mjs "$out" --prepare "$identity"
+```
+
+按上面双机步骤互换公钥证书并核对指纹。每轮先启动 Windows 再启动 Mac。把下表的地址和临时端口换成本轮实际值。
+
+| 本轮目的 | Windows 被控端 PowerShell | Mac 控制端终端 |
+| --- | --- | --- |
+| 只看 | `node tools/screen.mjs $out --host-mac $identity 192.168.1.20` | `node tools/screen.mjs "$out" --view "$identity" 192.168.1.20 52888` |
+| 申请操作 | `node tools/screen.mjs $out --host-control $identity 192.168.1.20` | `node tools/screen.mjs "$out" --control "$identity" 192.168.1.20 52888` |
+
+`--host-control` 只接受操作申请。先在 Windows 点「仅观看」，核实 Mac 有画面、无输入。重新发起后选择「本次允许操作」，看到「可操作」再点记事本、输入中文、切换分辨率、按住键鼠切出窗口。Mac 点关闭或按 ⌘W 退出，Windows 可随时点「停止共享」。核对[验收步骤与限制](../docs/engineering/receiver-1.0.md)，不要在敏感桌面测试。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -165,7 +192,7 @@ node tools/screen.mjs $out --prepare $identity
 | [回放驱动](tests/replay.cpp) | 模拟机主、传输、虚拟时钟、只读观察 | [B01](../docs/engineering/session-1.0.md#sim) 的两支各测 H1 与同名 H2，附加失效和乱序断言 |
 | [原生运行时](adapters/webrtc/runtime.cpp) | 仅适配器包含 SDK 头，向组装入口暴露 C 调用 | 独立进程初始化 SSL、绑定当前线程、解除和释放，重复两轮。拒绝重复取得或释放 |
 | [组装入口](apps/) | 选择实现 | `native` 只验证运行时生命周期。`endpoint` 单独接入[有序通道](adapters/channel/channel.cpp) |
-| [05A 共享](apps/screen.cpp) | 复用现有信令和通道，采集与编码在[适配器](adapters/screen/) | 真实 Windows 与合成测试分别链接，测试程序不接触桌面 |
+| [05A/B 共享与控制](apps/screen.cpp) | 复用现有信令和通道，采集与编码在[适配器](adapters/screen/) | Windows 发端、Mac 收端与合成测试分别链接，测试程序不接触桌面 |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 22 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。
@@ -207,8 +234,8 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [测试](tests/h264.cpp)以 OpenH264 2.7.0 自建 86 个 C++ 源文件，关闭汇编路径，单线程编码合成的 160 × 96 I420 图像。检查受限基线 SPS、PPS、IDR、帧间片、解码尺寸与三帧亮度误差。该程序独立链接，测试结果不作为协商能力上报。桌面、服务端和 Web 不加载 OpenH264，CI 不上传编码器二进制。
 
-[非发布工作流](../.github/workflows/next-check.yml)响应 `dev/1.0` 相关变更和以该分支为目标的 PR。四个平台、五组任务，依次验证无 SDK、04C 双端、H.264 和原生运行时。Windows 另构建 05A 发端并执行合成画面双端测试。失败保留独立日志。诊断包包含三份测量、依赖摘要及许可原文，保留 7 天。没有 SDK、可执行文件和安装包。旧工作流不变。
+[非发布工作流](../.github/workflows/next-check.yml)响应 `dev/1.0` 相关变更和以该分支为目标的 PR。四个平台、五组任务，依次验证无 SDK、04C 双端、H.264 和原生运行时。四个平台都运行 05B 坐标、输入和码流单测。Windows 和两组 Mac 另构建原生收发端，执行合成双端测试。Mac 检查最低系统版本，强制验证 VideoToolbox，有 GPU 时增加 Metal 离屏像素核验。失败保留独立日志。诊断包包含三份测量、依赖摘要及许可原文，保留 7 天。没有 SDK、可执行文件和安装包。旧工作流不变。
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status)

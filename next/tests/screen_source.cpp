@@ -12,21 +12,39 @@ struct Platform::Impl {
     bool asked = false, attached = false, opened = false, mapped = false, lost = false, reset = false;
     bool good = true;
     unsigned index = 0, idle = 0;
+    Held held{};
+    unsigned occluded = 0;
+    bool control = false, sent = false, resized = false, dragged = false, stale = false;
+    unsigned moves = 0, typed = 0, downs = 0, ups = 0, releases = 0;
     uint8_t* data = nullptr;
+    uint8_t* rgb = nullptr;
     bool is(const char* expected) const { return !strcmp(mode,expected); }
 };
-Platform::~Platform() { capture_close(); delete p; }
+Platform::~Platform() { capture_close(); if (p) free(p->rgb); delete p; }
 bool Platform::init(const char* mode, bool host) {
     p = new Impl{mode,host};
+    if (p->is("recorded")) {
+        const char* path = getenv("ODESK_SCREEN_FIXTURE");
+        FILE* file = path ? fopen(path,"rb") : nullptr;
+        if (!file) return false;
+        constexpr unsigned size = 960*600*3*2;
+        p->rgb = static_cast<uint8_t*>(malloc(size));
+        bool ok = p->rgb && fread(p->rgb,1,size,file) == size && fgetc(file) == EOF;
+        fclose(file);
+        return ok;
+    }
     return true;
 }
 bool Platform::prompt(const Source& c) {
     if (!p->host || !c.deadline || p->asked || p->is("no-card")) return false;
+    p->control = c.control;
+    if (c.control && c.actor != 1) p->good = false;
     return p->asked = true;
 }
 Decision Platform::decision() const {
     if (!p->asked || ++p->checks < 12 || p->is("cancel")) return Decision::pending;
-    return p->is("reject") || p->lost ? Decision::stop : Decision::allow_view;
+    if (p->is("reject") || p->lost) return Decision::stop;
+    return p->control && !p->is("downgrade") ? Decision::allow_control : Decision::allow_view;
 }
 bool Platform::indicate() {
     if (!p->asked || p->is("no-notice")) return false;
@@ -53,6 +71,23 @@ Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
     if (p->is("broken") && i) return Capture::idle;
+    if (p->rgb) {
+        if (i == 2) { p->lost = true; return Capture::idle; }
+        for (unsigned j = 0; j < 960*600; ++j) {
+            auto src = p->rgb+(i*960*600+j)*3;
+            auto dst = p->data+j*4;
+            dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = 255;
+        }
+        out = {p->data,960,600,960*4,1+uint64_t(i)*67};
+        p->mapped = true;
+        ++p->index;
+        return Capture::image;
+    }
+    if (p->is("control") && ((i == 1 && p->releases < 2) || (i == 3 && !p->stale) ||
+        (i == 6 && p->downs < 6))) {
+        if (++p->idle > 3000) { p->good = false; return Capture::failed; }
+        return Capture::idle;
+    }
     if (i == (p->is("hd") ? 3u : 7u)) { p->lost = true; return Capture::idle; }
     if (p->is("source-error")) return Capture::failed;
     if (p->is("lost-loop")) return Capture::rebuild;
@@ -88,6 +123,18 @@ void Platform::capture_close() {
 }
 bool Platform::display(const Picture& frame) {
     const auto i = p->index++;
+    if (p->rgb) {
+        if (i >= 2 || frame.width != 960 || frame.height != 600) return p->good = false;
+        unsigned error = 0;
+        for (unsigned y = 0; y < 600; y += 4) for (unsigned x = 0; x < 960; x += 4) {
+            auto src = p->rgb+((i*600+y)*960+x)*3;
+            int expected = 16+((66*src[0]+129*src[1]+25*src[2]+128)>>8);
+            int delta = frame.y[frame.stride*y+x]-expected;
+            error += unsigned(delta < 0 ? -delta : delta);
+        }
+        if (error > 12*240*150) p->good = false;
+        return p->good;
+    }
     const unsigned expected_width = width(i,p->is("hd"));
     if (p->host || !p->opened || i >= 7 || frame.width != expected_width ||
         frame.height != expected_width*9/16) p->good = false;
@@ -101,12 +148,81 @@ bool Platform::display(const Picture& frame) {
     if (p->is("broken") && !i && p->good) { puts("decoded"); fflush(stdout); }
     return p->good;
 }
-bool Platform::watching() const {
+bool Platform::current_layout(unsigned, unsigned) {
+    if (p->index == 3 && p->downs == 5) {
+        p->stale = true; // Windows display changed before the next AcquireNextFrame
+        return false;
+    }
+    return true;
+}
+bool Platform::inject(Event e, unsigned w, unsigned h) {
+    if (!visible() || !p->control || !p->is("control") || !p->index ||
+        w != width(p->index-1,false) || h != (w == 640 ? 359u : 180u)) return p->good = false;
+    if (e.key == release_all) return release_inputs();
+    return p->held.apply(e,[this](Event input) {
+        if (input.key == move) {
+            if (input.point != Point{99,198}) p->good = false;
+            ++p->moves;
+        } else if (input.key == unicode_text) {
+            if (input.value != 0x4e2d && input.value != 0x1f600) p->good = false;
+            ++p->typed;
+        } else if (input.key == wheel) {
+            if (input.value != 120 || input.down) p->good = false;
+        } else if (input.down) ++p->downs;
+        else ++p->ups;
+        return p->good;
+    });
+}
+bool Platform::release_inputs() {
+    return p->held.clear([this](Event){ ++p->releases; ++p->ups; return true; });
+}
+bool Platform::watching() {
     p->opened = true;
+    events.focus(true);
+    if (!p->is("control") || !p->index) {
+        if (events.push({65,true})) p->good = false;
+    } else if (events.active()) {
+        if (!p->sent) {
+            p->sent = true;
+            for (unsigned i = 0; i < 100; ++i) events.push({move,false,{i,i*2}});
+            events.push({left_button,true,{32768,65000}});
+            events.push({left_button,false,{32768,65000}});
+            events.push({unicode_text,true,{},0x4e2d});
+            events.push({unicode_text,true,{},0x1f600});
+            events.push({wheel,false,{1,2},120});
+            events.push({17,true});
+            events.push({65,true});
+        } else if (!p->dragged) {
+            p->dragged = true;
+            events.push({66,true}); // still queued when focus is lost
+            events.focus(false);
+            events.hidden = true;
+            if (events.push({67,true})) p->good = false;
+        } else if (events.hidden) {
+            events.focus(false);
+            events.hidden = ++p->occluded < 12;
+        } else if (p->index == 3 && !p->resized) {
+            if (events.width != 640 || events.height != 359) p->good = false;
+            p->resized = true;
+            events.push({16,true});
+            events.push({right_button,true,{0,1}});
+            events.push({68,true}); // rejected with stale, not replayed after the next IDR
+        } else if (p->index == 6) events.push({middle_button,true,{65535,65535}});
+    }
     return !(p->is("disconnect") && p->index >= 2) && !(p->is("cancel") && ++p->checks > 25);
 }
-void Platform::close_view() { if (!p->host) p->opened = false; }
+void Platform::close_view() {
+    free(p->rgb);
+    p->rgb = nullptr;
+#ifdef ODESK_MAC_TEST
+    end_probe();
+#endif
+    if (!p->host) p->opened = false;
+}
 bool Platform::clean() const {
-    return p->good && !p->asked && !p->attached && !p->opened && !p->mapped && !p->data;
+    if (!p->host && p->is("control") && p->occluded != 12) return false;
+    if (p->host && p->is("control") && (!p->stale || p->moves != 1 || p->typed != 2 ||
+        p->downs != 6 || p->ups != 6 || p->releases != 5)) return false;
+    return p->good && !p->asked && !p->attached && !p->opened && !p->mapped && !p->data && !p->rgb;
 }
 } // namespace odesk::screen

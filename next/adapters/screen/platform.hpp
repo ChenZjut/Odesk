@@ -1,9 +1,10 @@
 #pragma once
+#include "adapters/screen/input.hpp"
 #include <stdint.h>
 #include <stddef.h>
 
 namespace odesk::screen {
-enum class Decision { pending, allow_view, stop };
+enum class Decision { pending, allow_view, allow_control, stop };
 enum class Capture { idle, image, rebuild, failed };
 struct Image {
     const uint8_t* bgra;
@@ -21,12 +22,14 @@ struct Source {
     unsigned actor;
     bool lan;
     uint8_t fingerprint[6];
+    bool control = false;
 };
 // Implementations are selected by the linker. The real executable has no scripted consent.
 class Platform {
     struct Impl;
     Impl* p = nullptr;
 public:
+    Events events;
     Platform() = default;
     Platform(const Platform&) = delete;
     Platform& operator=(const Platform&) = delete;
@@ -41,8 +44,19 @@ public:
     Capture acquire(Image&);
     void release(); // end the borrowed BGRA lifetime before encoding
     void capture_close();
+    bool current_layout(unsigned width, unsigned height);
+    bool inject(Event, unsigned width, unsigned height);
+    bool release_inputs();
+#ifdef ODESK_MAC_VIEW
+    bool render(const struct Unit&, bool restart);
+#ifdef ODESK_MAC_TEST
+    struct Probe;
+    Probe* probe = nullptr;
+    void end_probe();
+#endif
+#endif
     bool display(const Picture&); // planes borrowed until next decode
-    bool watching() const;
+    bool watching();
     void close_view();
     bool clean() const;
 };

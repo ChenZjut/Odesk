@@ -40,7 +40,8 @@ void label(HDC dc, RECT box, const wchar_t* text, COLORREF color, bool center = 
 }
 uint8_t clamp(int n) { return uint8_t(n < 0 ? 0 : n > 255 ? 255 : n); }
 constexpr int panel_width = 428;
-constexpr RECT allow{252,105,408,145}, deny{112,105,240,145}, stop{304,11,416,49};
+constexpr RECT allow{266,105,408,145}, deny{20,105,118,145}, stop{304,11,416,49};
+constexpr RECT watch{130,105,254,145};
 constexpr COLORREF green = RGB(6,145,104), dark = RGB(16,55,45);
 }
 
@@ -54,8 +55,16 @@ struct Platform::Impl {
     HANDLE thread = nullptr, ready = nullptr, shown = nullptr;
     HWND panel = nullptr, preview = nullptr;
     unsigned dpi = 96;
-    bool sharing = false, pressed = false;
-    bool raw_press = false;
+    bool sharing = false;
+    Decision pressed = Decision::pending, raw_press = Decision::pending;
+    Held held;
+    bool released = true;
+    Decision choice(POINT pt) const {
+        if (sharing) return Decision::pending;
+        if (PtInRect(&allow,pt)) return source.control ? Decision::allow_control : Decision::allow_view;
+        if (source.control && PtInRect(&watch,pt)) return Decision::allow_view;
+        return Decision::pending;
+    }
     uint8_t* rgb = nullptr;
     unsigned width = 0, height = 0;
     bool drawing = true, painted = false;
@@ -96,7 +105,8 @@ struct Platform::Impl {
         wchar_t text[128]{};
         const auto* f = source.fingerprint;
         if (sharing) {
-            label(dc,{16,2,298,31},L"Odesk   正在共享主屏 · 仅观看",dark);
+            label(dc,{16,2,298,31},action.load() == Decision::allow_control ?
+                  L"Odesk   正在被控 · 可操作键鼠" : L"Odesk   正在共享主屏 · 仅观看",dark);
             swprintf(text,128,L"设备  %02X%02X %02X%02X %02X%02X",f[0],f[1],f[2],f[3],f[4],f[5]);
             label(dc,{16,29,299,57},text,green);
             fill(dc,stop,RGB(182,49,45));
@@ -104,17 +114,23 @@ struct Platform::Impl {
         } else {
             const auto tick = GetTickCount64();
             unsigned sec = source.deadline > tick ? unsigned((source.deadline-tick+999)/1000) : 0;
-            swprintf(text,128,L"Odesk   请求观看这台电脑的主屏      %u 秒",sec);
+            swprintf(text,128,source.control ? L"Odesk   请求操作这台电脑      %u 秒" :
+                     L"Odesk   请求观看这台电脑的主屏      %u 秒",sec);
             label(dc,{20,8,410,40},text,dark);
             const wchar_t* actor = source.actor == 0 ? L"Windows" : source.actor == 1 ? L"macOS" : L"Linux";
             swprintf(text,128,L"%ls · %ls    %02X%02X %02X%02X %02X%02X",
                      source.lan ? L"局域网 IP" : L"设备 ID",actor,f[0],f[1],f[2],f[3],f[4],f[5]);
             label(dc,{20,41,410,71},text,green);
-            label(dc,{20,69,410,96},L"确认设备指纹后再允许。对方不能操作键鼠。",dark);
+            label(dc,{20,69,410,96},source.control ? L"请核对设备指纹。允许操作将共享主屏和键鼠。" :
+                  L"确认设备指纹后再允许。对方不能操作键鼠。",dark);
             fill(dc,deny,RGB(221,235,228));
             label(dc,deny,L"拒绝",dark,true);
             fill(dc,allow,green);
-            label(dc,allow,L"仅允许本次观看",RGB(255,255,255),true);
+            label(dc,allow,source.control ? L"本次允许操作" : L"仅允许本次观看",RGB(255,255,255),true);
+            if (source.control) {
+                fill(dc,watch,RGB(221,235,228));
+                label(dc,watch,L"仅观看",dark,true);
+            }
         }
         SelectObject(dc,old);
         DeleteObject(font);
@@ -147,7 +163,7 @@ struct Platform::Impl {
             InvalidateRect(hwnd,nullptr,FALSE);
             return 0;
         case WM_KILLFOCUS: case WM_CANCELMODE:
-            self->pressed = self->raw_press = false;
+            self->pressed = self->raw_press = Decision::pending;
             break;
         case WM_INPUT: {
             RAWINPUT input{};
@@ -160,7 +176,7 @@ struct Platform::Impl {
                 if (GetCursorPos(&point) && ScreenToClient(hwnd,&point)) {
                     point.x = MulDiv(point.x,96,int(self->dpi));
                     point.y = MulDiv(point.y,96,int(self->dpi));
-                    self->raw_press = PtInRect(&allow,point);
+                    self->raw_press = self->choice(point);
                 }
             }
             break;
@@ -169,18 +185,19 @@ struct Platform::Impl {
             POINT point{MulDiv(short(LOWORD(l)),96,int(self->dpi)),MulDiv(short(HIWORD(l)),96,int(self->dpi))};
             if (PtInRect(self->sharing ? &stop : &deny,point)) { self->halt(); return 0; }
             INPUT_MESSAGE_SOURCE origin{};
-            bool physical = !self->sharing && PtInRect(&allow,point) &&
+            auto choice = self->choice(point);
+            bool physical = choice != Decision::pending &&
                 GetCurrentInputMessageSource(&origin) && origin.deviceType == IMDT_MOUSE &&
                 origin.originId == IMO_HARDWARE && GetForegroundWindow() == hwnd;
             if (msg == WM_LBUTTONDOWN) {
-                self->pressed = physical;
+                self->pressed = physical ? choice : Decision::pending;
             } else {
-                if (physical && self->pressed && self->raw_press && self->on_screen() &&
+                if (physical && self->pressed == choice && self->raw_press == choice && self->on_screen() &&
                     GetTickCount64() < self->source.deadline && console_desktop()) {
                     auto expected = Decision::pending;
-                    self->action.compare_exchange_strong(expected,Decision::allow_view);
+                    self->action.compare_exchange_strong(expected,choice);
                 }
-                self->pressed = self->raw_press = false;
+                self->pressed = self->raw_press = Decision::pending;
             }
             return 0;
         }
@@ -281,7 +298,7 @@ struct Platform::Impl {
 };
 
 Platform::~Platform() {
-    if (p) { dismiss(); capture_close(); close_view(); delete p; }
+    if (p) { release_inputs(); dismiss(); capture_close(); close_view(); delete p; }
 }
 bool Platform::init(const char* mode, bool) {
     if (strcmp(mode,"watch") || !console_desktop()) return false;
@@ -303,12 +320,13 @@ Decision Platform::decision() const {
     return last && GetTickCount64()-last > 600 ? Decision::stop : p->action.load();
 }
 bool Platform::indicate() {
-    if (decision() != Decision::allow_view) return false;
+    if (decision() != Decision::allow_view && decision() != Decision::allow_control) return false;
     p->requested.store(true);
     return WaitForSingleObject(p->shown,1000) == WAIT_OBJECT_0 && visible();
 }
 bool Platform::visible() const {
-    return p->showing.load() && decision() == Decision::allow_view;
+    auto d = decision();
+    return p->showing.load() && (d == Decision::allow_view || d == Decision::allow_control);
 }
 void Platform::dismiss() {
     p->halt();
@@ -333,6 +351,90 @@ Capture Platform::acquire(Image& img) {
 }
 void Platform::release() { p->dxgi.release(); }
 void Platform::capture_close() { p->dxgi.close(); }
+
+namespace {
+bool emit(Event e, unsigned width, unsigned height, bool cleanup) {
+    INPUT in[4]{};
+    unsigned n = 0;
+    auto mouse = [&](DWORD flags) -> MOUSEINPUT& {
+        auto& i = in[n++];
+        i.type = INPUT_MOUSE;
+        i.mi.dwFlags = flags;
+        return i.mi;
+    };
+    auto key = [&](unsigned vk, unsigned scan, DWORD flags) {
+        auto& i = in[n++];
+        i.type = INPUT_KEYBOARD;
+        i.ki.wVk = WORD(vk);
+        i.ki.wScan = WORD(scan);
+        i.ki.dwFlags = flags;
+    };
+    if (e.key == unicode_text) {
+        auto unit = [&](unsigned u) {
+            key(0,u,KEYEVENTF_UNICODE);
+            key(0,u,KEYEVENTF_UNICODE|KEYEVENTF_KEYUP);
+        };
+        if (e.value < 65536) unit(e.value);
+        else {
+            unsigned v = e.value-65536;
+            unit(0xd800+(v>>10));
+            unit(0xdc00+(v&1023));
+        }
+    } else if (keyboard(e.key)) {
+        if (e.down && (GetAsyncKeyState(int(e.key))&0x8000)) return false;
+        const bool ext = (e.key >= VK_PRIOR && e.key <= VK_DOWN) ||
+                         e.key == VK_INSERT || e.key == VK_DELETE;
+        key(e.key,MapVirtualKeyW(e.key,MAPVK_VK_TO_VSC),
+            (ext ? KEYEVENTF_EXTENDEDKEY : 0) | (e.down ? 0 : KEYEVENTF_KEYUP));
+    } else {
+        if (!cleanup) {
+            int w = GetSystemMetrics(SM_CXVIRTUALSCREEN), h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            int x = int(pixel(e.point.x,width)), y = int(pixel(e.point.y,height));
+            int vx = x-GetSystemMetrics(SM_XVIRTUALSCREEN), vy = y-GetSystemMetrics(SM_YVIRTUALSCREEN);
+            if (vx < 0 || vy < 0 || vx >= w || vy >= h) return false;
+            DWORD pid = 0;
+            GetWindowThreadProcessId(WindowFromPoint({x,y}),&pid);
+            if (pid == GetCurrentProcessId()) {
+                // Do not let the peer aim at the local stop/approval surface.
+                if (e.key == move || e.key == wheel || e.key == horizontal) return true;
+                if (e.down) return false;
+            } else {
+                auto& m = mouse(MOUSEEVENTF_MOVE|MOUSEEVENTF_ABSOLUTE|MOUSEEVENTF_VIRTUALDESK);
+                m.dx = LONG(normalize(unsigned(vx),unsigned(w)));
+                m.dy = LONG(normalize(unsigned(vy),unsigned(h)));
+            }
+        }
+        if (e.key == wheel || e.key == horizontal)
+            mouse(e.key == wheel ? MOUSEEVENTF_WHEEL : MOUSEEVENTF_HWHEEL).mouseData =
+                DWORD(e.down ? int(e.value) : -int(e.value));
+        else if (e.key != move) {
+            if (e.key == left_button) mouse(e.down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP);
+            else if (e.key == right_button) mouse(e.down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP);
+            else if (e.key == middle_button) mouse(e.down ? MOUSEEVENTF_MIDDLEDOWN : MOUSEEVENTF_MIDDLEUP);
+            else return false;
+        }
+    }
+    if (!n) return false;
+    UINT sent = SendInput(n,in,sizeof(INPUT));
+    if (sent < n && (sent&1) && e.key == unicode_text) SendInput(1,in+sent,sizeof(INPUT));
+    return sent == n;
+}
+}
+bool Platform::release_inputs() {
+    return p->released = p->held.clear([](Event e){ return emit(e,0,0,true); });
+}
+bool Platform::current_layout(unsigned w, unsigned h) {
+    if (!p->layout_changed.load() && GetSystemMetrics(SM_CXSCREEN) == int(w) &&
+        GetSystemMetrics(SM_CYSCREEN) == int(h) && p->dxgi.still_primary()) return true;
+    p->layout_changed.store(true);
+    return false;
+}
+bool Platform::inject(Event e, unsigned w, unsigned h) {
+    if (!visible() || decision() != Decision::allow_control || !console_desktop()) return false;
+    if (e.key == release_all) return release_inputs();
+    if (p->layout_changed.load()) return false;
+    return p->held.apply(e,[=](Event event){ return emit(event,w,h,false); });
+}
 
 bool Platform::display(const Picture& pic) {
     if (!p->preview) {
@@ -368,7 +470,7 @@ bool Platform::display(const Picture& pic) {
     InvalidateRect(p->preview,nullptr,FALSE);
     return !IsIconic(p->preview) && UpdateWindow(p->preview) && p->drawing && p->painted;
 }
-bool Platform::watching() const {
+bool Platform::watching() {
     MSG msg{};
     while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
         if (msg.message == WM_QUIT) return false;
@@ -387,6 +489,6 @@ void Platform::close_view() {
     p->rgb = nullptr;
 }
 bool Platform::clean() const {
-    return !p->thread && !p->ready && !p->shown && !p->panel && !p->preview && !p->rgb && p->dxgi.idle();
+    return p->released && !p->thread && !p->ready && !p->shown && !p->panel && !p->preview && !p->rgb && p->dxgi.idle();
 }
 } // namespace odesk::screen

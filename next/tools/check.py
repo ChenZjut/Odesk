@@ -1,4 +1,4 @@
-"""03A–05A boundaries, message bindings and 02C-v1 deterministic samples."""
+"""03A–05B boundaries, message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path
@@ -60,6 +60,21 @@ def violation(file, text):
         if file.as_posix() == "apps/screen.cpp" and name == "stdlib.h":
             continue
         if file.as_posix() == "adapters/screen/codec.cpp" and name in ("codec_api.h", "stdlib.h"):
+            continue
+        if file.as_posix() == "adapters/screen/apple.hpp" and name in (
+                "CoreMedia/CoreMedia.h", "CoreVideo/CoreVideo.h", "Metal/Metal.h",
+                "QuartzCore/CAMetalLayer.h", "VideoToolbox/VideoToolbox.h"):
+            continue
+        if file.as_posix() == "adapters/screen/apple.mm" and name in (
+                "dispatch/dispatch.h", "metal_stdlib", "stdlib.h"):
+            continue
+        if file.as_posix() == "adapters/screen/mac.mm" and name in (
+                "AppKit/AppKit.h", "QuartzCore/CATransaction.h", "new"):
+            continue
+        if file.as_posix() == "tests/screen_apple.mm" and name == "adapters/screen/apple.hpp":
+            continue
+        if file.as_posix() == "tests/receiver.cpp" and name in (
+                "adapters/screen/mac_keys.hpp", "adapters/screen/avcc.hpp"):
             continue
         if file.as_posix() in ("adapters/screen/windows.cpp", "adapters/screen/dxgi.cpp") and name in (
                 "windows.h", "dwmapi.h", "wtsapi32.h", "d3d11.h", "dxgi1_2.h", "stdlib.h", "new", "atomic", "wchar.h"):
@@ -125,9 +140,12 @@ def boundaries():
         ("ports/ports.hpp", '#include <d3d11.h>'),
         ("adapters/screen/dxgi.cpp", '#include "signaling/client.hpp"'),
         ("apps/screen.cpp", '#include "codec_api.h"'),
+        ("desktop/view.mm", '#include <AppKit/AppKit.h>'),
+        ("signaling/client.cpp", '#include "adapters/screen/input.hpp"'),
+        ("adapters/screen/mac.mm", '#include "signaling/broker.hpp"'),
     ]:
         require(violation(Path(file), bad), f"missed illegal dependency {file}: {bad}")
-    print("Module boundaries and 22 negative checks passed")
+    print("Module boundaries and 25 negative checks passed")
 
 
 def block(name, i):

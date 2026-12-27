@@ -238,6 +238,7 @@ async function handshake(ep, tls, socket, self, record, locator, serviceIO) {
       digest("OD04C", record.mode, locator, Buffer.from(offer,"hex"),Buffer.from(answer,"hex")));
   native.send(hex(binding));
   native.send(record.actor);
+  if (record.screen) native.send(record.viewOnly ? "view" : "control");
   const expected = scope(record,binding);
   const local = await native.read();
   tls.send(local);

@@ -26,7 +26,7 @@ option_end()
 option("screen_probe")
     set_default(false)
     set_showmenu(true)
-    set_description("Build 05A sender and synthetic tests with channel_sdk and h264_probe")
+    set_description("Build 05A/B screen pair and replay tests with channel_sdk and h264_probe")
 option_end()
 
 if has_config("h264_probe") then
@@ -58,6 +58,10 @@ end
 target("empty")
     set_kind("binary")
     add_files("apps/empty.cpp")
+
+target("receiver_test")
+    set_kind("binary")
+    add_files("tests/receiver.cpp")
 
 target("wire")
     set_kind("static")
@@ -132,7 +136,7 @@ if has_config("screen_probe") and has_config("h264_probe") and
    get_config("channel_sdk") and get_config("channel_sdk") ~= "" then
     local channel = get_config("channel_sdk")
     for _, name in ipairs({"screen_test", "screen"}) do
-        if name == "screen_test" or is_plat("windows", "mingw") then
+        if name == "screen_test" or is_plat("windows", "mingw", "macosx") then
             target(name)
                 set_kind("binary")
                 add_defines("ODESK_SCREEN")
@@ -142,8 +146,22 @@ if has_config("screen_probe") and has_config("h264_probe") and
                 add_sysincludedirs(path.join(channel, "include"), "build/openh264/codec/api/wels")
                 add_linkdirs(path.join(channel, "lib"))
                 add_links("datachannel")
+                if is_plat("macosx") then
+                    add_defines("ODESK_MAC_VIEW")
+                    add_mxxflags("-std=c++20", "-fobjc-arc", "-fblocks", {force = true})
+                    add_files("adapters/screen/apple.mm")
+                    add_frameworks("Foundation", "CoreMedia", "VideoToolbox", "CoreVideo", "Metal", "QuartzCore")
+                end
                 if name == "screen_test" then
+                    add_defines("ODESK_SCREEN_TEST")
                     add_files("tests/screen_source.cpp")
+                    if is_plat("macosx") then
+                        add_defines("ODESK_MAC_TEST")
+                        add_files("tests/screen_apple.mm")
+                    end
+                elseif is_plat("macosx") then
+                    add_frameworks("AppKit")
+                    add_files("adapters/screen/mac.mm")
                 else
                     add_files("adapters/screen/windows.cpp", "adapters/screen/dxgi.cpp")
                     add_syslinks("user32", "gdi32", "d3d11", "dxgi", "dxguid", "wtsapi32", "dwmapi")

@@ -9,6 +9,7 @@ struct Stream {
     Unit unit{};
     Owner owner{};
     unsigned epoch = 0, serial = 0, offset = 0;
+    unsigned width = 0, height = 0, interactive = 0;
     bool create(Owner);
     void clear();
     ~Stream() { clear(); }
@@ -31,8 +32,13 @@ struct Host final : signaling::Local, Transport {
     void close(Owner) override;
     bool publish(Owner) override;
     void record_success(Owner) override {}
-    void release_inputs(Owner) override {}
-    bool key(Owner, uint16_t, bool) override { return false; }
+    Event edge{};
+    unsigned edge_epoch = 0;
+    unsigned suspended = 0;
+    bool failed = false;
+    void release_inputs(Owner) override;
+    bool key(Owner, uint16_t, bool) override;
+    bool apply(Owner, unsigned epoch, Event);
 };
 
 bool run(channel::Channel&, Host&, signaling::Broker&, Id, signaling::Client&,

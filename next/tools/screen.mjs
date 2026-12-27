@@ -1,4 +1,4 @@
-// 05A development pair. The live executable only accepts "watch". It requires
+// 05A/B development pair. The live executable only accepts "watch". It requires
 // physical approval on the source desktop. Test builds cannot capture a desktop.
 import {join,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -27,8 +27,9 @@ export async function pair(out, binary, scenarios, check) {
   const h = new Endpoint(binary,"host"), c = new Endpoint(binary,"client");
   const address = "127.0.0.1";
   try {
-    for (const [mode,useId] of scenarios) {
-      const r = {mode:useId ? "id":"ip",id:"001234567",viewOnly:true,actor:process.platform,
+    for (const [mode,useId,control=false] of scenarios) {
+      const r = {mode:useId ? "id":"ip",id:"001234567",screen:true,viewOnly:!control,
+                 actor:control ? "darwin" : process.platform,
                  pin:useId ? site.pin:randomBytes(32),host:pub(host),client:pub(client)};
       const device = await hostListener(address,h,host,r);
       let lookup;
@@ -63,7 +64,8 @@ export async function provision(out, folder) {
   return self.pin.toString("hex");
 }
 
-export async function single(out, binary, mode, folder, host, address, port, report) {
+export async function single(out, binary, mode, folder, host, address, port, report,
+                             actor=process.platform, control=false) {
   if (!isIPv4(address) || address === "0.0.0.0") throw new Error("Choose one IPv4 address");
   const {signLogin} = await import(pathToFileURL(join(out,"web/login.mjs")));
   const self = await identity(readFileSync(join(folder,"public.crt")),
@@ -71,7 +73,7 @@ export async function single(out, binary, mode, folder, host, address, port, rep
   const peer = peerIdentity(readFileSync(join(folder,"peer.crt")));
   if (self.pin.equals(peer.pin)) throw new Error("Two different device identities required");
   const local = {cert:self.cert,pin:self.pin};
-  const r = {mode:"ip",viewOnly:true,actor:process.platform,
+  const r = {mode:"ip",screen:true,viewOnly:!control,actor,
              host:host ? local:peer,client:host ? peer:local};
   r.pin = createHash("sha256").update("odesk-screen-lab").update(r.host.pin).update(r.client.pin).digest();
   const ep = new Endpoint(binary,host ? "host":"client");
@@ -98,16 +100,20 @@ export async function single(out, binary, mode, folder, host, address, port, rep
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [base,action,folder,address,port] = process.argv.slice(2);
-  if (process.platform !== "win32" || !base) throw new Error("Windows screen preview requires OUTPUT");
-  const out = resolve(base), binary = join(out,"screen.exe");
-  if (action === "--local") {
+  const mac = process.platform === "darwin";
+  if ((!mac && process.platform !== "win32") || !base) throw new Error("Requires Windows or macOS and OUTPUT");
+  const out = resolve(base), binary = join(out,mac ? "screen" : "screen.exe");
+  if (!mac && action === "--local") {
     await pair(out,binary,[["watch",false]],(_mode,sent,received) => {
       console.log("Local preview ended", {sent,received});
     });
   } else if (action === "--prepare") {
     console.log("Public key fingerprint",await provision(out,folder));
-  } else if (action === "--host" || action === "--view") {
-    console.log("Session ended",await single(out,binary,"watch",folder,action === "--host",
-        address,Number(port),n => console.log("Listening port",n)));
-  } else throw new Error("Select --local, --prepare, --host or --view");
+  } else if (action === "--view" || (mac && action === "--control") ||
+             (!mac && ["--host","--host-mac","--host-control"].includes(action))) {
+    const actor = mac || ["--host-mac","--host-control"].includes(action) ? "darwin" : "win32";
+    console.log("Session ended",await single(out,binary,"watch",folder,action.startsWith("--host"),
+        address,Number(port),n => console.log("Listening port",n),actor,action.endsWith("control")));
+  } else throw new Error(mac ? "Select --prepare, --view or --control" :
+    "Select --local, --prepare, --host, --host-mac, --host-control or --view");
 }
