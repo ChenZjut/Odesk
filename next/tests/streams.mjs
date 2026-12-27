@@ -41,9 +41,12 @@ export async function proxy(type,ports) {
   let accepted=0;
   const listener = await listen(socket=>{
     let data=Buffer.alloc(0),phase=0;
+    socket.setNoDelay(true);
     const reply = buffer=>{
       socket.write(buffer.subarray(0,1));
-      setImmediate(()=>socket.write(buffer.subarray(1)));
+      // Separate turns even on loopback. A two-byte SOCKS reply must allow
+      // timers and the next TCP read to run while only one byte is present.
+      setTimeout(()=>{ if (!socket.destroyed) socket.write(buffer.subarray(1)); },12);
     };
     function request(chunk) {
       data=Buffer.concat([data,chunk]);

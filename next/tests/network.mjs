@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
+import {PassThrough} from "node:stream";
 import {join,resolve} from "node:path";
 import {mkdirSync,mkdtempSync,writeFileSync,rmSync} from "node:fs";
 import {setTimeout as sleep} from "node:timers/promises";
 import {fixture} from "../tools/fixture.mjs";
 import {Endpoint,connectByIP,bindLAN} from "../tools/path.mjs";
-import {target,authority,iceLine,NetworkSettings} from "../tools/network.mjs";
+import {target,authority,iceLine,NetworkSettings,readProxyReply} from "../tools/network.mjs";
 import {policy,routes,description,selected} from "../tools/routes.mjs";
 import {publish,nearby} from "../tools/nearby.mjs";
 import {frame,packets,turnTicket,turnLink} from "../tools/turn-link.mjs";
@@ -16,6 +17,22 @@ import {proxy,streamTurn} from "./streams.mjs";
 
 const out=resolve(process.argv[2]),v4="127.0.0.1",v6="::1";
 const binary=join(out,process.platform==="win32"?"endpoint.exe":"endpoint");
+// Deterministic fragmentation independent of platform TCP coalescing. Bound
+// listener churn so a nextTick loop fails this test instead of hanging CI.
+{
+  const reply=new PassThrough();
+  let reads=0;
+  reply.on("newListener",name=>{
+    if (name==="readable") assert.ok(++reads<16,"proxy read made no progress");
+  });
+  reply.write(Buffer.from([5]));
+  setImmediate(()=>reply.end(Buffer.from([2,22,3,3])));
+  assert.deepEqual(await readProxyReply(reply,2),Buffer.from([5,2]));
+  assert.deepEqual(reply.read(),Buffer.from([22,3,3]));
+  const short=new PassThrough();
+  short.end(Buffer.from([5]));
+  await assert.rejects(readProxyReply(short,2),/proxy-closed/);
+}
 for (const [name,expected] of [[" EXAMPLE.org. ","example.org:52888"],["[::1]:3","[::1]:3"],
   ["2001:0db8::1","[2001:db8::1]:52888"],[v4,v4+":52888"]])
   assert.equal(authority(target(name)),expected);

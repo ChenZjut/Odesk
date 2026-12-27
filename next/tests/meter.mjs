@@ -113,7 +113,7 @@ const dir=mkdtempSync(join(tmpdir(),"odesk-07c-")),file=join(dir,"stats.sqlite")
 try {
   civil=origin;
   clock=0;
-  const run=spawnSync(process.execPath,[process.argv[1],"child",file],{timeout:15000,encoding:"utf8"});
+  const run=spawnSync(process.execPath,[process.argv[1],"child",file],{timeout:15000,encoding:"utf8",windowsHide:true});
   assert.equal(run.status,0,run.error?.message??run.stderr);
   // Reopen after a process exit. The first path, change, duration and session
   // are atomic. No dependence on the wall time between writer processes.

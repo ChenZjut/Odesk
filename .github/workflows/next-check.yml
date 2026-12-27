@@ -155,6 +155,7 @@ jobs:
             python tests/load.py "$out"
           fi
       - name: Check self-hosted ID, offline IP, STUN mappings, proxies and TURN fallback
+        timeout-minutes: 5
         run: |
           exec > >(tee build/routing.log) 2>&1
           out="build/$PLAT-$ARCH/release"

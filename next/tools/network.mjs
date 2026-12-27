@@ -44,10 +44,18 @@ export function iceLine(ports=[0,0],wait=2500,url="") {
 }
 
 // Keep the socket paused. A coalesced post-CONNECT TLS record belongs to TLS.
-async function read(socket,n) {
-  for (;;) {
-    const data = socket.read(n);
-    if (data) return data;
+export async function readProxyReply(socket,n) {
+  const result=Buffer.alloc(n);
+  let offset=0;
+  while (offset<n) {
+    // Drain a short prefix before rearming "readable". Leaving one byte
+    // queued while waiting for two can re-emit on every nextTick and starve
+    // both the rest of the reply and the connection deadline.
+    const data=socket.read(Math.min(n-offset,socket.readableLength || 1));
+    if (data) {
+      offset+=data.copy(result,offset);
+      continue;
+    }
     requireRoute(!socket.destroyed && !socket.readableEnded,"proxy-closed");
     await new Promise((resolve,reject) => {
       const cleanup = () => {
@@ -58,6 +66,7 @@ async function read(socket,n) {
       socket.once("readable",ready).once("end",closed).once("close",closed);
     });
   }
+  return result;
 }
 async function tunnel(socket,to,{type,user="",password=""}) {
   requireRoute(typeof user==="string" && typeof password==="string","proxy-auth");
@@ -72,7 +81,7 @@ async function tunnel(socket,to,{type,user="",password=""}) {
     let head = "";
     while (!head.endsWith("\r\n\r\n")) {
       requireRoute(head.length < 8192,"proxy-response");
-      head += (await read(socket,1)).toString("latin1");
+      head += (await readProxyReply(socket,1)).toString("latin1");
     }
     requireRoute(!/^HTTP\/1\.[01] 407\b/.test(head),"proxy-auth");
     requireRoute(/^HTTP\/1\.[01] 200\b/.test(head),"proxy-connect");
@@ -80,10 +89,10 @@ async function tunnel(socket,to,{type,user="",password=""}) {
   }
   const method = name.length ? 2 : 0;
   socket.write(Buffer.from([5,1,method]));
-  requireRoute((await read(socket,2)).equals(Buffer.from([5,method])),"proxy-auth");
+  requireRoute((await readProxyReply(socket,2)).equals(Buffer.from([5,method])),"proxy-auth");
   if (method) {
     socket.write(Buffer.concat([Buffer.from([1,name.length]),name,Buffer.from([pass.length]),pass]));
-    requireRoute((await read(socket,2)).equals(Buffer.from([1,0])),"proxy-auth");
+    requireRoute((await readProxyReply(socket,2)).equals(Buffer.from([1,0])),"proxy-auth");
   }
   const host = to.address;
   let dest;
@@ -94,9 +103,9 @@ async function tunnel(socket,to,{type,user="",password=""}) {
     dest = [4,...words.flatMap(x => [parseInt(x,16)>>8,parseInt(x,16)&255])];
   } else dest = [3,host.length,...Buffer.from(host)];
   socket.write(Buffer.from([5,1,0,...dest,to.port>>8,to.port&255]));
-  const [version,status,reserved,kind] = await read(socket,4);
+  const [version,status,reserved,kind] = await readProxyReply(socket,4);
   requireRoute(version===5 && !status && !reserved && [1,3,4].includes(kind),"proxy-connect");
-  await read(socket,2+(kind===1 ? 4 : kind===4 ? 16 : (await read(socket,1))[0]));
+  await readProxyReply(socket,2+(kind===1 ? 4 : kind===4 ? 16 : (await readProxyReply(socket,1))[0]));
 }
 
 export async function openSocket(to,{proxy,localAddress,signal,tls}={}) {
