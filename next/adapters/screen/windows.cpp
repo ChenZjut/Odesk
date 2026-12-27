@@ -107,7 +107,8 @@ struct Platform::Impl {
         const auto* f = source.fingerprint;
         if (sharing) {
             label(dc,{16,2,298,31},action.load() == Decision::allow_control ?
-                  L"Odesk   正在被控 · 可操作键鼠" : L"Odesk   正在共享主屏 · 仅观看",dark);
+                  (source.actor == 3 ? L"Odesk   正在被控 · Web 点击" : L"Odesk   正在被控 · 可操作键鼠") :
+                  L"Odesk   正在共享主屏 · 仅观看",dark);
             swprintf(text,128,L"设备  %02X%02X %02X%02X %02X%02X",f[0],f[1],f[2],f[3],f[4],f[5]);
             label(dc,{16,29,299,57},text,green);
             fill(dc,stop,RGB(182,49,45));
@@ -118,11 +119,14 @@ struct Platform::Impl {
             swprintf(text,128,source.control ? L"Odesk   请求操作这台电脑      %u 秒" :
                      L"Odesk   请求观看这台电脑的主屏      %u 秒",sec);
             label(dc,{20,8,410,40},text,dark);
-            const wchar_t* actor = source.actor == 0 ? L"Windows" : source.actor == 1 ? L"macOS" : L"Linux";
+            const wchar_t* actor = source.actor == 0 ? L"Windows" : source.actor == 1 ? L"macOS" :
+                                   source.actor == 3 ? L"Web" : L"Linux";
             swprintf(text,128,L"%ls · %ls    %02X%02X %02X%02X %02X%02X",
                      source.lan ? L"局域网 IP" : L"设备 ID",actor,f[0],f[1],f[2],f[3],f[4],f[5]);
             label(dc,{20,41,410,71},text,green);
-            label(dc,{20,69,410,96},source.control ? L"请核对设备指纹。允许操作将共享主屏和键鼠。" :
+            label(dc,{20,69,410,96},source.control ?
+                  (source.actor == 3 ? L"请核对指纹。允许后将共享主屏并允许点击。" :
+                                       L"请核对设备指纹。允许操作将共享主屏和键鼠。") :
                   L"确认设备指纹后再允许。对方不能操作键鼠。",dark);
             fill(dc,deny,RGB(221,235,228));
             label(dc,deny,L"拒绝",dark,true);

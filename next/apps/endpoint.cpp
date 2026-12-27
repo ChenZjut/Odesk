@@ -68,12 +68,23 @@ bool description(channel::Channel& rtc, bool offer, bool send) {
         rtc.remote(offer, sdp);
 }
 bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const char* relay) {
+#ifdef ODESK_WEB_RTC
+    const char* browser = host && relay && !strncmp(relay,"web ",4) ? relay+4 : nullptr;
+    if (browser) relay = nullptr;
+#endif
     if (!rtc.create(bind_address, relay)) return false;
 #ifdef ODESK_SCREEN
     if (!rtc.add_screen()) return false;
 #endif
-    if (!description(rtc, true, !host) ||
-        !description(rtc, false, host)) return false;
+    bool offer = !host;
+#ifdef ODESK_WEB_RTC
+    if (browser) {
+        if (!rtc.add_web(browser)) return false;
+        offer = true;
+    }
+#endif
+    if (!description(rtc, true, offer) ||
+        !description(rtc, false, !offer)) return false;
     const auto end = now()+10000;
     while (now() < end) {
         if (rtc.selected()) return true;
@@ -119,9 +130,19 @@ struct Endpoint {
     wire::Link link{};
     bool stamped = false;
 
+    static constexpr devices::Origin local_platform() {
+#if defined(_WIN32)
+        return devices::Origin::windows;
+#elif defined(__APPLE__)
+        return devices::Origin::mac;
+#else
+        return devices::Origin::linux;
+#endif
+    }
     Endpoint(channel::Channel& rtc, bool is_host, Claim c)
         : rtc(rtc), host(is_host), claim(c),
-          directory({1, c.visitor.device.actor, is_host ? c.host : c.visitor.device.peer}, c.attempt),
+          directory({1, is_host ? local_platform() : c.visitor.device.actor,
+                     is_host ? c.host : c.visitor.device.peer}, c.attempt),
           broker(directory, c.host_instance, effects, effects), client(directory) {}
 
     bool send(const Frame& m, bool presented = false) {
@@ -156,6 +177,7 @@ struct Endpoint {
         const auto& who = claim.visitor;
         auto role = host ? wire::Role::host : wire::Role::desktop;
         auto expected = host ? wire::Role::desktop : wire::Role::host;
+        if (host && who.device.actor == devices::Origin::web) expected = wire::Role::web;
         Frame own = wire::hello(role, host ? claim.host_instance : who.instance,
                                host ? who.instance : claim.host_instance);
         Frame peer{};
@@ -381,6 +403,12 @@ int attempt(bool host) {
     char actor[12]{};
     if (!line(actor, sizeof(actor))) return 5;
     Origin origin;
+#ifdef ODESK_WEB_RTC
+    if (rtc.web()) {
+        if (strcmp(actor,"web")) return 5;
+        origin = Origin::web;
+    } else
+#endif
     if (!strcmp(actor, "win32")) origin = Origin::windows;
     else if (!strcmp(actor, "darwin")) origin = Origin::mac;
     else if (!strcmp(actor, "linux")) origin = Origin::linux;
@@ -390,7 +418,7 @@ int attempt(bool host) {
     char intent[12]{};
     if (!line(intent,sizeof(intent)) || (strcmp(intent,"view") && strcmp(intent,"control"))) return 5;
     const Access request = !strcmp(intent,"control") ? Access::control : Access::view;
-    if (request == Access::control && origin != Origin::mac) return 5;
+    if (request == Access::control && origin != Origin::mac && origin != Origin::web) return 5;
 #endif
     Claim c{{visitor, ci}, server, hi, Visit::ordinary, request, 1, a};
     c.channel = binding;

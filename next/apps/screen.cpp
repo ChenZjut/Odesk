@@ -174,8 +174,11 @@ struct Sender {
     Id motion = 0, last_q = 0;
     Id next_beat = 0, next_reset = 0;
     bool silent = false, responded = false;
+    bool input_announced = false;
 #ifdef ODESK_SCREEN_TEST
     bool drop_pulses = false;
+    bool late_control = false;
+    Id release_control = 0;
 #endif
     Notice result = Notice::interrupted;
 
@@ -193,6 +196,9 @@ struct Sender {
     }
 
     bool edge(const Frame& m, unsigned epoch, Event event) {
+#ifdef ODESK_WEB_RTC
+        if (io.web() && event.key != left_button) return false;
+#endif
         auto& s = local.stream;
         if (m.kind != Kind::key || !epoch || epoch > s.epoch || !event.valid() ||
             !m[F::q] || m[F::q] < last_q || m[F::q] > last_q+1) return false;
@@ -210,6 +216,9 @@ struct Sender {
 
     bool command(const Frame& m) {
         if (m.kind == Kind::move) {
+#ifdef ODESK_WEB_RTC
+            if (io.web()) return false;
+#endif
             auto status = broker.status(handle,now());
             auto o = status.owner;
             if (status.state != State::ready || status.access != Access::control ||
@@ -228,6 +237,13 @@ struct Sender {
             return end(Notice::cancelled);
         }
         return response.kind == Kind::receipt && control(io,response);
+    }
+    bool announce_input() {
+        auto m = broker.admission(handle,now());
+        m.kind = Kind::inputReady;
+        m[F::control] = 0;
+        input_announced = broker.input_ready(handle,local.stream.owner,now()) && control(io,m);
+        return input_announced;
     }
     bool feedback() {
         Stream& s = local.stream;
@@ -277,12 +293,7 @@ struct Sender {
             if (!s.frames && !broker.presented(handle,s.owner,now())) return false;
             auto state = broker.status(handle,now());
             if (state.access == Access::control && !s.interactive && s.epoch != local.suspended) {
-                if (!s.frames) {
-                    auto m = broker.admission(handle,now());
-                    m.kind = Kind::inputReady;
-                    m[F::control] = 0;
-                    if (!broker.input_ready(handle,s.owner,now()) || !control(io,m)) return false;
-                }
+                if (!s.frames && !input_announced && !announce_input()) return false;
                 if (broker.status(handle,now()).state != State::ready) return false;
                 msg.set(interactive,s);
                 if (io.write_screen(msg.data,header) != 1) return false;
@@ -345,17 +356,32 @@ struct Sender {
             return end(local.opens ? Notice::stopped : Notice::rejected);
         }
         if (local.failed) return end(Notice::media_error);
-        if (local.platform.decision() == Decision::stop)
+        const auto decision = local.platform.decision();
+        if (decision == Decision::stop)
             return end(local.opens ? Notice::stopped : Notice::rejected);
         if (status.state == State::joining) return true;
         if (status.state == State::waiting) {
-            if (local.platform.decision() == Decision::pending) return true;
-            Access grant = local.platform.decision() == Decision::allow_control ? Access::control : Access::view;
+            if (decision == Decision::pending) return true;
+            Access grant = decision == Decision::allow_control ? Access::control : Access::view;
             if (local.card.handle != handle ||
-                !broker.decide(handle,local.card.desktop,grant,now())) return false;
+                !broker.decide(handle,local.card.desktop,grant,now()))
+                return end(local.opens ? Notice::media_error : Notice::rejected);
             last_peer = now();
-            return control(io,broker.admission(handle,now()));
+            if (!control(io,broker.admission(handle,now()))) return false;
+#ifdef ODESK_WEB_RTC
+#ifdef ODESK_SCREEN_TEST
+            if (late_control) return true;
+#endif
+            if (io.web() && grant == Access::control) return announce_input();
+#endif
+            return true;
         }
+#ifdef ODESK_SCREEN_TEST
+        if (late_control && awaiting && !input_announced) {
+            if (!release_control) release_control = now()+750;
+            if (now() < release_control) return true;
+        }
+#endif
         if (!feedback()) return false;
         Stream& s = local.stream;
         auto t = now();
@@ -393,6 +419,22 @@ struct Sender {
             if (skips ? !encode(false) : !acquire()) return end(Notice::media_error);
             return true; // service queued cancellation before sending anything
         }
+#ifdef ODESK_WEB_RTC
+        if (io.web()) {
+            // Stream 2 carries ownership and layout only. Send one AU over SRTP,
+            // waiting for a compositor acknowledgement before advancing.
+            if (!broker.publish(handle,s.owner,now()) || !local.attached(s.owner)) return false;
+            Message msg;
+            msg.set(video,s);
+            const int sent = io.write_screen(msg.data,header);
+            if (sent <= 0) return sent == 0;
+            if (!local.attached(s.owner) || !io.send_h264(s.unit.bytes,s.unit.size,s.unit.stamp))
+                return end(Notice::media_error);
+            ++s.packets;
+            awaiting = true;
+            return true;
+        }
+#endif
         for (unsigned batch = 0; batch < 16; ++batch) {
             if (!broker.publish(handle,s.owner,now())) return false;
             Message msg;
@@ -656,6 +698,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     Sender sender{local,broker,handle,io};
 #ifdef ODESK_SCREEN_TEST
     sender.drop_pulses = !strcmp(mode,"silent");
+    sender.late_control = !strcmp(mode,"web-late");
 #endif
     Viewer viewer{platform,stream,client,io,link};
     bool connected = !cancelled && io.screen_open() && (host || control(io,join));
@@ -686,7 +729,17 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
         }
         return true;
     };
-    while (connected && now() < end && io.screen_open() && commands()) {
+#ifdef ODESK_WEB_RTC
+    Id next_supervisor = 0;
+#endif
+    while (connected && now() < end && io.screen_open()) {
+#ifdef ODESK_WEB_RTC
+        if (io.web() && now() >= next_supervisor) {
+            if (!io.web_supervisor_open()) { sender.end(Notice::cancelled); break; }
+            next_supervisor = now()+50;
+        }
+#endif
+        if (!commands()) break;
         if (!host && !stream.owner.session && now() >= end-85000) {
             viewer.result = Notice::expired;
             break;

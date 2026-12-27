@@ -140,6 +140,7 @@ if has_config("screen_probe") and has_config("h264_probe") and
             target(name)
                 set_kind("binary")
                 add_defines("ODESK_SCREEN")
+                if is_plat("windows", "mingw") then add_defines("ODESK_WEB_RTC") end
                 add_deps("signaling", "oh_encoder", "oh_decoder", "oh_processing", "oh_common")
                 add_files("apps/endpoint.cpp", "apps/screen.cpp", "adapters/channel/channel.cpp",
                           "adapters/screen/codec.cpp")
@@ -195,6 +196,9 @@ target("web")
     on_build(function (target)
         os.mkdir(target:targetdir() .. "/web")
         os.cp("web/index.html", target:targetdir() .. "/web/index.html")
+        for _, file in ipairs({"style.css", "entry.mjs", "binding.mjs", "session.mjs"}) do
+            os.cp("web/" .. file, target:targetdir() .. "/web/" .. file)
+        end
         os.cp("web/wire.mjs", target:targetdir() .. "/web/wire.mjs")
         os.cp("web/schema.mjs", target:targetdir() .. "/web/schema.mjs")
         os.cp("web/recent.mjs", target:targetdir() .. "/web/recent.mjs")

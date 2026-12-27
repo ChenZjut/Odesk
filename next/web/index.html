@@ -1,13 +1,45 @@
 <!doctype html>
 <html lang="zh-CN">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Odesk · 1.0 研发版</title>
-<style>
-  body { margin:0; display:grid; place-items:center; min-height:100vh; color:#13392d; background:#f2faf6; font:16px system-ui }
-  main { padding:2rem; margin:1rem; background:white; border:1px solid #dae9e2; border-radius:12px }
-  b { color:#007b57 } h1 { font-size:1.4rem } p { margin-bottom:0 }
-</style>
-<main><b>Odesk</b> · 1.0 研发版<h1>远程桌面</h1><p>离线构建检查，尚未开放连接。</p></main>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#effaf5">
+  <title>Odesk · 远程桌面</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="entry.mjs"></script>
+</head>
+<body>
+  <main id="home">
+    <div class="brand"><span aria-hidden="true"></span>Odesk</div>
+    <div class="intro">
+      <h1>随时连接<br><em>你的电脑。</em></h1>
+      <p>在浏览器中访问远程桌面，无需安装插件。</p>
+    </div>
+    <form id="connect" autocomplete="off">
+      <h2>连接远程桌面</h2>
+      <p>请输入对方提供的设备 ID 和临时密码。连接请求需要对方在电脑上确认。</p>
+      <label for="device">设备 ID</label>
+      <input required id="device" inputmode="numeric" placeholder="9 位设备 ID" maxlength="11" dir="ltr" enterkeyhint="next">
+      <label for="password">临时密码</label>
+      <div class="secret">
+        <input required id="password" type="password" inputmode="numeric" maxlength="6" placeholder="6 位密码" autocomplete="off" enterkeyhint="go">
+        <button type="button" id="reveal" aria-label="显示密码" aria-pressed="false">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.2"/><path class="slash" d="M4 4 20 20"/>
+          </svg>
+        </button>
+      </div>
+      <label class="option"><input type="checkbox" id="view">仅观看</label>
+      <button class="primary" id="submit" disabled>连接</button>
+      <div id="message" role="status"></div>
+      <noscript>请启用 JavaScript 后连接。</noscript>
+    </form>
+  </main>
+  <section hidden id="session" aria-label="远程桌面">
+    <header><span id="state" role="status"></span><button id="exit">取消</button></header>
+    <div id="stage"><video autoplay muted playsinline disablepictureinpicture aria-label="远程画面"></video>
+      <div id="veil"><span aria-hidden="true"></span><span id="hint"></span></div>
+    </div>
+  </section>
+</body>
 </html>

@@ -1,5 +1,6 @@
 // Linked only into screen_test. No Win32, capture or physical input capabilities.
 #include "adapters/screen/platform.hpp"
+#include <chrono>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -9,6 +10,7 @@ struct Platform::Impl {
     const char* mode;
     bool host;
     mutable unsigned checks = 0;
+    std::chrono::steady_clock::time_point verdict_at{};
     bool asked = false, attached = false, opened = false, mapped = false, lost = false, reset = false;
     bool good = true;
     unsigned index = 0, idle = 0;
@@ -22,6 +24,7 @@ struct Platform::Impl {
     uint8_t* rgb = nullptr;
     bool is(const char* expected) const { return !strcmp(mode,expected); }
     bool controls() const { return is("control") || is("client-close"); }
+    bool web() const { return !strncmp(mode,"web-",4); }
 };
 Platform::~Platform() { capture_close(); if (p) free(p->rgb); delete p; }
 bool Platform::init(const char* mode, bool host) {
@@ -41,11 +44,17 @@ bool Platform::init(const char* mode, bool host) {
 bool Platform::prompt(const Source& c) {
     if (!p->host || !c.deadline || p->asked || p->is("no-card")) return false;
     p->control = c.control;
-    if (c.control && c.actor != 1) p->good = false;
+    if (p->web()) p->verdict_at = std::chrono::steady_clock::now()+std::chrono::milliseconds(750);
+    if (p->web() ? c.actor != 3 : c.control && c.actor != 1) p->good = false;
     return p->asked = true;
 }
 Decision Platform::decision() const {
     if (!p->asked || ++p->checks < 12 || p->is("cancel")) return Decision::pending;
+    if (p->web()) {
+        if (std::chrono::steady_clock::now() < p->verdict_at || p->is("web-wait")) return Decision::pending;
+        if (p->is("web-reject") || p->lost) return Decision::stop;
+        if (p->is("web-downgrade")) return Decision::allow_view;
+    }
     if (p->is("reject") || p->lost) return Decision::stop;
     return p->control && !p->is("downgrade") ? Decision::allow_control : Decision::allow_view;
 }
@@ -74,6 +83,10 @@ void Platform::refresh() { ++p->refreshes; }
 Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
+    if (p->web()) {
+        if (i && p->is("web-stop") && ++p->idle > 120) p->lost = true;
+        if (i > p->ups || (p->is("web-refresh") && !p->refreshes)) return Capture::idle;
+    }
     if ((p->is("broken") || p->is("silent")) && i) return Capture::idle;
     if (p->is("no-picture") || p->is("cancel-first") ||
         (p->is("late-first") && !p->refreshes)) return Capture::idle;
@@ -100,7 +113,8 @@ Capture Platform::acquire(Image& out) {
     if (p->is("lost-loop")) return Capture::rebuild;
     if (i == 1 && p->idle++ < 4) return Capture::idle;
     if (i == 4 && !p->reset) { p->reset = true; return Capture::rebuild; }
-    const unsigned w = width(i,p->is("hd")), h = w == 640 ? 359 : w*9/16, pitch = w*4+32;
+    const unsigned w = width(i,p->is("hd") || p->is("web-resize"));
+    const unsigned h = w == 640 ? 359 : w*9/16, pitch = w*4+32;
     memset(p->data,0xfa,h*pitch);
     for (unsigned y = 0; y < h; ++y)
         for (unsigned x = 0; x < w; ++x) {
@@ -167,6 +181,17 @@ bool Platform::current_layout(unsigned, unsigned) {
     return true;
 }
 bool Platform::inject(Event e, unsigned w, unsigned h) {
+    if (p->web()) {
+        if (!visible() || !p->control || p->is("web-downgrade") || !p->index ||
+            !w || !h || e.key != left_button) return p->good = false;
+        return p->held.apply(e,[this](Event input) {
+            if (input.down) ++p->downs;
+            else ++p->ups;
+            printf("click %u %u %u\n",unsigned(input.down),input.point.x,input.point.y);
+            fflush(stdout);
+            return true;
+        });
+    }
     if (!visible() || !p->control || !p->controls() || !p->index ||
         w != width(p->index-1,false) || h != (w == 640 ? 359u : 180u)) return p->good = false;
     if (e.key == release_all) return release_inputs();
@@ -239,6 +264,7 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
+    if (p->web() && p->downs != p->ups) return false;
     if (p->first > 1) return false;
     if ((p->is("recover") || p->is("late-first") || p->is("bad-frame") || p->is("no-picture")) &&
         (p->host ? p->refreshes != 1 : p->retry != 1 || p->first != 1)) return false;

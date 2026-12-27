@@ -100,8 +100,12 @@ def main():
         html = (out / "web/index.html").read_bytes()
         require(html == (ROOT / "web/index.html").read_bytes(), "web output changed")
         result["web_sha256"] = hashlib.sha256(html).hexdigest()
-        for name in ("wire.mjs", "schema.mjs", "recent.mjs", "login.mjs"):
+        for name in ("wire.mjs", "schema.mjs", "recent.mjs", "login.mjs",
+                     "style.css", "entry.mjs", "binding.mjs", "session.mjs"):
             require((out / "web" / name).read_bytes() == (ROOT / "web" / name).read_bytes(), name)
+        first = sum((out / "web" / f).stat().st_size for f in ("index.html", "entry.mjs", "style.css"))
+        require(first <= 64 * 1024, "browser entry exceeded uncompressed budget")
+        result["web_entry_bytes"] = first
         result["trace_sha256"] = smoke(out, binaries)
         result["observations"] = verify_observations(binaries["replay"], out)
         result["directory"] = verify_directory(binaries["directory"], out)

@@ -1,0 +1,236 @@
+"""06A. Actual browser + native synthetic host. Never launch screen.exe from this test."""
+import json
+import os
+from pathlib import Path
+from queue import Queue
+import re
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import urlparse
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent
+OUT = Path(sys.argv[1]).resolve()
+EDGE = "--edge" in sys.argv
+ENGINE = (Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe" if EDGE
+          else Path(os.environ["ProgramFiles"]) / "Google/Chrome/Application/chrome.exe")
+CASES = ["control", "late", "resize", "view", "downgrade", "wait", "reject", "stop", "refresh", "unload", "early"]
+OBSERVE = """
+const seen = window.seen = {calls:0, edges:0, order:[], videos:0, ack:0};
+const create = RTCPeerConnection.prototype.createDataChannel;
+RTCPeerConnection.prototype.createDataChannel = function(...args) {
+  const dc = create.apply(this,args);
+  if (dc.id === 0) {
+    seen.calls++;
+    seen.pc = this;
+    this.addEventListener('track', e => { seen.track = e.track; seen.videos++; });
+    dc.addEventListener('message', async e => {
+      const {decode,Kind,Phase} = await import('/wire.mjs');
+      const bytes = new Uint8Array(e.data);
+      if (bytes[0] === 79 && bytes[2] === 69) return;
+      const m = decode(bytes);
+      if (m.kind === Kind.inputReady) seen.order.push('control');
+      if (m.kind === Kind.admit) seen.order.push('admit');
+      if (m.kind === Kind.receipt && m.ref === Kind.key && m.phase === Phase.completed) seen.ack++;
+    });
+  } else seen.meta = dc;
+  return dc;
+};
+const send = RTCDataChannel.prototype.send;
+RTCDataChannel.prototype.send = function(data) {
+  if (this.id === 0 && data[0] === 79 && data[2] === 73) seen.edges++;
+  if (this.id === 2 && data[4] === 3) seen.order.push('present');
+  return send.call(this,data);
+};
+"""
+STATS = """async () => {
+  const stats = await seen.pc.getStats();
+  const r = [...stats.values()].find(x=>x.type==='inbound-rtp' && x.kind==='video');
+  return [r?.framesDecoded || 0,r?.bytesReceived || 0,stats.get(r?.codecId)?.mimeType || ''];
+}"""
+
+
+def until(page, expression, timeout=6):
+    end = time.monotonic()+timeout
+    while not page.evaluate(expression):
+        assert time.monotonic() < end, (expression, page.inner_text("body"))
+        page.wait_for_timeout(40)
+
+
+def check_start(page, requests, url, mobile):
+    page.goto(url)
+    assert page.locator("#submit").is_enabled()
+    assert sorted(requests) == ["/", "/entry.mjs", "/style.css"], requests
+    assert page.evaluate("seen.calls") == 0
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert page.locator("#submit").bounding_box()["y"]+48 <= page.viewport_size["height"]
+    if mobile:
+        assert not page.is_visible(".intro")
+    else:
+        assert page.is_visible(".intro")
+    page.fill("#device", "123")
+    page.fill("#password", "123456")
+    page.click("#submit")
+    assert "9 位" in page.inner_text("#message") and len(requests) == 3
+    page.click("#reveal")
+    assert page.get_attribute("#password", "type") == "text"
+    page.click("#reveal")
+
+
+def results(queue):
+    lines = []
+    while True:
+        line = queue.get(timeout=10)
+        if line == "idle":
+            break
+        lines.append(line)
+    assert len(lines) >= 2 and lines[-2].startswith("screen ") and lines[-1].startswith("closed "), lines
+    fields = lines[-2].split()
+    assert fields[6] == "1", lines
+    return lines[:-2], [int(n) for n in fields[1:6]], fields[7], int(fields[8])
+
+
+def exercise(browser, info, case, queue):
+    mobile = case in ("late", "downgrade")
+    page = browser.new_page(viewport={"width": 390, "height": 844} if mobile else {"width": 1280, "height": 720},
+                            has_touch=mobile, is_mobile=mobile, device_scale_factor=2 if mobile else 1)
+    errors, requests = [], []
+    page.add_init_script(OBSERVE)
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on("request", lambda r: requests.append(urlparse(r.url).path))
+    page.set_default_timeout(24000)
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Network.enable")
+    cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
+    cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 50,
+             "downloadThroughput": 375000, "uploadThroughput": 375000})
+    check_start(page, requests, info["url"], mobile)
+    starts.append(round(page.evaluate("performance.getEntriesByName('odesk-form-ready')[0].startTime")))
+    if case == "downgrade":
+        page.set_viewport_size({"width":320, "height":568})
+        assert page.evaluate("document.documentElement.scrollWidth<=320")
+        assert page.locator("#submit").bounding_box()["y"]+48 <= 568
+    if "--snapshots" in sys.argv and case in ("control","late","downgrade"):
+        page.reload()
+        page.screenshot(path=OUT/("browser-"+case+".png"))
+    page.fill("#device", info["id"])
+    if case == "control":
+        bad = str((int(info["password"])+1) % 1000000).zfill(6)
+        page.fill("#password", bad)
+        page.click("#submit")
+        page.locator("#home:not([hidden])").wait_for()
+        assert "不正确" in page.inner_text("#message") and not page.input_value("#password")
+        assert page.evaluate("seen.pc.signalingState === 'closed'")
+        assert "/api/answer" not in requests
+        requests.clear()
+    page.fill("#password", info["password"])
+    if case == "view":
+        page.check("#view")
+    page.click("#submit")
+    page.locator("#state:text('等待对方确认'), #home:not([hidden])").wait_for()
+    assert page.is_visible("#state"), (page.inner_text("#message"), errors, requests)
+    assert re.search(r"[0-9A-F]{4} [0-9A-F]{4} [0-9A-F]{4}", page.inner_text("#hint"))
+    assert not page.input_value("#password")
+    assert requests.count("/api/offer") == requests.count("/api/answer") == requests.count("/api/prove") == 1
+    assert page.evaluate("!localStorage.length && !sessionStorage.length")
+    if case in ("wait", "early"):
+        page.wait_for_timeout(200)
+        assert page.evaluate(STATS)[:2] == [0, 0]
+        page.mouse.click(360, 240)
+        assert page.evaluate("seen.edges === 0 && !seen.order.length")
+        if case == "early":
+            # Even a premature media-ready message cannot bypass local approval.
+            page.evaluate("() => { const b=new Uint8Array(80); b.set([79,68,86,49,1]); seen.meta.send(b); }")
+            page.wait_for_timeout(200)
+            assert page.evaluate(STATS)[:2] == [0, 0]
+        page.click("#exit")
+    elif case == "reject":
+        page.locator("#home:not([hidden])").wait_for()
+        assert "未同意" in page.inner_text("#message")
+    else:
+        video = page.locator("video")
+        if case == "late":
+            page.get_by_text("已显示画面，等待控制就绪").wait_for()
+            page.touchscreen.tap(190, 415)
+            assert page.evaluate("seen.edges === 0 && !seen.order.includes('control')")
+        if case in ("view", "downgrade"):
+            page.locator("#state:text-is('仅观看')").wait_for()
+            video.tap() if mobile else video.click()
+            assert page.evaluate("seen.edges === 0 && !seen.order.includes('control')")
+        else:
+            page.locator("video[data-active]").wait_for()
+        assert page.evaluate("seen.videos === 1 && seen.track.kind === 'video'")
+        decoded, size, mime = page.evaluate(STATS)
+        assert decoded >= 1 and size > 0 and mime.lower() == "video/h264", (decoded, size, mime)
+        if case in ("control", "late", "resize"):
+            order = page.evaluate("seen.order")
+            assert order[0] == "admit" and (order.index("control") < order.index("present")) == (not mobile), order
+            if mobile:
+                page.touchscreen.tap(180, 102)  # black bar
+                assert page.evaluate("seen.edges") == 0
+                page.set_viewport_size({"width": 844, "height": 390})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.touchscreen.tap(30, 220)  # black bar after rotation
+                assert page.evaluate("seen.edges") == 0
+            if case == "resize":
+                assert video.evaluate("v=>v.videoWidth") == 1920
+            video.tap() if mobile else video.click()
+            until(page, "seen.ack === 2 && seen.order.filter(x=>x==='present').length === 2")
+            if case == "resize":
+                page.locator("video[data-active]").wait_for()
+                assert video.evaluate("v=>v.videoWidth") == 1280
+            assert page.evaluate("seen.edges") == 2 and page.evaluate(STATS)[0] == 2
+        if case == "stop":
+            page.locator("#home:not([hidden])").wait_for()
+            assert "停止共享" in page.inner_text("#message")
+        elif case == "unload":
+            page.goto("about:blank")
+        else:
+            page.click("#exit")
+    if case != "unload":
+        until(page, "seen.pc.signalingState==='closed' && seen.track.readyState==='ended'")
+        assert not page.evaluate("document.querySelector('video').srcObject")
+        assert page.is_visible("#home") and not page.input_value("#password")
+    clicks, numbers, reason, refresh = results(queue)
+    assert not errors, errors
+    assert reason == {"reject":"rejected", "stop":"stopped"}.get(case, "cancelled") or (
+        case == "unload" and reason == "interrupted"), reason
+    if case in ("wait", "reject", "early"):
+        assert numbers == [0]*5, numbers
+    elif case in ("control", "late", "resize"):
+        assert numbers[:3] == [1,2,2] and len(clicks) == 2, (numbers, clicks)
+        assert numbers[4] == (2 if case == "resize" else 1)
+        assert [c.split()[1] for c in clicks] == ["1","0"]
+        assert clicks[0].split()[2:] == clicks[1].split()[2:]
+        assert all(32000 < int(v) < 33500 for v in clicks[0].split()[2:]), clicks
+    else:
+        assert numbers[:3] == [1,1,1] and not clicks, (numbers, clicks)
+    assert refresh == int(case == "refresh")
+    print(case, reason, numbers, "click edges", len(clicks), flush=True)
+    page.close()
+
+
+starts = []
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(executable_path=ENGINE,headless=True)
+    print(ENGINE.name, browser.version, flush=True)
+    modes = ["web-wait" if c == "early" else "web-"+c for c in CASES]
+    proc = subprocess.Popen(["node", ROOT/"web_server.mjs", OUT, *modes],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    events = Queue()
+    try:
+        info = json.loads(proc.stdout.readline())
+        threading.Thread(target=lambda: [events.put(line.strip()) for line in proc.stdout], daemon=True).start()
+        for scenario in CASES:
+            exercise(browser, info, scenario, events)
+        print("form ready, ms", starts)
+    finally:
+        browser.close()
+        proc.stdin.close()
+        proc.wait(timeout=32)
+        while not events.empty():
+            print(events.get())
+    assert proc.returncode == 0

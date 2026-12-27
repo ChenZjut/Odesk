@@ -1,4 +1,4 @@
-"""03A–05C boundaries, message bindings and 02C-v1 deterministic samples."""
+"""03A–06A boundaries, message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path
@@ -55,7 +55,7 @@ def violation(file, text):
             continue
         if file.as_posix() == "apps/endpoint.cpp" and name == "time.h":
             continue
-        if file.as_posix() == "tests/screen_source.cpp" and name in ("adapters/screen/platform.hpp", "stdlib.h"):
+        if file.as_posix() == "tests/screen_source.cpp" and name in ("adapters/screen/platform.hpp", "stdlib.h", "chrono"):
             continue
         if file.as_posix() == "tests/screen_resources.cpp" and name in (
                 "windows.h", "psapi.h", "fcntl.h", "unistd.h", "mach/mach.h"):

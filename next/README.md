@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22+（仅互测需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
+命令在 `next/` 执行。需要 Python 3.8+、xmake 3.1.3、C++20 工具链和 Node.js 22+（互测和 06A 调试需要）。Linux 还需 OpenSSL 开发包（Ubuntu 上为 `libssl-dev`），Windows 使用系统 CNG，macOS 使用 Security.framework。无 SDK 的默认构建不下载媒体依赖。下面以 Linux x64 为例。
 
 ```sh
 python tools/check.py
@@ -47,7 +47,7 @@ out=build/linux-x86_64/release
 node tests/contract.mjs "$out"
 ```
 
-两个 `--hello` 参数是来源和目标的十进制实例号。输出为十六进制，便于本地对照。Node 直接导入构建目录的浏览器模块，和原生进程通过管道交换二进制帧的十六进制文本。启动页面仍离线，工具只有协议探针。检查 `contract.log`、`contract-js.log`、`replay.log` 和 `summary.json`。全程无需 npm 包或在线服务。
+两个 `--hello` 参数是来源和目标的十进制实例号。输出为十六进制，便于本地对照。Node 直接导入构建目录的浏览器模块，和原生进程通过管道交换二进制帧的十六进制文本。本节离线验证协议。浏览器联调见 [06A](#web06a)。检查 `contract.log`、`contract-js.log`、`replay.log` 和 `summary.json`。全程无需 npm 包或在线服务。
 
 修改契约先评估主次版本、权限与旧端行为，补固定字节用例，再运行 `python tools/wire.py --write`。生成器只更新绑定。契约变更会触发摘要检查失败，复核差异后单独更新 [冻结摘要](tests/contract.sha256)，重跑 `tools/check.py`、构建和互测。不要为消除失败自动改摘要。
 
@@ -194,11 +194,34 @@ node tests/screen_lifecycle.mjs "$out"
 
 计时单测在 Windows 执行 `& "$out/receiver_test.exe"`，Mac 执行 `"$out/receiver_test"`。20 轮会打印每次退出后的句柄数与驻留内存，再跑 6 个故障场景，包含真实等待 20 秒的首帧超时。不要用短超时中断。实际启动样例会输出结束原因 `reason` 与关键帧请求数 `requests`。需要重试时重新发起双方命令，原有现场许可不会沿用。见[计时、退出和真机检查](../docs/engineering/receiver-1.0.md#close05c)。
 
+<a id="web06a"></a>
+## 06A 浏览器连接 Windows
+
+按 [05A](#05a-windows-主屏共享) 在 Windows 构建 `web`、`screen` 和 `screen_test`，设置同一个 `$out`。以下自动化仅用回环地址、临时身份与合成桌面，需要本机已安装 Chrome 或 Edge。Python 测试依赖可装在独立环境。
+
+```powershell
+python -m pip install playwright==1.48.0
+node tests/browser_contract.mjs $out
+python tests/browser.py $out
+python tests/browser.py $out --edge
+```
+
+**真实主屏联调**　仅在本人控制的测试电脑上运行，先关闭敏感窗口。下面两种启动方式选一种。第二种请替换为本机网卡的 IPv4 和该地址对应的受信任 TLS 证书与私钥路径。密钥放在仓库外。
+
+```powershell
+node tools/browser.mjs $out
+node tools/browser.mjs $out 192.168.1.20 C:\OdeskTest\lan.crt C:\OdeskTest\lan.key
+```
+
+浏览器打开终端显示的地址，输入本次 9 位 ID 和 6 位临时密码。机主核对两边指纹后用本机鼠标选择允许操作、仅观看或拒绝。操作范围限定主屏左键单击。结束时点网页「断开」或本机「停止共享」，退出本地服务用 Ctrl+C。回环方式仅限同机，避免在同一块屏幕上循环点击。跨设备需要浏览器信任证书且能够直达被控端的 HTTPS 和 ICE UDP 端口。不要公开服务或转发带密码的终端截图。
+
+[06A 链路、限制和验收](../docs/engineering/browser-1.0.md) · [排期](../docs/engineering/plan-1.0.md#06a-status)
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
 | --- | --- | --- |
-| [桌面视图](desktop/view.cpp) | 仅 [View](session/view.hpp) | 无活动会话时不可控制。Web 页面保持离线 |
+| [桌面视图](desktop/view.cpp) | 仅 [View](session/view.hpp) | 无活动会话时不可控制。默认构建不启动 Web 服务 |
 | [消息层](wire/protocol.hpp) | 仅自身及基础系统头，由组装入口和测试调用 | 版本、字段、权限前置、去重和顺序。视图、会话、服务端不直接依赖字节格式 |
 | [设备目录](devices/directory.hpp) | 独立目标，仅解析地址时使用系统地址转换函数 | [04A 回放夹具](tests/connection04.hpp)向协调器传入临时编号。跨服务、换机、存档、撤权、拒绝和迁移测试使用合成身份 |
 | [信令](signaling/broker.hpp) | 目录、消息与端口，系统验签仅在 [crypto.cpp](signaling/crypto.cpp) | [控制端](signaling/client.cpp)和宿主共同验证登录、审批、撤权、恢复和资源归零 |
@@ -207,9 +230,10 @@ node tests/screen_lifecycle.mjs "$out"
 | [原生运行时](adapters/webrtc/runtime.cpp) | 仅适配器包含 SDK 头，向组装入口暴露 C 调用 | 独立进程初始化 SSL、绑定当前线程、解除和释放，重复两轮。拒绝重复取得或释放 |
 | [组装入口](apps/) | 选择实现 | `native` 只验证运行时生命周期。`endpoint` 单独接入[有序通道](adapters/channel/channel.cpp) |
 | [05A/B 共享与控制](apps/screen.cpp) | 复用现有信令和通道，采集与编码在[适配器](adapters/screen/) | Windows 发端、Mac 收端与合成测试分别链接，测试程序不接触桌面 |
+| [06A 浏览器](web/session.mjs) | 浏览器标准 API 和 03B/04B 模块，独立[本地服务](tools/browser.mjs)协调身份 | [真实浏览器](tests/browser.py)验证视频轨、点击和退出。页面不包含批准入口 |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
-[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 22 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。
+[边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。
 
 ## 原生库与非发布验证
 
@@ -252,4 +276,4 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status) · [05C 结果](../docs/engineering/plan-1.0.md#05c-status)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status) · [05C 结果](../docs/engineering/plan-1.0.md#05c-status) · [06A 结果](../docs/engineering/plan-1.0.md#06a-status)
