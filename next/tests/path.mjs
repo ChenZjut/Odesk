@@ -55,6 +55,8 @@ async function cancelHandshake(connect) {
 }
 async function cycle(connect, scenario) {
   await connect();
+  assert.equal(h.state,"connected","login completed before the host was ready for Join");
+  assert.equal(c.state,"connected");
   await step(c,"join");
   const card = await step(h,"read",waiting);
   assert.deepEqual(card,{state:waiting,cards:1,markers:0,streams:0,frames:0,keys:0,acks:0});

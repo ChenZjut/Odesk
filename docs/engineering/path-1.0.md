@@ -13,7 +13,7 @@
 | 路径约束 | 默认只交换绑定地址的 UDP host 候选，核对实际选中的两端候选 | 同一套约束，无默认 ICE 服务器。冷启动测试完全不创建目录身份和监听器 |
 | 身份和授权 | 目录为双方的独立挑战提供部署证明，设备双方各自签名 | 双方各验本地独立挑战及设备签名，无服务端代签。ID 下的授权不会转入 IP |
 
-双方交换 SDP 后，用 [TLS 导出材料](https://nodejs.org/docs/latest-v22.x/api/tls.html#tlssocketexportkeyingmateriallength-label-context)绑定入口、目标、offer 和 answer。双方由该结果取得本轮实例和尝试编号。DataChannel 上先协商 03B 版本与能力，两端分别核验 04B 登录挑战及预期身份。仅本地已认证的连接持有宿主句柄。测试驱动关闭建连套接字后，Join、批准、控制及回执继续由 SCTP 传输。
+双方交换 SDP 后，用 [TLS 导出材料](https://nodejs.org/docs/latest-v22.x/api/tls.html#tlssocketexportkeyingmateriallength-label-context)绑定入口、目标、offer 和 answer。双方由该结果取得本轮实例和尝试编号。DataChannel 上先协商 03B 版本与能力，两端分别核验 04B 登录挑战及预期身份。仅本地已认证的连接持有宿主句柄。控制端先告知本地验签完成，被控端收到后先切到可接收 Join 的状态，再回复最终确认。此时还没有批准会话。测试驱动关闭建连套接字后，Join、批准、控制及回执继续由 SCTP 传输。
 
 测试用预登记记录和临时密钥，目录只接受指定来访者。签名器共用同一个测试进程，不能据此声称密钥已在不同机器隔离。生产接入还需独立的密钥库、凭据签发与轮换、真实部署的目录和常驻监听。测试指令通过本机管道逐步执行，不把远端消息当作本机审批命令。
 
@@ -30,7 +30,7 @@
 
 03A 的 M161、M140 验证范围限于运行时。已锁定的包并未提供当前宿主编译器可直接复用的一套 Chromium C++ 标准库头和 ABI。按 [02B 的备选条件](selection-1.0.md#gates)，本轮单独使用 [libdatachannel v0.25.0](https://github.com/paullouisageneau/libdatachannel/releases/tag/v0.25.0) 和 libjuice 的组合，经 [C 接口](https://github.com/paullouisageneau/libdatachannel/blob/v0.25.0/DOC.md)隔离。与 libwebrtc 运行时分进程构建。06C 再比较媒体、浏览器、许可、包体和资源，当前不锁定发行后端。
 
-- [构建脚本](../../next/tools/channel.py)校验上游归档 SHA-256。Windows x64 使用官方 DLL，Linux 和 macOS 从源码关闭媒体、WebSocket、示例和测试后编译。仅供验证。发行前复核 [MPL-2.0](https://github.com/paullouisageneau/libdatachannel/blob/v0.25.0/LICENSE)、依赖通知、源码义务和实际二进制清单。
+- [构建脚本](../../next/tools/channel.py)校验上游归档 SHA-256。Windows x64 使用官方 DLL，Linux 和 macOS 从源码关闭媒体、WebSocket、示例和测试后编译。Mac 上为 13.0 目标单独从[已校验的 OpenSSL 3.5.10 源码](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10)构建静态依赖，检查动态库未再引用外部 libssl、libcrypto，并校验通道动态库与端点的 Mach-O 最低版本。仅供验证。发行前复核 [MPL-2.0](https://github.com/paullouisageneau/libdatachannel/blob/v0.25.0/LICENSE)、依赖通知、源码义务和实际二进制清单。
 - [适配器](../../next/adapters/channel/channel.cpp)显式协商流 0，协议 `odesk.control.v1`，可靠有序。单包最多 4,352 字节，待发量加当前包超过 64 KiB 时拒绝入队，不推进按键序号。设置 2 个工作线程的线程池参数，SDP 小于 16 KiB，收集、选路、单次读等待分别限制为 7、10、6 秒。超时或认证失败终止本次测试，不能自动降级。
 - 06C 可在本地 ID 测试记录上单独注入 `udpRelay` 短期凭据，强制 UDP TURN 并要求双方选中 relay。禁止写入命令行、日志和远端记录。本轮没有使用公网中继，没有测量 3 Mbps、2 GB、2 核主机的吞吐或并发。
 - [自动用例](../../next/tests/path.mjs)覆盖常规 7 次建连和独立冷启动 5 次。Linux CI 额外新建无默认路由的网络命名空间，仅给回环接口配置两个本地地址，降权后执行冷启动。保留测试摘要，不保存证书、密钥、SDP、操作内容或安装包。跨机防火墙、IPv6、多网卡、断线时的排队与延迟、文件任务跨代查询仍需后续验证。

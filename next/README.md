@@ -99,7 +99,7 @@ Mac 和 Linux 的 Zig 交叉检查没有目标系统验签库，`ODESK_CROSS_INS
 
 ## 04C 原生双端联测
 
-先完成页首无 SDK 构建，保留同一输出目录的 `web/login.mjs`。在 `next/` 用 Bash 执行以下命令。Windows 默认使用 Git Bash 和 MSVC，macOS 和 Linux 按注释改平台。安装 Node 22+、OpenSSL 命令行，非 Windows 还需 CMake、OpenSSL 开发文件和 C++ 编译器。macOS 使用 Homebrew 的 `openssl@3`。
+先完成页首无 SDK 构建，保留同一输出目录的 `web/login.mjs`。在 `next/` 用 Bash 执行以下命令。Windows 默认使用 Git Bash 和 MSVC，macOS 和 Linux 按注释改平台。安装 Node 22+、OpenSSL 命令行，非 Windows 还需 CMake、C++ 编译器。Linux 需 OpenSSL 开发文件。macOS 需 Python 3.12、Perl 和 Make，构建脚本单独准备 13.0 目标的静态 OpenSSL。
 
 ```bash
 plat=windows arch=x64
@@ -115,7 +115,7 @@ node tests/path.mjs "$out"
 ODESK_OFFLINE_ONLY=1 node tests/path.mjs "$out"
 ```
 
-首次准备依赖需要网络，也可传 `python tools/channel.py --archive 本地归档路径`。联测只打开本地临时端口。冷启动只创建 IP 身份，手动复测 N0 时先断公网，设置本机可用的 `ODESK_TEST_ADDRESS` 和 `ODESK_TEST_CLIENT`。Linux 的[隔离网络命令](../.github/workflows/next-check.yml)在单独的网络命名空间运行。详见[04C 证据边界](../docs/engineering/path-1.0.md)。
+首次准备依赖需要网络，也可传 `python tools/channel.py --archive 本地归档路径`。macOS 离线准备另加 `--openssl-archive openssl-3.5.10.tar.gz`。联测只打开本地临时端口。冷启动只创建 IP 身份，手动复测 N0 时先断公网，设置本机可用的 `ODESK_TEST_ADDRESS` 和 `ODESK_TEST_CLIENT`。Linux 的[隔离网络命令](../.github/workflows/next-check.yml)在单独的网络命名空间运行。详见[04C 证据边界](../docs/engineering/path-1.0.md)。
 
 ## 边界与回放
 

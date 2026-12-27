@@ -199,6 +199,8 @@ async function negotiate(ep, tls, socket, self, record, locator, serviceIO, sign
     await handshake(ep, tls, socket, self, record, locator, serviceIO);
     signal?.throwIfAborted();
     ep.state = "connected";
+    // Publish the final acknowledgement only after the host can accept Join.
+    if (ep.role === "host") tls.send("bound");
   } catch (error) {
     socket.destroy();
     await ep.close();
@@ -253,7 +255,7 @@ async function handshake(ep, tls, socket, self, record, locator, serviceIO) {
   if (!/^[0-9a-f]{258}$/.test(approval)) fail("bad service proof");
   native.send(approval + (host ? own + peer : peer + own));
   if (await native.read() !== "authenticated") fail("native login rejected");
-  tls.send("bound");
+  if (!host) tls.send("bound");
   if (await tls.read() !== "bound") fail("peer login rejected");
 }
 

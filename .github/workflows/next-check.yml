@@ -95,6 +95,9 @@ jobs:
           xmake f -p "$PLAT" -a "$ARCH" -m release "${flags[@]}" --channel_sdk="$channel" -y
           xmake -j 3 -y endpoint
           out="build/$PLAT-$ARCH/release"
+          if [ "$PLAT" = macosx ]; then
+            python -c 'import sys, pathlib; sys.path.insert(0, "tools"); import macos; print("04C endpoint minOS", macos.inspect(pathlib.Path(sys.argv[1]), 13))' "$out/endpoint"
+          fi
           node tests/path.mjs "$out"
           if [ "$PLAT" = linux ]; then
             # Cold start with two local addresses, no external interface, route or directory.
@@ -144,6 +147,7 @@ jobs:
             next/build/without-sdk.json
             next/build/codec.json
             next/build/openh264/LICENSE
+            next/build/channel/*/*LICENSE*
             next/build/sdk/*/*/NOTICE
             next/build/sdk/*/*/VERSIONS
             next/build/sdk/*/*/DEPS
