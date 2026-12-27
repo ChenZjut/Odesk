@@ -29,7 +29,10 @@ public:
     bool send(const uint8_t*, size_t);
     int read(uint8_t* bytes, int capacity); // 0 if nothing is pending, negative on failure
     void close();
+    bool released() const { return pc < 0 && dc < 0 && video < 0 && !delete_error; }
+    bool drained() const;
 private:
+    bool delete_error = false;
     int pc = -1, dc = -1, video = -1;
     bool relay = false;
     char local_socket[96]{}, remote_socket[96]{};

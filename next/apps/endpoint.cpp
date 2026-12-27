@@ -402,6 +402,9 @@ int attempt(bool host) {
 }
 } // namespace
 
+#ifdef ODESK_SCREEN_TEST
+void report_resources();
+#endif
 int main(int argc, char** argv) {
     if (argc != 2 || (strcmp(argv[1],"host") && strcmp(argv[1],"client"))) return 1;
     odesk::channel::initialize();
@@ -413,7 +416,11 @@ int main(int argc, char** argv) {
             fprintf(stderr, "04C %s ended at step %d\n", argv[1], result);
             break;
         }
+#ifdef ODESK_SCREEN_TEST
+        report_resources();
+#else
         puts("closed");
+#endif
         fflush(stdout);
     }
     odesk::channel::shutdown();

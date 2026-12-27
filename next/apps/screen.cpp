@@ -1,4 +1,5 @@
 #include "apps/screen.hpp"
+#include "session/screen_wait.hpp"
 #ifdef ODESK_SCREEN_TEST
 #include "adapters/screen/avcc.hpp"
 #endif
@@ -106,7 +107,8 @@ namespace {
 // Fixed big endian fields, no native ABI padding. At most one unacknowledged AU.
 constexpr unsigned header = 80, fragment = 4096;
 static_assert(header+fragment <= channel::Channel::max_packet);
-enum Type : uint8_t { ready = 1, video, presented, heartbeat, interactive, hidden, resumed };
+enum Type : uint8_t { ready = 1, video, presented, heartbeat, interactive, hidden, resumed,
+                      pulse, refresh, retry_picture, check_control };
 struct Message {
     uint8_t data[header+fragment]{};
     void put(unsigned pos, Id value, unsigned n = 4) {
@@ -124,7 +126,8 @@ struct Message {
         const auto& o = s.owner;
         put(8,o.attempt,8); put(16,o.session,8); put(24,o.generation,8);
         put(32,o.permission,8); put(40,o.display,8);
-        if (type == heartbeat || type == ready || type == hidden || type == resumed) return;
+        if (type == heartbeat || type == ready || type == hidden || type == resumed ||
+            type == pulse || type == check_control) return;
         put(48,s.epoch); put(52,s.serial);
         put(56,s.unit.stamp,8);
         if (type != video) return;
@@ -145,6 +148,19 @@ bool control(channel::Channel& io, const Frame& m) {
     wire::Packet bytes;
     return wire::encode(m,bytes) == wire::Error::ok && io.send(bytes.bytes,bytes.size);
 }
+// Keep the 03B closed frame (including the owner's identity) authoritative.
+// Only localize an allowlisted reason after validation, never display peer text.
+bool closing(channel::Channel& io, const Frame& m, Notice reason) {
+    if (m.kind != Kind::closed) return control(io,m);
+    wire::Packet bytes;
+    if (wire::encode(m,bytes) != wire::Error::ok || bytes.size+5 > sizeof(bytes.bytes)) return false;
+    memmove(bytes.bytes+5,bytes.bytes,bytes.size);
+    memcpy(bytes.bytes,"ODE1",4);
+    bytes.bytes[4] = reason == Notice::first_timeout ? 1 : reason == Notice::offline ? 2 :
+        reason == Notice::media_error ? 3 : reason == Notice::expired ? 4 :
+        reason == Notice::interrupted ? 5 : 0;
+    return io.send(bytes.bytes,bytes.size+5);
+}
 
 struct Sender {
     Host& local;
@@ -156,6 +172,25 @@ struct Sender {
     unsigned rebuilds = 0, skips = 0;
     bool first = true;
     Id motion = 0, last_q = 0;
+    Id next_beat = 0, next_reset = 0;
+    bool silent = false, responded = false;
+#ifdef ODESK_SCREEN_TEST
+    bool drop_pulses = false;
+#endif
+    Notice result = Notice::interrupted;
+
+    bool end(Notice reason) { result = reason; return false; }
+    void rebuild() {
+        auto& s = local.stream;
+        local.release_inputs(s.owner);
+        local.platform.refresh();
+        s.codec.reset();
+        s.offset = s.unit.size = 0;
+        first = true;
+        skips = 0;
+        awaiting = false;
+        next_capture = now();
+    }
 
     bool edge(const Frame& m, unsigned epoch, Event event) {
         auto& s = local.stream;
@@ -188,6 +223,10 @@ struct Sender {
         }
         if (m.kind != Kind::join && m.kind != Kind::cancel) return false;
         const auto response = broker.receive(handle,m,now());
+        if (m.kind == Kind::cancel && response[F::phase] == unsigned(wire::Phase::completed)) {
+            responded = control(io,response);
+            return end(Notice::cancelled);
+        }
         return response.kind == Kind::receipt && control(io,response);
     }
     bool feedback() {
@@ -197,19 +236,42 @@ struct Sender {
         if (n == 0) return true;
         if (n != int(header) || !msg.valid(s,n)) return false;
         Type type = Type(msg.data[4]);
-        if (type != ready && type != presented && type != heartbeat && type != hidden && type != resumed)
+        if (type != ready && type != presented && type != heartbeat && type != hidden && type != resumed &&
+            type != refresh && type != retry_picture && type != check_control)
             return false;
+        // Reliable media can cross a request issued while the next picture
+        // was being sent. Never discard half of a packet sequence.
+        if (type == refresh && msg.get(52) < s.serial) return true;
         Message expected;
         expected.set(type,s);
         if (memcmp(msg.data,expected.data,header)) return false;
         last_peer = now();
+        if (type == refresh || type == retry_picture) {
+            if (!receiving || paused || !local.publish(s.owner)) return false;
+            if (type == retry_picture && !awaiting) return false;
+            if (type == refresh && (s.unit.size || awaiting)) return true;
+            if (last_peer < next_reset) return type == refresh;
+            next_reset = last_peer+1000;
+            ++s.requests;
+            rebuild();
+            silent = false;
+            return !local.failed;
+        }
+        if (type == check_control) {
+            const auto status = broker.status(handle,now());
+            if (status.state != State::ready || status.access != Access::control) return false;
+            auto m = broker.admission(handle,now());
+            m.kind = Kind::inputReady;
+            m[F::control] = 0;
+            return control(io,m);
+        }
         if (type == ready) {
             if (receiving) return false;
             receiving = true;
         } else if (type == hidden || type == resumed) {
             if (!receiving || paused == (type == hidden)) return false;
             paused = type == hidden;
-            if (!paused && (awaiting || s.unit.size)) until = last_peer+6000;
+            if (!paused && (awaiting || s.unit.size)) until = last_peer+15000;
         } else if (type == presented) {
             if (!awaiting || !s.serial) return false;
             if (!s.frames && !broker.presented(handle,s.owner,now())) return false;
@@ -271,14 +333,20 @@ struct Sender {
         s.keys += s.unit.key;
         first = false;
         rebuilds = 0;
-        until = now()+6000;
+        until = now()+(s.frames ? 15000 : 20000);
         return true;
     }
 
     bool tick() {
         auto status = broker.status(handle,now());
-        if (status.state == State::ended || local.failed) return false;
-        if (local.platform.decision() == Decision::stop) return false;
+        if (status.state == State::ended) {
+            if (status.cause == Cause::timeout && local.opens && !local.stream.frames)
+                return end(Notice::first_timeout);
+            return end(local.opens ? Notice::stopped : Notice::rejected);
+        }
+        if (local.failed) return end(Notice::media_error);
+        if (local.platform.decision() == Decision::stop)
+            return end(local.opens ? Notice::stopped : Notice::rejected);
         if (status.state == State::joining) return true;
         if (status.state == State::waiting) {
             if (local.platform.decision() == Decision::pending) return true;
@@ -288,10 +356,32 @@ struct Sender {
             last_peer = now();
             return control(io,broker.admission(handle,now()));
         }
-        if (!feedback() || now()-last_peer >= 6000) return false;
+        if (!feedback()) return false;
         Stream& s = local.stream;
+        auto t = now();
+        if (t-last_peer >= 15000) return end(Notice::offline);
+        if (t-last_peer >= 5000 && !silent) {
+            local.release_inputs(s.owner);
+            silent = true;
+        }
+        if (silent && t-last_peer < 5000 && !s.unit.size && !awaiting) {
+            silent = false;
+            rebuild();
+        }
         if (!receiving || paused) return true;
-        if ((s.unit.size || awaiting) && now() >= until) return false;
+        bool due = t >= next_beat;
+#ifdef ODESK_SCREEN_TEST
+        // Resume heartbeats after the refresh request but withhold the picture.
+        if (drop_pulses && s.frames && !s.requests) due = false;
+#endif
+        if (due) {
+            Message msg;
+            msg.set(pulse,s);
+            const int written = io.write_screen(msg.data,header);
+            if (written < 0) return false;
+            if (written) next_beat = t+1000;
+        }
+        if ((s.unit.size || awaiting) && t >= until) return end(Notice::media_error);
         if (awaiting) return true;
         if (!s.unit.size) {
             if (now() < next_capture) return true;
@@ -300,7 +390,7 @@ struct Sender {
             if (status.owner != s.owner || !local.publish(s.owner)) return false;
             // Rate control can skip the last change on a static desktop. In that
             // case retry the owned I420 copy without waiting for another DXGI event.
-            if (skips ? !encode(false) : !acquire()) return false;
+            if (skips ? !encode(false) : !acquire()) return end(Notice::media_error);
             return true; // service queued cancellation before sending anything
         }
         for (unsigned batch = 0; batch < 16; ++batch) {
@@ -328,6 +418,25 @@ struct Viewer {
     Client& client;
     channel::Channel& io;
     const wire::Link& link;
+    Wait wait{};
+    Notice shown = Notice::approval, result = Notice::interrupted;
+    Id pause_begin = 0;
+    bool retrying = false, control_seen = false;
+    bool end(Notice reason) { result = reason; return false; }
+    bool announce(Notice n) {
+        if (shown == n) return true;
+        if (!platform.show(n)) return false;
+        shown = n;
+        return true;
+    }
+    bool freeze() {
+        if (platform.events.allowed()) {
+            platform.events.configure(false,0,0);
+            ++s.freezes;
+            if (!send({release_all})) return false;
+        }
+        return announce(wait.notice);
+    }
     Id motion = 0, sent = 0, acknowledged = 0;
     unsigned outstanding[128]{};
     Frame input(Kind kind, Id q) const {
@@ -380,12 +489,38 @@ struct Viewer {
             acknowledged = q;
             return true;
         }
-        if (!client.receive(m) || client.status().state == State::ended) return false;
+        if (m.kind == Kind::revoke) {
+            const auto ack = client.revoke(m,client.status().owner.attempt);
+            if (ack.kind == Kind::receipt) control(io,ack);
+            return end(Notice::stopped);
+        }
+        if (m.kind == Kind::inputReady && wait.checked && client.status().state == State::ready) {
+            const auto& o = s.owner;
+            return o == Owner{m[F::a],m[F::s],m[F::g],m[F::p],m[F::d]} &&
+                   m[F::layout] == 1 && m[F::stream] == 1;
+        }
+        if (!client.receive(m)) return false;
+        if (client.status().state == State::ended) {
+            if (!s.owner.session) return end(Notice::rejected);
+            return end(Notice::stopped);
+        }
         if (m.kind != Kind::admit) return true;
         const auto state = client.status();
+        wait.admit(now());
         beat = now()+1000;
         return (state.access == Access::view || state.access == Access::control) &&
-               s.create(state.owner) && signal(ready);
+               s.create(state.owner) && announce(Notice::first) && signal(ready);
+    }
+    bool request_retry() {
+        if (retrying || wait.asked) return end(Notice::media_error);
+        retrying = wait.asked = true;
+        wait.notice = Notice::refreshing;
+        if (!freeze()) return false;
+        ++s.requests;
+        s.interactive = s.offset = 0;
+        buffering = false;
+        s.codec.reset();
+        return signal(retry_picture);
     }
     bool append(const Message& msg, unsigned length) {
         const unsigned epoch = unsigned(msg.get(48)), serial = unsigned(msg.get(52));
@@ -398,6 +533,7 @@ struct Viewer {
             msg.get(76) != s.offset || s.offset >= size || length > size-s.offset) return false;
         if (!buffering) {
             restart = epoch == s.epoch+1;
+            if (retrying && !restart) return false;
             const unsigned visible_w = width-msg.data[6], visible_h = height-msg.data[7];
             if (!dimensions(visible_w,visible_h) ||
                 (!restart && (visible_w != s.width || visible_h != s.height))) return false;
@@ -416,11 +552,13 @@ struct Viewer {
         Message expected;
         expected.set(video,s);
         if (memcmp(msg.data,expected.data,header)) return false;
+        wait.fragment(now());
         memcpy(s.unit.bytes+s.offset,msg.data+header,length);
         s.offset += length;
         ++s.packets;
         if (s.offset < size) return true;
-        platform.events.configure(s.interactive && client.status().state == State::ready,s.width,s.height);
+        platform.events.configure(!wait.blocked() && s.interactive && client.status().state == State::ready,
+                                  s.width,s.height);
 #ifdef ODESK_SCREEN_TEST
         // Exercise the exact Mac framing parser on every real OpenH264 AU,
         // including non-Apple runners. No change to production memory usage.
@@ -431,12 +569,15 @@ struct Viewer {
         if (!parsed) return false;
 #endif
 #ifdef ODESK_MAC_VIEW
-        if (!platform.render(s.unit,restart)) return false;
+        if (!platform.render(s.unit,restart)) return request_retry();
 #else
         Picture picture{};
-        if (!s.codec.decode(s.unit,restart,picture) || !platform.display(picture)) return false;
+        if (!s.codec.decode(s.unit,restart,picture) || !platform.display(picture)) return request_retry();
 #endif
         if (!s.frames && !client.presented(s.owner)) return false;
+        retrying = false;
+        wait.show(now());
+        if (!announce(wait.notice)) return false;
         ++s.frames;
         s.changes += restart; s.keys += key;
         s.offset = 0;
@@ -444,12 +585,31 @@ struct Viewer {
         return signal(presented);
     }
     bool tick() {
-        platform.events.configure(s.interactive && client.status().state == State::ready,
+        const auto state = client.status();
+        if (s.owner.session && (!paused || !s.frames)) {
+            if (state.state == State::ready && s.interactive) control_seen = true;
+            const bool lacks_input = state.access == Access::control && !control_seen;
+            auto action = wait.poll(now(),lacks_input);
+            if (action == Action::end) return end(wait.notice);
+            if (wait.blocked() && !freeze()) return false;
+            if (action == Action::refresh && !paused) {
+                ++s.requests;
+                if (!signal(refresh)) return false;
+            }
+            if (action == Action::check_control && !signal(check_control)) return false;
+        }
+        platform.events.configure(!wait.blocked() && s.interactive && state.state == State::ready,
                                   buffering && restart ? 0 : s.width,buffering && restart ? 0 : s.height);
-        if (!platform.watching()) return false;
+        if (!platform.watching()) return end(Notice::cancelled);
         if (!platform.events.flush([this](Event e){ return send(e); },now())) return false;
         if (s.owner.session && paused != platform.events.hidden) {
             paused = platform.events.hidden;
+            if (paused) pause_begin = now();
+            else {
+                const auto t = now();
+                wait.resume(t,t-pause_begin);
+                if (!s.frames && wait.asked && !s.requests) wait.asked = false;
+            }
             if (!signal(paused ? hidden : resumed)) return false;
         }
         if (s.owner.session && now() >= beat) {
@@ -462,13 +622,18 @@ struct Viewer {
             const int n = io.read_screen(msg.data,sizeof(msg.data));
             if (!n) break;
             if (!msg.valid(s,n)) return false;
-            if (msg.data[4] == interactive) {
+            if (msg.data[4] == pulse) {
+                Message expected;
+                expected.set(pulse,s);
+                if (n != int(header) || memcmp(expected.data,msg.data,header)) return false;
+                wait.progress(now());
+            } else if (msg.data[4] == interactive) {
                 Message expected;
                 expected.set(interactive,s);
                 if (n != int(header) || !s.frames || s.interactive || buffering ||
                     client.status().access != Access::control || memcmp(expected.data,msg.data,header)) return false;
                 s.interactive = s.epoch;
-            } else if (msg.data[4] != video || !append(msg,unsigned(n)-header)) return false;
+            } else if (msg.data[4] != video || !append(msg,unsigned(n)-header)) return end(Notice::media_error);
         }
         return true;
     }
@@ -482,10 +647,18 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     if (!platform.init(mode,host)) return false;
     const auto end = now()+185000;
     const auto start = now()+6000;
-    while (!io.screen_open() && now() < start) channel::pause();
+    if (!host && !platform.show(Notice::approval)) return false;
+    bool cancelled = false;
+    while (!io.screen_open() && now() < start) {
+        if (!host && !platform.watching()) { cancelled = true; break; }
+        channel::pause();
+    }
     Sender sender{local,broker,handle,io};
+#ifdef ODESK_SCREEN_TEST
+    sender.drop_pulses = !strcmp(mode,"silent");
+#endif
     Viewer viewer{platform,stream,client,io,link};
-    bool connected = io.screen_open() && (host || control(io,join));
+    bool connected = !cancelled && io.screen_open() && (host || control(io,join));
     auto commands = [&]() {
         wire::Packet packet;
         for (unsigned batch = 0; batch < 32; ++batch) {
@@ -493,10 +666,17 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
             if (n <= 0) return n == 0;
             Frame m{};
             bool edge = host && n > 16 && !memcmp(packet.bytes,"ODI1",4);
-            unsigned skip = edge ? 16 : 0;
+            bool closing_frame = !host && n > 5 && !memcmp(packet.bytes,"ODE1",4);
+            unsigned skip = edge ? 16 : closing_frame ? 5 : 0;
             if (wire::decode(packet.bytes+skip,size_t(n)-skip,m) != wire::Error::ok ||
                 wire::incoming(link,m) != wire::Error::ok) return false;
-            if (edge) {
+            if (closing_frame) {
+                constexpr Notice reasons[] = {Notice::stopped, Notice::first_timeout, Notice::offline,
+                                              Notice::media_error, Notice::expired, Notice::interrupted};
+                if (m.kind != Kind::closed || packet.bytes[4] >= sizeof(reasons)/sizeof(*reasons) ||
+                    !client.receive(m)) return false;
+                return viewer.end(reasons[packet.bytes[4]]);
+            } else if (edge) {
                 Message h;
                 memcpy(h.data,packet.bytes,16);
                 Event e{unsigned(m[F::key]),m[F::down] != 0,
@@ -507,25 +687,64 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
         return true;
     };
     while (connected && now() < end && io.screen_open() && commands()) {
+        if (!host && !stream.owner.session && now() >= end-85000) {
+            viewer.result = Notice::expired;
+            break;
+        }
         if (!(host ? sender.tick() : viewer.tick())) break;
         channel::pause();
     }
+    auto reason = host ? sender.result : viewer.result;
+    if (now() >= end) reason = Notice::expired;
+    if (cancelled) reason = Notice::cancelled;
+    // No more event dispatch, capture or publication after this point. Close
+    // the authenticated owner before draining the final control notification.
+    platform.events.configure(false,0,0);
+    Frame cancel{};
     if (host) {
         broker.stop_all();
         auto m = broker.termination(handle);
-        if (m[F::source]) control(io,m);
+        if (!sender.responded && m[F::source]) closing(io,m,reason);
     } else {
-        auto m = client.cancel();
-        if (m[F::source]) control(io,m);
+        if (reason != Notice::cancelled) platform.show(reason);
+        cancel = client.cancel();
+        if (connected && cancel[F::source]) control(io,cancel);
+        stream.clear();
     }
     platform.dismiss();
+    const auto deadline = now()+150;
+    bool confirmed = false;
+    while (io.screen_open() && now() < deadline) {
+        if (!host && cancel[F::source]) {
+            wire::Packet packet;
+            Frame ack{};
+            int n = io.read(packet.bytes,sizeof(packet.bytes));
+            if (n < 0) break;
+            if (n && wire::decode(packet.bytes,size_t(n),ack) == wire::Error::ok &&
+                wire::incoming(link,ack) == wire::Error::ok && wire::matches(cancel,ack) &&
+                ack[F::phase] == unsigned(wire::Phase::completed)) {
+                confirmed = true;
+                break;
+            }
+        } else if (io.drained() && now()+130 >= deadline) break;
+        channel::pause();
+    }
+    io.close();
+#ifndef ODESK_SCREEN_TEST
+    if (!host && reason != Notice::cancelled) {
+        const auto leave = now()+2200;
+        while (now() < leave && platform.watching()) channel::pause();
+    }
+#endif
     platform.close_view();
-    if (!host) stream.clear();
     const bool clean = platform.clean() && !local.captured && !local.notice.session &&
-                       !stream.unit.bytes && stream.codec.empty() && !broker.active();
-    printf("screen %u %u %u %u %u %u\n",local.opens,stream.frames,stream.packets,
-           stream.keys,stream.changes,unsigned(clean));
+                       !stream.unit.bytes && !stream.owner.session && stream.codec.empty() &&
+                       !broker.active() && io.released() && !platform.events.allowed() &&
+                       (host || client.status().state == State::ended);
+    printf("screen %u %u %u %u %u %u %s %u %u %u\n",local.opens,stream.frames,stream.packets,
+           stream.keys,stream.changes,unsigned(clean),label(reason),stream.requests,stream.freezes,
+           unsigned(host ? sender.responded : confirmed));
     fflush(stdout);
-    return connected && clean;
+    return clean;
 }
 } // namespace odesk::screen

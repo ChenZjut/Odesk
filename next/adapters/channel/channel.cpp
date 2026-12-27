@@ -152,9 +152,12 @@ int Channel::read(uint8_t* bytes, int capacity) {
     if (ret == RTC_ERR_NOT_AVAIL) return rtcIsClosed(dc) ? -1 : 0;
     return ret || capacity <= 0 || capacity > max_packet ? -1 : capacity;
 }
+bool Channel::drained() const {
+    return dc < 0 || rtcGetBufferedAmount(dc) <= 0;
+}
 void Channel::close() {
-    if (video >= 0) { rtcDeleteDataChannel(video); video = -1; }
-    if (dc >= 0) { rtcDeleteDataChannel(dc); dc = -1; }
-    if (pc >= 0) { rtcDeletePeerConnection(pc); pc = -1; }
+    if (video >= 0) { if (rtcDeleteDataChannel(video)) delete_error = true; video = -1; }
+    if (dc >= 0) { if (rtcDeleteDataChannel(dc)) delete_error = true; dc = -1; }
+    if (pc >= 0) { if (rtcDeletePeerConnection(pc)) delete_error = true; pc = -1; }
 }
 } // namespace odesk::channel

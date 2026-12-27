@@ -10,6 +10,7 @@ import {fileURLToPath} from "node:url";
 
 const out = resolve(process.argv[2]);
 const binary = join(out, process.platform === "win32" ? "screen_test.exe" : "screen_test");
+function media({lifecycle,...counts}) { return counts; }
 const cases = ["reject","cancel","no-card","no-notice","no-source","source-error","stop-mapped",
                "lost-loop","disconnect","normal","normal","hd","downgrade","control","control"];
 let passed = 0;
@@ -21,16 +22,17 @@ await pair(out,binary,cases.map((mode,i) =>
     assert.equal(h.changes,4);
     assert.ok(h.keys >= 4 && h.keys < h.frames);
     assert.ok(h.packets > h.frames);
-    assert.deepEqual({...h,opens:0},c);
+    assert.deepEqual({...media(h),opens:0},media(c));
   } else if (mode === "hd") {
     assert.equal(h.frames,3);
     assert.equal(h.keys,3);
     assert.equal(h.changes,3);
-    assert.deepEqual({...h,opens:0},c);
+    assert.deepEqual({...media(h),opens:0},media(c));
   } else if (mode === "disconnect") {
     assert.equal(c.frames,2);
     assert.ok(h.frames <= 2);
   } else {
+    if (mode === "source-error" || mode === "lost-loop") assert.equal(c.lifecycle.reason,"media_error");
     assert.equal(h.packets,0,mode);
     assert.equal(c.packets,0,mode);
     assert.equal(c.frames,0,mode);
@@ -83,7 +85,7 @@ try {
   });
   const received = await view;
   assert.equal(sent.frames,7);
-  assert.deepEqual({...sent,opens:0},received);
+  assert.deepEqual({...media(sent),opens:0},media(received));
   ++passed;
   const recording = join(tmp,"pt.rgb");
   const decoder = fileURLToPath(new URL("../tools/screen_fixture.py",import.meta.url));
@@ -93,7 +95,7 @@ try {
     await pair(out,binary,[["recorded",false]],(_,h,c) => {
       assert.equal(h.frames,2);
       assert.equal(h.changes,1);
-      assert.deepEqual({...h,opens:0},c);
+      assert.deepEqual({...media(h),opens:0},media(c));
       ++passed;
     });
   } finally { delete process.env.ODESK_SCREEN_FIXTURE; }

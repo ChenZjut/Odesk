@@ -1,5 +1,6 @@
 #pragma once
 #include "adapters/screen/input.hpp"
+#include "ports/screen_state.hpp"
 #include <stdint.h>
 #include <stddef.h>
 
@@ -42,6 +43,7 @@ public:
     void dismiss();
     bool capture_open();
     Capture acquire(Image&);
+    void refresh();
     void release(); // end the borrowed BGRA lifetime before encoding
     void capture_close();
     bool current_layout(unsigned width, unsigned height);
@@ -57,6 +59,7 @@ public:
 #endif
     bool display(const Picture&); // planes borrowed until next decode
     bool watching();
+    bool show(Notice);
     void close_view();
     bool clean() const;
 };

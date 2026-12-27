@@ -180,6 +180,20 @@ node tools/screen.mjs "$out" --prepare "$identity"
 
 `--host-control` 只接受操作申请。先在 Windows 点「仅观看」，核实 Mac 有画面、无输入。重新发起后选择「本次允许操作」，看到「可操作」再点记事本、输入中文、切换分辨率、按住键鼠切出窗口。Mac 点关闭或按 ⌘W 退出，Windows 可随时点「停止共享」。核对[验收步骤与限制](../docs/engineering/receiver-1.0.md)，不要在敏感桌面测试。
 
+<a id="screen05c"></a>
+## 05C 首帧、退出与 20 轮回收
+
+接上方构建，在 `next/` 中运行。Windows 用 PowerShell，Mac 用终端。两个测试只使用 `screen_test`，不启动真实共享或注入键鼠。
+
+```text
+xmake -j 3 -y receiver_test
+xmake -j 3 -y screen_test
+node tests/screen.mjs "$out"
+node tests/screen_lifecycle.mjs "$out"
+```
+
+计时单测在 Windows 执行 `& "$out/receiver_test.exe"`，Mac 执行 `"$out/receiver_test"`。20 轮会打印每次退出后的句柄数与驻留内存，再跑 6 个故障场景，包含真实等待 20 秒的首帧超时。不要用短超时中断。实际启动样例会输出结束原因 `reason` 与关键帧请求数 `requests`。需要重试时重新发起双方命令，原有现场许可不会沿用。见[计时、退出和真机检查](../docs/engineering/receiver-1.0.md#close05c)。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -234,8 +248,8 @@ python tools/verify.py --run build/linux-x86_64/release --target linux-x64 --h26
 
 [测试](tests/h264.cpp)以 OpenH264 2.7.0 自建 86 个 C++ 源文件，关闭汇编路径，单线程编码合成的 160 × 96 I420 图像。检查受限基线 SPS、PPS、IDR、帧间片、解码尺寸与三帧亮度误差。该程序独立链接，测试结果不作为协商能力上报。桌面、服务端和 Web 不加载 OpenH264，CI 不上传编码器二进制。
 
-[非发布工作流](../.github/workflows/next-check.yml)响应 `dev/1.0` 相关变更和以该分支为目标的 PR。四个平台、五组任务，依次验证无 SDK、04C 双端、H.264 和原生运行时。四个平台都运行 05B 坐标、输入和码流单测。Windows 和两组 Mac 另构建原生收发端，执行合成双端测试。Mac 检查最低系统版本，强制验证 VideoToolbox，有 GPU 时增加 Metal 离屏像素核验。失败保留独立日志。诊断包包含三份测量、依赖摘要及许可原文，保留 7 天。没有 SDK、可执行文件和安装包。旧工作流不变。
+[非发布工作流](../.github/workflows/next-check.yml)响应 `dev/1.0` 相关变更和以该分支为目标的 PR。四个平台、五组任务，依次验证无 SDK、04C 双端、H.264 和原生运行时。四个平台都运行 05B/C 单测、双端回放、20 轮复建和故障验证。Windows 和两组 Mac 另构建原生窗口。Mac 检查最低系统版本，强制验证 VideoToolbox，有 GPU 时增加 Metal 离屏像素核验。失败保留独立日志。诊断包包含三份测量、依赖摘要及许可原文，保留 7 天。没有 SDK、可执行文件和安装包。旧工作流不变。
 
 [M161 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/8d443add832343dfb2e7c0c1b27318a8d74a9e71/run.py#L1603-L1614)和 [M140 构建配方](https://github.com/shiguredo-webrtc-build/webrtc-build/blob/9b685620c559401040307db6359fb447cb5b6cbe/run.py)均关闭内置 H.264。SDK 准备步骤同时核对静态库和 NOTICE 摘要、来源版本、组件目录，生成 `build/sdk/<目标>/sdk.json`。包内 DEPS 仅描述部署目标。源码依赖、上游补丁与实际二进制须分别核验。详见[依赖和发行边界](../docs/engineering/selection-1.0.md#sdk03)。
 
-[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status)
+[03A 证据与剩余工作](../docs/engineering/plan-1.0.md#03a-status) · [后续验证条件](../docs/engineering/selection-1.0.md#gates) · [03B 结果](../docs/engineering/plan-1.0.md#03b-status) · [03C 结果](../docs/engineering/plan-1.0.md#03c-status) · [04A 结果](../docs/engineering/plan-1.0.md#04a-status) · [04B 结果](../docs/engineering/plan-1.0.md#04b-status) · [04C 结果](../docs/engineering/plan-1.0.md#04c-status) · [05A 结果](../docs/engineering/plan-1.0.md#05a-status) · [05B 结果](../docs/engineering/plan-1.0.md#05b-status) · [05C 结果](../docs/engineering/plan-1.0.md#05c-status)

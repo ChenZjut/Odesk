@@ -14,11 +14,14 @@ struct Platform::Impl {
     unsigned index = 0, idle = 0;
     Held held{};
     unsigned occluded = 0;
+    unsigned refreshes = 0, first = 0, retry = 0;
+    bool failed_once = false;
     bool control = false, sent = false, resized = false, dragged = false, stale = false;
     unsigned moves = 0, typed = 0, downs = 0, ups = 0, releases = 0;
     uint8_t* data = nullptr;
     uint8_t* rgb = nullptr;
     bool is(const char* expected) const { return !strcmp(mode,expected); }
+    bool controls() const { return is("control") || is("client-close"); }
 };
 Platform::~Platform() { capture_close(); if (p) free(p->rgb); delete p; }
 bool Platform::init(const char* mode, bool host) {
@@ -67,10 +70,13 @@ uint8_t shade(unsigned x, unsigned y, unsigned i) {
     return ((x/32+y/32+i)&1) ? 224 : 32;
 }
 }
+void Platform::refresh() { ++p->refreshes; }
 Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
-    if (p->is("broken") && i) return Capture::idle;
+    if ((p->is("broken") || p->is("silent")) && i) return Capture::idle;
+    if (p->is("no-picture") || p->is("cancel-first") ||
+        (p->is("late-first") && !p->refreshes)) return Capture::idle;
     if (p->rgb) {
         if (i == 2) { p->lost = true; return Capture::idle; }
         for (unsigned j = 0; j < 960*600; ++j) {
@@ -83,7 +89,8 @@ Capture Platform::acquire(Image& out) {
         ++p->index;
         return Capture::image;
     }
-    if (p->is("control") && ((i == 1 && p->releases < 2) || (i == 3 && !p->stale) ||
+    if (p->is("client-close") && i == 7) return Capture::idle;
+    if (p->controls() && ((i == 1 && p->releases < 2) || (i == 3 && !p->stale) ||
         (i == 6 && p->downs < 6))) {
         if (++p->idle > 3000) { p->good = false; return Capture::failed; }
         return Capture::idle;
@@ -123,6 +130,10 @@ void Platform::capture_close() {
 }
 bool Platform::display(const Picture& frame) {
     const auto i = p->index++;
+    if (p->is("bad-frame") || (p->is("recover") && i == 1)) {
+        p->failed_once = true;
+        return false;
+    }
     if (p->rgb) {
         if (i >= 2 || frame.width != 960 || frame.height != 600) return p->good = false;
         unsigned error = 0;
@@ -156,7 +167,7 @@ bool Platform::current_layout(unsigned, unsigned) {
     return true;
 }
 bool Platform::inject(Event e, unsigned w, unsigned h) {
-    if (!visible() || !p->control || !p->is("control") || !p->index ||
+    if (!visible() || !p->control || !p->controls() || !p->index ||
         w != width(p->index-1,false) || h != (w == 640 ? 359u : 180u)) return p->good = false;
     if (e.key == release_all) return release_inputs();
     return p->held.apply(e,[this](Event input) {
@@ -176,10 +187,16 @@ bool Platform::inject(Event e, unsigned w, unsigned h) {
 bool Platform::release_inputs() {
     return p->held.clear([this](Event){ ++p->releases; ++p->ups; return true; });
 }
+bool Platform::show(Notice n) {
+    if (n == Notice::first) ++p->first;
+    if (n == Notice::refreshing) ++p->retry;
+    if (n != Notice::live && events.allowed()) p->good = false;
+    return p->good;
+}
 bool Platform::watching() {
     p->opened = true;
     events.focus(true);
-    if (!p->is("control") || !p->index) {
+    if (!p->controls() || !p->index) {
         if (events.push({65,true})) p->good = false;
     } else if (events.active()) {
         if (!p->sent) {
@@ -209,7 +226,9 @@ bool Platform::watching() {
             events.push({68,true}); // rejected with stale, not replayed after the next IDR
         } else if (p->index == 6) events.push({middle_button,true,{65535,65535}});
     }
-    return !(p->is("disconnect") && p->index >= 2) && !(p->is("cancel") && ++p->checks > 25);
+    return !(p->is("client-close") && p->index == 7) &&
+           !(p->is("disconnect") && p->index >= 2) && !(p->is("cancel") && ++p->checks > 25) &&
+           !(p->is("cancel-first") && p->first && ++p->checks > 20);
 }
 void Platform::close_view() {
     free(p->rgb);
@@ -220,8 +239,15 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
-    if (!p->host && p->is("control") && p->occluded != 12) return false;
-    if (p->host && p->is("control") && (!p->stale || p->moves != 1 || p->typed != 2 ||
+    if (p->first > 1) return false;
+    if ((p->is("recover") || p->is("late-first") || p->is("bad-frame") || p->is("no-picture")) &&
+        (p->host ? p->refreshes != 1 : p->retry != 1 || p->first != 1)) return false;
+    if (!p->host && (p->is("recover") || p->is("bad-frame")) && !p->failed_once) return false;
+#ifdef ODESK_MAC_TEST
+    if (probe) return false;
+#endif
+    if (!p->host && p->controls() && p->occluded != 12) return false;
+    if (p->host && p->controls() && (!p->stale || p->moves != 1 || p->typed != 2 ||
         p->downs != 6 || p->ups != 6 || p->releases != 5)) return false;
     return p->good && !p->asked && !p->attached && !p->opened && !p->mapped && !p->data && !p->rgb;
 }

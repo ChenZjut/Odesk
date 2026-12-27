@@ -12,12 +12,17 @@ export async function stream(ep, mode) {
   if (ep.state !== "connected") throw new Error("not connected");
   ep.io.send(mode);
   const result = (await ep.io.read(200000)).split(" ");
-  if (result.length !== 7 || result.shift() !== "screen" || await ep.io.read() !== "closed")
+  const [closed,handles,kib] = (await ep.io.read()).split(" ");
+  if (result.length !== 11 || result.shift() !== "screen" || closed !== "closed")
     throw new Error("invalid media result");
   ep.state = "idle";
-  const [opens,frames,packets,keys,changes,clean] = result.map(Number);
-  if (clean !== 1) throw new Error("resources not released");
-  return {opens,frames,packets,keys,changes};
+  const [opens,frames,packets,keys,changes,clean,,requests,freezes,confirmed] = result.map(Number);
+  const reason = result[6];
+  if (clean !== 1) throw new Error("resources not released or invalid lifecycle: "+mode+" "+ep.role+" "+reason);
+  const lifecycle = {reason,requests,freezes,confirmed,handles:Number(handles),kib:Number(kib),pid:ep.process.pid};
+  const counts = {opens,frames,packets,keys,changes};
+  if (!handles) return {...counts,reason,requests};
+  return {...counts,lifecycle};
 }
 
 export async function pair(out, binary, scenarios, check) {

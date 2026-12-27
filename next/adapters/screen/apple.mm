@@ -178,9 +178,23 @@ bool Renderer::draw(CVPixelBufferRef image, unsigned w, unsigned h, Viewport r,
         }];
         [cmd presentDrawable:drawable];
     }
+    // Never call back into a closed window. Even on timeout the submitted GPU
+    // operation owns its planes until completion, independently of this session.
+    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    CVMetalTextureRef y = planes[0].texture, uv = planes[1].texture;
+    CFRetain(y);
+    CFRetain(uv);
+    CVPixelBufferRetain(image);
+    [cmd addCompletedHandler:^(id<MTLCommandBuffer>) {
+        CFRelease(y);
+        CFRelease(uv);
+        CVPixelBufferRelease(image);
+        dispatch_semaphore_signal(finished);
+    }];
+    const auto until = dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC);
     [cmd commit];
-    [cmd waitUntilCompleted];
-    if (cmd.status != MTLCommandBufferStatusCompleted) return false;
-    return !drawable || (!dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC)) && shown);
+    if (dispatch_semaphore_wait(finished,until) || cmd.status != MTLCommandBufferStatusCompleted)
+        return false;
+    return !drawable || (!dispatch_semaphore_wait(done,until) && shown);
 }
 } // namespace odesk::screen

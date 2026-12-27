@@ -160,6 +160,7 @@ struct Platform::Impl {
     Renderer renderer;
     NSWindow* window = nil;
     OdeskCanvas* canvas = nil;
+    NSTextField* mask = nil;
     CAMetalLayer* layer = nil;
     CVPixelBufferRef picture = nullptr; // borrowed from decoder, never leaves main thread
     bool enabled = false;
@@ -214,13 +215,53 @@ bool Platform::init(const char* mode, bool host) {
         p->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         canvas.layer = p->layer;
         canvas.wantsLayer = YES;
-        window.contentView = canvas;
+        [window.contentView addSubview:canvas];
+        p->mask = [NSTextField labelWithString:@""];
+        p->mask.alignment = NSTextAlignmentCenter;
+        p->mask.font = [NSFont systemFontOfSize:17 weight:NSFontWeightMedium];
+        p->mask.textColor = [NSColor colorWithSRGBRed:0.06 green:0.29 blue:0.21 alpha:1];
+        p->mask.frame = NSMakeRect(0,258,960,24);
+        p->mask.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin | NSViewMaxYMargin;
+        window.backgroundColor = [NSColor colorWithSRGBRed:0.94 green:0.98 blue:0.96 alpha:1];
+        [window.contentView addSubview:p->mask];
         window.delegate = canvas;
         [window center];
         [window makeFirstResponder:canvas];
         [window makeKeyAndOrderFront:nil];
         if (@available(macOS 14.0,*)) [NSApp activate];
         else [NSApp activateIgnoringOtherApps:YES];
+        return true;
+    }
+}
+bool Platform::show(Notice n) {
+    @autoreleasepool {
+        if (p->canvas->closed) return false;
+        if (n == Notice::live || n == Notice::view_only) {
+            p->window.title = events.allowed() ? @"Odesk · 可操作 · ⌘ 作为 Ctrl" :
+                n == Notice::view_only ? @"Odesk · 操作暂不可用，当前仅观看" : @"Odesk · 仅观看";
+            return true;
+        }
+        [p->canvas blur];
+        p->canvas.hidden = YES;
+        p->picture = nullptr;
+        p->mask.hidden = NO;
+        NSString* text;
+        switch (n) {
+            case Notice::approval: text = @"正在等待对方确认"; break;
+            case Notice::first: text = @"已获准，正在等待画面"; break;
+            case Notice::refreshing: text = @"正在重新获取画面"; break;
+            case Notice::silent: text = @"正在等待远端设备响应"; break;
+            case Notice::rejected: text = @"本次连接未获批准"; break;
+            case Notice::stopped: text = @"对方已结束共享"; break;
+            case Notice::first_timeout: text = @"等待画面超时，请重新连接"; break;
+            case Notice::offline: text = @"对方未响应，请重新连接"; break;
+            case Notice::media_error: text = @"画面恢复失败，请重新连接"; break;
+            case Notice::expired: text = @"本次连接已超时"; break;
+            default: text = @"连接已断开，请检查网络后重新连接"; break;
+        }
+        p->mask.stringValue = text;
+        p->window.title = n < Notice::live ? @"Odesk · 关闭窗口可取消" : @"Odesk · 已断开";
+        [p->window displayIfNeeded];
         return true;
     }
 }
@@ -232,6 +273,12 @@ bool Platform::render(const Unit& unit, bool restart) {
             p->window.title = @"Odesk · 仅观看";
         }
         p->picture = p->decoder.decode(unit,restart);
+        if (!p->picture) return false;
+        if (p->canvas.hidden) {
+            p->canvas.hidden = NO;
+            p->mask.hidden = YES;
+            [p->window makeFirstResponder:p->canvas];
+        }
         return p->paint(events);
     }
 }
@@ -293,6 +340,7 @@ void Platform::dismiss() {}
 bool Platform::capture_open() { return false; }
 Capture Platform::acquire(Image&) { return Capture::failed; }
 void Platform::release() {}
+void Platform::refresh() {}
 void Platform::capture_close() {}
 bool Platform::inject(Event, unsigned, unsigned) { return false; }
 bool Platform::current_layout(unsigned, unsigned) { return false; }

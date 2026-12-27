@@ -68,6 +68,7 @@ struct Platform::Impl {
     uint8_t* rgb = nullptr;
     unsigned width = 0, height = 0;
     bool drawing = true, painted = false;
+    const wchar_t* message = nullptr;
     int px(int n) const { return MulDiv(n,int(dpi),96); }
     void halt() { action.store(Decision::stop); }
     bool stopped() const { return action.load() == Decision::stop; }
@@ -274,6 +275,17 @@ struct Platform::Impl {
             self->drawing = false;
             return 0;
         }
+        if (self && msg == WM_PAINT && self->message) {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd,&ps);
+            RECT r{};
+            GetClientRect(hwnd,&r);
+            fill(dc,r,RGB(240,249,245));
+            SetBkMode(dc,TRANSPARENT);
+            label(dc,r,self->message,dark,true);
+            EndPaint(hwnd,&ps);
+            return 0;
+        }
         if (self && msg == WM_PAINT && self->rgb) {
             PAINTSTRUCT ps{};
             HDC dc = BeginPaint(hwnd,&ps);
@@ -350,6 +362,7 @@ Capture Platform::acquire(Image& img) {
     return p->dxgi.acquire(img);
 }
 void Platform::release() { p->dxgi.release(); }
+void Platform::refresh() { p->dxgi.invalidate(); }
 void Platform::capture_close() { p->dxgi.close(); }
 
 namespace {
@@ -436,7 +449,7 @@ bool Platform::inject(Event e, unsigned w, unsigned h) {
     return p->held.apply(e,[=](Event event){ return emit(event,w,h,false); });
 }
 
-bool Platform::display(const Picture& pic) {
+bool Platform::show(Notice status) {
     if (!p->preview) {
         WNDCLASSW wc{};
         wc.lpfnWndProc = Impl::preview_proc;
@@ -450,6 +463,25 @@ bool Platform::display(const Picture& pic) {
         SetWindowDisplayAffinity(p->preview,WDA_EXCLUDEFROMCAPTURE);
         ShowWindow(p->preview,SW_SHOWNORMAL);
     }
+    switch (status) {
+        case Notice::live: case Notice::view_only: p->message = nullptr; return true;
+        case Notice::approval: p->message = L"等待对方确认，按 Esc 取消"; break;
+        case Notice::first: p->message = L"已获准，正在等待画面，按 Esc 取消"; break;
+        case Notice::refreshing: p->message = L"正在重新获取画面，按 Esc 取消"; break;
+        case Notice::silent: p->message = L"正在等待远端设备响应，按 Esc 取消"; break;
+        case Notice::first_timeout: p->message = L"等待画面超时，请重新连接"; break;
+        case Notice::rejected: p->message = L"本次连接未获批准"; break;
+        case Notice::stopped: p->message = L"对方已结束共享"; break;
+        case Notice::offline: p->message = L"对方未响应，请重新连接"; break;
+        case Notice::expired: p->message = L"本次连接已超时"; break;
+        case Notice::media_error: p->message = L"画面恢复失败，请重新连接"; break;
+        default: p->message = L"连接已断开，请检查网络后重新连接"; break;
+    }
+    InvalidateRect(p->preview,nullptr,FALSE);
+    return UpdateWindow(p->preview) && p->drawing;
+}
+bool Platform::display(const Picture& pic) {
+    if (!p->preview) return false;
     if (p->width != pic.width || p->height != pic.height) {
         free(p->rgb);
         p->width = pic.width;
@@ -466,6 +498,7 @@ bool Platform::display(const Picture& pic) {
         *out++ = clamp((a+409*v)>>8);
         *out++ = 255;
     }
+    p->message = nullptr;
     p->painted = false;
     InvalidateRect(p->preview,nullptr,FALSE);
     return !IsIconic(p->preview) && UpdateWindow(p->preview) && p->drawing && p->painted;
@@ -477,6 +510,7 @@ bool Platform::watching() {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    events.hidden = p->preview && IsIconic(p->preview);
     return p->drawing;
 }
 void Platform::close_view() {

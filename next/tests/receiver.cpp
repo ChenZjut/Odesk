@@ -1,10 +1,54 @@
 #include "adapters/screen/mac_keys.hpp"
 #include "adapters/screen/avcc.hpp"
+#include "session/screen_wait.hpp"
 #include <stdio.h>
 using namespace odesk::screen;
 #define CHECK(...) do { if (!(__VA_ARGS__)) { fprintf(stderr,"05B failed line %d\n",__LINE__); return 1; } } while (0)
 
 int main() {
+    Wait first;
+    CHECK(first.poll(90000,true) == Action::none);
+    first.admit(90000);
+    CHECK(first.poll(94999,false) == Action::none && first.blocked());
+    CHECK(first.poll(95000,false) == Action::refresh && first.blocked());
+    CHECK(first.poll(100000,false) == Action::none && first.poll(109999,false) == Action::none);
+    CHECK(first.poll(110000,false) == Action::end && first.notice == Notice::first_timeout);
+    Wait peer;
+    peer.admit(1);
+    peer.show(50);
+    for (uint64_t t = 1000; t <= 30000; t += 1000) {
+        peer.progress(t);
+        CHECK(peer.poll(t,false) == Action::none && !peer.blocked());
+    }
+    CHECK(peer.poll(34999,false) == Action::none);
+    CHECK(peer.poll(35000,false) == Action::refresh && peer.blocked() && peer.notice == Notice::silent);
+    peer.progress(41000);
+    CHECK(peer.poll(44999,false) == Action::none && peer.blocked());
+    CHECK(peer.poll(45000,false) == Action::end && peer.notice == Notice::offline);
+    Wait stalled;
+    stalled.admit(10);
+    stalled.show(20);
+    stalled.fragment(1000);
+    CHECK(stalled.poll(4000,false) == Action::refresh && stalled.blocked());
+    stalled.progress(15999);
+    CHECK(stalled.poll(16000,false) == Action::end && stalled.notice == Notice::media_error);
+    Wait control;
+    control.admit(500);
+    control.show(800);
+    control.progress(5500);
+    CHECK(control.poll(5500,true) == Action::check_control && !control.asked);
+    control.progress(20500);
+    CHECK(control.poll(20500,true) == Action::view_only && control.blocked());
+    control.show(20501);
+    CHECK(control.blocked() && control.notice == Notice::view_only);
+    Wait resume;
+    resume.admit(10);
+    resume.show(20);
+    resume.resume(80020,80000);
+    CHECK(resume.poll(80021,false) == Action::none && !resume.blocked());
+    CHECK(resume.poll(85020,false) == Action::refresh);
+    resume.show(86000);
+    CHECK(!resume.blocked() && !resume.asked);
     Point p{};
     auto r = Viewport::fit(2000,2000,1920,1080);
     CHECK(r.left == 0 && r.top == 437 && r.width == 2000 && r.height == 1125);
@@ -77,5 +121,5 @@ int main() {
     CHECK(avc.parse(u,out,64) && avc.size == 7);
     u.size = 3;
     CHECK(!avc.parse(u,out,64));
-    puts("05B viewport, keyboard, IME scalars, release, overflow and Annex B passed");
+    puts("05B/C viewport, keys, release, Annex B, first picture and liveness clocks passed");
 }

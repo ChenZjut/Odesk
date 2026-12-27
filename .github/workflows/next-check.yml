@@ -126,8 +126,7 @@ jobs:
         run: |
           xmake -j 3 -y receiver_test
           "build/$PLAT-$ARCH/release/receiver_test"
-      - name: Build Windows sender or macOS receiver and replay controlled sessions
-        if: ${{ matrix.target == 'windows-x64' || matrix.target == 'macos-arm64' }}
+      - name: Replay video, recovery, cancellation and 20 consecutive sessions
         run: |
           exec > >(tee build/screen.log) 2>&1
           channel=$(cat build/channel-path.txt)
@@ -137,12 +136,13 @@ jobs:
             export DYLD_LIBRARY_PATH="$channel/lib"
           fi
           xmake f -p "$PLAT" -a "$ARCH" -m release "${flags[@]}" --h264_probe=y --screen_probe=y --channel_sdk="$channel" -y
-          xmake -j 3 -y screen
+          if [ "$PLAT" != linux ]; then xmake -j 3 -y screen; fi
           xmake -j 3 -y screen_test
           if [ "$PLAT" = macosx ]; then
             python -c 'import sys, pathlib; sys.path.insert(0, "tools"); import macos; print("05B minOS", [macos.inspect(pathlib.Path(f), 13) for f in sys.argv[1:]])' "build/$PLAT-$ARCH/release/"{screen,screen_test}
           fi
           node tests/screen.mjs "build/$PLAT-$ARCH/release"
+          node tests/screen_lifecycle.mjs "build/$PLAT-$ARCH/release"
       - name: Check SDK digest, link and release WebRTC runtime twice
         if: ${{ !cancelled() && steps.offline.outcome == 'success' }}
         run: |
