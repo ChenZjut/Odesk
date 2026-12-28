@@ -43,7 +43,9 @@ createInterface({input:process.stdin}).on("close",async () => {
   if (node) console.log("sends "+node.sent);
   server.closeAllConnections();
   server.close();
-  meter.close();
+  // A failed browser assertion can close stdin before the last native
+  // release has reported its final counters.
+  process.once("beforeExit",()=>meter.close());
   if (relay) {
     try { console.log(JSON.stringify(relay.stats())); }
     finally { await relay.close(); }

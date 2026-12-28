@@ -18,7 +18,7 @@ RTCPeerConnection.prototype.createDataChannel = function(...args) {
   dc.addEventListener('message',async e=>{
     const {decode,Kind,Phase} = await import('/wire.mjs');
     const bytes = new Uint8Array(e.data);
-    const m = decode(bytes[2]===69 ? bytes.slice(5) : bytes);
+    const m = decode(bytes[2]===69 ? bytes.slice(5) : bytes[2]===83 ? bytes.slice(24) : bytes);
     if(m.kind===Kind.receipt && m.ref===Kind.join && m.phase===Phase.received) mark('prompt');
     if(m.kind===Kind.admit) { seen.owner=m; mark('admit'); }
     if(m.kind===Kind.inputReady) mark('control');

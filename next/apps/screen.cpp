@@ -3,6 +3,7 @@
 #include "adapters/screen/media_clock.hpp"
 #include "session/send_queue.hpp"
 #include "session/office.hpp"
+#include "session/scene.hpp"
 #include "session/formats.hpp"
 #include "session/screen_wait.hpp"
 #ifdef ODESK_SCREEN_TEST
@@ -131,7 +132,7 @@ constexpr unsigned header = 80, fragment = 4096;
 static_assert(header+fragment <= channel::Channel::max_packet);
 enum Type : uint8_t { ready = 1, video, presented, heartbeat, interactive, hidden, resumed,
                       pulse, refresh, retry_picture, check_control, pending_picture, abandon_picture, skipped,
-                      format_offer, format_accept, pointer_update, attention };
+                      format_offer, format_accept, pointer_update, attention, scene_ready };
 struct Message {
     uint8_t data[header+fragment]{};
     void put(unsigned pos, Id value, unsigned n = 4) {
@@ -282,7 +283,12 @@ struct SenderState {
     Id retry_after = 0, skip_since = 0, until = 0, last_peer = 0;
     Cadence rate{};
     Office office{};
+    SceneHost policy{};
+    Frame subscription{};
+    unsigned scene_epoch=0, scene_serial=0;
+    uint64_t next_scene=0;
     Attention view{};
+    bool initial_scale=true;
     StableRate stable{};
     Motion reported=Motion::steady;
     Tier reported_tier=Tier::active;
@@ -418,7 +424,50 @@ struct Sender : SenderState {
         return !local.failed && response.kind == Kind::receipt && control(io,response);
     }
 
+    unsigned window() const { return policy.current==Scene::game ? lower(2,depth) : depth; }
+    bool report_scene(const Frame& m,Feedback type) {
+        const bool denied=type==Feedback::refused;
+        auto reply=wire::receipt(m,denied ? wire::Phase::rejected : wire::Phase::completed,
+                                 denied ? wire::Reason::denied : wire::Reason::ok);
+        wire::Packet packet;
+        if (wire::encode(reply,packet)!=wire::Error::ok || packet.size+24>sizeof(packet.bytes)) return false;
+        const auto p=rate.plan();
+        Message h;
+        memcpy(h.data,"ODS1",4);
+        h.data[4]=uint8_t(type);
+        h.data[5]=uint8_t(policy.current);
+        h.data[6]=uint8_t(rate.constraint());
+        h.data[7]=uint8_t(p.target);
+        h.data[8]=uint8_t(p.capture);
+        h.put(12,policy.revision);
+        h.put(16,++scene_serial);
+        h.put(20,p.bps);
+        memmove(packet.bytes+24,packet.bytes,packet.size);
+        memcpy(packet.bytes,h.data,24);
+        next_scene=now()+2000;
+        return io.send(packet.bytes,packet.size+24);
+    }
+    bool scene_command(const Frame& m,bool query) {
+        auto& s=local.stream;
+        if (!local.platform.menu.supported || !s.shown || !local.publish(s.owner) ||
+            m[F::q]>UINT32_MAX || m[F::s]!=s.owner.session || m[F::g]!=s.owner.generation ||
+            m[F::p]!=s.owner.permission || m[F::d]!=s.owner.display ||
+            m[F::stream]!=s.epoch || m[F::layout]!=s.epoch || scene_epoch!=s.epoch ||
+            broker.status(handle,now()).owner!=s.owner) return true;
+        const auto q=unsigned(m[F::q]);
+        if (q<policy.latest || q<subscription[F::q]) return true;
+        if (query) {
+            subscription=m;
+            return report_scene(m,Feedback::snapshot);
+        }
+        const auto result=policy.set(q,Scene(m[F::mode]),!paused && io.video_limit() &&
+            (local.platform.scene_mask & (1u<<m[F::mode])));
+        subscription=m;
+        rate.prefer(policy.current);
+        return report_scene(m,result);
+    }
     bool command(const Frame& m) {
+        if (m.kind==Kind::video) return scene_command(m,false);
         if (m.kind == Kind::move) {
 #ifdef ODESK_WEB_RTC
             if (io.web()) return false;
@@ -474,7 +523,13 @@ struct Sender : SenderState {
             if (!receiving || !s.shown || tier>Tier::wall || dpi<72 || dpi>480 ||
                 memcmp(msg.data,expected.data,header) ||
                 (tier==Tier::wall)!=(view.tier==Tier::wall)) return false;
-            if (!paused) view.request(media_now(),tier,dpi);
+            if (!paused) {
+                // The first monitor sample establishes the starting density.
+                // It is not a zoom gesture and must not replay a still picture.
+                if (initial_scale) view.dpi=view.scale=dpi;
+                initial_scale=false;
+                view.request(media_now(),tier,dpi);
+            }
             return true;
         }
         if (type==format_accept) {
@@ -867,7 +922,7 @@ struct Sender : SenderState {
         f.barrier = s.epoch != confirmed_epoch;
         f.sample = sample.valid && !f.barrier;
         f.cost = {unsigned(sample.encoded_at-sample.started),sample.blocked_ms,0,
-                  s.unit.size,sample.paced_ms,depth};
+                  s.unit.size,sample.paced_ms,window()};
         if (!flights.push(f)) return false;
         peak = higher(peak,flights.size());
         peak_queue = higher(peak_queue,flights.bytes());
@@ -970,6 +1025,19 @@ struct Sender : SenderState {
             dropped = superseded = video_bytes = repair_bytes = 0;
         }
         stats.record(rate,managed,s,ms);
+        if (local.platform.menu.supported && s.shown && !silent && s.epoch==confirmed_epoch &&
+            view.tier!=Tier::wall && local.publish(s.owner)) {
+            if (scene_epoch!=s.epoch) {
+                Message m;
+                m.set(heartbeat,s);
+                m.data[4]=scene_ready;
+                m.put(48,s.epoch);
+                const int sent=io.write_screen(m.data,header,true);
+                if (sent<0) return false;
+                if (sent) scene_epoch=s.epoch;
+            } else if (subscription[F::stream]==s.epoch && now()>=next_scene &&
+                       io.control_buffered()<4096 && !report_scene(subscription,Feedback::sample)) return false;
+        }
         bool due = t >= next_beat;
 #ifdef ODESK_SCREEN_TEST
         // Resume heartbeats after the refresh request but withhold the picture.
@@ -1018,7 +1086,7 @@ struct Sender : SenderState {
         if (!s.unit.size) {
             if (finished && !raw.stamp && !flights.size()) return end(Notice::stopped);
             if (flights.size() && (flights.front().barrier || depth == 1)) return true;
-            const bool room = flights.room(depth,video_bps);
+            const bool room = flights.room(window(),video_bps);
             const unsigned needs[] = {rate.plan().capture};
             if (t < retry_after || (raw.changed && flights.size())) return true;
             const bool poll = !finished && schedule.poll(ms,needs);
@@ -1040,7 +1108,8 @@ struct Sender : SenderState {
                 if (!encode(raw.changed)) return end(Notice::media_error);
             } else if (poll && !finished && !first && !raw.stamp && s.shown &&
                        confirmed_epoch==s.epoch && !flights.size() && !repairing &&
-                       view.tier==Tier::active && office.take(ms,rate.plan().bps,rate.limitation()!=Constraint::queue)) {
+                       policy.current!=Scene::game && view.tier==Tier::active &&
+                       office.take(ms,rate.plan().bps,rate.limitation()!=Constraint::queue)) {
                 // Reuse our retained I420 or GPU texture. No new capture, codec
                 // reset, IDR request, layout change or congestion sample.
                 sample={};
@@ -1059,7 +1128,7 @@ struct Sender : SenderState {
             waiting_format=written==1;
             return written>=0;
         }
-        if (!s.offset && !flights.room(depth,video_bps,s.unit.size)) return true;
+        if (!s.offset && !flights.room(window(),video_bps,s.unit.size)) return true;
 #ifdef ODESK_WEB_RTC
         if (io.web()) {
             // Stream 2 carries ownership and layout. The browser explicitly
@@ -1103,6 +1172,7 @@ struct Sender : SenderState {
 };
 
 struct ViewerState {
+    SceneClient scene{};
     unsigned sent_view=0;
     uint64_t next_view=0;
     FormatMessage proposal{};
@@ -1177,6 +1247,12 @@ struct Viewer : ViewerState {
         s.clear();
         const auto q = sent, pointer = motion;
         static_cast<ViewerState&>(*this) = {};
+        auto& menu=platform.menu;
+        menu.selected=menu.confirmed.scene;
+        menu.change=menu.retry=menu.clear=0;
+        menu.confirmed={};
+        menu.state=Pending::waiting;
+        scene.select(menu.selected,false);
         // Q belongs to the session. Lose old acknowledgement slots, not
         // sequence numbers. Never retransmit commands after a handoff.
         sent = acknowledged = q;
@@ -1190,6 +1266,65 @@ struct Viewer : ViewerState {
         m[F::s] = s.owner.session; m[F::g] = s.owner.generation; m[F::p] = s.owner.permission;
         m[F::q] = q;
         return m;
+    }
+    Frame scene_frame() const {
+        auto m=input(Kind::video,scene.q);
+        m[F::d]=s.owner.display;
+        m[F::stream]=m[F::layout]=scene.epoch;
+        m[F::mode]=unsigned(scene.wanted);
+        return m;
+    }
+    bool scene_tick() {
+        auto& menu=platform.menu;
+        if (!menu.supported || platform.wall) return true;
+        if (menu.clear) {
+            if (menu.persistent) { puts("@picture clear"); fflush(stdout); }
+            menu.clear=menu.remember=scene.remember=false;
+        }
+        if (menu.change) {
+            scene.select(menu.selected,menu.remember && menu.persistent);
+            menu.change=0;
+        }
+        if (!s.shown || !scene.epoch || scene.epoch!=s.epoch || io.control_buffered()>4096) {
+            if (scene.state==Pending::waiting || scene.epoch!=s.epoch) menu.state=Pending::waiting;
+            return true;
+        }
+        const auto action=scene.poll(now(),menu.retry);
+        menu.retry=false;
+        menu.state=scene.state;
+        if (action==SceneClient::none) return true;
+        const auto m=scene_frame();
+        if (action==SceneClient::send) return control(io,m);
+        wire::Packet packet;
+        if (wire::encode(m,packet)!=wire::Error::ok || packet.size+4>sizeof(packet.bytes)) return false;
+        memmove(packet.bytes+4,packet.bytes,packet.size);
+        memcpy(packet.bytes,"ODQ1",4);
+        return io.send(packet.bytes,packet.size+4);
+    }
+    bool scene_reply(const Frame& m,const uint8_t* bytes) {
+        if (!platform.menu.supported || platform.wall || m.kind!=Kind::receipt ||
+            m[F::ref]!=unsigned(Kind::video) || bytes[4]>unsigned(Feedback::sample) ||
+            bytes[9] || bytes[10] || bytes[11]) return false;
+        const auto type=Feedback(bytes[4]);
+        const bool denied=type==Feedback::refused;
+        if (m[F::phase]!=unsigned(denied ? wire::Phase::rejected : wire::Phase::completed) ||
+            m[F::reason]!=unsigned(denied ? wire::Reason::denied : wire::Reason::ok)) return false;
+        if (!s.shown || s.epoch!=scene.epoch || platform.menu.change || !wire::matches(scene_frame(),m)) return true;
+        Message h;
+        memcpy(h.data,bytes,24);
+        Effect effect{unsigned(h.get(12)),unsigned(h.get(16)),unsigned(h.get(20)),
+                      bytes[7],bytes[8],Scene(bytes[5]),Limit(bytes[6])};
+        if (scene.receive(now(),s.epoch,unsigned(m[F::q]),type,effect)) {
+            auto& menu=platform.menu;
+            menu.confirmed=scene.confirmed;
+            menu.state=scene.state;
+            if (scene.save && menu.persistent && !menu.change && !menu.clear && menu.remember) {
+                printf("@picture %u\n",unsigned(effect.scene));
+                fflush(stdout);
+            }
+            scene.save=false;
+        }
+        return true;
     }
     bool send(Event e) {
         if (!s.interactive || s.interactive != s.epoch || client.status().state != State::ready) return false;
@@ -1505,6 +1640,7 @@ struct Viewer : ViewerState {
             beat = now()+1000;
         }
         if (paused) return true;
+        if (!scene_tick()) return false;
         sample();
         if (platform.attention_channel && s.shown && now()>=next_view) {
             const auto tier=platform.wall ? Tier::wall : platform.foreground ? Tier::active : Tier::background;
@@ -1524,6 +1660,16 @@ struct Viewer : ViewerState {
             const int n = io.read_screen(msg.data,sizeof(msg.data));
             if (!n) break;
             if (!msg.valid(s,n)) return false;
+            if (msg.data[4]==scene_ready) {
+                Message expected;
+                expected.set(heartbeat,s);
+                expected.data[4]=scene_ready;
+                expected.put(48,s.epoch);
+                if (!platform.menu.supported || !s.shown || n!=int(header) ||
+                    memcmp(expected.data,msg.data,header)) return false;
+                scene.bind(s.epoch);
+                continue;
+            }
             if (msg.data[4]==pointer_update) {
                 Pointer value{Pointer::Mode(msg.data[5]),unsigned(msg.get(52,2)),unsigned(msg.get(54,2))};
                 Message expected;
@@ -1567,6 +1713,20 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     auto& platform = local.platform;
     auto& stream = local.stream;
     FrameIntent intent;
+    if (!strncmp(mode,"picture ",8)) {
+        mode+=8;
+        if (mode[0]<'0' || mode[0]>'7' || mode[1]!=' ') return false;
+        unsigned choice=unsigned(mode[0]-'0');
+        mode+=2;
+        if (host) {
+            if (!(choice&1)) return false;
+            platform.scene_mask=choice;
+        } else {
+            if (choice%4>2) return false;
+            platform.menu.persistent=choice>=4;
+            platform.menu.choose(Scene(choice%4));
+        }
+    }
     video::Paths paths{};
     const bool extended=!strncmp(mode,"codec ",6);
     if (extended) {
@@ -1665,10 +1825,16 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
             bool edge = host && n > 16 && !memcmp(packet.bytes,"ODI1",4);
             if (host && io.leased_generation()) sender.check_input_budget();
             bool closing_frame = !host && n > 5 && !memcmp(packet.bytes,"ODE1",4);
-            unsigned skip = edge ? 16 : closing_frame ? 5 : 0;
+            const bool query=host && n>4 && !memcmp(packet.bytes,"ODQ1",4);
+            const bool effect=!host && n>24 && !memcmp(packet.bytes,"ODS1",4);
+            unsigned skip = edge ? 16 : closing_frame ? 5 : query ? 4 : effect ? 24 : 0;
             if (wire::decode(packet.bytes+skip,size_t(n)-skip,m) != wire::Error::ok ||
                 wire::incoming(link,m) != wire::Error::ok) return false;
-            if (closing_frame) {
+            if (effect) {
+                if (!viewer.scene_reply(m,packet.bytes)) return false;
+            } else if (query) {
+                if (m.kind!=Kind::video || !sender.scene_command(m,true)) return false;
+            } else if (closing_frame) {
                 constexpr Notice reasons[] = {Notice::stopped, Notice::first_timeout, Notice::offline,
                                               Notice::media_error, Notice::expired, Notice::interrupted, Notice::incompatible};
                 if (m.kind != Kind::closed || packet.bytes[4] >= sizeof(reasons)/sizeof(*reasons) ||

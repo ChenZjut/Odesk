@@ -22,6 +22,13 @@ CASES = ["control", "late", "resize", "view", "downgrade", "wait", "reject", "st
          "early", "unpainted"]
 OBSERVE = """
 const seen = window.seen = {calls:0, edges:0, order:[], videos:0, ack:0};
+// Capture the visible prompt atomically. The automated decision can close
+// it between the driver's wait and its second round trip to read the text.
+new MutationObserver(()=>{
+  const state=document.querySelector('#state'),hint=document.querySelector('#hint');
+  if (state?.textContent==='等待对方确认' && hint?.getClientRects().length)
+    seen.approval=hint.textContent;
+}).observe(document,{subtree:true,childList:true});
 const create = RTCPeerConnection.prototype.createDataChannel;
 RTCPeerConnection.prototype.createDataChannel = function(...args) {
   const dc = create.apply(this,args);
@@ -33,7 +40,7 @@ RTCPeerConnection.prototype.createDataChannel = function(...args) {
       const {decode,Kind,Phase} = await import('/wire.mjs');
       const bytes = new Uint8Array(e.data);
       if (bytes[0] === 79 && bytes[2] === 69) return;
-      const m = decode(bytes);
+      const m = decode(bytes[2]===83 ? bytes.slice(24) : bytes);
       if (m.kind === Kind.inputReady) seen.order.push('control');
       if (m.kind === Kind.admit) seen.order.push('admit');
       if (m.kind === Kind.receipt && m.ref === Kind.key && m.phase === Phase.completed) seen.ack++;
@@ -44,8 +51,24 @@ RTCPeerConnection.prototype.createDataChannel = function(...args) {
 const send = RTCDataChannel.prototype.send;
 RTCDataChannel.prototype.send = function(data) {
   if (this.id === 2 && data[4] === 1 && seen.withholdReady) return;
+  if (this.id === 2 && seen.held) {
+    seen.held.push(data);
+    return;
+  }
   if (this.id === 0 && data[0] === 79 && data[2] === 73) seen.edges++;
-  if (this.id === 2 && data[4] === 3) seen.order.push('present');
+  if (this.id === 2 && data[4] === 3) {
+    seen.order.push('present');
+    if (seen.holdPaint) {
+      seen.holdPaint=false;
+      seen.held=[data];
+      seen.releasePaint=()=>{
+        const packets=seen.held;
+        seen.held=null;
+        for (const packet of packets) send.call(this,packet);
+      };
+      return;
+    }
+  }
   return send.call(this,data);
 };
 """
@@ -104,6 +127,10 @@ def exercise(browser, info, case, queue):
     # The synthetic owner stops autonomously. Record the actual interactive
     # transition even if the test driver is descheduled until after shutdown.
     script = OBSERVE
+    if case == "late":
+        # Stop the host at the presentation gate until the pre-control tap
+        # has actually finished. A slow runner may take longer than 750 ms.
+        script += "seen.holdPaint = true;"
     if case == "unpainted":
         script += "seen.withholdReady = true;"
     if case == "stop":
@@ -147,9 +174,9 @@ def exercise(browser, info, case, queue):
     if case == "view":
         page.check("#view")
     page.click("#submit")
-    page.locator("#state:text('等待对方确认'), #home:not([hidden])").wait_for()
-    assert page.is_visible("#state"), (page.inner_text("#message"), errors, requests)
-    assert re.search(r"[0-9A-F]{4} [0-9A-F]{4} [0-9A-F]{4}", page.inner_text("#hint"))
+    until(page,"!!seen.approval || !document.querySelector('#home').hidden",24)
+    assert re.search(r"[0-9A-F]{4} [0-9A-F]{4} [0-9A-F]{4}", page.evaluate("seen.approval || ''")), (
+        page.inner_text("#message"), errors, requests)
     assert not page.input_value("#password")
     assert requests.count("/api/offer") == requests.count("/api/answer") == requests.count("/api/prove") == 1
     assert page.evaluate("!localStorage.length && !sessionStorage.length")
@@ -179,8 +206,17 @@ def exercise(browser, info, case, queue):
             page.get_by_text("已显示画面，等待控制就绪").wait_for()
             page.touchscreen.tap(190, 415)
             assert page.evaluate("seen.edges === 0 && !seen.order.includes('control')")
+            page.evaluate("seen.releasePaint()")
         if case in ("view", "downgrade"):
             page.locator("#state:text-is('仅观看')").wait_for()
+            page.click("#picture summary")
+            page.click('[data-scene="1"]')
+            page.locator("#confirmation:text-is('已确认 · 性能办公')").wait_for()
+            page.click('[data-scene="2"]')
+            page.locator("#confirmation:text-is('已确认 · 游戏性能')").wait_for()
+            assert "目标" in page.inner_text("#effect")
+            assert page.evaluate("!localStorage.length && !sessionStorage.length")
+            page.click("#picture summary")
             page.locator(".remote-pointer:visible").wait_for()
             assert video.evaluate("v => getComputedStyle(v).cursor === 'none'")
             video.tap() if mobile else video.click()
@@ -304,7 +340,7 @@ def arrival(browser, case):
             assert page.is_visible("#home") and page.evaluate("seen.calls === 0")
             assert "/api/answer" not in requests
         else:
-            page.locator("#state:text('等待对方确认')").wait_for()
+            until(page,"!!seen.approval",24)
             assert page.evaluate(STATS)[:2] == [0,0]
             page.locator("video[data-active]").wait_for()
             page.tap("video")

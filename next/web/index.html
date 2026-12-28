@@ -37,7 +37,21 @@
     </form>
   </main>
   <section hidden id="session" aria-label="远程桌面">
-    <header><span id="state" role="status"></span><button id="exit">取消</button></header>
+    <header><span id="state" role="status"></span>
+      <details id="picture" hidden>
+        <summary>画面</summary>
+        <div>
+          <strong>本次连接</strong>
+          <button data-scene="0">普通办公 · 文字清晰</button>
+          <button data-scene="1">性能办公 · 滚动流畅</button>
+          <button data-scene="2">游戏性能 · 优先响应</button>
+          <span id="confirmation" role="status"></span>
+          <small id="effect"></small>
+          <button id="verify" hidden>重新核实</button>
+        </div>
+      </details>
+      <button id="exit">取消</button>
+    </header>
     <div id="stage"><video autoplay muted playsinline disablepictureinpicture aria-label="远程画面"></video>
       <div id="veil"><span aria-hidden="true"></span><span id="hint"></span>
         <button class="primary" id="wake" hidden>唤醒并连接</button>

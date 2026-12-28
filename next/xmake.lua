@@ -233,7 +233,7 @@ target("web")
     on_build(function (target)
         os.mkdir(target:targetdir() .. "/web")
         os.cp("web/index.html", target:targetdir() .. "/web/index.html")
-        for _, file in ipairs({"style.css", "entry.mjs", "binding.mjs", "session.mjs", "arrival.mjs"}) do
+        for _, file in ipairs({"style.css", "entry.mjs", "binding.mjs", "session.mjs", "scene.mjs", "arrival.mjs"}) do
             os.cp("web/" .. file, target:targetdir() .. "/web/" .. file)
         end
         os.cp("web/wire.mjs", target:targetdir() .. "/web/wire.mjs")

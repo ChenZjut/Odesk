@@ -8,6 +8,7 @@ using namespace odesk::screen;
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr,"09C window line %d\n",__LINE__); return 1; } } while(0)
 int main() {
     Platform view;
+    view.menu.supported=view.menu.persistent=true;
     if (!view.init("watch",false)) {
         puts("09C window SKIP: no interactive console");
         return 0;
@@ -44,6 +45,11 @@ int main() {
     view.pointer={};
     CHECK(view.watching() && !IsWindowVisible(marker));
     view.measured=true;
+    SendMessageW(hwnd,WM_KEYDOWN,VK_F4,0);
+    SendMessageW(hwnd,WM_KEYDOWN,'2',0);
+    CHECK(view.menu.remember && view.menu.change && view.menu.selected==Scene::performance);
+    SendMessageW(hwnd,WM_KEYDOWN,VK_F6,0);
+    CHECK(view.menu.clear);
     view.decoded_fps=30;
     view.presented_fps=29;
     SendMessageW(hwnd,WM_KEYDOWN,VK_F3,0);

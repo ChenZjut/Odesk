@@ -478,6 +478,16 @@ node tests/performance.mjs "$out"
 
 原生 ID 或 IP 控制端的开发配置可设 `"viewOnly":true,"wall":true`，宿主须支持分级并批准只读。默认普通观看。该配置只启用一条低占用预览，桌面墙窗口在 19A 接入。`onRoute` 的 `attention` 记录代次、等级、DPI 和动作，结合 `quota`、`cadence` 和 `queue` 区分额度、当前目标与实际送达。
 
+<a id="scene10c"></a>
+
+## 10C 场景切换与回执
+
+按 10B 构建后运行 `node tests/scene.mjs "$out"`，使用已有回环 TURN、合成屏幕和临时偏好库。再运行 `"$out/cadence_test"`。Windows 追加 `"$out/window_test.exe"`、`python tests/browser.py "$out"` 和 `python tests/integration.py "$out" 1`。[规则和验收](../docs/engineering/office-1.0.md#scene10c)。
+
+- Windows 只读接收窗口按 1、2、3 切换普通办公、性能办公、游戏性能。F4 切换是否记住后续选择，F6 清除，待确认时 F2 核实。Mac 在标题栏选择场景、核实或管理偏好。Web 在会话顶部「画面」切换，仅本次有效。
+- 原生 ID 和 IP 控制端配置可选 `scene`，取 `office`、`performance`、`game`。省略时先读当前服务和设备的确认偏好。`temporary: true` 跳过本地存储。宿主可设置 `sceneMask`，默认 7 全开，3 只允许两种办公，5 普通办公和游戏，1 只允许普通办公。
+- 偏好文件 `picture-v1.sqlite` 位于身份目录，首次显式保存或清除时建立。并发版本冲突或库不可用会报告 `picture-conflict` 或 `picture-unavailable`，不覆盖另一窗口的记录。开发配置与原有 0.4.x 文件分离。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -502,6 +512,7 @@ node tests/performance.mjs "$out"
 | [09C 接收与呈现](../docs/engineering/presentation-1.0.md) | 解码队列、刷新率、后台恢复与呈现统计 | [时钟](tests/receiver.cpp)、[回环](tests/presentation.mjs)、[Windows 窗口](tests/window.cpp) |
 | [10A 普通办公](../docs/engineering/office-1.0.md) | 静态去重、指针、唤醒与细节回补 | [办公回环](tests/office.mjs)、[低帧恢复](tests/cadence.cpp)、[逐像素比较](tests/h264.cpp) |
 | [10B 性能办公](../docs/engineering/office-1.0.md#performance10b) | 资源分级、窗口切换、持续操作和高 DPI | [三路回环](tests/performance.mjs)、[分配](tests/traffic.mjs)、[节点](tests/quota.mjs)、[坐标](tests/receiver.cpp) |
+| [10C 场景回执](../docs/engineering/office-1.0.md#scene10c) | 确认、查询、效果和偏好隔离 | [B03 与双端回环](tests/scene.mjs)、[宿主与原生控制端](tests/cadence.cpp)、[浏览器](tests/browser.py) |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。

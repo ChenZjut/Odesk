@@ -30,7 +30,7 @@ struct Platform::Impl {
     uint8_t* rgb = nullptr;
     bool is(const char* expected) const {
         return !strcmp(mode,expected) || (!strcmp(expected,"cadence") &&
-            (!strcmp(mode,"focus-a") || !strcmp(mode,"focus-b")));
+            (!strcmp(mode,"focus-a") || !strcmp(mode,"focus-b") || !strcmp(mode,"scene-switch")));
     }
     bool controls() const { return is("control") || is("client-close"); }
     bool migration() const {
@@ -451,6 +451,25 @@ bool Platform::watching() {
         }
     }
     events.focus(true);
+    if (p->is("scene-switch")) {
+        if (!p->step) {
+            menu.remember=true;
+            menu.choose(Scene::game);
+            menu.choose(Scene::performance);
+            ++p->step;
+        } else if (p->step==1 && menu.confirmed.scene==Scene::performance && menu.state==Pending::ready) {
+            menu.choose(Scene::game);
+            ++p->step;
+        } else if (p->step==2 && menu.state==Pending::refused) {
+            if (menu.confirmed.scene!=Scene::performance || !menu.confirmed.target) return p->good=false;
+            menu.remember=false;
+            menu.choose(Scene::office);
+            ++p->step;
+        } else if (p->step==3 && menu.state==Pending::ready && menu.confirmed.scene==Scene::office) {
+            ++p->step;
+        }
+        return p->good;
+    }
     if (p->is("focus-a")) return p->good;
     if (p->office()) {
         if (pointer.mode==Pointer::separate && pointer.x==1111) p->seen|=1;
@@ -572,6 +591,7 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
+    if (!p->host && p->is("scene-switch") && p->step!=4) return false;
     if (p->office()) {
         if (!p->host)
             fprintf(stderr,"10A pointer=%u frames=%u feedback_ms=%u text_error=%u -> %u\n",

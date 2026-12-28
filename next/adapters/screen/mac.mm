@@ -23,6 +23,7 @@ using namespace odesk::screen;
 @interface OdeskCanvas : NSView <NSWindowDelegate,NSTextInputClient> {
 @public
     Events* events;
+    PictureMenu* pictureMenu;
     Viewport viewport;
     bool closed, dirty, remoteCursor;
     NSTimeInterval since;
@@ -36,6 +37,18 @@ using namespace odesk::screen;
 @end
 
 @implementation OdeskCanvas
+- (void)selectScene:(NSSegmentedControl*)sender {
+    NSInteger i=sender.selectedSegment;
+    if (i>=0 && i<3) pictureMenu->choose(Scene(i));
+    else if (i==3) pictureMenu->retry=true;
+    else if (i==4) {
+        pictureMenu->remember=!pictureMenu->remember;
+        [sender setLabel:(pictureMenu->remember ? @"✓ 记住" : @"记住下次选择") forSegment:4];
+    } else if (i==5) {
+        pictureMenu->clear=true;
+        [sender setLabel:@"记住下次选择" forSegment:4];
+    }
+}
 - (BOOL)isFlipped { return YES; }
 - (void)resetCursorRects {
     [super resetCursorRects];
@@ -227,6 +240,19 @@ bool Platform::init(const char* mode, bool host) {
         if (!window || !canvas) return false;
         p->canvas = canvas;
         canvas->events = &events;
+        if (menu.supported && !wall) {
+            canvas->pictureMenu=&menu;
+            NSMutableArray* labels=[@[@"普通办公",@"性能办公",@"游戏性能",@"核实"] mutableCopy];
+            if (menu.persistent) [labels addObjectsFromArray:@[@"记住下次选择",@"清除偏好"]];
+            auto bar=[NSSegmentedControl segmentedControlWithLabels:labels
+                trackingMode:NSSegmentSwitchTrackingMomentary target:canvas action:@selector(selectScene:)];
+            [bar sizeToFit];
+            auto accessory=[[NSTitlebarAccessoryViewController alloc] init];
+            accessory.view=bar;
+            accessory.layoutAttribute=NSLayoutAttributeBottom;
+            [window addTitlebarAccessoryViewController:accessory];
+            window.contentMinSize=NSMakeSize(bar.frame.size.width+8,180);
+        }
         canvas.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         p->layer = [CAMetalLayer layer];
         p->layer.device = gpu;
@@ -355,6 +381,13 @@ bool Platform::watching() {
             [NSApp sendEvent:e];
         }
         if (canvas->closed) return false;
+        if (canvas->pictureMenu && events.width) {
+            char info[256]{};
+            menu.describe(info,measured,presented_fps);
+            NSString* title=[NSString stringWithFormat:@"Odesk · %@ %s",
+                p->enabled ? @"可操作 · ⌘ 作为 Ctrl" : @"仅观看",info];
+            if (![title isEqualToString:window.title]) window.title=title;
+        }
         [NSApp updateWindows];
         NSScreen* screen=window.screen;
         foreground=NSApp.isActive && window.isKeyWindow;

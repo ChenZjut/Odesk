@@ -1,6 +1,7 @@
 #pragma once
 #include "adapters/screen/input.hpp"
 #include "ports/screen_state.hpp"
+#include "ports/scene.hpp"
 #include <stdint.h>
 #include <stddef.h>
 
@@ -37,6 +38,8 @@ class Platform {
     Impl* p = nullptr;
 public:
     Events events;
+    PictureMenu menu{};
+    unsigned scene_mask=7;
     uint64_t monitor=1;
     unsigned refresh_hz=60, decoded_fps=0, presented_fps=0;
     bool measured=false;

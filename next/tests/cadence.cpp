@@ -1,5 +1,6 @@
 #include "session/cadence.hpp"
 #include "session/office.hpp"
+#include "session/scene.hpp"
 #include "session/send_queue.hpp"
 #include "adapters/channel/pacing.hpp"
 #include <stdio.h>
@@ -9,6 +10,70 @@ using namespace odesk::screen;
 
 namespace {
 constexpr unsigned pool = 1760000;
+
+bool scenes() {
+    SceneHost host;
+    SceneClient c;
+    c.select(Scene::performance,true);
+    CHECK(c.poll(100)==SceneClient::none);
+    c.select(Scene::game,true);
+    c.bind(1);
+    CHECK(c.q==2 && c.poll(300)==SceneClient::send);
+    c.bind(1);
+    CHECK(c.poll(400)==SceneClient::none);
+    CHECK(host.set(2,Scene::game,false)==Feedback::refused);
+    CHECK(host.set(1,Scene::performance,true)==Feedback::refused);
+    CHECK(host.set(2,Scene::game,true)==Feedback::refused);
+    Effect e{0,1,800000,20,20,Scene::office,Limit::relay};
+    CHECK(c.receive(500,1,2,Feedback::refused,e) && !c.save);
+    CHECK(c.poll(500)==SceneClient::query && c.poll(501)==SceneClient::none);
+    CHECK(c.receive(550,1,2,Feedback::snapshot,e) && c.state==Pending::refused && !c.save);
+    CHECK(!c.receive(600,1,1,Feedback::applied,e));
+    // Both requests reached the host. The accepted A was never observed.
+    c={}; host={};
+    c.select(Scene::performance,true);
+    c.bind(1);
+    CHECK(c.poll(100)==SceneClient::send && host.set(1,c.wanted,true)==Feedback::applied);
+    c.select(Scene::game,true);
+    CHECK(c.poll(200)==SceneClient::send && host.set(2,c.wanted,false)==Feedback::refused);
+    e={1,2,pool,30,30,Scene::performance,Limit::relay};
+    CHECK(c.receive(500,1,2,Feedback::refused,e) && c.poll(500)==SceneClient::query);
+    CHECK(!c.receive(600,1,1,Feedback::applied,e) && c.confirmed.scene==Scene::office);
+    ++e.serial;
+    CHECK(c.receive(700,1,2,Feedback::snapshot,e) && c.confirmed.scene==Scene::performance && !c.save);
+    c.select(Scene::office,true);
+    CHECK(c.poll(800)==SceneClient::send && c.poll(3799)==SceneClient::none);
+    CHECK(c.poll(3800)==SceneClient::query && c.poll(5799)==SceneClient::none);
+    e={3,4,pool,30,30,Scene::office,Limit::relay};
+    CHECK(!c.receive(4000,1,3,Feedback::applied,e));
+    CHECK(c.poll(5800)==SceneClient::none && c.state==Pending::unknown);
+    CHECK(!c.receive(5801,1,3,Feedback::snapshot,e) && !c.save);
+    CHECK(c.poll(6000,true)==SceneClient::query);
+    CHECK(!c.receive(6050,1,3,Feedback::snapshot,e));
+    CHECK(c.receive(6100,1,4,Feedback::snapshot,e) && !c.save);
+    c.select(Scene::game,true);
+    CHECK(c.poll(6200)==SceneClient::send);
+    e={5,5,480000,10,10,Scene::game,Limit::background};
+    CHECK(!c.receive(6250,2,5,Feedback::applied,e));
+    CHECK(c.receive(6300,1,5,Feedback::applied,e) && c.save);
+    c.save=false;
+    CHECK(!c.receive(6301,1,5,Feedback::applied,e));
+    e.serial=6;
+    CHECK(c.receive(6400,1,5,Feedback::sample,e) && !c.save);
+    c.bind(2);
+    CHECK(!c.receive(6500,1,5,Feedback::sample,e) && c.poll(6500)==SceneClient::query);
+    Cadence rate;
+    CHECK(rate.begin({},false) && rate.budget(1800000));
+    rate.view(Tier::active,192,false);
+    CHECK(rate.plan().capture==30);
+    rate.prefer(Scene::performance);
+    CHECK(rate.plan().capture==60);
+    rate.view(Tier::background,192,true);
+    rate.prefer(Scene::game);
+    CHECK(rate.plan().capture==10 && rate.constraint()==Limit::background);
+    puts("10C B03 latest intent, delayed receipt, authoritative snapshot, timeout, save and caps passed");
+    return true;
+}
 
 bool performance() {
     Attention v;
@@ -386,7 +451,7 @@ bool disturbance(Condition mode) {
 } // namespace
 
 int main() {
-    if (!performance() || !office() || !queue() || !b04() || !scheduling() || !limits() || !feedback() ||
+    if (!scenes() || !performance() || !office() || !queue() || !b04() || !scheduling() || !limits() || !feedback() ||
         !disturbance(Condition::link) || !disturbance(Condition::persistent) ||
         !disturbance(Condition::latency)) return 1;
     puts("08B B04 shared capture, lag, per-path limits, idle, cooldown and weak link recovery passed");

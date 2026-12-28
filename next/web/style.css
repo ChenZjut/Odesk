@@ -47,6 +47,14 @@ header { display:flex; gap:12px; align-items:center; justify-content:space-betwe
   padding-top:max(6px,env(safe-area-inset-top)); padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right)); background:#142724; font-size:14px }
 #state::before { content:""; display:inline-block; border-radius:50%; background:#67e3b7; padding:4px; margin-right:9px }
 #exit { background:#28443f; color:white; flex-shrink:0 }
+#picture { margin-left:auto; flex:none }
+#picture summary { cursor:pointer; padding:12px 4px }
+#picture div { position:absolute; top:56px; right:10px; z-index:5; padding:14px; width:min(290px,94vw);
+  max-height:calc(100dvh - 65px); overflow:auto; background:#18342d; border-radius:12px; box-shadow:0 6px 22px #0005 }
+#picture button { color:white; display:block; width:100%; text-align:left }
+#picture button[aria-pressed=true] { background:#285449; color:#93f6cf }
+#picture small,#confirmation { display:block; margin-top:8px; white-space:normal }
+#picture small { color:#b3cfc7 }
 #stage { position:relative; flex:1; margin:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
 video,#veil { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
 video { user-select:none; touch-action:manipulation }

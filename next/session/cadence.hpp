@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include "ports/screen_state.hpp"
+#include "ports/scene.hpp"
 
 namespace odesk::screen {
 
@@ -45,6 +46,7 @@ class Cadence {
     } caps, previous;
     FrameIntent intent;
     Tier tier=Tier::active;
+    Scene scene=Scene::office;
     bool dense=false, moving=false;
     bool relay = false, probing = false, still = false, gap = false;
     unsigned grant = 0, refresh = 60, good = 0, bad = 0, base = UINT32_MAX;
@@ -135,6 +137,22 @@ public:
     unsigned device_limit() const { return caps.device; }
     unsigned source_limit() const { return refresh; }
     FrameIntent limits() const { return intent; }
+    void prefer(Scene mode) { scene=mode; }
+    Limit constraint() const {
+        if (!grant) return Limit::suspended;
+        if (tier!=Tier::active) return Limit::background;
+        if (still) return Limit::idle;
+        const auto cause=limitation();
+        if (cause==Constraint::device) return Limit::device;
+        if (cause==Constraint::queue) return Limit::queue;
+        if (cause==Constraint::presentation) return Limit::display;
+        const auto p=plan();
+        if (p.capture<p.target) return Limit::density;
+        if (p.target<intent.requested && p.target==intent.device) return Limit::device;
+        if (p.target<intent.requested && (p.target==refresh || p.target==intent.receiver)) return Limit::display;
+        if (p.target<intent.requested) return relay ? Limit::relay : Limit::budget;
+        return Limit::none;
+    }
     bool view(Tier next,unsigned dpi,bool motion) {
         const auto before=plan();
         if (tier!=next) {
@@ -171,7 +189,7 @@ public:
         const unsigned ceiling=tier==Tier::wall ? 2 : tier==Tier::background ? 10 : 60;
         const unsigned hard = lower(ceiling,lower(lower(intent.negotiated(),intent.device),lower(refresh,network)));
         const unsigned target = lower(hard,lower(caps.net,lower(caps.device,caps.delivery)));
-        const auto capture=lower(target,still ? 10 : dense && !moving ? 30 : 60);
+        const auto capture=lower(target,still ? 10 : scene==Scene::office && dense && !moving ? 30 : 60);
         const unsigned limit=tier==Tier::wall ? 128000 : tier==Tier::background ? 480000 : codec_limit;
         return {hard,target,capture,lower(limit,lower(grant,caps.bps))};
     }

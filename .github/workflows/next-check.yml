@@ -199,6 +199,7 @@ jobs:
           node tests/mixed.mjs "$out"
           node tests/cadence.mjs "$out"
           node tests/performance.mjs "$out"
+          node tests/scene.mjs "$out"
       - name: Check Web first connection with Windows synthetic video and real Chrome
         if: matrix.target == 'windows-x64'
         run: |

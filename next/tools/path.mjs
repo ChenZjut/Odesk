@@ -165,7 +165,13 @@ export class Endpoint {
       this.process.once("error",rej);
       this.process.once("exit",res);
     });
-    this.io = lines(this.process.stdout,this.process.stdin,value=>this.manage?.(value));
+    this.io = lines(this.process.stdout,this.process.stdin,value=>{
+      if (this.picture && /^@picture (clear|[012])$/.test(value)) {
+        this.picture.commit(value.slice(9));
+        return true;
+      }
+      return this.manage?.(value);
+    });
   }
   async command(command) {
     if (this.state !== "connected") fail("endpoint unavailable");

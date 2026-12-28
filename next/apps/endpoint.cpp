@@ -500,6 +500,7 @@ struct Endpoint {
 #ifdef ODESK_SCREEN
         if (!host) own[F::optional] |= screen::pointer_hint;
         else own[F::optional] |= screen::attention_hint;
+        own[F::optional] |= screen::scene_hint;
 #endif
         Frame peer{};
         bool echo = false;
@@ -508,6 +509,8 @@ struct Endpoint {
 #ifdef ODESK_SCREEN
         effects.platform.pointer_channel = host && (peer[F::optional] & screen::pointer_hint);
         effects.platform.attention_channel = !host && (peer[F::optional] & screen::attention_hint);
+        effects.platform.menu.supported = (peer[F::optional] & screen::scene_hint) &&
+            (link.caps & unsigned(wire::Cap::video));
 #endif
         if (host) {
             Number id = broker.issue({who.device, claim.visit, claim.access, join_until ? join_until : now()+90000,
@@ -531,7 +534,7 @@ struct Endpoint {
     bool pump() {
         puts("authenticated");
         fflush(stdout);
-        char start[128]{};
+        char start[160]{};
         if (!line(start, sizeof(start))) return false;
         if (!strncmp(start,"managed ",8)) {
             if (claim.visit != Visit::ordinary || claim.visitor.device.service.realm != Realm::hosted ||

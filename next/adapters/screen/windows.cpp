@@ -53,6 +53,7 @@ struct Platform::Impl {
     std::atomic<ULONGLONG> pulse{0};
     HANDLE thread = nullptr, ready = nullptr, shown = nullptr;
     HWND panel = nullptr, preview = nullptr;
+    PictureMenu* picture=nullptr;
     unsigned dpi = 96;
     bool sharing = false;
     Decision pressed = Decision::pending, raw_press = Decision::pending;
@@ -341,6 +342,14 @@ struct Platform::Impl {
             self = static_cast<Impl*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
             SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));
         }
+        if (self && self->picture && msg==WM_KEYDOWN && !(l & (1L<<30))) {
+            auto& menu=*self->picture;
+            if (w>='1' && w<='3') menu.choose(Scene(w-'1'));
+            else if (w==VK_F2) menu.retry=true;
+            else if (w==VK_F4 && menu.persistent) menu.remember=!menu.remember;
+            else if (w==VK_F6 && menu.persistent) menu.clear=true;
+            self->next_title=0;
+        }
         if (self && msg==WM_KEYDOWN && (w==VK_F11 || w==VK_F3 || w==VK_ESCAPE)) {
             if (l & (1L<<30)) return 0;
             if (w==VK_F3) { self->details=!self->details; self->next_title=0; }
@@ -417,6 +426,7 @@ bool Platform::init(const char* mode, bool) {
     if (strcmp(mode,"watch") || !console_desktop()) return false;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     p = new(std::nothrow) Impl;
+    if (p && menu.supported && !wall) p->picture=&menu;
     return p != nullptr;
 }
 bool Platform::prompt(const Source& c) {
@@ -675,6 +685,15 @@ bool Platform::watching() {
         if (p->details && measured)
             swprintf(text,160,L"Odesk · 仅观看   %u × %u   %u Hz   解码 %u fps   呈现 %u fps   %ls",
                      p->visible_w,p->visible_h,refresh_hz,decoded_fps,presented_fps,p->software?L"GDI":L"DXGI");
+        else if (p->picture && events.width) {
+            char info[256]{};
+            menu.describe(info,measured,presented_fps);
+            wchar_t label[128]{};
+            MultiByteToWideChar(CP_UTF8,0,info,-1,label,128);
+            swprintf(text,160,L"仅观看 %ls   1 普通  2 性能  3 游戏  %ls%ls F3 状态 F11 全屏",
+                label,menu.state==Pending::unknown?L"F2 核实 ":L"",
+                menu.persistent?(menu.remember?L"F4 将记住 F6 清除":L"F4 记住下次选择 F6 清除"):L"");
+        }
         else swprintf(text,160,L"Odesk · 仅观看    F3 状态    F11 全屏    Esc %ls",p->fullscreen?L"退出全屏":L"断开");
         SetWindowTextW(p->preview,text);
         p->next_title=now+500;

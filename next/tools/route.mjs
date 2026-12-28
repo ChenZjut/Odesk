@@ -8,6 +8,7 @@ import {target,NetworkError,NetworkSettings,requireRoute as check} from "./netwo
 import {connectID,probe} from "./connect.mjs";
 import {rendezvous} from "./rendezvous.mjs";
 import {single,stream} from "./screen.mjs";
+import {pictureStore,scenes} from "./picture.mjs";
 import {inspect} from "./codecs.mjs";
 import {nearby,publish} from "./nearby.mjs";
 import {openMeter,readMeter} from "./meter.mjs";
@@ -61,6 +62,13 @@ export async function launch(out,action,file,signal,report=console.log) {
     check(profile.wall===undefined || profile.wall===false ||
       (profile.wall===true && side==="client" && viewOnly),"invalid-profile");
     limits.wall=profile.wall===true;
+    check(profile.scene===undefined || scenes.includes(profile.scene),"invalid-profile");
+    check(profile.sceneMask===undefined || [1,3,5,7].includes(profile.sceneMask),"invalid-profile");
+    check(profile.temporary===undefined || typeof profile.temporary==="boolean","invalid-profile");
+    limits.scene=profile.scene;
+    limits.sceneMask=profile.sceneMask;
+    limits.temporary=profile.temporary;
+    limits.report=report;
     limits.codecs=await inspect(out,side,{codec:profile.videoCodec,width:profile.codecWidth,
       height:profile.codecHeight,fps:profile.codecFps??deviceFps},result=>report("codec",result));
     signal?.throwIfAborted();
@@ -136,7 +144,11 @@ export async function launch(out,action,file,signal,report=console.log) {
   }
   check(role==="host" ? process.platform==="win32" : process.platform===actor,"unsupported-platform");
   opts.watch=change=>watchNetwork(profile,opts.addresses,change);
-  return connectID(opts,ep=>stream(ep,"watch",limits));
+  return connectID(opts,ep=>{
+    if (role==="client" && !limits.wall && !limits.temporary)
+      limits.preferences=pictureStore(folder,opts.record,report);
+    return stream(ep,"watch",limits);
+  });
 }
 
 if (import.meta.url===pathToFileURL(process.argv[1]).href) {

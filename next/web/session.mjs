@@ -2,6 +2,7 @@ import {Role,Kind,Phase,Reason,hello,encode,decode,negotiate,incoming,pending} f
 import {identity,scope,verify,hex,unhex} from "./binding.mjs";
 import {signLogin} from "./login.mjs";
 import {post as exchange,arrive} from "./arrival.mjs";
+import {Scenes,names,limits,sceneHint} from "./scene.mjs";
 
 const media = {ready:1,video:2,presented:3,heartbeat:4,interactive:5,pulse:8,refresh:9,retry:10,checkControl:11,skipped:14,pointer:17};
 const owners = ["a","s","g","p","d"];
@@ -137,7 +138,39 @@ export async function connect(credentials,signal,show,finish,report) {
     try { fn(event); } catch { stop("连接数据异常，已安全断开"); }
   };
   function message(kind) { return {kind,minor:link.minor,source:link.local,target:link.remote}; }
+  const panel=document.querySelector("#picture"),scenes=new Scenes();
+  const retryScene=panel.querySelector("#verify"),buttons=panel.querySelectorAll("[data-scene]");
+  let renderCount=0,renderStart=0,renderFps;
+  function sceneTick(retry=false) {
+    if (!owner || !firstVisible || !(peer.optional&sceneHint) || signal.aborted) return;
+    panel.hidden=false;
+    const ms=performance.now();
+    if (ctrl.readyState==="open" && ctrl.bufferedAmount<4096 && picture?.epoch===scenes.epoch) {
+      const action=scenes.poll(ms,retry);
+      if (action) ctrl.send(scenes.packet(link,owner,action));
+    }
+    if (ms-renderStart>=1000) {
+      renderFps=Math.round(renderCount*1000/(ms-renderStart));
+      renderStart=ms;
+      renderCount=0;
+    }
+    const {state,effect:e}=scenes;
+    const pending={idle:"等待画面能力",waiting:"等待能力",sending:"正在申请",checking:"正在核实",unknown:"待确认"}[state];
+    const status=pending ? pending+" · "+names[scenes.desired] :
+      (state==="refused"?"对方未接受，当前为 ":"已确认 · ")+names[e.mode];
+    const set=(id,text)=>{ const el=panel.querySelector(id); if (el.textContent!==text) el.textContent=text; };
+    set("#confirmation",status);
+    set("#effect",e.serial ? [pending?"上次确认 "+names[e.mode]:"","目标 "+e.target+" fps",
+      renderFps===undefined?"呈现待采样":"呈现 "+renderFps+" fps","预算 "+Math.floor(e.bps/1000)+" kbps",limits[e.limit]]
+      .filter(Boolean).join(" · ") : "");
+    buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(!!e.serial && i===e.mode)));
+    retryScene.hidden=state!=="unknown";
+  }
+  buttons.forEach((b,i)=>b.addEventListener("click",on(()=>{scenes.choose(i);sceneTick();}),{signal}));
+  retryScene.addEventListener("click",on(()=>sceneTick(true)),{signal});
   function close() {
+    panel.open=false;
+    panel.hidden=true;
     clearInterval(clock);
     if (callback) video.cancelVideoFrameCallback(callback);
     video.removeAttribute("data-active");
@@ -252,6 +285,8 @@ export async function connect(credentials,signal,show,finish,report) {
     // A track, SDP or metadata alone never opens the input gate.
     picture = p;
     if (!firstVisible) firstVisible = performance.now();
+    if (!renderStart) renderStart=firstVisible;
+    ++renderCount;
     suspended = false;
     rendered = undefined;
     requested = false;
@@ -264,6 +299,14 @@ export async function connect(credentials,signal,show,finish,report) {
     const bytes = new Uint8Array(data), v = new DataView(data);
     check(owner && bytes.length === 80 && magic(bytes,"ODV1"));
     lastPulse = performance.now();
+    if (bytes[4]===19) {
+      const epoch=v.getUint32(48),expected=header(19,owner);
+      new DataView(expected.buffer).setUint32(48,epoch);
+      check((peer.optional&sceneHint) && picture?.epoch===epoch && same(bytes,expected));
+      scenes.bind(epoch);
+      sceneTick();
+      return;
+    }
     if (bytes[4] === media.pulse) return check(same(bytes,header(media.pulse,owner)));
     if (bytes[4] === media.pointer) {
       const epoch=v.getUint32(48), mode=bytes[5], x=v.getUint16(52), y=v.getUint16(54);
@@ -316,6 +359,11 @@ export async function connect(credentials,signal,show,finish,report) {
       return greet();
     }
     const closing = magic(bytes,"ODE1");
+    if (magic(bytes,"ODS1")) {
+      check(owner && (peer.optional&sceneHint));
+      if (picture?.epoch===scenes.epoch && scenes.receive(performance.now(),bytes,link,owner)) sceneTick();
+      return;
+    }
     const m = incoming(link,closing ? bytes.slice(5) : bytes);
     check(join && (!closing || m.kind === Kind.closed));
     if (m.kind === Kind.receipt) {
@@ -390,6 +438,7 @@ export async function connect(credentials,signal,show,finish,report) {
       return;
     }
     if (now-lastPulse >= 15000) return lost();
+    sceneTick();
     if (firstVisible && (peer.optional & (1<<28)) && meta.readyState==="open" && !meta.bufferedAmount) {
       const tier=document.hidden || !document.hasFocus() ? 1 : 0;
       const dpi=Math.min(480,Math.max(72,Math.round(96*devicePixelRatio)));
@@ -458,6 +507,7 @@ export async function connect(credentials,signal,show,finish,report) {
   fingerprint = hex(expected.client.slice(0,6)).toUpperCase().match(/[0-9A-F]{4}/g).join(" ");
   own = hello(Role.web,expected.instance,expected.hostInstance);
   own.optional |= 1<<29; // ODV1 pointer metadata only, no control rights
+  own.optional |= sceneHint;
   const sendHello = on(() => { ctrl.send(encode(own)); greet(); });
   if (ctrl.readyState === "open") sendHello();
   else ctrl.onopen = sendHello;

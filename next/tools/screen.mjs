@@ -9,15 +9,22 @@ import {target} from "./network.mjs";
 import {Endpoint,hostListener,bindLAN,connectByIP,connectById,directory,identity,peerIdentity} from "./path.mjs";
 import {fixture} from "./fixture.mjs";
 import {codecPrefix} from "./codecs.mjs";
+import {pictureStore,scenes} from "./picture.mjs";
 
-export async function stream(ep, mode, {requestedFps=60,deviceFps=60,codecs,wall=false}={}) {
+export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=false,
+                                     scene,preferences,sceneMask=7}={}) {
   if (ep.state !== "connected") throw new Error("not connected");
   if (typeof wall!=="boolean" || (wall && ep.role!=="client")) throw new RangeError("invalid preview");
   if (![requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && v<=60))
     throw new RangeError("invalid frame limit");
   const requested=ep.role==="host"?60:requestedFps;
   const rate=requested===60 && deviceFps===60 ? "" : `rate ${requested} ${deviceFps} `;
-  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+codecPrefix(codecs)+rate+(wall?"wall ":"")+mode);
+  const index=scenes.indexOf(scene??preferences?.scene??"office");
+  if (index<0 || ![1,3,5,7].includes(sceneMask)) throw new RangeError("invalid picture settings");
+  ep.picture=!wall && ep.role==="client" ? preferences : undefined;
+  const setting=ep.role==="host" ? sceneMask : wall ? 0 : index+(ep.picture?4:0);
+  const prefix=setting===(ep.role==="host"?7:0) ? "" : "picture "+setting+" ";
+  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+prefix+codecPrefix(codecs)+rate+(wall?"wall ":"")+mode);
   let result = (await ep.io.read(200000)).split(" ");
   let probe,cadence,format,presentation,office;
   if (ep.role==="host" && result[0]==="office" && result.length===9) {
@@ -148,6 +155,8 @@ export async function single(out, binary, mode, folder, host, address, port, rep
         await Promise.all(listeners.map(l=>l.close()));
       }
     } else await connectByIP(ep,self,r,to);
+    if (!host && limits && !limits.wall && !limits.temporary)
+      limits.preferences=pictureStore(folder,r,limits.report);
     return await stream(ep,mode,limits);
   } finally {
     if (await ep.close() !== 0) process.exitCode = 1;
