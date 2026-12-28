@@ -154,6 +154,7 @@ jobs:
           if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
           python tools/turn.py "$out"
           node tests/formats.mjs "$out"
+          node tests/texture.mjs "$out"
           node tests/integration.mjs "$out"
           if [ "$TARGET" = linux-x64 ]; then
             python -m pip install --disable-pip-version-check psutil==6.1.1

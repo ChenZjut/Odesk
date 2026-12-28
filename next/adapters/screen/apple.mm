@@ -44,9 +44,10 @@ CVPixelBufferRef Decoder::upload(const Picture& p) {
     return y && uv ? output : nullptr;
 }
 bool Decoder::open(const Unit& u, const Avcc& packet) {
-    const uint8_t* sets[] = {packet.sps,packet.pps};
-    size_t lengths[] = {packet.sps_size,packet.pps_size};
-    if (CMVideoFormatDescriptionCreateFromH264ParameterSets(nullptr,2,sets,lengths,4,&format))
+    const uint8_t* sets[] = {packet.vps,packet.sps,packet.pps};
+    size_t lengths[] = {packet.vps_size,packet.sps_size,packet.pps_size};
+    if (u.hevc ? CMVideoFormatDescriptionCreateFromHEVCParameterSets(nullptr,3,sets,lengths,4,nullptr,&format)
+               : CMVideoFormatDescriptionCreateFromH264ParameterSets(nullptr,2,sets+1,lengths+1,4,&format))
         return false;
     const auto dim = CMVideoFormatDescriptionGetDimensions(format);
     if (dim.width != int(u.width) || dim.height != int(u.height)) return false;
@@ -84,13 +85,17 @@ CVPixelBufferRef Decoder::decode(const Unit& u, bool restart) {
     if (u.key) {
         // Rebuild on a stream generation change or new parameter sets, including
         // same-size DXGI recovery. Periodic identical IDRs can reuse the session.
-        bool reuse = session && !restart;
-        for (unsigned i = 0; reuse && i < 2; ++i) {
+        bool reuse = session && !restart && CMFormatDescriptionGetMediaSubType(format)==
+                     (u.hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264);
+        const uint8_t* sets[]={packet.vps,packet.sps,packet.pps};
+        const size_t lengths[]={packet.vps_size,packet.sps_size,packet.pps_size};
+        for (unsigned i = u.hevc ? 0 : 1; reuse && i < 3; ++i) {
             const uint8_t* bytes = nullptr;
             size_t length = 0;
-            reuse = !CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format,i,&bytes,&length,
-                        nullptr,nullptr) && length == (i ? packet.pps_size : packet.sps_size) &&
-                    !memcmp(bytes,i ? packet.pps : packet.sps,length);
+            const auto status=u.hevc ?
+                CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(format,i,&bytes,&length,nullptr,nullptr) :
+                CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format,i-1,&bytes,&length,nullptr,nullptr);
+            reuse=!status && length==lengths[i] && !memcmp(bytes,sets[i],length);
         }
         if (!reuse) {
             reset();

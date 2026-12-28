@@ -388,6 +388,32 @@ node tests/formats.mjs "$out" --worker
 
 [调试配置](tools/route.mjs)中，`videoCodec` 支持 `auto`、`h264`、`h265`、`av1`，省略即自动。用 `codecWidth`、`codecHeight` 和 `codecFps` 指定本地试运行上限，默认 1920×1080 和本端设备帧率。只在同一目录找到可选程序时启用驱动探测。日志与运行边界见[能力矩阵](../docs/engineering/codecs-1.0.md)。测试输出中格式 1/2/3 对应 H.264/H.265/AV1，后端 0–8 见[枚举](ports/media_format.hpp)。只统计真实执行的路径。
 
+<a id="gpu09b"></a>
+
+## 09B GPU 纹理、拷贝与回退
+
+沿用 09A 的构建目录、依赖与 `out`。变更了工作进程的本机消息布局，使用同一提交重建端点及可选进程。通用回归不需任何 GPU。
+
+```sh
+xmake -y receiver_test
+xmake -y formats_test
+xmake -y screen_test
+"$out/receiver_test"
+"$out/formats_test"
+node tests/texture.mjs "$out"
+```
+
+Windows 硬件对照需完成 09A 的可选 SDK 配置，并让测试适配器为系统枚举的第一块显卡。按实际硬件将 `nvenc` 替换为 `amf` 或 `qsv`。硬件断言要求该后端真的走纹理路径，无法使用会报错。执行时不用批准真实桌面，测试使用合成色块，绝不会触发系统驱动重置。
+
+```sh
+xmake -y codec_worker
+xmake -y screen
+node tests/texture.mjs "$out" --worker --backend=nvenc
+node tests/formats.mjs "$out" --worker
+```
+
+核查 5 轮连续会话的进程、句柄和内存，分别记录内存上传、直接纹理、锁超时、错误适配器与 UDP TURN。日志口径与未验设备见[09B 对照说明](../docs/engineering/gpu-1.0.md)。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -408,6 +434,7 @@ node tests/formats.mjs "$out" --worker
 | [08B 帧率](session/cadence.hpp) | 每路独立调节，采集按活跃需求调度，不引入平台 SDK | [固定时钟](tests/cadence.cpp)、[双路回环](tests/cadence.mjs)、[动态编码](tests/h264.cpp) |
 | [08C 发送窗口](session/send_queue.hpp) | 每路限制在途帧和字节，控制与音频优先 | [积压](tests/screen.mjs)、[中继突发](tests/cadence.mjs)、[Web 跳帧](tests/browser_contract.mjs) |
 | [09A 编码协商](session/formats.hpp) | 本地驱动与会话策略隔离，远端只声明格式及限制 | [矩阵](tests/formats.cpp)、[链路与可选硬件](tests/formats.mjs) |
+| [09B GPU 数据链路](../docs/engineering/gpu-1.0.md) | 本机纹理、格式转换、CPU 回退与资源释放 | [会话对照](tests/texture.mjs)、[平台策略](tests/formats.cpp) |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。

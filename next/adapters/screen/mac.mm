@@ -280,8 +280,9 @@ bool Platform::render(const Unit& unit, bool restart, const Picture* external) {
             p->fallback.reset();
             p->picture=p->decoder.upload(*external);
         } else {
-            p->picture=p->software ? nullptr : p->decoder.decode(unit,restart);
+            p->picture=p->software && !unit.hevc ? nullptr : p->decoder.decode(unit,restart);
             if (!p->picture) {
+                if (unit.hevc) return false; // request a fresh key frame on a negotiated alternative
                 if (!p->software) fprintf(stderr,"09A VideoToolbox failed, trying OpenH264\n");
                 p->software=true;
                 // Never feed a predicted frame to an uninitialized decoder.
@@ -358,7 +359,7 @@ bool Platform::visible() const { return false; }
 void Platform::dismiss() {}
 bool Platform::capture_open() { return false; }
 Capture Platform::acquire(Image&) { return Capture::failed; }
-void Platform::release() {}
+bool Platform::release() { return true; }
 void Platform::refresh() {}
 void Platform::capture_close() {}
 bool Platform::inject(Event, unsigned, unsigned) { return false; }

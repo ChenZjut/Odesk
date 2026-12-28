@@ -192,15 +192,23 @@ Capture Platform::acquire(Image& out) {
     if (p->is("source-error")) return Capture::failed;
     if (p->is("lost-loop")) return Capture::rebuild;
     if (i == 1 && p->idle++ < 4) return Capture::idle;
-    if (i == 4 && !p->reset) { p->reset = true; return Capture::rebuild; }
-    const unsigned w = width(i,p->is("hd") || p->is("web-resize"));
+    if (i == 4 && !p->reset) {
+        p->reset = true;
+        return p->is("texture") ? Capture::device_lost : Capture::rebuild;
+    }
+    const unsigned w = p->is("texture") ? (i<2 ? 1280u : 1920u) : width(i,p->is("hd") || p->is("web-resize"));
     const unsigned h = w == 640 ? 359 : w*9/16, pitch = w*4+32;
     memset(p->data,0xfa,h*pitch);
     for (unsigned y = 0; y < h; ++y)
         for (unsigned x = 0; x < w; ++x) {
             auto* pixel = p->data+y*pitch+4*x;
             pixel[0] = pixel[1] = pixel[2] = shade(x,y,i);
-            if (y >= 96 && y < 160 && x < 256) {
+            if (p->is("texture") && y>=128 && y<224 && x<256) {
+                pixel[0]=x<128 ? 0 : 255;
+                pixel[1]=0;
+                pixel[2]=x<128 ? 255 : 0;
+            }
+            if (!p->is("texture") && y >= 96 && y < 160 && x < 256) {
                 unsigned n = (y*w+x+i)*2654435761u;
                 pixel[0] = uint8_t(n); pixel[1] = uint8_t(n>>9); pixel[2] = uint8_t(n>>17);
             }
@@ -210,10 +218,16 @@ Capture Platform::acquire(Image& out) {
     ++p->index;
     return Capture::image;
 }
-void Platform::release() {
+bool Platform::release() {
     if (!p->mapped) p->good = false;
     p->mapped = false;
     if (p->is("stop-mapped")) p->lost = true;
+    if (p->is("lost-release") && !p->failed_once) {
+        p->failed_once=true;
+        --p->index; // a fresh copy of the same test pattern is available after reopening
+        return false;
+    }
+    return true;
 }
 void Platform::capture_close() {
     if (!p) return;
@@ -260,9 +274,14 @@ bool Platform::display(const Picture& frame) {
         if (error > 12*240*150) p->good = false;
         return p->good;
     }
-    const unsigned expected_width = width(i,p->is("hd"));
+    const unsigned expected_width = p->is("texture") ? (i<2 ? 1280u : 1920u) : width(i,p->is("hd"));
     if (p->host || !p->opened || i >= 7 || frame.width != expected_width ||
-        frame.height != expected_width*9/16) p->good = false;
+        frame.height != expected_width*9/16) return p->good=false;
+    if (p->is("texture") && frame.u && frame.v) {
+        const unsigned red=80*frame.chroma+32, blue=red+64;
+        if (frame.u[red]>130 || frame.v[red]<190 || frame.u[blue]<190 || frame.v[blue]>150)
+            return p->good=false;
+    }
     for (unsigned y = 16; y <= 80; y += 32) {
         for (unsigned x = 16; x < frame.width; x += 32) {
             int expected = 16+(220*shade(x,y,i)+128)/256;

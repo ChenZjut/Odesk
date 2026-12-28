@@ -19,8 +19,10 @@ export async function stream(ep, mode, {requestedFps=60,deviceFps=60,codecs}={})
   ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+codecPrefix(codecs)+rate+mode);
   let result = (await ep.io.read(200000)).split(" ");
   let probe,cadence,format;
-  if (["formats","codec-repair"].includes(mode) && result[0]==="formats") {
+  if (["formats","codec-repair","texture","lost-release"].includes(mode) && result[0]==="formats") {
     format={codec:Number(result[1]),backend:Number(result[2])};
+    const [copies,native,readbacks,converted,uploads,fallbacks,resets]=result.slice(3).map(Number);
+    format.transfer={copies,native,readbacks,converted,uploads,fallbacks,resets};
     result=(await ep.io.read()).split(" ");
   }
   if (mode==="cadence" && ep.role==="host" && result[0]==="cadence" && result.length===13) {

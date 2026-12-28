@@ -22,7 +22,7 @@ public:
     void invalidate();
     bool open();
     Capture acquire(Image&);
-    void release();
+    bool release();
     void close();
     bool idle() const { return state == nullptr; }
 };

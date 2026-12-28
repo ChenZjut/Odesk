@@ -1,4 +1,4 @@
-"""03A–08B boundaries, message bindings and 02C-v1 deterministic samples."""
+"""03A–09B boundaries, message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path
@@ -71,7 +71,12 @@ def violation(file, text):
             continue
         if file.as_posix() == "adapters/screen/codec.cpp" and name in ("codec_api.h", "stdlib.h"):
             continue
+        if file.as_posix() == "adapters/screen/d3d.hpp" and name in ("windows.h","d3d11_1.h","dxgi1_2.h"):
+            continue
+        if file.as_posix() == "adapters/screen/texture.cpp" and name == "new":
+            continue
         if file.as_posix() == "adapters/screen/codec_worker.cpp" and name in (
+                "libavutil/hwcontext_d3d11va.h",
                 "stdlib.h", "windows.h", "libavcodec/avcodec.h", "libavutil/opt.h", "libavutil/hwcontext.h"):
             continue
         if file.as_posix() == "adapters/screen/worker.cpp" and name in (

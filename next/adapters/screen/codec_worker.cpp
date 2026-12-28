@@ -1,4 +1,4 @@
-// Optional, separate process. No device identifiers, capture, network or paths in its protocol.
+// Local IPC only. An adapter LUID and duplicated NT handle never leave this machine.
 #include "adapters/screen/worker.hpp"
 #include "adapters/screen/probe_samples.hpp"
 #include "adapters/screen/media_clock.hpp"
@@ -11,8 +11,11 @@ extern "C" {
 #include <libavutil/hwcontext.h>
 }
 #ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "adapters/screen/d3d.hpp"
+extern "C" {
+#include <libavutil/hwcontext_d3d11va.h>
+}
+#include "adapters/screen/encoder_texture.hpp"
 #endif
 
 namespace odesk::video {
@@ -21,6 +24,9 @@ AVCodecID id(unsigned f) {
     return f==avc ? AV_CODEC_ID_H264 : f==hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_AV1;
 }
 struct Engine {
+#ifdef _WIN32
+    EncoderTexture surface;
+#endif
     AVCodecContext* c=nullptr;
     AVFrame* frame=av_frame_alloc();
     AVFrame* transfer=av_frame_alloc();
@@ -103,14 +109,28 @@ struct Engine {
             } else if (!gpu) {
                 opt("usage","realtime"); opt("cpu-used","8"); opt("lag-in-frames","0");
             }
-            frame->format=gpu ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
-            frame->width=c->width; frame->height=c->height;
-            if (av_frame_get_buffer(frame,32)<0) return false;
+            if (j.texture.handle) {
+#ifdef _WIN32
+                if (!surface.open(j,c)) return false;
+#else
+                return false;
+#endif
+            } else {
+                frame->format=gpu ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+                frame->width=c->width; frame->height=c->height;
+                if (av_frame_get_buffer(frame,32)<0) return false;
+            }
         }
         error="init";
         return avcodec_open2(c,codec,nullptr)>=0;
     }
     bool encode(Job& j,uint8_t* data) {
+#ifdef _WIN32
+        if (j.texture.handle) {
+            auto* input=surface.convert(c,frame,transfer);
+            return input && submit(input,j,data);
+        }
+#endif
         const unsigned w=j.width,h=j.height,n=w*h;
         if (av_frame_make_writable(frame)<0) return false;
         for (unsigned y=0;y<h;++y) memcpy(frame->data[0]+y*frame->linesize[0],data+y*w,w);
@@ -132,6 +152,9 @@ struct Engine {
                 av_hwframe_transfer_data(transfer,frame,0)<0) return false;
             input=transfer;
         }
+        return submit(input,j,data);
+    }
+    bool submit(AVFrame* input,Job& j,uint8_t* data) {
         input->pts=pts++;
         av_packet_unref(pkt);
         if (avcodec_send_frame(c,input)<0 || avcodec_receive_packet(c,pkt)<0 ||
@@ -177,7 +200,8 @@ struct Engine {
         if (!j.valid()) return false;
         if (!c && !open(j)) return false;
         if (initial.width!=j.width || initial.height!=j.height || initial.encode!=j.encode ||
-            initial.backend!=j.backend || initial.format!=j.format) return false;
+            initial.backend!=j.backend || initial.format!=j.format ||
+            initial.texture.handle!=j.texture.handle) return false;
         error="no_output";
         return j.encode ? encode(j,data) : decode(j,data);
     }
@@ -241,7 +265,7 @@ int worker(int argc,char** argv) {
     while (WaitForMultipleObjects(2,wait,FALSE,INFINITE)==WAIT_OBJECT_0+1) {
         Job j{};
         memcpy(&j,page,sizeof(j));
-        if (!j.size) break;
+        if (!j.size && !j.texture.handle) break;
         if (!engine.run(j,page+sizeof(j))) return 2;
         memcpy(page,&j,sizeof(j));
         if (!SetEvent(handle(argv[4]))) return 2;
@@ -252,7 +276,7 @@ int worker(int argc,char** argv) {
     auto* data=static_cast<uint8_t*>(malloc(max_raw));
     if (!data) return 1;
     while (fread(&j,sizeof(j),1,stdin)==1) {
-        if (!j.valid() || fread(data,1,j.size,stdin)!=j.size || !engine.run(j,data)) return 2;
+        if (!j.valid() || j.texture.handle || fread(data,1,j.size,stdin)!=j.size || !engine.run(j,data)) return 2;
         if (fwrite(&j,sizeof(j),1,stdout)!=1 || fwrite(data,1,j.size,stdout)!=j.size || fflush(stdout)) return 2;
     }
     free(data);

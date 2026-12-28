@@ -203,6 +203,16 @@ int main() {
     CHECK(avc.parse(u,out,64) && avc.size == 7);
     u.size = 3;
     CHECK(!avc.parse(u,out,64));
+    uint8_t hevc[]={0,0,1,64,1,3,0,0,1,66,1,4,0,0,1,68,1,5,0,0,1,38,1,6};
+    u={hevc,sizeof(hevc),320,180,true,1,true};
+    CHECK(avc.parse(u,out,64) && avc.vps_size==3 && avc.size==7 && out[4]==38);
+    CHECK(!avc.parse(u,out,6));
+    hevc[4]=0;
+    CHECK(!avc.parse(u,out,64));
+    u.bytes+=6; u.size-=6;
+    CHECK(!avc.parse(u,out,64));
+    u.bytes+=12; u.size-=12; u.key=false; u.bytes[3]=2;
+    CHECK(avc.parse(u,out,64) && avc.size==7);
     puts("05B/C + 07B viewport, keys, release, Annex B, first picture and liveness clocks passed");
     puts("08A native video leases, revisions, expiry, pacing, direct and relay handoff passed");
 }

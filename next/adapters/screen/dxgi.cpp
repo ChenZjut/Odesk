@@ -1,25 +1,14 @@
 #include "adapters/screen/dxgi.hpp"
 #include "adapters/screen/media_clock.hpp"
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#include <d3d11.h>
-#include <dxgi1_2.h>
+#include "adapters/screen/d3d.hpp"
 #include <new>
 
 namespace odesk::screen {
 namespace {
-template<class T> struct Com {
-    T* ptr = nullptr;
-    Com() = default;
-    Com(const Com&) = delete;
-    Com& operator=(const Com&) = delete;
-    T* operator->() const { return ptr; }
-    void reset() { if (ptr) { ptr->Release(); ptr = nullptr; } }
-    ~Com() { reset(); }
-};
+template<class T> using Com=video::Resource<T>;
 bool retryable(HRESULT hr) {
     return hr == DXGI_ERROR_ACCESS_LOST || hr == DXGI_ERROR_DEVICE_REMOVED ||
+           hr == DXGI_ERROR_DEVICE_HUNG || hr == DXGI_ERROR_DRIVER_INTERNAL_ERROR ||
            hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_SESSION_DISCONNECTED ||
            hr == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE || hr == DXGI_ERROR_MODE_CHANGE_IN_PROGRESS;
 }
@@ -54,7 +43,7 @@ struct Duplication::State {
     Com<ID3D11Device> device;
     Com<ID3D11DeviceContext> context;
     Com<IDXGIOutputDuplication> duplicate;
-    Com<ID3D11Texture2D> staging;
+    Com<ID3D11Texture2D> staging, texture;
     Duplication& session;
     UINT width = 0, height = 0, refresh = 60;
     bool held = false, mapped = false, invalid = false;
@@ -62,6 +51,7 @@ struct Duplication::State {
     explicit State(Duplication& owner) : session(owner) {}
 
     void release() {
+        texture.reset();
         if (mapped) { context->Unmap(staging.ptr,0); mapped = false; }
         if (held) {
             if (FAILED(duplicate->ReleaseFrame())) invalid = true;
@@ -105,10 +95,9 @@ struct Duplication::State {
                 // Only a single verified primary output. Never fall through to an unrelated screen.
                 if (d.Rotation != DXGI_MODE_ROTATION_IDENTITY) return DXGI_ERROR_UNSUPPORTED;
                 if (lstrcmpiW(session.output,d.DeviceName) || !session.still_primary()) return E_ACCESSDENIED;
-                hr = D3D11CreateDevice(gpu.ptr,D3D_DRIVER_TYPE_UNKNOWN,nullptr,
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,
-                    &device.ptr,nullptr,&context.ptr);
+                hr = video::capture_device(gpu.ptr,&device.ptr);
                 if (FAILED(hr)) return hr;
+                device->GetImmediateContext(&context.ptr);
                 Com<IDXGIOutput1> out;
                 hr = port->QueryInterface(__uuidof(IDXGIOutput1),reinterpret_cast<void**>(&out.ptr));
                 if (FAILED(hr)) return hr;
@@ -130,7 +119,11 @@ struct Duplication::State {
     }
 
     Capture fault(HRESULT hr) {
+        const bool lost=hr==DXGI_ERROR_DEVICE_RESET || hr==DXGI_ERROR_DEVICE_REMOVED ||
+            hr==DXGI_ERROR_DEVICE_HUNG || hr==DXGI_ERROR_DRIVER_INTERNAL_ERROR;
+        if (lost) video::forget_device(device.ptr);
         reset();
+        if (lost) return Capture::device_lost;
         return retryable(hr) ? Capture::rebuild : Capture::failed;
     }
     Capture next(Image& out) {
@@ -149,17 +142,28 @@ struct Duplication::State {
         if (FAILED(hr)) return fault(hr);
         held = true;
         if (info.ProtectedContentMaskedOut) return fault(E_ACCESSDENIED);
-        if (staging.ptr && !info.LastPresentTime.QuadPart) { release(); return Capture::idle; }
-        Com<ID3D11Texture2D> texture;
+        if (width && !info.LastPresentTime.QuadPart) { release(); return Capture::idle; }
         hr = frame->QueryInterface(__uuidof(ID3D11Texture2D),reinterpret_cast<void**>(&texture.ptr));
         if (FAILED(hr)) return fault(hr);
         D3D11_TEXTURE2D_DESC d{};
         texture->GetDesc(&d);
         if (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM || d.SampleDesc.Count != 1 ||
             d.Width > 4096 || d.Height > 4096 || d.Width*d.Height > 4096*2160) return fault(E_FAIL);
-        if (!staging.ptr || d.Width != width || d.Height != height) {
+        if (d.Width != width || d.Height != height) {
             if (!session.still_primary()) return fault(E_ACCESSDENIED);
             staging.reset();
+            width=d.Width; height=d.Height;
+        }
+        out={nullptr,width,height,0,media_now(),refresh,texture.ptr,this,
+             [](void* state,Image& image){ return static_cast<State*>(state)->read(image); }};
+        return Capture::image;
+    }
+    Capture read(Image& out) {
+        if (!held || !texture.ptr || texture.ptr!=out.native) return fault(E_UNEXPECTED);
+        HRESULT hr;
+        if (!staging.ptr) {
+            D3D11_TEXTURE2D_DESC d{};
+            texture->GetDesc(&d);
             d.Usage = D3D11_USAGE_STAGING;
             d.BindFlags = d.MiscFlags = 0;
             d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -182,7 +186,7 @@ struct Duplication::State {
         if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return fault(DXGI_ERROR_DEVICE_RESET);
         if (FAILED(hr)) return fault(hr);
         mapped = true;
-        out = {static_cast<const uint8_t*>(map.pData),width,height,map.RowPitch,media_now(),refresh};
+        out = {static_cast<const uint8_t*>(map.pData),width,height,map.RowPitch,out.time_ms,refresh};
         return Capture::image;
     }
 };
@@ -205,6 +209,12 @@ bool Duplication::open() {
     return state != nullptr;
 }
 Capture Duplication::acquire(Image& image) { return state ? state->next(image) : Capture::failed; }
-void Duplication::release() { if (state) state->release(); }
+bool Duplication::release() {
+    if (!state) return false;
+    state->release();
+    if (!state->invalid) return true;
+    state->reset();
+    return false;
+}
 void Duplication::close() { delete state; state = nullptr; }
 } // namespace odesk::screen

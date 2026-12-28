@@ -1,12 +1,52 @@
 #include "session/formats.hpp"
+#include "ports/texture.hpp"
 #include <stdio.h>
 using namespace odesk::video;
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"09A failed line %d\n",__LINE__); return 1; } } while (0)
 int main() {
+    TexturePlan path{};
+    TextureRef surface{123,4,5,0x10de};
+    CHECK(surface.supports(nvenc) && !surface.supports(qsv) && !surface.supports(amf));
+    surface.vendor=0x8086;
+    CHECK(surface.supports(qsv) && !surface.supports(nvenc));
+    surface.vendor=0x1002;
+    CHECK(surface.supports(amf) && !surface.supports(qsv));
+    surface.handle=0;
+    CHECK(!surface.supports(amf));
+    CHECK(path.try_native(amf,1920,1080) && !path.try_native(amf,640,359));
+    CHECK(!path.try_native(software,1920,1080));
+    path.reject();
+    CHECK(!path.try_native(amf,1920,1080)); // older card without usable sharing
+    path={};
+    for (unsigned n=0;n<10;++n) {
+        CHECK(path.lost(false));
+        path.published();
+    }
+    CHECK(path.try_native(amf,1920,1080) && path.device_losses==0);
+    for (unsigned n=0;n<3;++n) {
+        CHECK(path.lost(true));
+        path.published();
+    }
+    CHECK(!path.try_native(qsv,1280,720) && !path.retries);
+    for (unsigned n=0;n<8;++n) CHECK(path.lost(true));
+    CHECK(!path.lost(true));
+    puts("09B adapter, odd layout, legacy fallback, reset and retry limits passed");
     constexpr Limits full{1920,1080,30};
     Paths tx{};
     Caps rx{};
+    constexpr unsigned gpu_backends[]={nvenc,amf,qsv};
+    for (auto backend : gpu_backends) {
+        Paths driver{};
+        driver.caps={3,3,automatic,full};
+        driver.backends[hevc]=driver.backends[avc]=1u<<backend;
+        Caps peer{3,3,automatic,full};
+        CHECK(choose(driver,peer,full,false).encoder==backend);
+        driver.remove(hevc,backend);
+        CHECK(choose(driver,peer,full,false).format==avc);
+        driver.remove(avc,backend);
+        CHECK(choose(driver,peer,full,false).encoder==built_in);
+    }
     CHECK(choose(tx,rx,full,true).format==avc);
     CHECK(!choose(tx,rx,{4096,4096,30},false).format);
     CHECK(!choose(tx,rx,{1919,1080,30},false).format);

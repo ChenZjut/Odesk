@@ -84,6 +84,7 @@ if get_config("codec_sdk") and #get_config("codec_sdk") > 0 then
         add_sysincludedirs(path.join(get_config("codec_sdk"), "include"))
         add_linkdirs(path.join(get_config("codec_sdk"), "lib"))
         add_links("avcodec", "avutil")
+        if is_plat("windows", "mingw") then add_syslinks("d3d11","dxgi","dxguid") end
 end
 
 target("wire")
@@ -163,7 +164,11 @@ if has_config("screen_probe") and has_config("h264_probe") and
             target(name)
                 set_kind("binary")
                 add_defines("ODESK_SCREEN")
-                if is_plat("windows", "mingw") then add_defines("ODESK_WEB_RTC") end
+                if is_plat("windows", "mingw") then
+                    add_defines("ODESK_WEB_RTC")
+                    add_files("adapters/screen/texture.cpp")
+                    add_syslinks("d3d11","dxgi","dxguid")
+                end
                 add_deps("signaling", "oh_encoder", "oh_decoder", "oh_processing", "oh_common")
                 add_files("apps/endpoint.cpp", "apps/screen.cpp", "adapters/channel/channel.cpp", "adapters/screen/worker.cpp",
                           "adapters/screen/codec.cpp")

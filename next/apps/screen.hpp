@@ -2,12 +2,14 @@
 #include "adapters/channel/channel.hpp"
 #include "adapters/screen/codec.hpp"
 #include "adapters/screen/worker.hpp"
+#include "adapters/screen/texture.hpp"
 #include "signaling/client.hpp"
 
 namespace odesk::screen {
 struct Stream {
     Codec codec;
     video::Worker worker;
+    Texture texture;
     uint8_t* decoded = nullptr;
     Unit unit{};
     Owner owner{};

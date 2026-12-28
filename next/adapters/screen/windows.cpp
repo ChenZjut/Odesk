@@ -371,7 +371,7 @@ Capture Platform::acquire(Image& img) {
     }
     return p->dxgi.acquire(img);
 }
-void Platform::release() { p->dxgi.release(); }
+bool Platform::release() { return p->dxgi.release(); }
 void Platform::refresh() { p->dxgi.invalidate(); }
 void Platform::capture_close() { p->dxgi.close(); }
 

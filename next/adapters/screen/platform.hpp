@@ -6,12 +6,16 @@
 
 namespace odesk::screen {
 enum class Decision { pending, allow_view, allow_control, stop };
-enum class Capture { idle, image, rebuild, failed, finished };
+enum class Capture { idle, image, rebuild, device_lost, failed, finished };
 struct Image {
     const uint8_t* bgra;
     unsigned width, height, pitch;
     uint64_t time_ms;
     unsigned refresh_fps = 60;
+    // Borrowed until Platform::release. Only DXGI supplies a native surface.
+    void* native = nullptr;
+    void* source = nullptr;
+    Capture (*readback)(void*,Image&) = nullptr;
 };
 struct Picture {
     const uint8_t* y;
@@ -45,7 +49,7 @@ public:
     bool capture_open();
     Capture acquire(Image&);
     void refresh();
-    void release(); // end the borrowed BGRA lifetime before encoding
+    bool release(); // end the borrowed surface lifetime, discard it on access loss
     void capture_close();
     bool current_layout(unsigned width, unsigned height);
     bool inject(Event, unsigned width, unsigned height);

@@ -25,6 +25,7 @@ bool Stream::create(Owner o) {
 }
 void Stream::clear() {
     worker.stop();
+    texture.reset();
     free(decoded);
     decoded = nullptr;
     codec.reset();
@@ -269,7 +270,12 @@ struct SenderState {
     RateStats stats{};
     unsigned device = 60, sustainable = 60;
     bool managed = false;
-    unsigned rebuilds = 0, skips = 0;
+    unsigned skips = 0;
+    video::TexturePlan gpu{};
+    unsigned copies=0, readbacks=0, conversions=0, native=0, uploads=0, fallbacks=0;
+#if defined(ODESK_SCREEN_TEST) && defined(_WIN32)
+    bool synthetic_gpu=false, fail_gpu=false, timeout_gpu=false;
+#endif
     bool first = true;
     Id motion = 0, last_q = 0;
     bool first_key = true;
@@ -323,6 +329,7 @@ struct Sender : SenderState {
     void rebuild() {
         auto& s = local.stream;
         s.worker.stop();
+        s.texture.reset();
         accepted = waiting_format = false;
         local.release_inputs(s.owner);
         local.platform.refresh();
@@ -524,7 +531,13 @@ struct Sender : SenderState {
             if (receiving || !rate.begin(intent,io.relayed(),sustainable)) return false;
             if (!negotiated) {
                 if (paths.caps.required>video::avc) return end(Notice::incompatible);
-                paths={}; // legacy native peer or browser with an AVC-only RTP track
+                if (web) paths={}; // preserve the validated single AVC RTP profile
+                else {
+                    // Native clients without the optional SDK can still use
+                    // constrained AVC with VideoToolbox or the built-in decoder.
+                    paths.caps.formats=1;
+                    paths.caps.hardware&=1;
+                }
             }
             depth = web ? 1 : 4;
             rate.budget(io.video_limit());
@@ -564,6 +577,32 @@ struct Sender : SenderState {
         return true;
     }
 
+    bool reset_capture(bool device_error=false) {
+        auto& s=local.stream;
+        if (!gpu.retries) next_beat=0;
+        local.release_inputs(s.owner);
+        s.worker.stop();
+        s.texture.reset();
+        s.codec.reset();
+        first=true;
+        skips=0;
+        raw={};
+        retry_after=now()+150;
+        interrupt();
+        return gpu.lost(device_error);
+    }
+    video::Limits bounds(unsigned width,unsigned height) const {
+        const auto limits=rate.limits();
+        const auto ceiling=lower(io.relayed()?30u:60u,lower(limits.device,limits.negotiated()));
+        return {(width+1)&~1u,(height+1)&~1u,ceiling};
+    }
+    void disable_texture() {
+        auto& s=local.stream;
+        s.worker.stop();
+        s.texture.reset();
+        gpu.reject();
+        ++fallbacks;
+    }
     bool acquire() {
         Stream& s = local.stream;
         Image src{};
@@ -575,17 +614,8 @@ struct Sender : SenderState {
             if (!raw.stamp) rate.idle(media_now());
             return true;
         }
-        if (result == Capture::rebuild) {
-            if (!rebuilds) next_beat = 0;
-            local.release_inputs(s.owner);
-            s.codec.reset();
-            first = true;
-            skips = 0;
-            raw = {};
-            retry_after = now()+150;
-            interrupt();
-            return ++rebuilds <= 8;
-        }
+        if (result == Capture::rebuild) return reset_capture();
+        if (result == Capture::device_lost) return reset_capture(true);
         if (result != Capture::image) return false;
         ++stats.acquired;
         rate.activity();
@@ -596,14 +626,46 @@ struct Sender : SenderState {
             local.release_inputs(s.owner);
             s.codec.reset();
             s.worker.stop();
+            s.texture.reset();
             accepted=false;
         }
 #ifdef ODESK_SCREEN_TEST
         if (burst && s.serial == 1) s.codec.reset(); // same layout, new IDR
 #endif
-        const bool copied = src.time_ms > s.unit.stamp && src.time_ms > raw.stamp &&
-                            s.codec.convert(src,rate.limits().negotiated(),negotiated);
-        local.platform.release();
+        bool copied=src.time_ms>s.unit.stamp && src.time_ms>raw.stamp;
+#ifdef _WIN32
+        const auto choice=changed ? video::choose(paths,remote,bounds(src.width,src.height),
+            io.relayed(),failed_formats,active.format) : active;
+        if (copied && gpu.try_native(choice.encoder,src.width,src.height)) {
+            bool staged=false;
+            if (src.native) staged=s.texture.copy(src.native);
+#ifdef ODESK_SCREEN_TEST
+            else if (synthetic_gpu) {
+                staged=s.texture.synthetic(src,timeout_gpu);
+                if (!staged) disable_texture();
+            }
+#endif
+            if (staged) ++copies;
+            if ((src.native || staged) && (!staged || !s.texture.ref().supports(choice.encoder))) {
+                trace_codec("texture_unavailable",choice.format,choice.encoder);
+                disable_texture();
+            }
+        }
+#endif
+        if (copied && s.texture.empty()) {
+            if (src.readback) {
+                const auto read=src.readback(src.source,src);
+                if (read!=Capture::image) {
+                    local.platform.release();
+                    if (read==Capture::device_lost) return reset_capture(true);
+                    return read==Capture::rebuild && reset_capture();
+                }
+                ++readbacks;
+            }
+            copied=s.codec.convert(src,rate.limits().negotiated(),negotiated);
+            if (copied) ++conversions;
+        }
+        if (!local.platform.release()) return reset_capture();
         if (!copied || !local.attached(s.owner)) return false;
         if (raw.stamp || skips) ++dropped;
         if (skips) {
@@ -631,9 +693,8 @@ struct Sender : SenderState {
         }
         // A weak first lease must not overstate the codec's capacity when
         // bandwidth subsequently recovers. Size for the path's possible peak.
-        const auto limits=rate.limits();
-        const auto ceiling=lower(io.relayed() ? 30u : 60u,lower(limits.device,limits.negotiated()));
-        const video::Limits size{(s.width+1)&~1u,(s.height+1)&~1u,ceiling};
+        const auto size=bounds(s.width,s.height);
+        const auto ceiling=size.fps;
         if (changed) {
             active=video::choose(paths,remote,size,io.relayed(),failed_formats,active.format);
             if (!active.format) {
@@ -648,7 +709,39 @@ struct Sender : SenderState {
             last_bps=p.bps;
             video::Job job{active.format,active.encoder,1,size.width,size.height,ceiling,p.bps,
                            size.width*size.height*3/2,0};
-            if (!s.worker.process(job,s.codec.i420(),s.unit.bytes) || (changed && !job.key)) {
+            bool encoded=false;
+            if (!s.texture.empty()) {
+                job.texture=s.texture.ref();
+                job.size=0;
+#if defined(ODESK_SCREEN_TEST) && defined(_WIN32)
+                if (fail_gpu) job.texture.low^=1; // force rejection in the child, never reset the user's GPU
+#endif
+                encoded=s.worker.process(job,nullptr,s.unit.bytes) && (!changed || job.key);
+                if (encoded) ++native;
+                else {
+                    trace_codec("texture_failed",active.format,active.encoder);
+                    s.worker.stop();
+                    Image backup{};
+                    const bool restored=s.texture.map(backup) && backup.width==s.width && backup.height==s.height &&
+                        s.codec.convert(backup,rate.limits().negotiated(),true);
+                    disable_texture();
+                    if (!restored) {
+                        s.unit.stamp=previous_stamp;
+                        s.unit.size=0;
+                        local.platform.refresh();
+                        return reset_capture();
+                    }
+                    ++readbacks;
+                    ++conversions;
+                    job.texture={};
+                    job.size=job.raw();
+                }
+            }
+            if (!encoded) {
+                ++uploads;
+                encoded=s.worker.process(job,s.codec.i420(),s.unit.bytes);
+            }
+            if (!encoded || (changed && !job.key)) {
                 trace_codec("encoder_failed",active.format,active.encoder);
                 paths.remove(active.format,active.encoder);
                 s.worker.stop();
@@ -680,7 +773,7 @@ struct Sender : SenderState {
         if (changed && negotiated) offer={active.format,s.epoch,s.serial,size};
         s.keys += s.unit.key;
         first = false;
-        rebuilds = 0;
+        gpu.published();
         until = now()+(s.shown ? 15000 : 20000);
         return true;
     }
@@ -781,7 +874,7 @@ struct Sender : SenderState {
             Message msg;
             // A rebuilding capture or a skipped encode means an update is
             // expected. Ordinary idle acquisition never arms the stall timer.
-            bool pending = video_bps && s.shown && (rebuilds || skips);
+            bool pending = video_bps && s.shown && (gpu.retries || skips);
 #ifdef ODESK_WEB_RTC
             if (io.web()) pending = false;
 #endif
@@ -1114,10 +1207,10 @@ struct Viewer : ViewerState {
         platform.events.configure(io.video_limit() && !wait.blocked() && s.interactive &&
                                   client.status().state == State::ready,
                                   s.width,s.height);
+        s.unit.hevc=format==video::hevc;
 #ifdef ODESK_SCREEN_TEST
-        // Exercise the exact Mac framing parser on every real OpenH264 AU,
-        // including non-Apple runners. No change to production memory usage.
-        if (format==video::avc && !decoder) {
+        // Validate the native Mac parser against actual Annex B encoder output.
+        if (format==video::avc || format==video::hevc) {
             Avcc packet;
             auto* data = static_cast<uint8_t*>(malloc(s.unit.size+4096));
             const bool parsed = packet.parse(s.unit,data,s.unit.size+4096);
@@ -1126,14 +1219,25 @@ struct Viewer : ViewerState {
         }
 #endif
         Picture picture{};
-        if (decoder) {
+        bool external=decoder!=0;
+#ifdef ODESK_MAC_VIEW
+        // Native VT returns an IOSurface consumed by Metal. The optional
+        // worker remains the fallback for HEVC software or AV1 decoding.
+        if (decoder==video::vt && (format==video::avc || format==video::hevc)) external=false;
+#endif
+        if (external) {
             video::Job job{format,decoder,0,width,height,30,1800000,size,unsigned(key)};
+#ifndef _WIN32
             if (!s.decoded) s.decoded=static_cast<uint8_t*>(malloc(video::max_raw));
-            if (!s.decoded || !s.worker.process(job,s.unit.bytes,s.decoded)) return request_retry();
-            picture={s.decoded,s.decoded+width*height,s.decoded+width*height*5/4,width,height,width,width/2};
+            if (!s.decoded) return request_retry();
+#endif
+            if (!s.worker.process(job,s.unit.bytes,s.decoded)) return request_retry();
+            const auto* pixels=s.decoded ? s.decoded : s.worker.borrowed();
+            if (!pixels) return request_retry();
+            picture={pixels,pixels+width*height,pixels+width*height*5/4,width,height,width,width/2};
         }
 #ifdef ODESK_MAC_VIEW
-        if (!platform.render(s.unit,restart,decoder ? &picture : nullptr)) return request_retry();
+        if (!platform.render(s.unit,restart,external ? &picture : nullptr)) return request_retry();
 #else
         if ((!decoder && !s.codec.decode(s.unit,restart,picture)) || !platform.display(picture)) return request_retry();
 #endif
@@ -1283,6 +1387,11 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     }
     Sender sender{{},local,broker,handle,io};
     sender.paths=paths;
+#if defined(ODESK_SCREEN_TEST) && defined(_WIN32)
+    sender.synthetic_gpu=host && (!strcmp(mode,"formats") || !strcmp(mode,"texture")) && getenv("ODESK_TEST_TEXTURE");
+    sender.fail_gpu=sender.synthetic_gpu && !strcmp(getenv("ODESK_TEST_TEXTURE"),"reject");
+    sender.timeout_gpu=sender.synthetic_gpu && !strcmp(getenv("ODESK_TEST_TEXTURE"),"timeout");
+#endif
     sender.device = intent.device;
     sender.managed = migration != nullptr;
 #ifdef ODESK_SCREEN_TEST
@@ -1511,14 +1620,20 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     }
 #endif
     platform.close_view();
+    if (host && sender.stats.acquired)
+        fprintf(stderr,"09B encoder=%s gpu_copies=%u texture_frames=%u readbacks=%u cpu_convert=%u raw_ipc=%u fallback=%u resets=%u device_losses=%u\n",
+                video::backend(sender.active.encoder),sender.copies,sender.native,sender.readbacks,
+                sender.conversions,sender.uploads,sender.fallbacks,sender.gpu.resets,sender.gpu.device_losses);
 #ifdef ODESK_SCREEN_TEST
     if (host && sender.burst && !sender.released_in_burst) return false;
-    if (!strcmp(mode,"formats") || !strcmp(mode,"codec-repair"))
-        printf("formats %u %u\n",host ? sender.active.format : viewer.format,
-               host ? sender.active.encoder : viewer.decoder);
+    if (!strcmp(mode,"formats") || !strcmp(mode,"codec-repair") || !strcmp(mode,"texture") || !strcmp(mode,"lost-release"))
+        printf("formats %u %u %u %u %u %u %u %u %u\n",host ? sender.active.format : viewer.format,
+               host ? sender.active.encoder : viewer.decoder,sender.copies,sender.native,
+               sender.readbacks,sender.conversions,sender.uploads,sender.fallbacks,sender.gpu.resets);
 #endif
     const bool clean = platform.clean() && !local.captured && !local.notice.session &&
                        !stream.unit.bytes && !stream.owner.session && stream.codec.empty() &&
+                       stream.worker.idle() && stream.texture.empty() && !stream.decoded &&
                        !broker.active() && io.released() && !platform.events.allowed() &&
                        (host || client.status().state == State::ended);
     printf("screen %u %u %u %u %u %u %s %u %u %u\n",local.opens,stream.frames,stream.packets,

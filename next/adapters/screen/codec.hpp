@@ -11,6 +11,7 @@ struct Unit {
     unsigned size = 0, width = 0, height = 0;
     bool key = false;
     uint64_t stamp = 0;
+    bool hevc = false; // Annex B is handed to the native Apple decoder.
 };
 // One encoder or decoder per role. All storage, including the current access unit,
 // belongs to this session. No reference to mapped GPU memory escapes convert().

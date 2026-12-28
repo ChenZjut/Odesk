@@ -22,13 +22,18 @@ extern char** environ;
 
 namespace odesk::video {
 struct Worker::Impl {
+    TextureRef local{};
+    uint64_t remote=0;
 #ifdef _WIN32
     HANDLE process{}, map{}, request{}, reply{}, parent{};
     uint8_t* page{};
     ~Impl() {
         if (process) {
             if (page) { memset(page,0,sizeof(Job)); SetEvent(request); }
-            if (WaitForSingleObject(process,80)!=WAIT_OBJECT_0) TerminateProcess(process,1);
+            if (WaitForSingleObject(process,80)!=WAIT_OBJECT_0) {
+                TerminateProcess(process,1);
+                WaitForSingleObject(process,80);
+            }
             CloseHandle(process);
         }
         if (page) UnmapViewOfFile(page);
@@ -79,14 +84,27 @@ struct Worker::Impl {
         return process!=nullptr;
     }
     bool exchange(Job& j,const uint8_t* src,uint8_t* dst,unsigned timeout) {
-        memcpy(page,&j,sizeof(j));
-        memcpy(page+sizeof(j),src,j.size);
+        Job wire=j;
+        if (j.texture.handle) {
+            if (!remote) {
+                HANDLE duplicate=nullptr;
+                if (!DuplicateHandle(GetCurrentProcess(),reinterpret_cast<HANDLE>(j.texture.handle),
+                                     process,&duplicate,0,FALSE,DUPLICATE_SAME_ACCESS)) return false;
+                remote=uintptr_t(duplicate);
+                local=j.texture;
+            }
+            if (local.handle!=j.texture.handle || local.low!=j.texture.low || local.high!=j.texture.high)
+                return false;
+            wire.texture.handle=remote;
+        } else if (remote) return false;
+        memcpy(page,&wire,sizeof(wire));
+        if (j.size) memcpy(page+sizeof(j),src,j.size);
         HANDLE wait[]{reply,process};
         if (!SetEvent(request) || WaitForMultipleObjects(2,wait,FALSE,timeout)!=WAIT_OBJECT_0) return false;
         Job result{};
         memcpy(&result,page,sizeof(result));
         if (!result.size || result.key>1 || (j.encode ? result.size>max_au : result.size!=j.raw())) return false;
-        memcpy(dst,page+sizeof(j),result.size);
+        if (dst) memcpy(dst,page+sizeof(j),result.size);
         j.size=result.size; j.key=result.key;
         return true;
     }
@@ -165,8 +183,18 @@ struct Worker::Impl {
 };
 Worker::~Worker() { stop(); }
 void Worker::stop() { delete impl; impl=nullptr; }
+const uint8_t* Worker::borrowed() const {
+#ifdef _WIN32
+    return impl ? impl->page+sizeof(Job) : nullptr;
+#else
+    return nullptr;
+#endif
+}
 bool Worker::process(Job& j,const uint8_t* src,uint8_t* dst) {
-    if (!src || !dst || !j.valid()) return false;
+    if (!j.valid() || (!src && !j.texture.handle) || (j.encode && !dst)) return false;
+#ifndef _WIN32
+    if (!dst || j.texture.handle) return false;
+#endif
     const bool first=!impl;
     if (first) impl=new Impl;
     if ((!first || impl->start()) && impl->exchange(j,src,dst,first ? 1800 : 250)) return true;
