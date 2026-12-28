@@ -50,6 +50,21 @@ def violation(file, text):
         name = match[1]
         if name in SYSTEM:
             continue
+        if file.as_posix()=="adapters/audio/codec.hpp" and name=="opus.h":
+            continue
+        if file.as_posix()=="adapters/audio/windows.cpp" and name in (
+                "windows.h","mmdeviceapi.h","audioclient.h","endpointvolume.h","initguid.h",
+                "functiondiscoverykeys_devpkey.h","ksmedia.h","new"):
+            continue
+        if file.as_posix() in ("adapters/screen/mac.mm","adapters/audio/mac.mm") and name in (
+                "AVFoundation/AVFoundation.h","CoreAudio/CoreAudio.h"):
+            continue
+        if file.as_posix()=="adapters/audio/mac.mm" and name in ("atomic","memory","new"):
+            continue
+        if file.as_posix()=="tests/audio_source.cpp" and name in ("math.h","new","adapters/audio/device.hpp"):
+            continue
+        if file.as_posix()=="tests/audio.cpp" and name in ("math.h","adapters/audio/codec.hpp"):
+            continue
         if file.as_posix() == "tests/turn.c" and name == "juice/juice.h":
             continue
         if file.as_posix() == "tests/duplex.cpp" and name in (
@@ -154,6 +169,8 @@ def boundaries():
         ("ports/ports.hpp", "HWND window;"),
         ("server/main.cpp", '#include "desktop/view.hpp"'),
         ("wire/protocol.cpp", '#include "session/coordinator.hpp"'),
+        ("session/audio.hpp", '#include <opus.h>'),
+        ("session/audio.hpp", '#include "adapters/audio/device.hpp"'),
         ("desktop/view.cpp", '#include "wire/protocol.hpp"'),
         ("trace/recorder.cpp", '#include "wire/protocol.hpp"'),
         ("session/coordinator.cpp", '#include "trace/recorder.hpp"'),

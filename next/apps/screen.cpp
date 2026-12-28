@@ -1,4 +1,5 @@
 #include "apps/screen.hpp"
+#include "apps/audio.hpp"
 #include "apps/decode_queue.hpp"
 #include "adapters/screen/media_clock.hpp"
 #include "session/send_queue.hpp"
@@ -36,6 +37,7 @@ void Stream::clear() {
     unit = {};
     owner = {};
     shown = false;
+    video_stamp=displayed=0;
     serial = epoch = offset = 0;
     width = height = interactive = 0;
 }
@@ -533,6 +535,17 @@ struct Sender : SenderState {
         if (n == 0) return true;
         if (n != int(header) || !msg.valid(s,n)) return false;
         Type type = Type(msg.data[4]);
+#ifdef ODESK_WEB_RTC
+        if (io.web_audio() && unsigned(type)==20) {
+            Message expected;
+            expected.set(heartbeat,s);
+            expected.data[4]=20;
+            expected.data[5]=msg.data[5];
+            if (msg.data[5]>1 || memcmp(expected.data,msg.data,header)) return false;
+            local.platform.sound.playing=msg.data[5] && s.shown && s.interactive;
+            return true;
+        }
+#endif
         if (type==attention) {
             Message expected;
             const auto tier=Tier(msg.data[5]);
@@ -1640,7 +1653,9 @@ struct Viewer : ViewerState {
         if (!platform.display(f.picture)) return request_retry();
 #endif
         sample();
-        clock.presented(began,media_now());
+        s.video_stamp=f.unit.stamp;
+        s.displayed=media_now();
+        clock.presented(began,s.displayed);
         if (!wait.show(now())) return end(wait.notice);
         if (!s.shown && !client.presented(s.owner)) return false;
         s.shown = true;
@@ -1787,6 +1802,21 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     auto& platform = local.platform;
     auto& stream = local.stream;
     FrameIntent intent;
+    bool web_audio=false;
+#ifdef ODESK_WEB_RTC
+    web_audio=io.web_audio();
+#endif
+    auto& sound=platform.sound;
+    sound={};
+    if (!strncmp(mode,"sound ",6)) {
+        mode+=6;
+        if (*mode<'1' || *mode>'7' || mode[1]!=' ') return false;
+        sound.allow=unsigned(*mode-'0');
+        if ((sound.allow&audio::quiet) && !(sound.allow&audio::send)) return false;
+        mode+=2;
+    }
+    if (web_audio) { sound.allow=audio::send; sound.playing=false; }
+    audio::Duplex duplex(io,sound,host,web_audio);
     if (!strncmp(mode,"picture ",8)) {
         mode+=8;
         if (mode[0]<'0' || mode[0]>'7' || mode[1]!=' ') return false;
@@ -1843,6 +1873,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     if (small_direct) {
         if (migration || io.relayed() || (host && !io.set_share(2))) return false;
     } else if (!strncmp(mode,"weak",4) && (migration || !io.relayed() || !io.set_share(2200000))) return false;
+    if (!strcmp(mode,"audio") && io.relayed() && !io.set_share(2200000)) return false;
     if (!strcmp(mode,"bench-quota")) {
         if (!migration || io.leased_generation() != 1 || io.probe.file < 0 || io.probe.browser) return false;
         io.probe.quota = true;
@@ -1863,6 +1894,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
         platform.wall=true;
         mode+=5;
     }
+    if (platform.wall) sound.allow=0;
     if (!platform.init(mode,host)) return false;
     const auto end = now()+185000;
     const auto start = now()+6000;
@@ -1894,6 +1926,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     viewer.intent = intent;
 #ifdef ODESK_SCREEN_TEST
     const bool test = io.probe.file >= 0;
+    bool shared_once=false,audio_ready=false;
     const unsigned generations = !strcmp(mode,"migrate-twice") ? 3 :
         (!strcmp(mode,"migrate") || !strcmp(mode,"migrate-view")) ? 2 : 0;
     Id stop_after = 0, local_revision=0;
@@ -1975,6 +2008,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
             break;
         }
         if (action == Handoff::freeze || action == Handoff::replaced) {
+            duplex.pause();
             if (host) {
                 if (!frozen && stream.interactive) local.release_inputs(stream.owner);
                 if (platform.decision() == Decision::stop ||
@@ -2026,6 +2060,31 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
                 viewer.result == Notice::interrupted) continue;
             break;
         }
+        if (sound.allow) {
+            const auto status=host ? broker.status(handle,now()) : client.status();
+            const bool granted=status.state==State::ready && status.access==Access::control &&
+                status.owner==stream.owner && !platform.wall && (!host || (local.publish(stream.owner) &&
+                platform.decision()==Decision::allow_control && sender.view.wanted!=Tier::wall));
+            const bool recovering=status.state==State::recovering ||
+                (status.state==State::connecting && status.access==Access::control);
+            const bool held=host ? sender.paused || sender.silent : viewer.paused || viewer.wait.blocked();
+#ifdef ODESK_SCREEN_TEST
+            if (granted && !host && !shared_once && stream.interactive && (sound.allow&audio::send))
+                shared_once=sound.share=true;
+#endif
+            // A new layout temporarily gates pointer input. It does not
+            // withdraw an existing audio grant for this same owner.
+            const bool opening=!stream.interactive && !duplex.established(stream.owner);
+            duplex.step(stream.owner,granted,recovering || (granted && (held || !stream.shown || opening)),
+                        media_now(),stream.video_stamp,stream.displayed);
+#ifdef ODESK_SCREEN_TEST
+            if (!host && !audio_ready && duplex.played>=5 && !strcmp(mode,"audio")) {
+                audio_ready=true;
+                puts("audio-ready");
+                fflush(stdout);
+            }
+#endif
+        }
 #ifdef ODESK_SCREEN_TEST
         if (generations && host && stream.owner.generation >= generations && stream.shown) {
             if (!stop_after) stop_after = now()+500;
@@ -2066,6 +2125,10 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
         }
         io.screen_pause(media_now() < fast_until);
     }
+    duplex.pause();
+#ifdef ODESK_SCREEN_TEST
+    if (sound.allow && !web_audio) printf("sound %u %u %u %u %u\n",duplex.sent,duplex.received,duplex.played,duplex.peak,duplex.last_played);
+#endif
     auto reason = host ? sender.result : viewer.result;
     if (now() >= end) reason = Notice::expired;
     if (cancelled) reason = Notice::cancelled;

@@ -168,6 +168,14 @@ end
 if has_config("screen_probe") and has_config("h264_probe") and
    get_config("channel_sdk") and get_config("channel_sdk") ~= "" then
     local channel = get_config("channel_sdk")
+    local opus = "build/opus-1.5.2/"
+    includes(opus.."portable.lua")
+    target("audio_test")
+        set_kind("binary")
+        add_deps("speech")
+        add_files("tests/audio.cpp")
+        if is_plat("linux") then add_syslinks("m") end
+    target_end()
     for _, name in ipairs({"screen_test", "screen"}) do
         if name == "screen_test" or is_plat("windows", "mingw", "macosx") then
             target(name)
@@ -178,7 +186,7 @@ if has_config("screen_probe") and has_config("h264_probe") and
                     add_files("adapters/screen/texture.cpp")
                     add_syslinks("d3d11","dxgi","dxguid")
                 end
-                add_deps("signaling", "oh_encoder", "oh_decoder", "oh_processing", "oh_common")
+                add_deps("speech", "signaling", "oh_encoder", "oh_decoder", "oh_processing", "oh_common")
                 add_files("apps/endpoint.cpp", "apps/screen.cpp", "adapters/channel/channel.cpp", "adapters/screen/worker.cpp",
                           "adapters/screen/codec.cpp")
                 add_sysincludedirs(path.join(channel, "include"), "build/openh264/codec/api/wels")
@@ -192,7 +200,7 @@ if has_config("screen_probe") and has_config("h264_probe") and
                 end
                 if name == "screen_test" then
                     add_defines("ODESK_SCREEN_TEST")
-                    add_files("tests/screen_source.cpp", "tests/screen_resources.cpp", "tests/duplex.cpp")
+                    add_files("tests/audio_source.cpp", "tests/screen_source.cpp", "tests/screen_resources.cpp", "tests/duplex.cpp")
                     if is_plat("windows", "mingw") then add_syslinks("psapi") end
                     if is_plat("macosx") then
                         add_defines("ODESK_MAC_TEST")
@@ -200,9 +208,12 @@ if has_config("screen_probe") and has_config("h264_probe") and
                     end
                 elseif is_plat("macosx") then
                     add_frameworks("AppKit", "CoreGraphics")
-                    add_files("adapters/screen/mac.mm")
+                    add_files("adapters/screen/mac.mm","adapters/audio/mac.mm")
+                    add_frameworks("AVFoundation","CoreAudio","AudioToolbox")
+                    add_ldflags("-Wl,-sectcreate,__TEXT,__info_plist,"..path.absolute("adapters/audio/microphone.plist"), {force=true})
                 else
-                    add_files("adapters/screen/windows.cpp", "adapters/screen/dxgi.cpp")
+                    add_files("adapters/screen/windows.cpp", "adapters/screen/dxgi.cpp","adapters/audio/windows.cpp")
+                    add_syslinks("ole32","uuid","ksuser")
                     add_syslinks("user32", "gdi32", "d3d11", "dxgi", "dxguid", "wtsapi32", "dwmapi")
                     if is_plat("windows") then add_cxflags("/utf-8") end
                 end

@@ -76,6 +76,8 @@ bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const 
 #endif
 #ifdef ODESK_WEB_RTC
     const char* browser = host && relay && !strncmp(relay,"web ",4) ? relay+4 : nullptr;
+    const bool with_sound=host && relay && !strncmp(relay,"web-sound ",10);
+    if (with_sound) browser=relay+10;
     if (browser) relay = nullptr;
 #ifdef ODESK_SCREEN_TEST
     if (test && host && relay && !strncmp(relay,"browser:",8)) {
@@ -92,7 +94,7 @@ bool exchange(channel::Channel& rtc, bool host, const char* bind_address, const 
     bool offer = !host;
 #ifdef ODESK_WEB_RTC
     if (browser) {
-        if (!rtc.add_web(browser)) return false;
+        if (!rtc.add_web(browser,with_sound)) return false;
         offer = true;
     }
 #endif

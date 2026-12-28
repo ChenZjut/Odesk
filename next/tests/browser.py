@@ -22,6 +22,10 @@ CASES = ["control", "late", "resize", "view", "downgrade", "wait", "reject", "st
          "early", "unpainted"]
 OBSERVE = """
 const seen = window.seen = {calls:0, edges:0, order:[], videos:0, ack:0};
+if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia=()=>{
+  seen.micRequested=true;
+  throw Error("Web must not request a microphone");
+};
 // Capture the visible prompt atomically. The automated decision can close
 // it between the driver's wait and its second round trip to read the text.
 new MutationObserver(()=>{
@@ -35,7 +39,7 @@ RTCPeerConnection.prototype.createDataChannel = function(...args) {
   if (dc.id === 0) {
     seen.calls++;
     seen.pc = this;
-    this.addEventListener('track', e => { seen.track = e.track; seen.videos++; });
+    this.addEventListener('track', e => { if (e.track.kind==='audio') seen.sound=e.track; else {seen.track = e.track; seen.videos++;} });
     dc.addEventListener('message', async e => {
       const {decode,Kind,Phase} = await import('/wire.mjs');
       const bytes = new Uint8Array(e.data);
@@ -226,6 +230,18 @@ def exercise(browser, info, case, queue):
             assert page.evaluate("seen.order.includes('present') && seen.order.includes('control')")
         else:
             page.locator("video[data-active]").wait_for()
+        if case == "sound":
+            assert video.evaluate("v => v.muted")
+            assert page.evaluate("seen.pc.getStats().then(s=>!Array.from(s.values()).some(r=>r.type==='inbound-rtp' && r.kind==='audio' && r.bytesReceived>0))")
+            assert page.evaluate("seen.sound.kind === 'audio' && !seen.pc.getSenders().some(s=>s.track)")
+            page.click("#sound")
+            until(page, "seen.pc.getStats().then(s=>Array.from(s.values()).some(r=>r.type==='inbound-rtp' && r.kind==='audio' && r.totalAudioEnergy>0))")
+            assert not video.evaluate("v => v.muted")
+            page.click("#sound")
+            assert video.evaluate("v => v.muted")
+        else:
+            assert not page.is_visible("#sound")
+        assert page.evaluate("!seen.micRequested")
         assert page.evaluate("seen.videos === 1 && seen.track.kind === 'video'")
         decoded, size, mime = page.evaluate("seen.active" if case == "stop" else STATS)
         assert decoded >= 1 and size > 0 and mime.lower() == "video/h264", (decoded, size, mime)
@@ -389,6 +405,9 @@ if __name__ == "__main__":
         print(ENGINE.name, browser.version, flush=True)
         try:
             if "--arrival" not in sys.argv:
+                with host(["web-sound","web-downgrade"]) as (info, events):
+                    exercise(browser, info, "sound", events)
+                    exercise(browser, info, "downgrade", events)
                 with host(["web-wait" if c == "early" else "web-"+c for c in CASES]) as (info, events):
                     for scenario in CASES:
                         exercise(browser, info, scenario, events)

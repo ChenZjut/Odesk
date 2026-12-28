@@ -47,6 +47,9 @@ constexpr COLORREF green = RGB(6,145,104), dark = RGB(16,55,45);
 struct Platform::Impl {
     Duplication dxgi;
     Source source{};
+    unsigned sound=0;
+    std::atomic<unsigned> audio_state{0};
+    unsigned painted_audio=0;
     std::atomic<Decision> action{Decision::pending};
     std::atomic<bool> requested{false}, showing{false};
     std::atomic<bool> layout_changed{false};
@@ -171,6 +174,17 @@ struct Platform::Impl {
                   (source.actor == 3 ? L"Odesk   正在被控 · Web 点击" : L"Odesk   正在被控 · 可操作键鼠") :
                   L"Odesk   正在共享主屏 · 仅观看",dark);
             swprintf(text,128,L"设备  %02X%02X %02X%02X %02X%02X",f[0],f[1],f[2],f[3],f[4],f[5]);
+            if (sound && action.load()==Decision::allow_control) {
+                painted_audio=audio_state.load();
+                const auto fault=audio::Fault(painted_audio>>2);
+                const auto status=fault==audio::Fault::mute ? L"静音失败，已停发系统声" :
+                    fault==audio::Fault::unavailable ? L"系统声音设备不可用" :
+                    fault==audio::Fault::cable ? L"虚拟麦克风不可用" :
+                    (painted_audio&3)==3 ? L"系统声和麦克风" :
+                    (painted_audio&2) ? L"接收麦克风" :
+                    (painted_audio&1) ? L"共享系统声" : L"音频未传输";
+                swprintf(text,128,L"%ls · %02X%02X%02X%02X%02X%02X",status,f[0],f[1],f[2],f[3],f[4],f[5]);
+            }
             label(dc,{16,29,299,57},text,green);
             fill(dc,stop,RGB(182,49,45));
             label(dc,stop,L"停止共享",RGB(255,255,255),true);
@@ -185,7 +199,10 @@ struct Platform::Impl {
             swprintf(text,128,L"%ls · %ls    %02X%02X %02X%02X %02X%02X",
                      source.lan ? L"局域网 IP" : L"设备 ID",actor,f[0],f[1],f[2],f[3],f[4],f[5]);
             label(dc,{20,41,410,71},text,green);
-            label(dc,{20,69,410,96},source.control ?
+            const auto policy=sound&4 ? ((sound&2)?L"允许键鼠、系统声、静音本机和接收麦克风":L"允许操作将共享系统声并静音本机") :
+                (sound&3)==3 ? L"允许键鼠、共享系统声和接收对方麦克风" :
+                (sound&2) ? L"允许键鼠及接收对方麦克风" : L"允许操作将共享屏幕、键鼠及系统声";
+            label(dc,{20,69,410,96},source.control && sound ? policy : source.control ?
                   (source.actor == 3 ? L"请核对指纹。允许后将共享主屏并允许点击。" :
                                        L"请核对设备指纹。允许操作将共享主屏和键鼠。") :
                   L"确认设备指纹后再允许。对方不能操作键鼠。",dark);
@@ -313,7 +330,7 @@ struct Platform::Impl {
                 if (!self.place()) self.halt();
                 redraw = 0;
             }
-            if (tick >= redraw) {
+            if (tick >= redraw || (self.sharing && self.painted_audio!=self.audio_state.load())) {
                 InvalidateRect(self.panel,nullptr,FALSE);
                 UpdateWindow(self.panel);
                 redraw = self.sharing ? ~ULONGLONG(0) : tick+500;
@@ -432,6 +449,7 @@ bool Platform::init(const char* mode, bool) {
 bool Platform::prompt(const Source& c) {
     if (p->thread || !p->dxgi.pin_primary() || !console_desktop()) return false;
     p->source = c;
+    p->sound=sound.allow;
     p->ready = CreateEventW(nullptr,TRUE,FALSE,nullptr);
     p->shown = CreateEventW(nullptr,TRUE,FALSE,nullptr);
     if (!p->ready || !p->shown) return false;
@@ -439,6 +457,7 @@ bool Platform::prompt(const Source& c) {
     return p->thread && WaitForSingleObject(p->ready,2000) == WAIT_OBJECT_0 && !p->stopped();
 }
 Decision Platform::decision() const {
+    if (p && p->sound) p->audio_state.store(unsigned(sound.live)+2*unsigned(sound.available)+4*unsigned(sound.fault));
     auto last = p->pulse.load();
     return last && GetTickCount64()-last > 600 ? Decision::stop : p->action.load();
 }

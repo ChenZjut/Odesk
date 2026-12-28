@@ -26,6 +26,10 @@ public:
     const char* remote_type() const { return remote_kind; }
     bool relayed() const { return relay; }
     bool add_screen();
+    int read_audio(uint8_t*,int);
+    bool write_audio(const uint8_t*,unsigned);
+    unsigned gross_limit() const { return pacer.video_limit(now()); }
+    void audio_budget(unsigned bps) { reserved=bps; }
 #ifdef ODESK_SCREEN_TEST
     // Available only in the synthetic endpoint. No device or filesystem access.
     bool add_probe(bool host, bool browser);
@@ -53,7 +57,9 @@ public:
     } probe;
 #endif
 #ifdef ODESK_WEB_RTC
-    bool add_web(const char* peer);
+    bool add_web(const char* peer,bool sound);
+    bool web_audio() const { return opus>=0; }
+    bool send_opus(const uint8_t*,unsigned,uint64_t);
     bool web() const { return track >= 0; }
     bool web_supervisor_open() const;
     bool send_h264(const uint8_t*, unsigned, uint64_t);
@@ -70,8 +76,9 @@ public:
     bool set_share(unsigned bps, uint32_t g = 1) { return pacer.reset(relay,bps,now(),g); }
     uint32_t leased_generation() const { return pacer.leased_generation(); }
     unsigned video_limit() const {
-        const auto bps = pacer.video_limit(now());
-        return bps < 32000 ? 0 : bps;
+        const auto bps = gross_limit();
+        if (bps==UINT32_MAX) return bps;
+        return bps < reserved+32000 ? 0 : bps-reserved;
     }
     void shape_screen(unsigned ceiling) { if (relay) pacer.shape(now(),ceiling); }
     bool apply(const VideoLease&);
@@ -82,7 +89,7 @@ public:
     unsigned control_buffered() const;
     int read(uint8_t* bytes, int capacity); // 0 if nothing is pending, negative on failure
     void close();
-    bool released() const { return pc < 0 && dc < 0 && video < 0 && track < 0 && !delete_error; }
+    bool released() const { return pc < 0 && dc < 0 && video < 0 && track < 0 && sound<0 && opus<0 && !delete_error; }
     bool drained() const;
 private:
     bool delete_error = false;
@@ -91,7 +98,8 @@ private:
     bool timer_checked = false;
 #endif
     ScreenPacer pacer{};
-    int pc = -1, dc = -1, video = -1, track = -1;
+    unsigned reserved=0;
+    int pc = -1, dc = -1, video = -1, track = -1, sound=-1, opus=-1;
     bool relay = false, stun = false;
     char local_socket[8][96]{}, remote_socket[8][96]{};
     const char* local_kind = "", *remote_kind = "";

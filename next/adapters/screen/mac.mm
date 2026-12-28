@@ -1,6 +1,8 @@
 #include "adapters/screen/apple.hpp"
 #include "adapters/screen/mac_keys.hpp"
 #include <AppKit/AppKit.h>
+#include <AVFoundation/AVFoundation.h>
+#include <CoreAudio/CoreAudio.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <QuartzCore/CATransaction.h>
 #include <new>
@@ -24,6 +26,8 @@ using namespace odesk::screen;
 @interface OdeskCanvas : NSView <NSWindowDelegate,NSTextInputClient> {
 @public
     Events* events;
+    odesk::audio::Choices* sound;
+    NSSegmentedControl* soundBar;
     PictureMenu* pictureMenu;
     NSSegmentedControl* controls;
     NSInteger captureIndex;
@@ -44,6 +48,29 @@ using namespace odesk::screen;
 @end
 
 @implementation OdeskCanvas
+- (void)selectSound:(NSSegmentedControl*)bar {
+    if (!sound) return;
+    if (!bar.selectedSegment) {
+        sound->playing=!sound->playing;
+        return;
+    }
+    if (sound->share) { sound->share=false; sound->input=0; return; }
+    if (!events->allowed() || !sound->available) return;
+    AudioObjectPropertyAddress property{kAudioHardwarePropertyDefaultInputDevice,
+        kAudioObjectPropertyScopeGlobal,kAudioObjectPropertyElementMain};
+    UInt32 size=sizeof(sound->input);
+    sound->input=0;
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject,&property,0,nullptr,&size,&sound->input)!=noErr ||
+        !sound->input) { sound->fault=odesk::audio::Fault::changed; return; }
+    auto status=[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    if (status==AVAuthorizationStatusNotDetermined)
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL) {}];
+    else if (status!=AVAuthorizationStatusAuthorized) {
+        sound->fault=odesk::audio::Fault::permission; return;
+    }
+    sound->fault=odesk::audio::Fault::none;
+    sound->share=true;
+}
 - (BOOL)canCapture {
     return captureIndex && events && events->active() && pictureMenu && !pictureMenu->change &&
            pictureMenu->confirmed.serial && pictureMenu->confirmed.scene==Scene::game &&
@@ -303,6 +330,20 @@ bool Platform::init(const char* mode, bool host) {
         if (!window || !canvas) return false;
         p->canvas = canvas;
         canvas->events = &events;
+        if (sound.allow && !wall) {
+            canvas->sound=&sound;
+            auto bar=[NSSegmentedControl segmentedControlWithLabels:@[@"静音播放",@"共享麦克风"]
+                trackingMode:NSSegmentSwitchTrackingMomentary target:canvas action:@selector(selectSound:)];
+            canvas->soundBar=bar;
+            [bar setWidth:95 forSegment:0];
+            [bar setWidth:225 forSegment:1];
+            [bar setEnabled:NO forSegment:1];
+            [bar sizeToFit];
+            auto item=[[NSTitlebarAccessoryViewController alloc] init];
+            item.view=bar;
+            item.layoutAttribute=NSLayoutAttributeBottom;
+            [window addTitlebarAccessoryViewController:item];
+        }
         if (menu.supported && !wall) {
             canvas->pictureMenu=&menu;
             NSMutableArray* labels=[@[@"普通办公",@"性能办公",@"游戏性能",@"核实"] mutableCopy];
@@ -466,6 +507,18 @@ bool Platform::watching() {
             [NSApp sendEvent:e];
         }
         if (canvas->closed) return false;
+        if (auto bar=canvas->soundBar) {
+            using odesk::audio::Fault;
+            NSString* mic=sound.live ? @"正在共享麦克风 · 停止" : sound.share ? @"等待麦克风 · 取消" :
+                sound.fault==Fault::permission ? @"请在系统设置允许麦克风" :
+                sound.fault==Fault::changed ? @"设备已改变 · 重新共享" :
+                sound.fault==Fault::echo ? @"回声消除不可用 · 重试" :
+                sound.available ? @"共享麦克风" : @"远端未开放麦克风";
+            NSString* play=sound.playing ? @"静音播放" : @"恢复播放";
+            if (![[bar labelForSegment:0] isEqualToString:play]) [bar setLabel:play forSegment:0];
+            if (![[bar labelForSegment:1] isEqualToString:mic]) [bar setLabel:mic forSegment:1];
+            [bar setEnabled:sound.share || (events.allowed() && sound.available) forSegment:1];
+        }
         if (canvas->pictureMenu && events.width) {
             char info[256]{};
             menu.describe(info,measured,presented_fps);

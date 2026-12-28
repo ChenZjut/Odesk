@@ -76,7 +76,7 @@ for (const name of scenarios) {
     assert.equal(pids[i],undefined);
     pids[i]=ep.process.pid;
     const modes={display:"migrate-display",twice:"migrate-twice",downgrade:"migrate-view"};
-    return stream(ep,noPicture?name:modes[name]??"migrate");
+    return stream(ep,noPicture?name:modes[name]??"migrate",{audio:3});
   })));
   const waitFor=async(pred,ms=10000,allowEnded=false)=>{
     const deadline=performance.now()+ms;
@@ -198,6 +198,9 @@ for (const name of scenarios) {
       if (result.status==="rejected") throw result.reason;
       const {lifecycle}=result.value;
       assert.equal(lifecycle.pid,pids[i]);
+      const sound=result.value.sound;
+      if (record.viewOnly || name==="downgrade") assert.equal(sound.sent+sound.played,0);
+      else if (!terminal) assert.equal(sound.generation,name==="twice"?3:2,name+" restored audio");
       const ready=trace[i].filter(m=>m.stage==="ready");
       assert.equal(trace[i].filter(m=>m.stage==="connected").length,1);
       if (terminal) {

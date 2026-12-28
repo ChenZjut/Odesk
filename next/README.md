@@ -121,10 +121,11 @@ ODESK_OFFLINE_ONLY=1 node tests/path.mjs "$out"
 
 ## 05A Windows 主屏共享
 
-独立研发样例，默认只读，Mac 键鼠操作单独申请并由机主现场批准。需要 Windows 10/11 交互式控制台、Node 22+、Python、OpenSSL 命令行、xmake 与 MSVC。以下命令在 `next/` 用 PowerShell 执行。两项依赖均可用 `--archive` 指定已校验的本地归档。
+独立研发样例，默认只读，Mac 键鼠操作单独申请并由机主现场批准。需要 Windows 10/11 交互式控制台、Node 22+、Python、OpenSSL 命令行、xmake 与 MSVC。以下命令在 `next/` 用 PowerShell 执行。OpenH264 与通道 SDK 可用 `--archive` 指定本地归档。Opus 的离线准备见 [12A](#audio12a)。
 
 ```powershell
 python tools/openh264.py
+python tools/opus.py
 $sdk = (python tools/channel.py).Trim()
 xmake f -p windows -a x64 -m release --h264_probe=y --screen_probe=y --channel_sdk="$sdk" -y
 xmake -y web
@@ -160,6 +161,7 @@ Windows 沿用上方构建和创建身份步骤。Mac 使用 Apple Silicon、mac
 
 ```bash
 python3 tools/openh264.py
+python3 tools/opus.py
 sdk=$(python3 tools/channel.py)
 export DYLD_LIBRARY_PATH="$sdk/lib"
 xmake f -p macosx -a arm64 -m release --target_minver=13.0 --h264_probe=y --screen_probe=y --channel_sdk="$sdk" -y
@@ -526,6 +528,24 @@ node tests/weak.mjs "$out" --software-av1
 - `--long` 切到 30 + 30 + 30 秒，按 [M4](../docs/testing/acceptance-1.0.md#m4) 比较两段中位数。`--repeat` 每项独立三轮。`--cases` 取 B、D、L 的组合。分别指定 `office/performance/game`、30/60 和 `h264/h265/av1/auto`。默认内置 H.264，其他路径需要 09A 的可选工作进程和能力试运行。仅软件 AV1 的设备不开放中继 AV1。逐轮核对实际格式，不能将回退计入指定格式。
 - `--software-av1` 另跑三场景直连限额，使用 640 × 360 的 V1 裁切。需要已编入 libaom 和 dav1d 的测试工作进程。不与中继结果合并。
 - [实现与证据边界](../docs/engineering/weak-1.0.md)区分控制器回放、合成画面原生会话和实机验收。
+
+<a id="audio12a"></a>
+## 12A · 系统声与麦克风
+
+按 05A/B 准备依赖，旧构建目录也要运行一次 `python tools/opus.py`，再启用 `screen_probe`。从 Xiph 下载的 Opus 1.5.2 在解包前校验 SHA-256，离线时可预放 `build/opus-1.5.2.tar.gz`。仅屏幕端点、音频回放链接该库。分发二进制需随包保留源码包内的 COPYING 声明。使用 06C 的回环 TURN 和对应平台的 out 目录。
+
+```bash
+xmake -j 3 -y screen_test
+xmake -j 3 -y audio_test
+"$out/audio_test"
+node tests/audio.mjs "$out"
+node tests/handoff.mjs "$out"
+node tests/browser_contract.mjs "$out"
+```
+
+Windows 额外运行 `xmake -y web` 和 `python tests/browser.py "$out"`。自动化使用合成音源，生产目标单独构建 `xmake -j 3 -y screen`。
+
+原生调试在 07A 的 ID 或 IP 配置中选 `"actor":"darwin","viewOnly":false`。Windows 机主按需设置 `systemAudio`、`allowMicrophone`、`muteHost`，均为布尔值，默认关闭。机主阅读审批卡并同意后，Mac 用户可在窗口上方静音播放或主动共享麦克风。Web 在 Windows 主机以 `ODESK_WEB_SOUND=1` 启动原有浏览器入口，获批后点击「播放声音」。[设备、权限、测试结果和限制](../docs/engineering/audio-1.0.md)。
 
 ## 边界与回放
 

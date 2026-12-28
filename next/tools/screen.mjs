@@ -12,7 +12,7 @@ import {codecPrefix} from "./codecs.mjs";
 import {pictureStore,scenes} from "./picture.mjs";
 
 export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=false,
-                                     scene,preferences,sceneMask=7,onWeakReady}={}) {
+                                     scene,preferences,sceneMask=7,onWeakReady,audio=0}={}) {
   if (ep.state !== "connected") throw new Error("not connected");
   if (typeof wall!=="boolean" || (wall && ep.role!=="client")) throw new RangeError("invalid preview");
   if (![requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && (v<=60 || v===120)))
@@ -24,9 +24,20 @@ export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=f
   ep.picture=!wall && ep.role==="client" ? preferences : undefined;
   const setting=ep.role==="host" ? sceneMask : wall ? 0 : index+(ep.picture?4:0);
   const prefix=setting===(ep.role==="host"?7:0) ? "" : "picture "+setting+" ";
-  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+prefix+codecPrefix(codecs)+rate+(wall?"wall ":"")+mode);
+  if (![0,1,2,3,5,7].includes(audio) || (wall && audio)) throw new RangeError("invalid audio policy");
+  const sound=audio ? "sound "+audio+" " : "";
+  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+sound+prefix+codecPrefix(codecs)+rate+(wall?"wall ":"")+mode);
   let result = (await ep.io.read(200000)).split(" ");
-  let probe,cadence,format,presentation,office,game,weak;
+  let probe,cadence,format,presentation,office,game,weak,soundStats;
+  if (mode==="audio" && result[0]==="audio-ready") {
+    onWeakReady?.();
+    result=(await ep.io.read()).split(" ");
+  }
+  if (result[0]==="sound" && result.length===6) {
+    const [sent,received,played,reserved,generation]=result.slice(1).map(Number);
+    soundStats={sent,received,played,reserved,generation};
+    result=(await ep.io.read()).split(" ");
+  }
   const impaired=mode==="weak" || mode==="weak-long" || mode==="weak-av1";
   if (impaired && ep.role==="client" && result[0]==="weak-ready") {
     onWeakReady?.();
@@ -83,6 +94,7 @@ export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=f
   if (clean !== 1) throw new Error("resources not released or invalid lifecycle: "+mode+" "+ep.role+" "+reason);
   const lifecycle = {reason,requests,freezes,confirmed,handles:Number(handles),kib:Number(kib),pid:ep.process.pid};
   const counts = {opens,frames,packets,keys,changes};
+  if (soundStats) counts.sound=soundStats;
   if (weak) counts.weak=weak;
   if (game) counts.game=game;
   if (cadence) counts.cadence = cadence;

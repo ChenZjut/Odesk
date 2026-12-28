@@ -247,6 +247,12 @@ Capture Platform::acquire(Image& out) {
         if (!p->idle++) return Capture::rebuild;
         if (p->is("stall-timeout") || !p->refreshes) return Capture::idle;
     }
+    if (p->is("audio")) {
+        if (!i) p->origin=Impl::Clock::now();
+        // Seven visible markers, including two layout changes. Keep sending
+        // through loss and for at least two seconds after the network recovers.
+        if (p->elapsed()<i*1000) return Capture::idle;
+    }
     if (i == 1 && p->is("static")) {
         const auto now = std::chrono::steady_clock::now();
         if (!p->idle++) p->stop_at = now+std::chrono::seconds(6);
@@ -314,7 +320,9 @@ Capture Platform::acquire(Image& out) {
                 pixel[0] = uint8_t(n); pixel[1] = uint8_t(n>>9); pixel[2] = uint8_t(n>>17);
             }
         }
-    out = {p->data,w,h,pitch,1+uint64_t(i)*67};
+    auto stamp=p->is("audio") ? uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+        Impl::Clock::now().time_since_epoch()).count()) : 1+uint64_t(i)*67;
+    out = {p->data,w,h,pitch,stamp};
     p->mapped = true;
     ++p->index;
     return Capture::image;
@@ -436,6 +444,8 @@ bool Platform::display(const Picture& frame) {
         return p->good;
     }
     const unsigned expected_width = p->is("texture") ? (i<2 ? 1280u : 1920u) : width(i,p->is("hd"));
+    if (p->is("audio") && frame.width!=expected_width)
+        fprintf(stderr,"12A unexpected video width sample=%u received=%u expected=%u\n",i,frame.width,expected_width);
     if (p->host || !p->opened || i >= 7 || frame.width != expected_width ||
         frame.height != expected_width*9/16) return p->good=false;
     if (p->is("texture") && frame.u && frame.v) {
@@ -713,6 +723,7 @@ bool Platform::watching() {
         }
         return true;
     }
+    if (p->is("audio")) return true;
     if (!p->controls() || !p->index) {
         if (events.push({65,true})) p->good = false;
     } else if (events.active()) {

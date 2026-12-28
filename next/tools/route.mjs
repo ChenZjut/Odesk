@@ -66,6 +66,12 @@ export async function launch(out,action,file,signal,report=console.log) {
     check(profile.wall===undefined || profile.wall===false ||
       (profile.wall===true && side==="client" && viewOnly),"invalid-profile");
     limits.wall=profile.wall===true;
+    for (const k of ["systemAudio","allowMicrophone","muteHost"])
+      check(profile[k]===undefined || typeof profile[k]==="boolean","invalid-profile");
+    check(!profile.muteHost || profile.systemAudio,"invalid-profile");
+    if (!viewOnly && !limits.wall) limits.audio=side==="host" ?
+      (profile.systemAudio?1:0)+(profile.allowMicrophone?2:0)+(profile.muteHost?4:0) :
+      actor==="darwin"?3:0;
     check(profile.scene===undefined || scenes.includes(profile.scene),"invalid-profile");
     check(profile.sceneMask===undefined || [1,3,5,7].includes(profile.sceneMask),"invalid-profile");
     check(profile.temporary===undefined || typeof profile.temporary==="boolean","invalid-profile");

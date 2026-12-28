@@ -34,7 +34,7 @@ function event(line) {
   }
   console.log(line);
 }
-const {url,id,password,pairCode,server} = await serve(process.argv[2],{node,temporary,meter,fixture:{
+const {url,id,password,pairCode,server} = await serve(process.argv[2],{node,temporary,meter,systemAudio:modes.includes('web-sound'),fixture:{
   probe,relay,event,
   mode:() => modes.shift() ?? "web-reject"
 }});

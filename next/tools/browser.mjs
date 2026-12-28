@@ -13,14 +13,17 @@ import {SimulatedNode} from "./wake.mjs";
 
 const files = ["index.html","style.css","entry.mjs","session.mjs","scene.mjs","arrival.mjs","binding.mjs","wire.mjs","schema.mjs","login.mjs"];
 function check(ok) { if (!ok) throw new Error("invalid negotiation"); }
-function sanitize(sdp,fixture) {
+function sanitize(sdp,fixture,sound) {
   check(typeof sdp === "string" && sdp.length < 16384 && !/[^\x20-\x7e\r\n]/.test(sdp));
   const lines = sdp.trimEnd().split(/\r?\n/);
   check(lines[0] === "v=0" && lines.every(l => /^[a-z]=[ -~]+$/.test(l)));
   const media = lines.filter(l => l.startsWith("m="));
   if (fixture?.probe) check(media.some(l => /^m=audio [1-9]\d* UDP\/TLS\/RTP\/SAVPF 0$/.test(l)) &&
     lines.includes("a=rtpmap:0 PCMU/8000"));
-  check(media.length === (fixture?.probe ? 3 : 2) && media.some(l => /^m=video [1-9]\d* UDP\/TLS\/RTP\/SAVPF 102$/.test(l)) &&
+  if (sound) check(media.some(l=>/^m=audio [1-9]\d* UDP\/TLS\/RTP\/SAVPF 111$/.test(l)) &&
+    lines.some(l=>/^a=rtpmap:111 opus\/48000\/2$/i.test(l)) &&
+    lines.filter(l=>l==="a=recvonly").length===2);
+  check(media.length === (fixture?.probe || sound ? 3 : 2) && media.some(l => /^m=video [1-9]\d* UDP\/TLS\/RTP\/SAVPF 102$/.test(l)) &&
     media.some(l => /^m=application [1-9]\d* UDP\/DTLS\/SCTP webrtc-datachannel$/.test(l)) &&
     lines.includes("a=recvonly") && !lines.some(l => /^a=(sendrecv|sendonly|inactive|ice-lite|remote-candidates)/i.test(l)) &&
     lines.includes("a=rtpmap:102 H264/90000") && lines.some(l => /^a=group:BUNDLE /.test(l)) &&
@@ -69,7 +72,7 @@ function observeRoute(row,line,meter) {
   return true;
 }
 
-export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,temporary,meter}={}) {
+export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,temporary,meter,systemAudio=false}={}) {
   check(isIPv4(address) && address !== "0.0.0.0" && (address === "127.0.0.1" || (tls && !fixture)));
   check(!node || address === "127.0.0.1");
   const asset = name => resolve(out,"web",name);
@@ -140,7 +143,9 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,tem
     try {
       if (path === "/api/offer") {
         const clientPin = await pin(row.client);
-        const route = fixture?.probe ? "probe browser:"+(fixture.relay?.uri ?? "") : "web "+peer;
+        row.sound=systemAudio===true && !fixture?.probe && !row.viewOnly;
+        const route = fixture?.probe ? "probe browser:"+(fixture.relay?.uri ?? "") :
+          (row.sound?"web-sound ":"web ")+peer;
         for (const line of ["start",address,id,"id",servicePin,hostPin,clientPin,route]) io.send(line);
         const offer = row.offer = Buffer.from(await io.read(),"hex").toString("ascii");
         const candidates = offer.split(/\r?\n/).filter(l => l.startsWith("a=candidate:"));
@@ -150,10 +155,10 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,tem
         }));
         row.next = "/api/answer";
         return reply(200,{offer,id,token:row.token,service:row.service,host:row.host,
-          probe:fixture?.probe,ice:fixture?.relay?.ice});
+          probe:fixture?.probe,ice:fixture?.relay?.ice,sound:row.sound});
       }
       if (path === "/api/answer") {
-        const answer = sanitize(data.answer,fixture);
+        const answer = sanitize(data.answer,fixture,row.sound);
         const expected = await scope({...row,answer:data.answer});
         row.binding = Buffer.from(expected.channel);
         const remaining = Math.min(90000,(row.until ?? Infinity)-arrival.clock());
@@ -234,7 +239,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const statsPath = process.env.ODESK_WEB_STATS;
   if (statsPath && !isAbsolute(statsPath)) throw new Error("ODESK_WEB_STATS requires an absolute path");
   const meter = statsPath ? (await import("./meter.mjs")).openMeter(statsPath) : undefined;
-  const {url,id,password,pairCode,server} = await serve(out,{address,port:8443,tls,node,temporary,meter})
+  const {url,id,password,pairCode,server} = await serve(out,{address,port:8443,tls,node,temporary,meter,systemAudio:process.env.ODESK_WEB_SOUND==="1"})
     .catch(error => { meter?.close(); throw error; });
   server.once("close",() => meter?.close());
   const stop = () => { server.close(); server.closeAllConnections(); };

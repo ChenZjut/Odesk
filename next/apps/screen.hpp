@@ -21,6 +21,7 @@ struct Stream {
     ~Stream() { clear(); }
     unsigned frames = 0, packets = 0, keys = 0, changes = 0;
     unsigned requests = 0, freezes = 0;
+    uint64_t video_stamp=0, displayed=0;
 };
 struct Host final : signaling::Local, Transport {
     Platform platform;

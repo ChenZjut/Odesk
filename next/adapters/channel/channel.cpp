@@ -169,7 +169,21 @@ bool Channel::add_screen() {
     init.stream = 2;
     init.protocol = "odesk.screen.h264.v1";
     video = rtcCreateDataChannelEx(pc, "screen", &init);
-    return video >= 0;
+    init.stream=6;
+    init.protocol="odesk.audio.opus.v1";
+    init.reliability.unordered=init.reliability.unreliable=true;
+    sound=rtcCreateDataChannelEx(pc,"audio",&init);
+    return video>=0 && sound>=0;
+}
+bool Channel::write_audio(const uint8_t* data,unsigned n) {
+    if (sound<0 || !rtcIsOpen(sound) || n>256 || !n || !data) return false;
+    int queued=rtcGetBufferedAmount(sound);
+    return queued>=0 && queued<512 && rtcSendMessage(sound,reinterpret_cast<const char*>(data),int(n))==0;
+}
+int Channel::read_audio(uint8_t* bytes,int size) {
+    if (sound<0 || !rtcIsOpen(sound)) return 0;
+    const int cap=size;
+    return rtcReceiveMessage(sound,reinterpret_cast<char*>(bytes),&size)==0 && size>0 && size<=cap ? size : 0;
 }
 #ifdef ODESK_WEB_RTC
 bool Channel::web_supervisor_open() const {
@@ -180,7 +194,7 @@ bool Channel::web_supervisor_open() const {
     return GetFileType(input) == FILE_TYPE_PIPE &&
            PeekNamedPipe(input,nullptr,0,nullptr,&pending,nullptr) && !pending;
 }
-bool Channel::add_web(const char* peer) {
+bool Channel::add_web(const char* peer,bool with_sound) {
 #ifndef ODESK_SCREEN_TEST
     if (relay) return false;
 #endif
@@ -205,8 +219,19 @@ bool Channel::add_web(const char* peer) {
     p.clockRate = 90000;
     p.maxFragmentSize = 1150;
     p.nalSeparator = RTC_NAL_SEPARATOR_START_SEQUENCE;
-    return rtcSetH264Packetizer(track,&p) == 0 && rtcChainRtcpSrReporter(track) == 0 &&
-           rtcChainRtcpNackResponder(track,128) == 0;
+    if (rtcSetH264Packetizer(track,&p) || rtcChainRtcpSrReporter(track) ||
+        rtcChainRtcpNackResponder(track,128)) return false;
+    if (!with_sound) return true;
+    t.codec=RTC_CODEC_OPUS; t.payloadType=111; t.ssrc=0x4f444131;
+    t.mid=t.trackId="sound"; t.profile=nullptr;
+    opus=rtcAddTrackEx(pc,&t);
+    p.ssrc=t.ssrc; p.payloadType=111; p.clockRate=48000;
+    return opus>=0 && rtcSetOpusPacketizer(opus,&p)==0 && rtcChainRtcpSrReporter(opus)==0;
+}
+bool Channel::send_opus(const uint8_t* data,unsigned n,uint64_t stamp) {
+    return opus>=0 && rtcIsOpen(opus) && n && n<=200 &&
+           !rtcSetTrackRtpTimestamp(opus,uint32_t(stamp*48)) &&
+           !rtcSendMessage(opus,reinterpret_cast<const char*>(data),int(n));
 }
 bool Channel::send_h264(const uint8_t* bytes, unsigned size, uint64_t stamp) {
     return web() && rtcIsOpen(track) && size && bytes &&
@@ -281,7 +306,8 @@ bool Channel::replace(Channel& staged) {
         !staged.screen_open() || !staged.selected()) return false;
     close();
     pc = staged.pc; dc = staged.dc; video = staged.video;
-    staged.pc = staged.dc = staged.video = -1;
+    sound=staged.sound;
+    staged.pc = staged.dc = staged.video = staged.sound = -1;
     relay = staged.relay; stun = staged.stun;
     pacer = staged.pacer;
     memcpy(local_socket,staged.local_socket,sizeof(local_socket));
@@ -302,7 +328,7 @@ bool Channel::remote(bool offer, const char* sdp) {
         return rtcSetRemoteDescription(pc,sdp,offer ? "offer":"answer") == 0;
     }
 #endif
-    if (strstr(sdp,"m=audio ")) return false;
+    if ((strstr(sdp,"m=audio ")!=nullptr)!=(opus>=0)) return false;
 #ifdef ODESK_WEB_RTC
     // Browser initiates ICE. Do not resolve arbitrary names or probe addresses from SDP.
     if (web()) return !offer && !strstr(sdp,"candidate:") && strstr(sdp,"m=video ") &&
@@ -348,6 +374,10 @@ void Channel::close() {
     timer_checked = false;
 #endif
     pacer = {};
+    reserved=0;
+    if (sound>=0 && rtcDeleteDataChannel(sound)) delete_error=true;
+    if (opus>=0 && rtcDeleteTrack(opus)) delete_error=true;
+    sound=opus=-1;
 #ifdef ODESK_SCREEN_TEST
     if (probe.file >= 0 && rtcDeleteDataChannel(probe.file)) delete_error = true;
     if (probe.audio >= 0 && rtcDeleteTrack(probe.audio)) delete_error = true;

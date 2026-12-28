@@ -1,4 +1,5 @@
 #pragma once
+#include "ports/audio.hpp"
 #include "adapters/screen/input.hpp"
 #include "ports/screen_state.hpp"
 #include "ports/scene.hpp"
@@ -38,6 +39,7 @@ class Platform {
     Impl* p = nullptr;
 public:
     Events events;
+    audio::Choices sound{};
     PictureMenu menu{};
     unsigned scene_mask=7;
     bool game_channel=false, software_decode=false;

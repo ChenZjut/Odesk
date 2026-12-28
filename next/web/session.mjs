@@ -116,7 +116,8 @@ export async function connect(credentials,signal,show,finish,report) {
     /^turn:127\.0\.0\.1:\d{1,5}\?transport=udp$/.test(result.ice.urls));
   const pc = new RTCPeerConnection({iceServers:result.ice ? [result.ice] : [],
     iceTransportPolicy:result.ice ? "relay":"all",bundlePolicy:"max-bundle"});
-  let testAudio;
+  let testAudio,systemTrack;
+  const sound=document.querySelector("#sound");
   const video = document.querySelector("video");
   const marker=document.createElement("span");
   marker.className="remote-pointer";
@@ -180,6 +181,10 @@ export async function connect(credentials,signal,show,finish,report) {
     video.srcObject = null;
     track?.stop();
     testAudio?.stop();
+    systemTrack?.stop();
+    sound.hidden=true;
+    sound.textContent="播放声音";
+    video.muted=true;
     const release = () => {
       ctrl?.close();
       meta?.close();
@@ -228,8 +233,27 @@ export async function connect(credentials,signal,show,finish,report) {
   }
   window.addEventListener("resize",position,{signal});
   document.addEventListener("visibilitychange",position,{signal});
+  function audioReady() {
+    return systemTrack?.readyState==="live" && owner?.control && !viewFallback && picture &&
+      input && interactive && !suspended && !document.hidden && !signal.aborted &&
+      pc.connectionState==="connected";
+  }
+  function playback(start) {
+    const allow=!!(start && audioReady());
+    video.muted=!allow;
+    sound.textContent=allow?"静音":"播放声音";
+    if (meta.readyState==="open" && owner && !signal.aborted) {
+      const bytes=header(20,owner);
+      bytes[5]=Number(allow);
+      meta.send(bytes);
+    }
+    if (allow) video.play().catch(()=>{ if (!signal.aborted) playback(false); });
+  }
+  sound.addEventListener("click",on(()=>playback(video.muted)),{signal});
   function update() {
     if (!owner) return;
+    sound.hidden=!audioReady();
+    if (sound.hidden && !video.muted) playback(false);
     position();
     video.toggleAttribute("data-active",!!enabled());
     if (suspended) show("连接中断","正在等待远端响应",true);
@@ -255,11 +279,17 @@ export async function connect(credentials,signal,show,finish,report) {
       testAudio = event.track;
       return;
     }
+    if (result.sound && event.track.kind==="audio" && !systemTrack) {
+      systemTrack=event.track;
+      systemTrack.onended=on(update);
+      if (video.srcObject) video.srcObject.addTrack(systemTrack);
+      return;
+    }
     check(!track && event.track.kind === "video");
     track = event.track;
     track.onended = lost;
     video.muted = true;
-    video.srcObject = new MediaStream([track]);
+    video.srcObject = new MediaStream(systemTrack?[track,systemTrack]:[track]);
     video.play().catch(() => stop("播放受限，请允许视频播放后重试"));
     callback = video.requestVideoFrameCallback(frame);
   });

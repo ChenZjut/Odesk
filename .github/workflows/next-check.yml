@@ -137,6 +137,7 @@ jobs:
       - name: Replay video, recovery, cancellation and 20 consecutive sessions
         run: |
           exec > >(tee build/screen.log) 2>&1
+          python tools/opus.py
           channel=$(cat build/channel-path.txt)
           flags=()
           if [ "$PLAT" = macosx ]; then
@@ -200,6 +201,13 @@ jobs:
           node tests/cadence.mjs "$out"
           node tests/performance.mjs "$out"
           node tests/scene.mjs "$out"
+      - name: Check Opus permissions, downmix, clock recovery and duplex TURN
+        run: |
+          out="build/$PLAT-$ARCH/release"
+          if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
+          xmake -j 3 -y audio_test
+          "$out/audio_test"
+          node tests/audio.mjs "$out"
       - name: Check game input to displayed feedback, capture release and 60/120 fallback
         run: |
           exec > >(tee build/game.log) 2>&1
