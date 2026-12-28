@@ -131,6 +131,23 @@ bool performance() {
         CHECK(rate.apply(t,t%1000==1 ? 800000 : pool)==800000);
     CHECK(rate.apply(21000,pool)==pool);
     CHECK(rate.apply(21001,0)==0 && rate.apply(21002,pool)==pool);
+    // A split lease can round up by one bit before the preview and
+    // background workers release their shares. Do not serialize the holds.
+    StableRate live;
+    CHECK(live.apply(0,586666)==586666);
+    CHECK(live.apply(10,586667)==586666);
+    CHECK(live.apply(200,743905)==586666);
+    CHECK(live.apply(300,743906)==586666);
+    CHECK(live.apply(400,1037963)==586666);
+    CHECK(live.apply(1210,1037963)==586666);
+    CHECK(live.apply(1400,1037963)==743905);
+    CHECK(live.apply(1599,1037963)==743905);
+    CHECK(live.apply(1600,1037963)==1037963);
+    CHECK(live.apply(1610,413090)==413090);
+    CHECK(live.apply(1700,1037963)==413090);
+    CHECK(live.apply(2899,413090)==413090);
+    CHECK(live.apply(2900,1037963)==413090);
+    CHECK(live.apply(4100,1037963)==1037963);
     puts("10B DPI 30 -> scroll 60 -> drag 60, focus 10 -> 60, wall 2, lease jitter stable");
     return true;
 }

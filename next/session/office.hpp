@@ -28,21 +28,33 @@ struct Attention {
 // Lease reductions are mandatory. Probe a higher rate only when the
 // minimum available throughout a whole interval justifies reconfiguration.
 struct StableRate {
-    unsigned current=0, candidate=0;
-    uint64_t due=0;
+    // Overlap the observation periods of successive grants. Rounding
+    // noise or an intermediate file release must not spend a whole hold
+    // before we start timing the final, larger grant.
+    struct Probe { unsigned bps; uint64_t since; };
+    Probe probes[8]{};
+    unsigned current=0, count=0;
     unsigned apply(uint64_t ms,unsigned limit) {
         if (!current || limit<=current) {
             current=limit;
-            candidate=0;
-        } else if (!candidate) {
-            candidate=limit;
-            due=ms+1200;
-        } else {
-            candidate=lower(candidate,limit);
-            if (ms>=due) {
-                if (candidate-current>=current/16 || current<32000) current=candidate;
-                candidate=0;
-            }
+            count=0;
+            return current;
+        }
+        // Increasing levels, oldest first. A cut preserves only the time
+        // for which that lower level really was available continuously.
+        uint64_t since=ms;
+        while (count && probes[count-1].bps>limit) since=probes[--count].since;
+        const auto previous=count ? probes[count-1].bps : current;
+        if (limit>previous && (previous<32000 || limit-previous>=previous/16)) {
+            if (count==8) --count; // discard the newest probe, never backdate an increase
+            probes[count++]={limit,since};
+        }
+        unsigned ready=0;
+        while (ready<count && ms>=probes[ready].since && ms-probes[ready].since>=1200)
+            current=probes[ready++].bps;
+        if (ready) {
+            count-=ready;
+            for (unsigned i=0;i<count;++i) probes[i]=probes[i+ready];
         }
         return current;
     }
