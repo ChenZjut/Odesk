@@ -10,13 +10,14 @@ import {Endpoint,hostListener,bindLAN,connectByIP,connectById,directory,identity
 import {fixture} from "./fixture.mjs";
 import {codecPrefix} from "./codecs.mjs";
 
-export async function stream(ep, mode, {requestedFps=60,deviceFps=60,codecs}={}) {
+export async function stream(ep, mode, {requestedFps=60,deviceFps=60,codecs,wall=false}={}) {
   if (ep.state !== "connected") throw new Error("not connected");
+  if (typeof wall!=="boolean" || (wall && ep.role!=="client")) throw new RangeError("invalid preview");
   if (![requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && v<=60))
     throw new RangeError("invalid frame limit");
   const requested=ep.role==="host"?60:requestedFps;
   const rate=requested===60 && deviceFps===60 ? "" : `rate ${requested} ${deviceFps} `;
-  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+codecPrefix(codecs)+rate+mode);
+  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+codecPrefix(codecs)+rate+(wall?"wall ":"")+mode);
   let result = (await ep.io.read(200000)).split(" ");
   let probe,cadence,format,presentation,office;
   if (ep.role==="host" && result[0]==="office" && result.length===9) {

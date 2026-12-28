@@ -3,6 +3,7 @@ import {target,NetworkError,requireRoute as check} from "./network.mjs";
 import {hex,send,receive} from "./routes.mjs";
 import {Recovery,SignalLogins} from "./recovery.mjs";
 import {LeaseReceiver} from "./lease.mjs";
+import {tiers} from "./traffic.mjs";
 
 const now=()=>performance.now();
 const fatal=e=>e instanceof NetworkError &&
@@ -19,6 +20,7 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
   let requested=false,waiting=false,synced=false,nextProbe=Infinity,lastSeen=now(),ping=now()+10000;
   let addresses=options.addresses,redialing=false;
   let silentSince,presented;
+  let tier="active";
   let admitted=false,painted=0;
   const lifetime=new AbortController(),logins=new SignalLogins();
   const until=now()+180000;
@@ -90,6 +92,15 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
   ep.manage=value=>{
     try {
       if (value.startsWith("@need-lease ")) lease.need(Number(value.slice(12)));
+      else if (role==="host" && value.startsWith("@attention ")) {
+        const [generation,level,dpi,motion]=value.slice(11).split(" ").map(Number);
+        if (generation!==owner?.generation || waiting || !tiers[level]) return true;
+        const changed=tier!==tiers[level];
+        tier=tiers[level];
+        lease.setTier(tier);
+        if (changed && synced) emit("attention",{tier});
+        report("attention",{generation,tier,dpi,motion:["steady","scroll","drag","zoom"][motion]});
+      }
       else if (role==="host" && value.startsWith("@queue ")) {
         const [generation,inFlight,peakFrames,peakBytes,oldestMs,blockedMs,pacedMs,encodeMs,
           replaced,skipped,videoBytes,repairBytes]=value.slice(7).split(" ").map(Number);
@@ -172,6 +183,8 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
       owner=next;
       silentSince=undefined;
       synced=waiting=requested=false;
+      tier="active";
+      lease.setTier(tier);
       lease.switchTo(next.generation,result.detail.kind);
       active=undefined;
       onRoute?.(result.detail);
@@ -194,6 +207,7 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
     if (m.op==="pause") pause(true);
     if (m.op==="synced" && m.generation===owner?.generation) {
       synced=true;
+      if (role==="host") emit("attention",{tier});
       if (role==="client" && policy.state.kind!=="direct" && !proxy && !options.forceRelay)
         nextProbe=now()+5000;
     }

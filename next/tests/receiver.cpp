@@ -8,6 +8,17 @@ using namespace odesk::screen;
 #define CHECK(...) do { if (!(__VA_ARGS__)) { fprintf(stderr,"05B failed line %d\n",__LINE__); return 1; } } while (0)
 
 int main() {
+    constexpr unsigned scales[]={96,120,144,192,288,96};
+    for (const unsigned dpi : scales) {
+        // One physical-pixel coordinate space, even on an odd client size.
+        const auto fit=Viewport::fit(801*dpi/96,603*dpi/96,1920,1080);
+        Point mapped{};
+        CHECK(fit.top>0 && !fit.map(fit.left,fit.top-1,mapped));
+        CHECK(fit.map(fit.left,fit.top,mapped) && mapped==Point{0,0});
+        CHECK(fit.map(fit.left+fit.width-1,fit.top+fit.height-1,mapped) &&
+              mapped==Point{65535,65535});
+        CHECK(!fit.map(fit.left+fit.width,fit.top,mapped));
+    }
     SurfaceKey key{1,1,11,1,1280,720,60};
     Presentation clock;
     CHECK(clock.bind(key,0) && clock.ready(0) && !clock.measured);

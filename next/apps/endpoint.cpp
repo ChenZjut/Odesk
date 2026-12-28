@@ -499,6 +499,7 @@ struct Endpoint {
                                host ? who.instance : claim.host_instance);
 #ifdef ODESK_SCREEN
         if (!host) own[F::optional] |= screen::pointer_hint;
+        else own[F::optional] |= screen::attention_hint;
 #endif
         Frame peer{};
         bool echo = false;
@@ -506,6 +507,7 @@ struct Endpoint {
             wire::negotiate(own, peer, expected, link) != wire::Error::ok) return false;
 #ifdef ODESK_SCREEN
         effects.platform.pointer_channel = host && (peer[F::optional] & screen::pointer_hint);
+        effects.platform.attention_channel = !host && (peer[F::optional] & screen::attention_hint);
 #endif
         if (host) {
             Number id = broker.issue({who.device, claim.visit, claim.access, join_until ? join_until : now()+90000,

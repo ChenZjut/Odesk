@@ -28,7 +28,10 @@ struct Platform::Impl {
     bool office() const { return is("office") || is("office-short"); }
     uint8_t* data = nullptr;
     uint8_t* rgb = nullptr;
-    bool is(const char* expected) const { return !strcmp(mode,expected); }
+    bool is(const char* expected) const {
+        return !strcmp(mode,expected) || (!strcmp(expected,"cadence") &&
+            (!strcmp(mode,"focus-a") || !strcmp(mode,"focus-b")));
+    }
     bool controls() const { return is("control") || is("client-close"); }
     bool migration() const {
         return is("migrate") || is("migrate-display") || is("migrate-twice") || is("migrate-view");
@@ -357,6 +360,16 @@ bool Platform::current_layout(unsigned, unsigned) {
     return true;
 }
 bool Platform::inject(Event e, unsigned w, unsigned h) {
+    if (p->is("cadence")) {
+        if (!visible() || !p->control || w!=320 || h!=180) return p->good=false;
+        return p->held.apply(e,[this](Event input) {
+            if (input.key==move) ++p->moves;
+            else if (input.key==wheel && input.value==120) ++p->typed;
+            else if (input.key==left_button) input.down ? ++p->downs : ++p->ups;
+            else return p->good=false;
+            return true;
+        });
+    }
     if (p->office()) {
         if (!visible() || !p->control || w!=320 || h!=180) return p->good=false;
         if (e.key==move) ++p->moves;
@@ -424,7 +437,21 @@ bool Platform::show(Notice n) {
 }
 bool Platform::watching() {
     p->opened = true;
+    if (p->is("focus-a") || p->is("focus-b")) {
+        const auto now=std::chrono::steady_clock::now();
+        if (!p->before_idle) p->wheel_at=now;
+        const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(now-p->wheel_at).count();
+        foreground=p->is("focus-a")==(ms<3200);
+        dpi=ms<1300 ? 96 : ms<1500 ? 120 : ms<5400 ? 192 : 96;
+        if (p->is("focus-a") && events.active() && ms>=200+100*p->step && p->step<28) {
+            const auto step=p->step++;
+            if (step<12) p->good &= events.push({wheel,false,{100,200},120});
+            else if (step==17 || step==27) p->good &= events.push({left_button,step==17,{300,400}});
+            else if (step>17) p->good &= events.push({move,false,{300+step,400}});
+        }
+    }
     events.focus(true);
+    if (p->is("focus-a")) return p->good;
     if (p->office()) {
         if (pointer.mode==Pointer::separate && pointer.x==1111) p->seen|=1;
         if (pointer.mode==Pointer::embedded) p->seen|=2;
@@ -558,6 +585,8 @@ bool Platform::clean() const {
         p->moves != 1 || p->downs != 2 || p->ups != 2 || p->releases != 2 : !p->dragged))) return false;
     if (p->is("cadence") && (p->host ? !p->idle || p->refreshes :
         p->before_idle < 2 || p->after_idle < 2 || p->retry)) return false;
+    if (p->host && p->is("cadence") && p->control &&
+        (p->typed!=12 || !p->moves || p->downs!=1 || p->ups!=1 || p->releases)) return false;
     if (p->is("lease-hold") && (p->index != 2 || (p->host ?
         p->downs != 2 || p->ups != 2 || p->releases != 1 : !p->resized))) return false;
     if (p->is("migrate-display") && (p->index != 1 || (p->host && p->acquisitions != 2))) return false;

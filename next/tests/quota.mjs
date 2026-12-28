@@ -25,6 +25,23 @@ if (process.argv[2]==="worker") {
   process.exit(0);
 }
 
+{
+  const pool=new RelayPool(options);
+  const [a,b,c,d]=Array.from({length:4},()=>book(pool));
+  assert(!a.prioritize(2,"wall") && !b.prioritize(1,"unknown"));
+  assert(b.prioritize(1,"background") && c.prioritize(1,"wall") && d.prioritize(1,"wall"));
+  assert.deepEqual([a,b,c,d].map(rate),[1040000,452000,354000,354000]);
+  assert(a.prioritize(1,"background") && b.prioritize(1,"active"));
+  const shrink=a.issue(1);
+  assert.equal(shrink.budgetBps,452000);
+  assert(!a.confirm(1,shrink.version-1));
+  assert.equal(rate(b),452000);
+  assert(a.confirm(1,shrink.version));
+  assert.equal(rate(b),1040000);
+  assert.equal(pool.stats().reservedBps,2200000);
+  for (const p of [a,b,c,d]) p.release();
+  pool.close();
+}
 for (const invalid of [{maxRelays:5},{relayBps:2200001},{relayBps:0},{relayBps:12.5}])
   assert.throws(()=>new RelayPool(invalid),/invalid-capacity/);
 for (const limit of [0,1,2,4]) {

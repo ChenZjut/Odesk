@@ -382,6 +382,7 @@ export async function connect(credentials,signal,show,finish,report) {
       ctrl.send(bytes);
     }
   }),{signal});
+  let lastView;
   clock = setInterval(on(() => {
     const now = performance.now();
     if (!owner) {
@@ -389,6 +390,17 @@ export async function connect(credentials,signal,show,finish,report) {
       return;
     }
     if (now-lastPulse >= 15000) return lost();
+    if (firstVisible && (peer.optional & (1<<28)) && meta.readyState==="open" && !meta.bufferedAmount) {
+      const tier=document.hidden || !document.hasFocus() ? 1 : 0;
+      const dpi=Math.min(480,Math.max(72,Math.round(96*devicePixelRatio)));
+      if (lastView!==tier*1000+dpi) {
+        const bytes=header(18,owner);
+        bytes[5]=tier;
+        new DataView(bytes.buffer).setUint16(48,dpi);
+        meta.send(bytes);
+        lastView=tier*1000+dpi;
+      }
+    }
     if (now-lastPulse >= 5000 && !suspended) {
       suspended = true;
       clearPress();

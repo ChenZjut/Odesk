@@ -58,6 +58,9 @@ export async function launch(out,action,file,signal,report=console.log) {
   const limits={requestedFps,deviceFps};
   if (["ip-client","ip-host","connect"].includes(action)) {
     const side=action==="connect" ? role : action==="ip-host" ? "host" : "client";
+    check(profile.wall===undefined || profile.wall===false ||
+      (profile.wall===true && side==="client" && viewOnly),"invalid-profile");
+    limits.wall=profile.wall===true;
     limits.codecs=await inspect(out,side,{codec:profile.videoCodec,width:profile.codecWidth,
       height:profile.codecHeight,fps:profile.codecFps??deviceFps},result=>report("codec",result));
     signal?.throwIfAborted();

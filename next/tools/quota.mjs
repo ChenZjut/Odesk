@@ -3,6 +3,7 @@
 import {randomBytes} from "node:crypto";
 import {createRequire} from "node:module";
 import {requireRoute as check} from "./network.mjs";
+import {tiers,weightOf} from "./traffic.mjs";
 
 export const LEASE_MS=15000, RENEW_MS=5000, MIN_PAIR_BPS=256000;
 const MAX_BPS=2200000, APP=0x4f443841;
@@ -107,9 +108,12 @@ export class RelayPool {
     });
   }
   #available(rows,row) {
-    const n=rows.filter(r=>r.active).length;
+    const active=rows.filter(r=>r.active);
+    const spare=this.#capacity-MIN_PAIR_BPS*active.length;
+    const weight=active.reduce((n,r)=>n+weightOf(r.tier),0);
+    const target=MIN_PAIR_BPS+Math.floor(spare*weightOf(row.tier)/weight);
     const room=this.#capacity-total(rows)+row.held;
-    return room<MIN_PAIR_BPS ? 0:Math.min(room,equalShare(this.#capacity,n));
+    return room<MIN_PAIR_BPS ? 0:Math.min(room,target);
   }
   reserve(legacy=false) {
     const id=randomBytes(16).toString("hex");
@@ -144,11 +148,23 @@ export class RelayPool {
           row.prepared=0;
           row.prior=[];
           row.active=true;
+          row.tier="active";
           row.until=t+LEASE_MS;
         });
         generation=g;
         this.#wake.set(id,wake);
         this.#changed();
+      },
+      prioritize:(g,tier)=>{
+        if (!current(g) || legacy || !tiers.includes(tier)) return false;
+        const changed=this.#access(true,rows=>{
+          const row=rows.find(r=>r.id===id);
+          if (!row?.active || row.tier===tier) return false;
+          row.tier=tier;
+          return true;
+        });
+        if (changed) this.#changed();
+        return changed;
       },
       issue:g=>{
         if (!current(g)) return;

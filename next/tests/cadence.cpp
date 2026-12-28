@@ -10,6 +10,66 @@ using namespace odesk::screen;
 namespace {
 constexpr unsigned pool = 1760000;
 
+bool performance() {
+    Attention v;
+    Cadence c;
+    CHECK(c.begin({},false) && c.budget(1800000));
+    for (unsigned t=0;t<2000;t+=100) {
+        v.request(t,t%200 ? Tier::active : Tier::background,t%200 ? 96 : 192);
+        v.tick(t);
+        CHECK(v.tier==Tier::active && v.dpi==96);
+    }
+    v.request(2000,Tier::background,192);
+    v.tick(2200);
+    CHECK(v.dpi==192 && v.tier==Tier::active && c.view(v.tier,v.dpi,false));
+    CHECK(c.plan().capture==30 && c.plan().target==60);
+    CHECK(!c.view(v.tier,138,false)); // scaling noise near 150%
+    Office o;
+    for (unsigned t=2200;t<12200;t+=50) {
+        o.input(t,true);
+        o.image(t+5,false);
+        c.view(v.tier,v.dpi,o.motion(t)!=Motion::steady);
+        CHECK(o.motion(t)==Motion::scroll && c.plan().capture==60 && !o.take(t+45,pool,true));
+    }
+    CHECK(o.take(12400,pool,true) && !o.take(12401,pool,true));
+    CHECK(o.motion(12849)==Motion::scroll && o.motion(12850)==Motion::steady);
+    CHECK(!o.drag(12900));
+    o.button(true);
+    for (unsigned t=13000;t<16000;t+=50) {
+        CHECK(o.drag(t));
+        o.image(t+1,true);
+        CHECK(o.motion(t+1)==Motion::drag && !o.take(t+2,pool,true));
+    }
+    o.button(false);
+    CHECK(!o.drag(16000) && o.take(16200,pool,true));
+    o.modifier(true);
+    o.input(16300,true);
+    o.image(16350,true);
+    o.modifier(false);
+    CHECK(o.motion(16400)==Motion::zoom);
+    v.tick(16400);
+    CHECK(v.tier==Tier::background && c.view(v.tier,v.dpi,true));
+    CHECK(c.plan().capture==10 && c.plan().bps==480000);
+    v.request(16401,Tier::active,96);
+    v.tick(16799);
+    CHECK(v.tier==Tier::background);
+    v.tick(16800);
+    CHECK(v.tier==Tier::active && c.view(v.tier,v.dpi,false) && c.plan().capture==60);
+    c.view(Tier::wall,192,true);
+    for (unsigned t=17000;t<37000;t+=500) c.presented(t,{500,200,1000,60000});
+    CHECK(c.plan().capture==2 && c.plan().bps==128000);
+    c.view(Tier::active,96,false);
+    CHECK(c.plan().capture==60 && c.plan().bps==1800000);
+    StableRate rate;
+    CHECK(rate.apply(0,pool)==pool);
+    for (unsigned t=1;t<20000;++t)
+        CHECK(rate.apply(t,t%1000==1 ? 800000 : pool)==800000);
+    CHECK(rate.apply(21000,pool)==pool);
+    CHECK(rate.apply(21001,0)==0 && rate.apply(21002,pool)==pool);
+    puts("10B DPI 30 -> scroll 60 -> drag 60, focus 10 -> 60, wall 2, lease jitter stable");
+    return true;
+}
+
 bool office() {
     Office o;
     CHECK(o.input(30000,true) && !o.input(30004,true));
@@ -326,7 +386,7 @@ bool disturbance(Condition mode) {
 } // namespace
 
 int main() {
-    if (!office() || !queue() || !b04() || !scheduling() || !limits() || !feedback() ||
+    if (!performance() || !office() || !queue() || !b04() || !scheduling() || !limits() || !feedback() ||
         !disturbance(Condition::link) || !disturbance(Condition::persistent) ||
         !disturbance(Condition::latency)) return 1;
     puts("08B B04 shared capture, lag, per-path limits, idle, cooldown and weak link recovery passed");

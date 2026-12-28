@@ -2,6 +2,10 @@
 // decimal bit/s. The caller supplies monotonic milliseconds on the local clock.
 const rate=n=>Number.isSafeInteger(n) && n>=0 && n<=10000000000;
 const positive=n=>Number.isSafeInteger(n) && n>0;
+// A tier can only yield resources. It never raises a signed or local cap.
+export const tiers=Object.freeze(["active","background","wall"]);
+export const weightOf=tier=>tier==="wall"?1:tier==="background"?2:8;
+const ceiling=tier=>tier==="wall"?128000:tier==="background"?480000:Infinity;
 const validOffset=(offset,f)=>Number.isSafeInteger(offset) && offset>=f.confirmed && offset<=f.sent;
 function check(ok) { if (!ok) throw new RangeError("invalid traffic budget"); }
 
@@ -47,9 +51,10 @@ export function splitTraffic(shareBps,{audio=[0,0],files=[false,false],screens=[
     check(rate(audio[i]) && typeof files[i]==="boolean");
     return {bps:0,maxBps:audio[i],weight:1};
   });
-  const streams=Array.from(screens,({id,weight=1,maxBps=shareBps,preview=false})=>{
+  const streams=Array.from(screens,({id,weight=1,maxBps=shareBps,preview=false,tier="active"})=>{
     check(positive(id) && positive(weight) && weight<=100 && rate(maxBps) && typeof preview==="boolean");
-    return {id,weight,maxBps,preview,bps:0};
+    check(tiers.includes(tier));
+    return {id,weight:weight*weightOf(tier),maxBps:Math.min(maxBps,ceiling(tier)),preview:preview || tier==="wall",bps:0};
   });
   check(new Set(streams.map(s=>s.id)).size===streams.length);
   const active=streams.filter(s=>!s.preview && s.maxBps);
@@ -96,12 +101,13 @@ export class ProcessBudget {
     for (const r of this.#rows.values()) if (r.expires>now) {
       r.bps=0;
       r.maxBps=Math.min(r.shareBps,r.deviceBps);
+      r.weight=weightOf(r.effective);
       this.#validUntil=Math.min(this.#validUntil,r.expires);
       active.push(r);
     }
     divide(this.#cap,active);
     for (const r of active) {
-      const result=splitTraffic(r.bps,r.demand);
+      const result=splitTraffic(r.bps,r.profile);
       for (const p of [...result.screens,result.screens,result.host,result.client]) Object.freeze(p);
       r.plan=Object.freeze(result);
     }
@@ -112,7 +118,15 @@ export class ProcessBudget {
     const key=JSON.stringify([service,session]);
     check(!this.#rows.has(key));
     splitTraffic(0,demand);
-    const row={weight:1,bps:0,deviceBps,demand:structuredClone(demand),senders:{},holds:[]};
+    const row={weight:1,bps:0,deviceBps,demand:structuredClone(demand),senders:{},holds:[],tier:"active"};
+    const profile=()=>{
+      const screens=(row.demand.screens??[{id:1}]).map(s=>s.id===1 ?
+        {...s,tier:tiers[Math.max(tiers.indexOf(s.tier??"active"),tiers.indexOf(row.tier))]}:s);
+      row.profile={...row.demand,screens};
+      row.effective=screens.find(s=>s.id===1)?.tier??row.tier;
+      this.#validUntil=0;
+    };
+    profile();
     this.#rows.set(key,row);
     const alive=()=>this.#rows.get(key)===row;
     const plan=now=>{
@@ -126,7 +140,7 @@ export class ProcessBudget {
         const peak=r.holds.find(h=>h.until>now);
         if (peak) room-=peak.bps;
       }
-      if (room<row.bps) return splitTraffic(Math.max(0,room),row.demand);
+      if (room<row.bps) return splitTraffic(Math.max(0,room),row.profile);
       return row.plan;
     };
     const sender=role=>{
@@ -150,10 +164,17 @@ export class ProcessBudget {
       applied:(bps,until)=>{
         if (alive() && rate(bps)) row.holds=[{bps,until}];
       },
+      setTier:next=>{
+        if (!alive() || !tiers.includes(next) || row.tier===next) return false;
+        row.tier=next;
+        profile();
+        return true;
+      },
       setDemand:next=>{
         if (!alive()) return false;
         splitTraffic(0,next);
         row.demand=structuredClone(next);
+        profile();
         if (!next.files?.[0]) row.senders.host?.clear();
         if (!next.files?.[1]) row.senders.client?.clear();
         this.#validUntil=0;

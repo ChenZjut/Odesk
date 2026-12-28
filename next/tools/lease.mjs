@@ -22,6 +22,7 @@ export class LeaseReceiver {
   }
   get sender() { return this.#budget.sender(this.#role); }
   get rate() { return this.#last?.shareBps??0; }
+  setTier(value) { return this.#budget.setTier(value); }
   switchTo(generation,kind) {
     this.pause();
     this.#paused=false;
@@ -110,8 +111,10 @@ export class LeaseReceiver {
       this.#last=undefined;
       this.#onRate(p.generation,0);
       this.#report("quota-expired",{generation:p.generation});
-    } else if (p && !this.#pending && p.shareBps!==this.#budget.plan(now).shareBps) {
-      this.#apply(p,now); // Local device or process pressure changed, same node lease.
+    } else if (p && !this.#pending) {
+      const plan=this.#budget.plan(now);
+      const video=Math.min(1800000,plan.screens.find(s=>s.id===1)?.bps??0);
+      if (p.shareBps!==plan.shareBps || p.videoBps!==video) this.#apply(p,now);
     }
   }
 }

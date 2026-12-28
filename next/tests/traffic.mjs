@@ -30,6 +30,24 @@ assert.equal(slow.audioBps,128000);
 assert.equal(slow.videoBps,96000);
 assert.equal(slow.fileBps+slow.screens[2].bps,0);
 
+{
+  const screens=[{id:1},{id:2,tier:"background"},{id:3,tier:"wall"}];
+  const rich=splitTraffic(10000000,{screens});
+  verify(rich);
+  assert.deepEqual(rich.screens.map(s=>s.bps),[7392000,480000,128000]);
+  assert.equal(splitTraffic(160000,{screens}).screens[2].bps,0);
+  assert.throws(()=>splitTraffic(1,{screens:[{id:1,tier:"invalid"}]}));
+  const cap=new ProcessBudget(2200000);
+  const rows=[1,2,3].map(session=>cap.open({session,service:"B04"}));
+  for (const p of rows) assert(p.update(grant,0));
+  rows[1].setTier("background");
+  rows[2].setTier("wall");
+  assert.deepEqual(rows.map(r=>r.plan(1).videoBps),[1280000,320000,128000]);
+  rows[0].setTier("background");
+  rows[1].setTier("active");
+  assert.deepEqual(rows.map(r=>r.plan(2).videoBps),[320000,1280000,128000]);
+  for (const p of rows) p.close();
+}
 // Fixed seed checks integer rounding, caps and floor protection at odd rates.
 let seed=37;
 const pick=max=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)%max;

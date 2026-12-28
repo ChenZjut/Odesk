@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,rmSync,rmdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {setImmediate as tick} from "node:timers/promises";
+import {setImmediate as tick,setTimeout as wait} from "node:timers/promises";
 import {LiveSession} from "../tools/live.mjs";
 import {RouteMeter} from "../tools/meter.mjs";
 
@@ -27,12 +27,43 @@ function peer(role,key) {
   }};
 }
 
-async function exercise(meter,body) {
-  const live=new LiveSession(initial,"udp",async()=>"direct",meter);
+async function exercise(meter,body,slot) {
+  const live=new LiveSession(initial,"udp",async()=>"direct",meter,slot);
   const host=peer("host",live.key),client=peer("client",live.key);
   const done=live.run([host,client]);
   try { await body(host,client,live); }
   finally { live.stop("closed"); await done; }
+}
+
+// Only the current, synchronized host can yield relay priority. A new
+// signaling login must be able to replace a pending focus update.
+{
+  const applied=[];
+  await exercise(undefined,async(host,client,live)=>{
+    const hint={owner,tier:"background"};
+    await host.post("attention",hint);
+    await host.post("ready",{owner});
+    await host.post("attention",hint);
+    await client.post("ready",{owner});
+    await client.post("attention",hint);
+    await host.post("attention",{...hint,owner:{...owner,permission:2}});
+    await host.post("attention",{...hint,owner:{...owner,generation:2}});
+    await host.post("attention",{owner,tier:"invalid"});
+    assert.deepEqual(applied,[]);
+    await host.post("attention",hint);
+    await host.post("attention",{owner,tier:"wall"});
+    const next=peer("host",live.key);
+    const done=live.attach(next);
+    await next.post("ready",{owner});
+    await next.post("attention",{owner,tier:"active"});
+    await wait(380);
+    assert.deepEqual(applied,[[1,"background"],[1,"active"]]);
+    await next.post("pause",{owner});
+    await next.post("attention",hint);
+    await next.post("revoke");
+    await done;
+    assert.equal(applied.length,2);
+  },{seat:{bind(){},prioritize(g,t){ applied.push([g,t]); return true; }}});
 }
 
 // The source has final authority over admission. A validated paint can

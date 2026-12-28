@@ -643,6 +643,7 @@ bool Platform::watching() {
         DispatchMessageW(&msg);
     }
     if (!p->preview) return false;
+    foreground=GetForegroundWindow()==p->preview;
     RECT r{};
     DWORD cloaked=0;
     events.hidden=IsIconic(p->preview) || !IsWindowVisible(p->preview) ||
@@ -651,6 +652,7 @@ bool Platform::watching() {
     const auto now=GetTickCount64();
     const auto screen=MonitorFromWindow(p->preview,MONITOR_DEFAULTTONEAREST);
     if (!events.hidden && (p->resample || now>=p->next_display)) {
+        if (auto value=GetDpiForWindow(p->preview)) dpi=value;
         MONITORINFOEXW info{};
         info.cbSize=sizeof(info);
         DEVMODEW mode{};

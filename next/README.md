@@ -455,6 +455,29 @@ Windows 再运行 `xmake -y window_test`、`"$out/window_test.exe"` 和 `python 
 
 对照 [10A 日志及验收](../docs/engineering/office-1.0.md)。`feedback_ms` 从合成滚轮入队计至首张变化图，`text_error` 是末页回补前后的亮度绝对误差和。`detail_bytes` 只算压缩画面载荷。
 
+<a id="performance10b"></a>
+
+## 10B 性能办公
+
+沿用 10A 的构建与回环环境。更新工作进程和 Web 资源后，在本目录执行以下命令。
+
+```sh
+xmake -y web
+xmake -y screen_test
+xmake -y cadence_test
+xmake -y receiver_test
+"$out/cadence_test"
+"$out/receiver_test"
+node tests/traffic.mjs "$out"
+node tests/quota.mjs "$out"
+node tests/live_meter.mjs "$out"
+node tests/performance.mjs "$out"
+```
+
+[三路回环](tests/performance.mjs) 打印每秒目标帧率、采集上限、编码目标 bit/s 和窗口内呈现确认数。两路在约 3.2 秒交换焦点，第三路始终为只读预览。对照[样本与验收边界](../docs/engineering/office-1.0.md#performance10b)。
+
+原生 ID 或 IP 控制端的开发配置可设 `"viewOnly":true,"wall":true`，宿主须支持分级并批准只读。默认普通观看。该配置只启用一条低占用预览，桌面墙窗口在 19A 接入。`onRoute` 的 `attention` 记录代次、等级、DPI 和动作，结合 `quota`、`cadence` 和 `queue` 区分额度、当前目标与实际送达。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -478,6 +501,7 @@ Windows 再运行 `xmake -y window_test`、`"$out/window_test.exe"` 和 `python 
 | [09B GPU 数据链路](../docs/engineering/gpu-1.0.md) | 本机纹理、格式转换、CPU 回退与资源释放 | [会话对照](tests/texture.mjs)、[平台策略](tests/formats.cpp) |
 | [09C 接收与呈现](../docs/engineering/presentation-1.0.md) | 解码队列、刷新率、后台恢复与呈现统计 | [时钟](tests/receiver.cpp)、[回环](tests/presentation.mjs)、[Windows 窗口](tests/window.cpp) |
 | [10A 普通办公](../docs/engineering/office-1.0.md) | 静态去重、指针、唤醒与细节回补 | [办公回环](tests/office.mjs)、[低帧恢复](tests/cadence.cpp)、[逐像素比较](tests/h264.cpp) |
+| [10B 性能办公](../docs/engineering/office-1.0.md#performance10b) | 资源分级、窗口切换、持续操作和高 DPI | [三路回环](tests/performance.mjs)、[分配](tests/traffic.mjs)、[节点](tests/quota.mjs)、[坐标](tests/receiver.cpp) |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。

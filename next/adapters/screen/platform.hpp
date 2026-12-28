@@ -41,6 +41,8 @@ public:
     unsigned refresh_hz=60, decoded_fps=0, presented_fps=0;
     bool measured=false;
     bool pointer_channel=false;
+    bool attention_channel=false, foreground=true, wall=false;
+    unsigned dpi=96;
     Pointer pointer{};
     Platform() = default;
     Platform(const Platform&) = delete;

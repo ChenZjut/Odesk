@@ -2,6 +2,7 @@
 // socket may replace only its own role. A new ICE socket is never a Join.
 import {send,receive,hex,nonce} from "./routes.mjs";
 import {NetworkError,requireRoute as check} from "./network.mjs";
+import {tiers} from "./traffic.mjs";
 
 function equal(a,b) {
   return a && b && ["session","generation","display","permission","access"].every(k=>a[k]===b[k]);
@@ -32,6 +33,9 @@ export class LiveSession {
   #acks=new Set();
   #released=new Set();
   #version=0;
+  #tierDue=0;
+  #tierTimer;
+  #tier="active";
   #drain;
   constructor(initial,kind,negotiate,meter,slot) {
     this.initial=initial;
@@ -42,6 +46,9 @@ export class LiveSession {
     this.#slot=slot;
   }
   #bind() {
+    clearTimeout(this.#tierTimer);
+    this.#tier="active";
+    this.#tierDue=0;
     this.#requests.clear();
     this.#acks.clear();
     this.#released.clear();
@@ -121,6 +128,7 @@ export class LiveSession {
   stop(reason) {
     if (this.#ended) return;
     this.#ended=true;
+    clearTimeout(this.#tierTimer);
     clearTimeout(this.#clock);
     clearTimeout(this.#deadline);
     this.#notify("end",{reason});
@@ -172,9 +180,26 @@ export class LiveSession {
       }
     }
   }
+  #attention(p,owner,tier) {
+    if (this.#ended || this.#peers.get("host")!==p || this.#repair || this.#kind==="direct" ||
+        !equal(this.#owner,owner) || this.#ready.size!==2 || !tiers.includes(tier)) return;
+    clearTimeout(this.#tierTimer);
+    if (this.#tier===tier) return;
+    const delay=this.#tierDue-performance.now();
+    if (delay>0) {
+      // Coalesce, don't lose the final state when a signaling socket returns.
+      this.#tierTimer=setTimeout(()=>this.#attention(p,owner,tier),Math.ceil(delay));
+      return;
+    }
+    this.#tierDue=performance.now()+300;
+    try {
+      if (this.#slot?.seat?.prioritize(owner.generation,tier)) this.#tier=tier;
+    } catch { /* A scheduling hint cannot extend a lease. Retry on re-sync. */ }
+  }
   #control(p,message) {
     const {op,owner,generation}=message;
     if (op==="quota-request" || op==="quota-ack") return this.#quota(p,message);
+    if (op==="attention") return this.#attention(p,owner,message.tier);
     if (op==="done" || op==="revoke") return this.stop(op==="done" ? "closed":"revoked");
     if (op==="ping") return send(p.io,"event",{op:"pong"});
     if (op==="admit" || op==="paint") {

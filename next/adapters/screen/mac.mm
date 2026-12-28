@@ -357,6 +357,8 @@ bool Platform::watching() {
         if (canvas->closed) return false;
         [NSApp updateWindows];
         NSScreen* screen=window.screen;
+        foreground=NSApp.isActive && window.isKeyWindow;
+        dpi=unsigned(96*window.backingScaleFactor+0.5);
         if (screen) {
             NSNumber* number=screen.deviceDescription[@"NSScreenNumber"];
             monitor=number.unsignedLongLongValue;

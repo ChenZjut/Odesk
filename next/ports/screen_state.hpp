@@ -5,6 +5,9 @@ namespace odesk::screen {
 // ODV1 display hint advertised only by screen viewers, outside the signed
 // operation set. An old host can ignore this optional bit.
 inline constexpr unsigned pointer_hint=1u<<29;
+inline constexpr unsigned attention_hint=1u<<28; // host accepts receiver scheduling hints
+enum class Tier : uint8_t { active, background, wall };
+enum class Motion : uint8_t { steady, scroll, drag, zoom };
 struct Pointer {
     enum Mode : uint8_t { hidden, separate, embedded };
     Mode mode=hidden;

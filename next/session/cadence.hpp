@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "ports/screen_state.hpp"
 
 namespace odesk::screen {
 
@@ -43,6 +44,8 @@ class Cadence {
         unsigned net = 60, device = 60, delivery = 60, bps = codec_limit;
     } caps, previous;
     FrameIntent intent;
+    Tier tier=Tier::active;
+    bool dense=false, moving=false;
     bool relay = false, probing = false, still = false, gap = false;
     unsigned grant = 0, refresh = 60, good = 0, bad = 0, base = UINT32_MAX;
     uint64_t idle_since = 0, cool_until = 0, last_ack = 0;
@@ -132,6 +135,19 @@ public:
     unsigned device_limit() const { return caps.device; }
     unsigned source_limit() const { return refresh; }
     FrameIntent limits() const { return intent; }
+    bool view(Tier next,unsigned dpi,bool motion) {
+        const auto before=plan();
+        if (tier!=next) {
+            tier=next;
+            if (tier==Tier::active) activity();
+            window_reset();
+            probing=false;
+            last_ack=0;
+        }
+        dense=dpi>=144 || (dense && dpi>120);
+        moving=motion;
+        return before.capture!=plan().capture || before.bps!=plan().bps;
+    }
     void interrupt() {
         window_reset();
         probing = still = gap = false;
@@ -152,9 +168,12 @@ public:
         // Initial density estimate, not a measured link rate. The pacer
         // continues to enforce the independent byte limit even at the floor.
         const unsigned network = lower(path,higher(5,grant/(relay ? 40000 : 30000)));
-        const unsigned hard = lower(lower(intent.negotiated(),intent.device),lower(refresh,network));
+        const unsigned ceiling=tier==Tier::wall ? 2 : tier==Tier::background ? 10 : 60;
+        const unsigned hard = lower(ceiling,lower(lower(intent.negotiated(),intent.device),lower(refresh,network)));
         const unsigned target = lower(hard,lower(caps.net,lower(caps.device,caps.delivery)));
-        return {hard,target,still ? lower(10,target) : target,lower(grant,caps.bps)};
+        const auto capture=lower(target,still ? 10 : dense && !moving ? 30 : 60);
+        const unsigned limit=tier==Tier::wall ? 128000 : tier==Tier::background ? 480000 : codec_limit;
+        return {hard,target,capture,lower(limit,lower(grant,caps.bps))};
     }
     Constraint limitation() const {
         const auto p = plan();
@@ -176,7 +195,7 @@ public:
     void wake(uint64_t ms) {
         const auto p=plan();
         if (still) last_ack=0; // ignore the quiet gap, retain a new recovery probe
-        if (still && !probing && ms>=cool_until && p.target && p.target<p.budget) {
+        if (tier==Tier::active && still && !probing && ms>=cool_until && p.target && p.target<p.budget) {
             previous=caps;
             const auto step=lower(p.budget,p.target+higher(1,p.target/5));
             if (caps.delivery==p.target) caps.delivery=step;
@@ -188,7 +207,7 @@ public:
         activity();
     }
     void presented(uint64_t ms, FrameCost cost) {
-        if (!grant || still || (last_ack && ms <= last_ack)) return;
+        if (tier!=Tier::active || !grant || still || (last_ack && ms <= last_ack)) return;
         if (last_ack && ms-last_ack > 1500) interrupt();
         last_ack = ms;
         if (!w.count) w.start = ms;

@@ -3,16 +3,81 @@
 #include "ports/screen_state.hpp"
 
 namespace odesk::screen {
+// Coalesce focus and monitor changes independently. Untrusted hints cannot
+// raise the negotiated caps, request a mode change or authorize input.
+struct Attention {
+    Tier tier=Tier::active, wanted=Tier::active;
+    unsigned dpi=96, scale=96;
+    uint64_t focus_at=0, scale_at=0, hold=0;
+    void request(uint64_t ms,Tier next,unsigned value) {
+        if (wanted!=next) {
+            wanted=next;
+            focus_at=ms+(next==Tier::background ? 500 : next==Tier::active ? 80 : 0);
+        }
+        if (scale!=value) { scale=value; scale_at=ms+200; }
+    }
+    void tick(uint64_t ms) {
+        if (ms>=focus_at && ms>=hold && tier!=wanted) {
+            tier=wanted;
+            hold=ms+400;
+        }
+        if (ms>=scale_at) dpi=scale;
+    }
+};
+
+// Lease reductions are mandatory. Probe a higher rate only when the
+// minimum available throughout a whole interval justifies reconfiguration.
+struct StableRate {
+    unsigned current=0, candidate=0;
+    uint64_t due=0;
+    unsigned apply(uint64_t ms,unsigned limit) {
+        if (!current || limit<=current) {
+            current=limit;
+            candidate=0;
+        } else if (!candidate) {
+            candidate=limit;
+            due=ms+1200;
+        } else {
+            candidate=lower(candidate,limit);
+            if (ms>=due) {
+                if (candidate-current>=current/16 || current<32000) current=candidate;
+                candidate=0;
+            }
+        }
+        return current;
+    }
+};
+
 // Session-local intent. Never grant bandwidth or invent an input event.
 // Poll first, then refine the most recent retained surface only on confirmed idle.
 class Office {
     uint64_t warm_until=0, scroll_until=0, quiet_at=0, expire=0, cooldown=0;
     bool refine=false;
+    bool held=false, ctrl=false;
+    Motion kind=Motion::steady;
+    uint64_t moving_until=0;
 public:
+    Motion motion(uint64_t ms) const { return ms<moving_until ? kind : Motion::steady; }
+    void button(bool down) { held=down; }
+    void modifier(bool down) { ctrl=down; }
+    bool drag(uint64_t ms) {
+        if (!held) return false;
+        input(ms,true);
+        kind=Motion::drag;
+        return true;
+    }
+    void scaled(uint64_t ms) {
+        input(ms,true);
+        kind=Motion::zoom;
+        refine=true;
+        expire=ms+1500;
+    }
     bool input(uint64_t ms,bool scroll) {
         const bool wake=ms>=warm_until || (scroll && ms>=scroll_until);
         warm_until=ms+(scroll ? 450 : 250);
         if (scroll) {
+            kind=ctrl ? Motion::zoom : Motion::scroll;
+            moving_until=ms+700;
             if (ms>=scroll_until) refine=false;
             scroll_until=ms+450;
             quiet_at=ms+240;
@@ -23,7 +88,11 @@ public:
         return wake;
     }
     void image(uint64_t ms,bool moved) {
-        if (moved) input(ms,true);
+        if (moved && !held) {
+            const auto last=motion(ms);
+            input(ms,true);
+            if (last==Motion::zoom) kind=last;
+        }
         // Follow inertial scrolling while changes keep coming. Never repeat
         // the pre-scroll image when a wheel event had no visible effect.
         refine=ms<scroll_until || (refine && ms<quiet_at);
