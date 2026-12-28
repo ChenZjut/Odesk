@@ -36,4 +36,4 @@
 - Windows x64、GTX 1660 SUPER、驱动 621.47。可选 SDK 用 [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases) 的 `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip`，本次归档 SHA-256 为 `ed7ce0c01a6abbc0a65c435fad28bba510329d233f0509e2210e356db281d453`。只在本机开发验证，不进仓库、安装包或服务端。打包前另核 SDK、驱动、各编解码器及分发许可。
 - 1080p30 一批实测中，NVENC H.264 首次编码并参考解码 161 ms，后 7 帧合计 34 ms。HEVC 分别为 181 和 49 ms。D3D11VA 两种格式均有正确像素。AV1 硬编初始化失败，硬解无输出，软件解码有效。单次冷启动数字不用于对比排名。
 - [会话联测](../../next/tests/formats.mjs)使用 320×180 和 640×359 合成画面，覆盖补齐偶数边、4 次布局建立、直连与 UDP TURN 的 NVENC HEVC → D3D11VA、NVENC H.264 → 内置解码器，以及直连手动 AV1 软件编解码。模拟首张 HEVC 解码失败时，旧画面未计入呈现，同格式软件解码和跨格式 H.264 两组都显示后续 6 张图。原始 NVENC H.264 默认输出曾无法由内置解码器显示，约束 Baseline 后复测通过。
-- 以上没有验证真实办公或游戏帧率、真实老 AMD、Intel、跨机 macOS、Linux GPU、Web 新格式 RTP 或阿里云混合负载。09A 以内存拷贝为对照，[09B](gpu-1.0.md) 已为部分硬件接入纹理路径，09C 检查呈现与冻结，13B 汇总真机数据。
+- 以上没有验证真实办公或游戏帧率、真实老 AMD、Intel、跨机 macOS、Linux GPU、Web 新格式 RTP 或阿里云混合负载。09A 以内存拷贝为对照，[09B](gpu-1.0.md) 已为部分硬件接入纹理路径，[09C](presentation-1.0.md) 已拆分解码和呈现计数并测量冻结，13B 汇总真机数据。

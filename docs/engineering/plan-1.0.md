@@ -1,6 +1,6 @@
 # Odesk 1.0 开发排期
 
-**当前进度　09C 本地自动验证通过 · 下一项 10A 普通办公 · 研发完成 10 / 25 轮，R1 待真机。** [09C 结果与缺口](#09c-status) · [09B 结果与缺口](#09b-status) · [09A 结果与缺口](#09a-status) · [08C 结果与缺口](#08c-status) · [08B 结果与缺口](#08b-status) · [08A 结果与缺口](#08a-status) · [07C 结果与缺口](#07c-status) · [07B 结果与缺口](#07b-status) · [07A 结果与缺口](#07a-status) · [06C 结果与缺口](#06c-status) · [06B 结果与缺口](#06b-status) · [06A 结果与缺口](#06a-status) · [05C 结果与缺口](#05c-status) · [05B 结果与缺口](#05b-status) · [05A 结果与缺口](#05a-status) · [04C 结果与缺口](#04c-status) · [04B 结果与缺口](#04b-status) · [04A 结果与缺口](#04a-status) · [03C 记录与证据](#03c-status) · [03B 消息契约](#03b-status) · [03A 原生 CI](#03a-status) · [复现命令](../../next/README.md)
+**当前进度　09C 四平台 CI 通过 · 下一项 10A 普通办公 · 研发完成 10 / 25 轮，R1 待真机。** [09C 结果与缺口](#09c-status) · [09B 结果与缺口](#09b-status) · [09A 结果与缺口](#09a-status) · [08C 结果与缺口](#08c-status) · [08B 结果与缺口](#08b-status) · [08A 结果与缺口](#08a-status) · [07C 结果与缺口](#07c-status) · [07B 结果与缺口](#07b-status) · [07A 结果与缺口](#07a-status) · [06C 结果与缺口](#06c-status) · [06B 结果与缺口](#06b-status) · [06A 结果与缺口](#06a-status) · [05C 结果与缺口](#05c-status) · [05B 结果与缺口](#05b-status) · [05A 结果与缺口](#05a-status) · [04C 结果与缺口](#04c-status) · [04B 结果与缺口](#04b-status) · [04A 结果与缺口](#04a-status) · [03C 记录与证据](#03c-status) · [03B 消息契约](#03b-status) · [03A 原生 CI](#03a-status) · [复现命令](../../next/README.md)
 
 [产品设计](#product) · [时间与依赖](#schedule) · [R0 设计](#r0) · [R1 首次可控](#r1) · [R2 性能](#r2) · [R3 完整产品](#r3) · [R4 发布](#r4) · [验收口径](#metrics) · [下一步与记录](#next)
 
@@ -543,31 +543,33 @@
 
 ### 09A · 编解码能力与协商
 
-**Windows x64 本地自动验证通过，新增四平台 CI 用例待运行。** [规则、实测与限制](codecs-1.0.md) · [复现](../../next/README.md#codecs09a)。原估 3 人日，未采集实际工时。第 09 轮尚余 09B、09C，研发完成 9 / 25 轮。R1 仍需真机。
+**Windows x64 本地自动验证通过，四平台 CI 通过。** [规则、实测与限制](codecs-1.0.md) · [复现](../../next/README.md#codecs09a)。原估 3 人日，未采集实际工时。R1 仍需真机。
 
 | 检查 | 已验证 | 待补 |
 | --- | --- | --- |
 | 协商 | 编解码分向，196 组格式与指定策略组合，像素率、缺组件、初始化失败、手动冲突、无共同能力零视频包 | 真实旧驱动、降频与跨机切屏 |
 | 运行与回退 | NVIDIA H.264 和 HEVC 硬编硬解。HEVC 直连及强制 UDP TURN、同格式回退、跨格式回退、直连 AV1 软件路径通过。该卡 AV1 硬件不可用 | AMD、Intel、AV1 硬件、真实长期负载及分发评估 |
-| 兼容性 | Windows 实际运行。Linux 两架构、macOS ARM64 公共 C++ 对象交叉编译。Chrome 的 H.264 原生视频轨及能力、SDP 检查通过 | macOS 13 和 Linux 实机、浏览器新格式 RTP、目标 ECS 与 M2–M5 |
+| 兼容性 | Windows 实际运行。Linux 两架构、macOS ARM64 原生 CI 通过。Chrome 的 H.264 原生视频轨及能力、SDP 检查通过 | macOS 13 和 Linux 实机、浏览器新格式 RTP、目标 ECS 与 M2–M5 |
 
 <a id="09b-status"></a>
 
 ### 09B · GPU 数据链路
 
-**Windows x64 本地自动验证通过，硬件矩阵部分完成。** [路径、拷贝数与限制](gpu-1.0.md) · [复测](../../next/README.md#gpu09b)。原估 3 人日，未采集实际工时。第 09 轮尚余 09C，研发完成 9 / 25 轮，R1 待真机。
+**Windows x64 本地自动验证通过，四平台 CI 通过，硬件矩阵部分完成。** [路径、拷贝数与限制](gpu-1.0.md) · [复测](../../next/README.md#gpu09b)。原估 3 人日，未采集实际工时。R1 待真机。
 
 | 检查 | 已验证 | 待补 |
 | --- | --- | --- |
 | 传递与转色 | GTX 1660 SUPER 的合成 D3D11 纹理进入 NVENC。7 帧 720p / 1080p 切换样本的 CPU 转色与原始像素 IPC 各从 7 次降至 0。UDP TURN 奇数边使用 CPU 补齐，偶数边可恢复纹理路径 | 真实 DXGI 桌面、AMD AMF、Intel QSV、混合显卡，稳态 CPU / GPU 和延迟收益 |
 | 容错与回收 | 锁超时、适配器不符、失效后端、采集重建、按键释放。5 轮同进程硬件会话与 20 轮普通会话回收检查。按采集线程复用健康设备，每次关闭释放会话纹理 | 真机驱动重置、热插拔、老 AMD 和长期显存占用 |
-| 接收与兼容 | Windows 硬解预览少一次 I420 复制。Mac 的 AVC / HEVC 参数集解析测试。Linux x64 / ARM64、macOS ARM64 公共模块交叉编译。1/2/4 路回环仍按总池分配 | macOS 13 VideoToolbox / Metal、Linux VA-API、四平台原生 CI 和目标 ECS |
+| 接收与兼容 | Windows 硬解预览少一次 I420 复制。Mac 的 AVC / HEVC 参数集解析测试。Linux x64 / ARM64、macOS ARM64 原生 CI 通过。1/2/4 路回环仍按总池分配 | macOS 13 VideoToolbox / Metal、Linux VA-API 和目标 ECS |
 
 <a id="09c-status"></a>
 
 ### 09C · 接收与呈现
 
-**Windows x64 本地自动验证通过，四平台 CI 待运行。** [设计与测量边界](presentation-1.0.md) · [复现](../../next/README.md#presentation09c)。原估 2 人日，未采集实际工时。研发完成 10 / 25 轮，R1 待真机。
+**Windows x64 本地自动验证通过，四平台 CI 通过。** [设计与测量边界](presentation-1.0.md) · [复现](../../next/README.md#presentation09c)。原估 2 人日，未采集实际工时。研发完成 10 / 25 轮，R1 待真机。
+
+[第 09 轮非发布 CI](https://github.com/ChenZjut/Odesk/actions/runs/52201604125) 在 `dev/1.0` 合并验证 09A `7be05f5`、09B `75de408`、09C `766284d`。模块边界、Windows x64、Linux x64、Linux ARM64、macOS ARM64 常规与 macOS 13 兼容配置共 6 项通过。macOS 13 兼容任务首次排队因运行器不足被取消，单项重试通过。两组 macOS 任务使用 macOS 15 构建机，仍需 macOS 13 设备验证。没有发布或部署。
 
 - 接收端最多两帧压缩数据排队，解码、呈现和回执按同一帧归属。按窗口当前屏幕调整显示节奏，切屏、换代和恢复重启采样。逐秒分列解码、呈现、耗时和冻结。
 - 本机 Windows 只读窗口使用 DXGI，实测识别 144 Hz。合成画面覆盖分辨率切换、裁切、最小化恢复、全屏与资源释放。直连和强制 UDP TURN 各恢复一次，均解码并呈现 7 帧。通过 19 个屏幕场景和 20 轮连接回收。
@@ -669,6 +671,6 @@ R0 决定保留 50 个工作周原计划。前三轮之后，基础工作量剩 
 | 08A | 自动验证通过 | [结果与缺口](#08a-status) · [共享带宽与回收](resources-1.0.md) | 四平台 CI 通过，待真实多宿主、N3 和 ECS 混合负载 |
 | 08B | 自动验证通过 | [结果与缺口](#08b-status) · [帧率与恢复](resources-1.0.md#cadence08b) | 四平台 CI 通过，待真实同屏多控、N3/N5 与 M4 |
 | 08C | 自动验证通过 | [结果与缺口](#08c-status) · [发送队列](resources-1.0.md#queue08c) | 四平台 CI 通过，待真实输入、RTP 和 M4/M5 |
-| 09A | 本地自动验证通过 | [结果与缺口](#09a-status) · [协商与回退](codecs-1.0.md) | 待四平台 CI、硬件矩阵及真实跨网复测 |
-| 09B | 本地自动验证通过 | [结果与缺口](#09b-status) · [GPU 数据链路](gpu-1.0.md) | 待四平台 CI、三家显卡实机对照、真实重置与稳态收益 |
-| 09C | 本地自动验证通过 | [结果与缺口](#09c-status) · [接收与呈现](presentation-1.0.md) | 待四平台 CI、异刷新率多屏、真实冻结与 M4 长稳对照 |
+| 09A | 自动验证通过 | [结果与缺口](#09a-status) · [协商与回退](codecs-1.0.md) | 四平台 CI 通过，待硬件矩阵及真实跨网复测 |
+| 09B | 自动验证通过 | [结果与缺口](#09b-status) · [GPU 数据链路](gpu-1.0.md) | 四平台 CI 通过，待三家显卡实机对照、真实重置与稳态收益 |
+| 09C | 自动验证通过 | [结果与缺口](#09c-status) · [接收与呈现](presentation-1.0.md) | 四平台 CI 通过，待异刷新率多屏、真实冻结与 M4 长稳对照 |
