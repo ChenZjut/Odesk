@@ -61,12 +61,29 @@ bool Codec::configure(unsigned w, unsigned h, unsigned ceiling) {
     return true;
 }
 
-bool Codec::convert(const Image& src, unsigned ceiling) {
+bool Codec::software_encoder() {
+    if (encoder) return true;
+    if (!pixels) return false;
+    auto* saved=pixels;
+    pixels=nullptr;
+    bool ok=configure(width,height,ceiling_fps);
+    free(pixels);
+    pixels=saved;
+    return ok;
+}
+
+bool Codec::convert(const Image& src, unsigned ceiling, bool raw_only) {
     if (!ceiling || ceiling > 60 || !src.bgra || !dimensions(src.width,src.height) ||
         src.pitch < 4*src.width || src.pitch > 65536) return false;
     const unsigned w = (src.width+1) & ~1u, h = (src.height+1) & ~1u;
-    if ((w != width || h != height || ceiling != ceiling_fps) && !configure(w,h,ceiling))
-        return false;
+    if (w != width || h != height || ceiling != ceiling_fps) {
+        if (raw_only) {
+            reset();
+            pixels=static_cast<uint8_t*>(malloc(w*h*3/2));
+            if (!pixels) return false;
+            width=w; height=h; ceiling_fps=ceiling;
+        } else if (!configure(w,h,ceiling)) return false;
+    }
     // Limited-range BT.601, 2x2 chroma averaging. Replicate an odd last column or row.
     auto* u = pixels+w*h;
     auto* v = u+w*h/4;

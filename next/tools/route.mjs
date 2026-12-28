@@ -8,6 +8,7 @@ import {target,NetworkError,NetworkSettings,requireRoute as check} from "./netwo
 import {connectID,probe} from "./connect.mjs";
 import {rendezvous} from "./rendezvous.mjs";
 import {single,stream} from "./screen.mjs";
+import {inspect} from "./codecs.mjs";
 import {nearby,publish} from "./nearby.mjs";
 import {openMeter,readMeter} from "./meter.mjs";
 
@@ -55,6 +56,12 @@ export async function launch(out,action,file,signal,report=console.log) {
   const {requestedFps=60,deviceFps=60}=profile;
   check([requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && v<=60),"invalid-profile");
   const limits={requestedFps,deviceFps};
+  if (["ip-client","ip-host","connect"].includes(action)) {
+    const side=action==="connect" ? role : action==="ip-host" ? "host" : "client";
+    limits.codecs=await inspect(out,side,{codec:profile.videoCodec,width:profile.codecWidth,
+      height:profile.codecHeight,fps:profile.codecFps??deviceFps},result=>report("codec",result));
+    signal?.throwIfAborted();
+  }
   const binary=join(out,(replay ? "screen_test":"screen")+(process.platform==="win32"?".exe":""));
   if (["find","ip-client","ip-host"].includes(action)) {
     check(network!=="id","ip-disabled");

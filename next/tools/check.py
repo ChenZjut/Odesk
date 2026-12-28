@@ -71,6 +71,13 @@ def violation(file, text):
             continue
         if file.as_posix() == "adapters/screen/codec.cpp" and name in ("codec_api.h", "stdlib.h"):
             continue
+        if file.as_posix() == "adapters/screen/codec_worker.cpp" and name in (
+                "stdlib.h", "windows.h", "libavcodec/avcodec.h", "libavutil/opt.h", "libavutil/hwcontext.h"):
+            continue
+        if file.as_posix() == "adapters/screen/worker.cpp" and name in (
+                "windows.h", "wchar.h", "unistd.h", "sys/socket.h", "sys/wait.h", "signal.h",
+                "spawn.h", "poll.h", "errno.h", "mach-o/dyld.h"):
+            continue
         if file.as_posix() == "adapters/screen/apple.hpp" and name in (
                 "CoreMedia/CoreMedia.h", "CoreVideo/CoreVideo.h", "Metal/Metal.h",
                 "QuartzCore/CAMetalLayer.h", "VideoToolbox/VideoToolbox.h"):

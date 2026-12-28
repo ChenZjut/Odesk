@@ -51,7 +51,7 @@ public:
     bool inject(Event, unsigned width, unsigned height);
     bool release_inputs();
 #ifdef ODESK_MAC_VIEW
-    bool render(const struct Unit&, bool restart);
+    bool render(const struct Unit&, bool restart, const Picture* external = nullptr);
 #ifdef ODESK_MAC_TEST
     struct Probe;
     Probe* probe = nullptr;

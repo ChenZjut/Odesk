@@ -67,6 +67,25 @@ target("cadence_test")
     set_kind("binary")
     add_files("tests/cadence.cpp")
 
+target("formats_test")
+    set_kind("binary")
+    add_files("tests/formats.cpp")
+
+option("codec_sdk")
+    set_default("")
+    set_showmenu(true)
+    set_description("Optional local FFmpeg SDK prefix for the isolated codec_worker")
+option_end()
+if get_config("codec_sdk") and #get_config("codec_sdk") > 0 then
+    target("codec_worker")
+        set_kind("binary")
+        set_default(false)
+        add_files("adapters/screen/codec_worker.cpp")
+        add_sysincludedirs(path.join(get_config("codec_sdk"), "include"))
+        add_linkdirs(path.join(get_config("codec_sdk"), "lib"))
+        add_links("avcodec", "avutil")
+end
+
 target("wire")
     set_kind("static")
     add_files("wire/protocol.cpp", "wire/delivery.cpp")
@@ -146,7 +165,7 @@ if has_config("screen_probe") and has_config("h264_probe") and
                 add_defines("ODESK_SCREEN")
                 if is_plat("windows", "mingw") then add_defines("ODESK_WEB_RTC") end
                 add_deps("signaling", "oh_encoder", "oh_decoder", "oh_processing", "oh_common")
-                add_files("apps/endpoint.cpp", "apps/screen.cpp", "adapters/channel/channel.cpp",
+                add_files("apps/endpoint.cpp", "apps/screen.cpp", "adapters/channel/channel.cpp", "adapters/screen/worker.cpp",
                           "adapters/screen/codec.cpp")
                 add_sysincludedirs(path.join(channel, "include"), "build/openh264/codec/api/wels")
                 add_linkdirs(path.join(channel, "lib"))

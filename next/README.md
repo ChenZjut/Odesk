@@ -364,6 +364,30 @@ node tests/browser_contract.mjs "$out"
 
 托管 ID 宿主每秒在本地输出 `stage=queue`，按 `generation` 和同路 `cadence` 对照。看 `inFlight` 当前未确认数，`peakFrames/peakBytes` 未确认数与载荷峰值，`oldestMs` 为采样等待、待发或等回执各阶段的最大年龄。按帧拆开 `encodeMs` 编码、`pacedMs` 本地额度等待和 `blockedMs` 发送缓冲等待的峰值。`replaced` 为被替换的未编码采样数，`skipped` 为浏览器跳过的画面数。`videoBytes/repairBytes` 只计完整提交的普通与修复帧载荷，不能作为线路字节。`loss=null` 表示缺少丢包证据，另查中继计数或抓包。
 
+<a id="codecs09a"></a>
+
+## 09A 编解码试运行、协商与回退
+
+在 08C 的构建目录和同一会话工具链中执行。需已有 Web 资源、`turn_test` 和测试端点。基础检查不依赖 GPU 和 FFmpeg。
+
+```sh
+xmake -y formats_test
+"$out/formats_test"
+xmake -y screen_test
+xmake -y web
+node tests/formats.mjs "$out"
+node tests/browser_contract.mjs "$out"
+```
+
+可选后端单独编译。在原有 `xmake f` 命令中追加 `--codec_sdk=/path/to/prefix`，前缀包含 FFmpeg 的 `include` 和 `lib`，本轮使用 8.1 共享开发包。保持平台、架构、`--h264_probe=y`、`--screen_probe=y` 和 `--channel_sdk` 等原参数。在本地测试环境提供所需的共享库，Windows 将该 SDK 的 `bin` 放在当前终端 PATH 前部。基础端点和信令服务均不链接 FFmpeg。
+
+```sh
+xmake -y codec_worker
+node tests/formats.mjs "$out" --worker
+```
+
+[调试配置](tools/route.mjs)中，`videoCodec` 支持 `auto`、`h264`、`h265`、`av1`，省略即自动。用 `codecWidth`、`codecHeight` 和 `codecFps` 指定本地试运行上限，默认 1920×1080 和本端设备帧率。只在同一目录找到可选程序时启用驱动探测。日志与运行边界见[能力矩阵](../docs/engineering/codecs-1.0.md)。测试输出中格式 1/2/3 对应 H.264/H.265/AV1，后端 0–8 见[枚举](ports/media_format.hpp)。只统计真实执行的路径。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -383,6 +407,7 @@ node tests/browser_contract.mjs "$out"
 | [08A 共享资源](tools/quota.mjs) | 节点只发总额，[进程分配器](tools/traffic.mjs)分到流，[原生端](adapters/channel/pacing.hpp)执行视频上限 | [并发与恢复](tests/concurrent.mjs)、[租期](tests/lease_gate.mjs)、[双向混合](tests/mixed.mjs) |
 | [08B 帧率](session/cadence.hpp) | 每路独立调节，采集按活跃需求调度，不引入平台 SDK | [固定时钟](tests/cadence.cpp)、[双路回环](tests/cadence.mjs)、[动态编码](tests/h264.cpp) |
 | [08C 发送窗口](session/send_queue.hpp) | 每路限制在途帧和字节，控制与音频优先 | [积压](tests/screen.mjs)、[中继突发](tests/cadence.mjs)、[Web 跳帧](tests/browser_contract.mjs) |
+| [09A 编码协商](session/formats.hpp) | 本地驱动与会话策略隔离，远端只声明格式及限制 | [矩阵](tests/formats.cpp)、[链路与可选硬件](tests/formats.mjs) |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。

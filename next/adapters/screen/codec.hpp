@@ -31,7 +31,9 @@ public:
     ~Codec() { reset(); }
     // The negotiated ceiling sizes the SPS. The active target may change on
     // any frame (including a retry of the current I420 copy).
-    bool convert(const Image&, unsigned ceiling = 60);
+    bool convert(const Image&, unsigned ceiling = 60, bool raw_only = false);
+    const uint8_t* i420() const { return pixels; }
+    bool software_encoder();
     bool encode(Unit&, uint64_t encoder_ms, unsigned video_bps = max_bps, unsigned fps = 15);
     bool decode(const Unit&, bool restart, Picture&);
     void reset();

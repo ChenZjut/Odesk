@@ -1,11 +1,14 @@
 #pragma once
 #include "adapters/channel/channel.hpp"
 #include "adapters/screen/codec.hpp"
+#include "adapters/screen/worker.hpp"
 #include "signaling/client.hpp"
 
 namespace odesk::screen {
 struct Stream {
     Codec codec;
+    video::Worker worker;
+    uint8_t* decoded = nullptr;
     Unit unit{};
     Owner owner{};
     bool shown = false; // current generation only, totals below span handoffs

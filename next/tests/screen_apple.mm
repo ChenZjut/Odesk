@@ -26,7 +26,7 @@ struct Platform::Probe {
         return bgra[0] < 16 && bgra[1] < 16 && bgra[2] < 16;
     }
 };
-bool Platform::render(const Unit& u, bool restart) {
+bool Platform::render(const Unit& u, bool restart, const Picture* external) {
     @autoreleasepool {
         if (!probe) {
             probe = new Probe;
@@ -36,7 +36,7 @@ bool Platform::render(const Unit& u, bool restart) {
                 fprintf(stderr,"05B Metal offscreen enabled\n");
             } else fprintf(stderr,"05B Metal SKIP (no device), VideoToolbox required\n");
         }
-        auto image = probe->decoder.decode(u,restart);
+        auto image = external ? probe->decoder.upload(*external) : probe->decoder.decode(u,restart);
         if (!image || CVPixelBufferLockBaseAddress(image,kCVPixelBufferLock_ReadOnly)) return false;
         const auto* y = static_cast<const uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(image,0));
         auto stride = unsigned(CVPixelBufferGetBytesPerRowOfPlane(image,0));

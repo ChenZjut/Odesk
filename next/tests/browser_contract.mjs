@@ -6,7 +6,16 @@ import {serve} from "../tools/browser.mjs";
 
 const out = resolve(process.argv[2]);
 const asset = name => import(pathToFileURL(resolve(out,"web",name+".mjs")));
-const {point,Pictures} = await asset("session");
+const {point,Pictures,videoFormats,compatibleVideo} = await asset("session");
+assert.equal(videoFormats(),null);
+assert.equal(videoFormats({getCapabilities(){throw new Error();}}),null);
+assert.deepEqual(videoFormats({getCapabilities:()=>({codecs:["H264","hevc","H265","AV1","VP9"]
+  .map(c=>({mimeType:"video/"+c,clockRate:90000}))})}),["h264","h265","av1"]);
+const avcAnswer="v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=recvonly\r\na=rtpmap:102 H264/90000\r\n";
+assert.ok(compatibleVideo(avcAnswer));
+for (const bad of [avcAnswer.replace(" 9 "," 0 "),avcAnswer.replace("H264","AV1"),
+  avcAnswer.replace("H264","H265"),avcAnswer.replace("recvonly","inactive"),avcAnswer+avcAnswer])
+  assert.ok(!compatibleVideo(bad));
 const {identity,scope,verify,unhex} = await asset("binding");
 const rect = {left:5,top:8,width:640,height:480};
 const pic = {w:640,h:360,width:639,height:359};

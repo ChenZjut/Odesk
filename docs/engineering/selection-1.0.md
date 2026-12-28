@@ -84,6 +84,8 @@
 
 ## 3. 编解码按完整链路选择
 
+[09A 实现与实测](codecs-1.0.md) 已接入独立试运行、双向能力交集、实际画面与回退。可选 FFmpeg 进程仅供研发验证，不随基础构建发布。
+
 [现有编码工厂](../../desktop/deps/submodules/minirtc/src/media/video/encode/video_encoder_factory.cpp#L57)和[解码工厂](../../desktop/deps/submodules/minirtc/src/media/video/decode/video_decoder_factory.cpp#L62)有方向差异。H.264 有 OpenH264 软件路径，HEVC 的 NVIDIA、Windows 媒体框架或 VideoToolbox 均不可用时可能没有编码器，AV1 可能落到 SVT 软件编码。目录里有 AMF 代码不能证明 Windows 工厂实际选用了它。保留失败场景与真实后端记录，移除靠厂牌推测能力和静默切成高负载软编的行为。
 
 | 候选 | 用途、成本及分发边界 | 失败与退出 |

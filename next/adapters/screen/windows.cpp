@@ -486,6 +486,7 @@ bool Platform::show(Notice status) {
         case Notice::offline: p->message = L"对方未响应，请重新连接"; break;
         case Notice::expired: p->message = L"本次连接已超时"; break;
         case Notice::media_error: p->message = L"画面恢复失败，请重新连接"; break;
+        case Notice::incompatible: p->message = L"双方没有可用的画面格式，请选择自动后重试"; break;
         default: p->message = L"连接已断开，请检查网络后重新连接"; break;
     }
     InvalidateRect(p->preview,nullptr,FALSE);

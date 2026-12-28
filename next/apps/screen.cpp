@@ -1,6 +1,7 @@
 #include "apps/screen.hpp"
 #include "adapters/screen/media_clock.hpp"
 #include "session/send_queue.hpp"
+#include "session/formats.hpp"
 #include "session/screen_wait.hpp"
 #ifdef ODESK_SCREEN_TEST
 #include "adapters/screen/avcc.hpp"
@@ -23,6 +24,9 @@ bool Stream::create(Owner o) {
     return true;
 }
 void Stream::clear() {
+    worker.stop();
+    free(decoded);
+    decoded = nullptr;
     codec.reset();
     free(unit.bytes);
     unit = {};
@@ -123,7 +127,8 @@ namespace {
 constexpr unsigned header = 80, fragment = 4096;
 static_assert(header+fragment <= channel::Channel::max_packet);
 enum Type : uint8_t { ready = 1, video, presented, heartbeat, interactive, hidden, resumed,
-                      pulse, refresh, retry_picture, check_control, pending_picture, abandon_picture, skipped };
+                      pulse, refresh, retry_picture, check_control, pending_picture, abandon_picture, skipped,
+                      format_offer, format_accept };
 struct Message {
     uint8_t data[header+fragment]{};
     void put(unsigned pos, Id value, unsigned n = 4) {
@@ -173,10 +178,28 @@ bool closing(channel::Channel& io, const Frame& m, Notice reason) {
     memcpy(bytes.bytes,"ODE1",4);
     bytes.bytes[4] = reason == Notice::first_timeout ? 1 : reason == Notice::offline ? 2 :
         reason == Notice::media_error ? 3 : reason == Notice::expired ? 4 :
-        reason == Notice::interrupted ? 5 : 0;
+        reason == Notice::interrupted ? 5 : reason == Notice::incompatible ? 6 : 0;
     return io.send(bytes.bytes,bytes.size+5);
 }
 
+struct FormatMessage {
+    unsigned format=0, epoch=0, serial=0;
+    video::Limits size{};
+    void write(Message& m,Type type,const Stream& s) const {
+        m.set(heartbeat,s);
+        m.data[4]=type;
+        m.put(48,epoch); m.put(52,serial);
+        m.put(56,format,1); m.put(57,size.fps,1);
+        m.put(58,size.width,2); m.put(60,size.height,2);
+    }
+};
+void capabilities(Message& m,video::Caps c) {
+    m.put(50,1,1); m.put(51,c.formats,1); m.put(52,c.hardware,1); m.put(53,c.required,1);
+    m.put(54,c.limit.width,2); m.put(56,c.limit.height,2); m.put(58,c.limit.fps,1);
+}
+void trace_codec(const char* phase,unsigned format,unsigned backend) {
+    fprintf(stderr,"09A %s %s %s\n",phase,video::name(format),video::backend(backend));
+}
 struct Sampling {
     uint64_t started = 0, encoded_at = 0, waiting = 0;
     unsigned blocked_ms = 0, paced_ms = 0;
@@ -226,6 +249,11 @@ struct RateStats {
 };
 
 struct SenderState {
+    video::Caps remote{};
+    video::Choice active{};
+    FormatMessage offer{};
+    bool negotiated=false, waiting_format=false, accepted=false;
+    unsigned failed_formats=0, last_bps=0, repair_attempts=0;
     bool receiving = false, paused = false, finished = false;
     SendWindow flights{};
     CaptureSlot raw{};
@@ -264,8 +292,12 @@ struct Sender : SenderState {
     Broker& broker;
     Id handle;
     channel::Channel& io;
+    video::Paths paths{};
 
-    bool end(Notice reason) { result = reason; return false; }
+    bool end(Notice reason) {
+        if (result!=Notice::incompatible) result = reason;
+        return false;
+    }
     void invalidate_samples() {
         sample.valid = false;
         flights.invalidate_samples();
@@ -290,6 +322,8 @@ struct Sender : SenderState {
     }
     void rebuild() {
         auto& s = local.stream;
+        s.worker.stop();
+        accepted = waiting_format = false;
         local.release_inputs(s.owner);
         local.platform.refresh();
         s.codec.reset();
@@ -384,6 +418,15 @@ struct Sender : SenderState {
         if (n == 0) return true;
         if (n != int(header) || !msg.valid(s,n)) return false;
         Type type = Type(msg.data[4]);
+        if (type==format_accept) {
+            Message expected;
+            offer.write(expected,format_accept,s);
+            if (!waiting_format || memcmp(msg.data,expected.data,header)) return false;
+            waiting_format=false;
+            accepted=true;
+            last_peer=now();
+            return true;
+        }
         bool web = false;
 #ifdef ODESK_WEB_RTC
         web = io.web();
@@ -409,6 +452,13 @@ struct Sender : SenderState {
         }
         FrameIntent intent{60,60,device};
         if (type == ready) {
+            if (!web && msg.data[50]==1) {
+                remote={msg.data[51],msg.data[52],msg.data[53],
+                        {unsigned(msg.get(54,2)),unsigned(msg.get(56,2)),msg.data[58]}};
+                if (!remote.valid()) return false;
+                capabilities(expected,remote);
+                negotiated=true;
+            }
             // Default all-zero ready stays byte-compatible with existing
             // native pairs and browsers. Only desktop peers may lower caps.
             if (web) intent.receiver = 30;
@@ -417,12 +467,25 @@ struct Sender : SenderState {
                 intent.receiver = expected.data[49] = msg.data[49];
             }
         }
+        const auto failure=negotiated && type==retry_picture ? msg.data[64] : 0;
+        if (failure>2 || (failure && !active.format)) return false;
+        if (failure) expected.data[64]=uint8_t(failure);
         if (memcmp(msg.data,expected.data,header)) return false;
         last_peer = now();
         if (type == refresh || type == retry_picture) {
             if (!receiving || paused || !local.publish(s.owner)) return false;
             if (type == refresh && (flights.size() || abandon)) return true;
-            if (last_peer < next_reset) return type == refresh;
+            if (waiting_format) return type==refresh;
+            if (failure && ++repair_attempts>4) return end(Notice::media_error);
+            if (failure==2) failed_formats |= video::bit(active.format);
+            // The built-in AVC receiver rejected an optional driver's bitstream.
+            // Retry using the known interoperable encoder, even for a manual AVC pin.
+            if (type==retry_picture && active.format==video::avc && active.encoder && !failure) {
+                trace_codec("avc_interop",active.format,active.encoder);
+                paths.backends[video::avc]=0;
+                paths.caps.hardware &= ~video::bit(video::avc);
+            }
+            if (!failure && last_peer < next_reset) return type == refresh;
             next_reset = last_peer+1000;
             ++s.requests;
             repairing = true;
@@ -456,7 +519,13 @@ struct Sender : SenderState {
             return control(io,m);
         }
         if (type == ready) {
+            if (paths.caps.required>video::avc || remote.required>video::avc)
+                intent.device=lower(intent.device,lower(paths.caps.limit.fps,remote.limit.fps));
             if (receiving || !rate.begin(intent,io.relayed(),sustainable)) return false;
+            if (!negotiated) {
+                if (paths.caps.required>video::avc) return end(Notice::incompatible);
+                paths={}; // legacy native peer or browser with an AVC-only RTP track
+            }
             depth = web ? 1 : 4;
             rate.budget(io.video_limit());
             receiving = true;
@@ -526,12 +595,14 @@ struct Sender : SenderState {
             rate.interrupt();
             local.release_inputs(s.owner);
             s.codec.reset();
+            s.worker.stop();
+            accepted=false;
         }
 #ifdef ODESK_SCREEN_TEST
         if (burst && s.serial == 1) s.codec.reset(); // same layout, new IDR
 #endif
         const bool copied = src.time_ms > s.unit.stamp && src.time_ms > raw.stamp &&
-                            s.codec.convert(src,rate.limits().negotiated());
+                            s.codec.convert(src,rate.limits().negotiated(),negotiated);
         local.platform.release();
         if (!copied || !local.attached(s.owner)) return false;
         if (raw.stamp || skips) ++dropped;
@@ -549,6 +620,8 @@ struct Sender : SenderState {
         Stream& s = local.stream;
         const auto p = rate.plan();
         const auto began = media_now();
+        const auto saved=raw;
+        const auto previous_stamp=s.unit.stamp;
         if (raw.stamp) {
             s.width = raw.width;
             s.height = raw.height;
@@ -556,7 +629,41 @@ struct Sender : SenderState {
             sample.started += began-raw.ready; // exclude time waiting for admission
             raw = {};
         }
-        if (!s.codec.encode(s.unit,began,p.bps,p.target) || (changed && !s.unit.key)) return false;
+        // A weak first lease must not overstate the codec's capacity when
+        // bandwidth subsequently recovers. Size for the path's possible peak.
+        const auto limits=rate.limits();
+        const auto ceiling=lower(io.relayed() ? 30u : 60u,lower(limits.device,limits.negotiated()));
+        const video::Limits size{(s.width+1)&~1u,(s.height+1)&~1u,ceiling};
+        if (changed) {
+            active=video::choose(paths,remote,size,io.relayed(),failed_formats,active.format);
+            if (!active.format) {
+                trace_codec("no_common_codec",paths.caps.required ? paths.caps.required : remote.required,0);
+                return end(Notice::incompatible);
+            }
+            if (negotiated) trace_codec("encode",active.format,active.encoder);
+        }
+        if (active.encoder) {
+            // Reopen on a budget change. All output still passes the transport pacer.
+            if (last_bps!=p.bps) s.worker.stop();
+            last_bps=p.bps;
+            video::Job job{active.format,active.encoder,1,size.width,size.height,ceiling,p.bps,
+                           size.width*size.height*3/2,0};
+            if (!s.worker.process(job,s.codec.i420(),s.unit.bytes) || (changed && !job.key)) {
+                trace_codec("encoder_failed",active.format,active.encoder);
+                paths.remove(active.format,active.encoder);
+                s.worker.stop();
+                local.release_inputs(s.owner);
+                raw=saved;
+                raw.changed=true;
+                s.unit.stamp=previous_stamp;
+                s.unit.size=0;
+                accepted=false;
+                return !local.failed;
+            }
+            s.unit.width=size.width; s.unit.height=size.height;
+            s.unit.size=job.size; s.unit.key=job.key!=0;
+        } else if (!s.codec.software_encoder() || !s.codec.encode(s.unit,began,p.bps,p.target) ||
+                   (changed && !s.unit.key)) return false;
         sample.encoded_at = media_now();
         peak_encode = higher(peak_encode,unsigned(sample.encoded_at-began));
         if (!s.unit.size) {
@@ -570,6 +677,7 @@ struct Sender : SenderState {
         skips = 0;
         if (changed) { ++s.epoch; ++s.changes; }
         ++s.serial;
+        if (changed && negotiated) offer={active.format,s.epoch,s.serial,size};
         s.keys += s.unit.key;
         first = false;
         rebuilds = 0;
@@ -722,6 +830,15 @@ struct Sender : SenderState {
                 return end(Notice::media_error);
             return true; // service queued cancellation before sending anything
         }
+        if (negotiated && !accepted) {
+            if (waiting_format) return true;
+            if (!broker.publish(handle,s.owner,now()) || !local.attached(s.owner)) return false;
+            Message m;
+            offer.write(m,format_offer,s);
+            const int written=io.write_screen(m.data,header,true);
+            waiting_format=written==1;
+            return written>=0;
+        }
         if (!s.offset && !flights.room(depth,video_bps,s.unit.size)) return true;
 #ifdef ODESK_WEB_RTC
         if (io.web()) {
@@ -766,6 +883,8 @@ struct Sender : SenderState {
 };
 
 struct ViewerState {
+    FormatMessage proposal{};
+    unsigned format=video::avc, decoder=0, codec_retries=0;
     Wait wait{};
     Notice shown = Notice::approval, result = Notice::interrupted;
     Id pause_begin = 0;
@@ -786,6 +905,8 @@ struct Viewer : ViewerState {
     channel::Channel& io;
     const wire::Link& link;
     FrameIntent intent{};
+    video::Paths paths{};
+    bool negotiated=false;
     bool end(Notice reason) { result = reason; return false; }
     bool announce(Notice n) {
         if (shown == n) return true;
@@ -855,9 +976,11 @@ struct Viewer : ViewerState {
         memcpy(msg.data+16,packet.bytes,packet.size);
         return io.send(msg.data,16+packet.size);
     }
-    bool signal(Type type) {
+    bool signal(Type type,unsigned failure=0) {
         Message msg;
         msg.set(type,s);
+        if (type==ready && negotiated) capabilities(msg,paths.caps);
+        if (type==retry_picture) msg.data[64]=uint8_t(failure);
         if (type == ready && (intent.requested != 60 || intent.receiver != 60)) {
             msg.data[48] = uint8_t(intent.requested);
             msg.data[49] = uint8_t(intent.receiver);
@@ -906,7 +1029,12 @@ struct Viewer : ViewerState {
                s.create(state.owner) && announce(wait.notice) && signal(ready);
     }
     bool request_retry() {
-        if (retrying || wait.asked) return end(Notice::media_error);
+        unsigned failure=0;
+        if (negotiated && decoder && codec_retries++<4) {
+            trace_codec("decoder_failed",format,decoder);
+            paths.remove(format,decoder);
+            failure=(paths.caps.formats & video::bit(format)) ? 1 : 2;
+        } else if (retrying || wait.asked) return end(Notice::media_error);
         retrying = wait.asked = true;
         wait.notice = Notice::refreshing;
         if (!freeze()) return false;
@@ -914,7 +1042,22 @@ struct Viewer : ViewerState {
         s.interactive = s.offset = 0;
         buffering = false;
         s.codec.reset();
-        return signal(retry_picture);
+        s.worker.stop();
+        return signal(retry_picture,failure);
+    }
+    bool select_format(const Message& m) {
+        if (!negotiated || proposal.format || buffering || !s.owner.session) return false;
+        FormatMessage plan{m.data[56],s.epoch+1,s.serial+1,
+            {unsigned(m.get(58,2)),unsigned(m.get(60,2)),m.data[57]}};
+        Message expected;
+        plan.write(expected,format_offer,s);
+        if (memcmp(expected.data,m.data,header) || !plan.size.valid() ||
+            !paths.caps.allows(plan.format,plan.size) || !wait.fragment(now())) return false;
+        proposal=plan;
+        s.interactive=0;
+        platform.events.configure(false,0,0);
+        plan.write(expected,format_accept,s);
+        return io.write_screen(expected.data,header,true)==1;
     }
     bool append(const Message& msg, unsigned length) {
         const unsigned epoch = unsigned(msg.get(48)), serial = unsigned(msg.get(52));
@@ -934,9 +1077,20 @@ struct Viewer : ViewerState {
                 (restart ? !key : epoch != s.epoch || width != s.unit.width || height != s.unit.height))
                 return false;
             if (restart) {
+                if (negotiated) {
+                    if (!proposal.format || proposal.epoch!=epoch || proposal.serial!=serial ||
+                        proposal.size.width!=width || proposal.size.height!=height) return false;
+                    format=proposal.format;
+                    decoder=paths.caps.limit.covers(proposal.size) ? paths.first(format) : 0;
+                    if (!decoder && format!=video::avc) return false;
+                    trace_codec("decode",format,decoder);
+                    proposal={};
+                    s.worker.stop();
+                    s.codec.reset();
+                }
                 s.interactive = 0;
                 platform.events.configure(false,0,0);
-            }
+            } else if (proposal.format) return false;
             s.width = visible_w; s.height = visible_h;
             s.epoch = epoch; s.serial = serial;
             s.unit = {s.unit.bytes,size,width,height,key,stamp};
@@ -963,17 +1117,25 @@ struct Viewer : ViewerState {
 #ifdef ODESK_SCREEN_TEST
         // Exercise the exact Mac framing parser on every real OpenH264 AU,
         // including non-Apple runners. No change to production memory usage.
-        Avcc packet;
-        auto* data = static_cast<uint8_t*>(malloc(s.unit.size+4096));
-        const bool parsed = packet.parse(s.unit,data,s.unit.size+4096);
-        free(data);
-        if (!parsed) return false;
+        if (format==video::avc && !decoder) {
+            Avcc packet;
+            auto* data = static_cast<uint8_t*>(malloc(s.unit.size+4096));
+            const bool parsed = packet.parse(s.unit,data,s.unit.size+4096);
+            free(data);
+            if (!parsed) return false;
+        }
 #endif
-#ifdef ODESK_MAC_VIEW
-        if (!platform.render(s.unit,restart)) return request_retry();
-#else
         Picture picture{};
-        if (!s.codec.decode(s.unit,restart,picture) || !platform.display(picture)) return request_retry();
+        if (decoder) {
+            video::Job job{format,decoder,0,width,height,30,1800000,size,unsigned(key)};
+            if (!s.decoded) s.decoded=static_cast<uint8_t*>(malloc(video::max_raw));
+            if (!s.decoded || !s.worker.process(job,s.unit.bytes,s.decoded)) return request_retry();
+            picture={s.decoded,s.decoded+width*height,s.decoded+width*height*5/4,width,height,width,width/2};
+        }
+#ifdef ODESK_MAC_VIEW
+        if (!platform.render(s.unit,restart,decoder ? &picture : nullptr)) return request_retry();
+#else
+        if ((!decoder && !s.codec.decode(s.unit,restart,picture)) || !platform.display(picture)) return request_retry();
 #endif
         if (!wait.show(now())) return end(wait.notice);
         if (!s.shown && !client.presented(s.owner)) return false;
@@ -1027,7 +1189,9 @@ struct Viewer : ViewerState {
             const int n = io.read_screen(msg.data,sizeof(msg.data));
             if (!n) break;
             if (!msg.valid(s,n)) return false;
-            if (msg.data[4] == pulse || msg.data[4] == pending_picture) {
+            if (msg.data[4]==format_offer) {
+                if (n!=int(header) || !select_format(msg)) return false;
+            } else if (msg.data[4] == pulse || msg.data[4] == pending_picture) {
                 const bool pending = msg.data[4] == pending_picture;
                 Message expected;
                 expected.set(pending ? pending_picture : pulse,s);
@@ -1061,6 +1225,29 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     auto& platform = local.platform;
     auto& stream = local.stream;
     FrameIntent intent;
+    video::Paths paths{};
+    const bool extended=!strncmp(mode,"codec ",6);
+    if (extended) {
+        mode+=6;
+        auto number=[&](unsigned& v) {
+            const auto n=strspn(mode,"0123456789");
+            if (!n || n>4 || mode[n]!=' ') return false;
+            v=0;
+            for (unsigned i=0;i<n;++i) v=10*v+unsigned(*mode++-'0');
+            ++mode;
+            return true;
+        };
+        auto& cap=paths.caps;
+        if (!number(cap.required) || !number(cap.limit.width) || !number(cap.limit.height) ||
+            !number(cap.limit.fps)) return false;
+        for (unsigned f=1;f<=3;++f) {
+            auto& mask=paths.backends[f];
+            if (!number(mask) || (mask&~510u)) return false;
+            if (mask) cap.formats|=video::bit(f);
+            if (mask&~(1u<<video::software)) cap.hardware|=video::bit(f);
+        }
+        if (!cap.valid()) return false;
+    }
     if (!strncmp(mode,"rate ",5)) {
         mode += 5;
         auto field = [&](unsigned& fps) {
@@ -1095,6 +1282,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
         channel::pause();
     }
     Sender sender{{},local,broker,handle,io};
+    sender.paths=paths;
     sender.device = intent.device;
     sender.managed = migration != nullptr;
 #ifdef ODESK_SCREEN_TEST
@@ -1105,6 +1293,8 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     sender.late_control = !strcmp(mode,"web-late");
 #endif
     Viewer viewer{{},platform,stream,client,io,link};
+    viewer.paths=paths;
+    viewer.negotiated=extended;
     viewer.intent = intent;
 #ifdef ODESK_SCREEN_TEST
     const bool test = io.probe.file >= 0;
@@ -1129,7 +1319,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
                 wire::incoming(link,m) != wire::Error::ok) return false;
             if (closing_frame) {
                 constexpr Notice reasons[] = {Notice::stopped, Notice::first_timeout, Notice::offline,
-                                              Notice::media_error, Notice::expired, Notice::interrupted};
+                                              Notice::media_error, Notice::expired, Notice::interrupted, Notice::incompatible};
                 if (m.kind != Kind::closed || packet.bytes[4] >= sizeof(reasons)/sizeof(*reasons) ||
                     !client.receive(m)) return false;
                 return viewer.end(reasons[packet.bytes[4]]);
@@ -1323,6 +1513,9 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     platform.close_view();
 #ifdef ODESK_SCREEN_TEST
     if (host && sender.burst && !sender.released_in_burst) return false;
+    if (!strcmp(mode,"formats") || !strcmp(mode,"codec-repair"))
+        printf("formats %u %u\n",host ? sender.active.format : viewer.format,
+               host ? sender.active.encoder : viewer.decoder);
 #endif
     const bool clean = platform.clean() && !local.captured && !local.notice.session &&
                        !stream.unit.bytes && !stream.owner.session && stream.codec.empty() &&

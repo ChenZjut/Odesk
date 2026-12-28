@@ -523,7 +523,7 @@ struct Endpoint {
     bool pump() {
         puts("authenticated");
         fflush(stdout);
-        char start[64]{};
+        char start[128]{};
         if (!line(start, sizeof(start))) return false;
         if (!strncmp(start,"managed ",8)) {
             if (claim.visit != Visit::ordinary || claim.visitor.device.service.realm != Realm::hosted ||

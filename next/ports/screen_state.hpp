@@ -5,7 +5,7 @@ namespace odesk::screen {
 // The UI never receives a raw network error, device name or codec payload.
 enum class Notice {
     approval, first, refreshing, silent, live, view_only,
-    cancelled, stopped, rejected, first_timeout, offline, interrupted, media_error, expired
+    cancelled, stopped, rejected, first_timeout, offline, interrupted, media_error, expired, incompatible
 };
 inline const char* label(Notice n) {
     switch (n) {
@@ -22,6 +22,7 @@ inline const char* label(Notice n) {
         case Notice::offline: return "offline";
         case Notice::interrupted: return "interrupted";
         case Notice::media_error: return "media_error";
+        case Notice::incompatible: return "no_common_codec";
         case Notice::expired: return "expired";
     }
     return "unknown";

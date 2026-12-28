@@ -19,6 +19,30 @@ void Decoder::reset() {
     if (format) { CFRelease(format); format = nullptr; }
     if (output) { CVPixelBufferRelease(output); output = nullptr; }
 }
+CVPixelBufferRef Decoder::upload(const Picture& p) {
+    reset();
+    NSDictionary* options=@{
+        (__bridge NSString*)kCVPixelBufferMetalCompatibilityKey:@YES,
+        (__bridge NSString*)kCVPixelBufferIOSurfacePropertiesKey:@{}
+    };
+    if (CVPixelBufferCreate(nullptr,p.width,p.height,kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            (__bridge CFDictionaryRef)options,&output) || CVPixelBufferLockBaseAddress(output,0)) return nullptr;
+    auto* y=static_cast<uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(output,0));
+    auto* uv=static_cast<uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(output,1));
+    if (y && uv) {
+        for (unsigned r=0;r<p.height;++r)
+            memcpy(y+r*CVPixelBufferGetBytesPerRowOfPlane(output,0),p.y+r*p.stride,p.width);
+        for (unsigned r=0;r<p.height/2;++r) {
+            auto* row=uv+r*CVPixelBufferGetBytesPerRowOfPlane(output,1);
+            for (unsigned x=0;x<p.width/2;++x) {
+                row[2*x]=p.u[r*p.chroma+x];
+                row[2*x+1]=p.v[r*p.chroma+x];
+            }
+        }
+    }
+    CVPixelBufferUnlockBaseAddress(output,0);
+    return y && uv ? output : nullptr;
+}
 bool Decoder::open(const Unit& u, const Avcc& packet) {
     const uint8_t* sets[] = {packet.sps,packet.pps};
     size_t lengths[] = {packet.sps_size,packet.pps_size};

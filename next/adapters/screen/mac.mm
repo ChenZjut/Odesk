@@ -3,6 +3,7 @@
 #include <AppKit/AppKit.h>
 #include <QuartzCore/CATransaction.h>
 #include <new>
+#include <stdio.h>
 #include <string.h>
 
 using namespace odesk::screen;
@@ -157,6 +158,8 @@ using namespace odesk::screen;
 namespace odesk::screen {
 struct Platform::Impl {
     Decoder decoder;
+    Codec fallback;
+    bool software=false;
     Renderer renderer;
     NSWindow* window = nil;
     OdeskCanvas* canvas = nil;
@@ -256,6 +259,7 @@ bool Platform::show(Notice n) {
             case Notice::first_timeout: text = @"等待画面超时，请重新连接"; break;
             case Notice::offline: text = @"对方未响应，请重新连接"; break;
             case Notice::media_error: text = @"画面恢复失败，请重新连接"; break;
+            case Notice::incompatible: text = @"双方没有可用的画面格式，请选择自动后重试"; break;
             case Notice::expired: text = @"本次连接已超时"; break;
             default: text = @"连接已断开，请检查网络后重新连接"; break;
         }
@@ -265,14 +269,29 @@ bool Platform::show(Notice n) {
         return true;
     }
 }
-bool Platform::render(const Unit& unit, bool restart) {
+bool Platform::render(const Unit& unit, bool restart, const Picture* external) {
     @autoreleasepool {
         if (restart) {
             [p->canvas blur];
             p->enabled = false;
             p->window.title = @"Odesk · 仅观看";
         }
-        p->picture = p->decoder.decode(unit,restart);
+        if (external) {
+            p->fallback.reset();
+            p->picture=p->decoder.upload(*external);
+        } else {
+            p->picture=p->software ? nullptr : p->decoder.decode(unit,restart);
+            if (!p->picture) {
+                if (!p->software) fprintf(stderr,"09A VideoToolbox failed, trying OpenH264\n");
+                p->software=true;
+                // Never feed a predicted frame to an uninitialized decoder.
+                // Returning false requests a new, independently decodable IDR.
+                if (p->fallback.empty() && !unit.key) return false;
+                Picture decoded{};
+                if (!p->fallback.decode(unit,restart || p->fallback.empty(),decoded)) return false;
+                p->picture=p->decoder.upload(decoded);
+            }
+        }
         if (!p->picture) return false;
         if (p->canvas.hidden) {
             p->canvas.hidden = NO;

@@ -8,16 +8,21 @@ import {isIP} from "node:net";
 import {target} from "./network.mjs";
 import {Endpoint,hostListener,bindLAN,connectByIP,connectById,directory,identity,peerIdentity} from "./path.mjs";
 import {fixture} from "./fixture.mjs";
+import {codecPrefix} from "./codecs.mjs";
 
-export async function stream(ep, mode, {requestedFps=60,deviceFps=60}={}) {
+export async function stream(ep, mode, {requestedFps=60,deviceFps=60,codecs}={}) {
   if (ep.state !== "connected") throw new Error("not connected");
   if (![requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && v<=60))
     throw new RangeError("invalid frame limit");
   const requested=ep.role==="host"?60:requestedFps;
   const rate=requested===60 && deviceFps===60 ? "" : `rate ${requested} ${deviceFps} `;
-  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+rate+mode);
+  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+codecPrefix(codecs)+rate+mode);
   let result = (await ep.io.read(200000)).split(" ");
-  let probe,cadence;
+  let probe,cadence,format;
+  if (["formats","codec-repair"].includes(mode) && result[0]==="formats") {
+    format={codec:Number(result[1]),backend:Number(result[2])};
+    result=(await ep.io.read()).split(" ");
+  }
   if (mode==="cadence" && ep.role==="host" && result[0]==="cadence" && result.length===13) {
     const [requested,negotiated,target,capture,acquired,encoded,presented,idle,elapsed,
       minimumTarget,minimumBudgetTarget,finalBudgetTarget]=result.slice(1).map(Number);
@@ -40,6 +45,7 @@ export async function stream(ep, mode, {requestedFps=60,deviceFps=60}={}) {
   const lifecycle = {reason,requests,freezes,confirmed,handles:Number(handles),kib:Number(kib),pid:ep.process.pid};
   const counts = {opens,frames,packets,keys,changes};
   if (cadence) counts.cadence = cadence;
+  if (format) counts.format = format;
   if (probe) counts.probe = probe;
   if (!handles) return {...counts,reason,requests};
   return {...counts,lifecycle};
@@ -71,7 +77,7 @@ export async function pair(out, binary, scenarios, check, options={}) {
         await device.close();
       }
       const connected = performance.now();
-      const [sent,received] = await Promise.all([stream(h,mode),stream(c,mode)]);
+      const [sent,received] = await Promise.all([stream(h,mode,options.host),stream(c,mode,options.client)]);
       check(mode,sent,received,{setup:Math.round(connected-start),total:Math.round(performance.now()-start)});
     }
   } finally {

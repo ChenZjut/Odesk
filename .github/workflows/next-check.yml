@@ -128,6 +128,8 @@ jobs:
           "build/$PLAT-$ARCH/release/receiver_test"
           xmake -j 3 -y cadence_test
           "build/$PLAT-$ARCH/release/cadence_test"
+          xmake -j 3 -y formats_test
+          "build/$PLAT-$ARCH/release/formats_test"
       - name: Replay video, recovery, cancellation and 20 consecutive sessions
         run: |
           exec > >(tee build/screen.log) 2>&1
@@ -151,6 +153,7 @@ jobs:
           out="build/$PLAT-$ARCH/release"
           if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
           python tools/turn.py "$out"
+          node tests/formats.mjs "$out"
           node tests/integration.mjs "$out"
           if [ "$TARGET" = linux-x64 ]; then
             python -m pip install --disable-pip-version-check psutil==6.1.1

@@ -226,6 +226,9 @@ bool Platform::display(const Picture& frame) {
     // The second AU is deliberately abandoned after its first byte. The
     // replacement must contain image 2, never the truncated image 1.
     if (p->is("stall-packet") && p->index == 1) ++p->index;
+    // The first AU reached the worker but could not be decoded. A repaired
+    // stream must start from the next source image, never count that AU.
+    if (p->is("codec-repair") && !p->index && p->retry) ++p->index;
     const auto i = p->index++;
     if (p->is("backlog")) {
         const unsigned marker = frame.y[frame.stride*16+16];

@@ -5,6 +5,26 @@ import {post as exchange,arrive} from "./arrival.mjs";
 
 const media = {ready:1,video:2,presented:3,heartbeat:4,interactive:5,pulse:8,refresh:9,retry:10,checkControl:11,skipped:14};
 const owners = ["a","s","g","p","d"];
+// Local hints, never proof of hardware use. Never send a browser capability
+// fingerprint to the broker. An unavailable API leaves SDP authoritative.
+export function videoFormats(provider) {
+  try {
+    const codecs=provider?.getCapabilities?.("video")?.codecs;
+    if (!Array.isArray(codecs)) return null;
+    const formats=new Set();
+    for (const c of codecs) {
+      const kind=({"video/h264":"h264","video/h265":"h265","video/hevc":"h265",
+        "video/av1":"av1","video/av1x":"av1"})[c.mimeType?.toLowerCase()];
+      if (typeof kind==="string" && c.clockRate===90000) formats.add(kind);
+    }
+    return [...formats];
+  } catch { return null; }
+}
+export function compatibleVideo(answer) {
+  const sections=answer.split(/\r?\n(?=m=)/).filter(s=>s.startsWith("m=video "));
+  return sections.length===1 && /^m=video [1-9]\d* UDP\/TLS\/RTP\/SAVPF 102\r?$/m.test(sections[0]) &&
+    /^a=rtpmap:102 H264\/90000\r?$/im.test(sections[0]) && /^a=recvonly\r?$/m.test(sections[0]);
+}
 function check(ok) { if (!ok) throw new Error("invalid session"); }
 function magic(v,text) { return Array.from(text).every((c,i) => c.charCodeAt(0) === v[i]); }
 function header(type,o,picture) {
@@ -73,6 +93,9 @@ export class Pictures {
 }
 
 export async function connect(credentials,signal,show,finish,report) {
+  const receivers=videoFormats(globalThis.RTCRtpReceiver);
+  if (receivers && !receivers.includes("h264"))
+    return finish("此浏览器不支持当前远程画面格式，请使用支持 H.264 的浏览器");
   const client = await identity();
   const result = await arrive(credentials,client.raw,signal,show,finish,report);
   signal.throwIfAborted();
@@ -365,6 +388,7 @@ export async function connect(credentials,signal,show,finish,report) {
   show("正在连接","正在建立安全连接");
   await pc.setRemoteDescription({type:"offer",sdp:result.offer});
   let answer = await pc.createAnswer();
+  if (!compatibleVideo(answer.sdp)) return stop("双方没有可用的画面格式，请换用支持 H.264 的浏览器");
   await pc.setLocalDescription(answer);
   if (result.ice) {
     const until = performance.now()+7000;

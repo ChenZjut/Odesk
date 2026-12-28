@@ -20,6 +20,7 @@ public:
     ~Decoder();
     void reset();
     CVPixelBufferRef decode(const Unit&, bool restart);
+    CVPixelBufferRef upload(const Picture&);
 };
 class Renderer {
     id<MTLCommandQueue> queue = nil;
