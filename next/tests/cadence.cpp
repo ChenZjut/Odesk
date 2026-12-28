@@ -475,6 +475,19 @@ bool weak_matrix() {
         CHECK(rate.plan().target==30 && rate.plan().bps==pool && after>=270);
         ++runs;
     }
+    // A single OS scheduling stall during each recovery interval
+    // must not turn borderline work into persistent device overload.
+    Series host;
+    CHECK(host.r.begin({60,30,60},true));
+    host.r.budget(pool);
+    for (unsigned j=0;j<2;++j) host.window({45,0,50,1500,0,4});
+    CHECK(host.r.plan().target==24 && host.r.constraint()==Limit::device);
+    for (unsigned j=0;j<16;++j) for (unsigned i=0;i<6;++i) {
+        const auto work=i==0 ? 180u : (i%2 ? 28u : 34u);
+        host.r.presented(host.t,{work,0,50,1500,0,4});
+        host.t+=200;
+    }
+    CHECK(host.r.plan().target==30 && host.r.plan().bps==pool);
     EncoderRate enc;
     CHECK(enc.select(1,pool,true)==pool);
     CHECK(enc.select(100,800000,false)==800000);

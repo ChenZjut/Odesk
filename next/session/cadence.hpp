@@ -41,7 +41,7 @@ class Cadence {
     static constexpr unsigned codec_limit = 1800000;
     struct Window {
         uint64_t start = 0, work = 0, cycle = 0;
-        uint64_t worst = 0;
+        uint64_t worst = 0, worst_work = 0;
         unsigned count = 0, over = 0, stalls = 0, loaded = 0, full = 0, expensive = 0;
         unsigned low = UINT32_MAX, top = 0, second = 0, late = 0, single = 0;
         bool trimmed_key = false;
@@ -78,7 +78,8 @@ class Cadence {
         const bool trim = w.count>=5;
         const auto n = w.count-trim;
         const auto cycle = w.cycle-(trim ? w.worst : 0);
-        const bool hot = w.expensive*3>=w.count && w.work*fps > uint64_t(1050)*w.count;
+        const auto work=w.work-(trim ? w.worst_work : 0);
+        const bool hot = w.expensive*3>=w.count && work*fps > uint64_t(1050)*n;
         const bool slow = cycle*fps > uint64_t(1150)*n;
         const bool variable = w.second >= w.low+20;
         const bool delayed = w.late>=2 && w.late*5>=w.count;
@@ -289,6 +290,7 @@ public:
         w.full += full;
         w.loaded += full && (cost.return_ms-base >= 15 || cost.blocked_ms >= 40);
         w.work += cost.work_ms;
+        if (cost.work_ms>w.worst_work) w.worst_work=cost.work_ms;
         w.expensive+=uint64_t(cost.work_ms)*p.target>1000;
         const auto depth = lower(4,higher(1,cost.depth));
         // With two game frames in flight, encoding B can overlap A's

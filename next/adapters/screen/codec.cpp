@@ -50,7 +50,11 @@ bool Codec::configure(unsigned w, unsigned h, unsigned ceiling) {
     cfg.iMultipleThreadIdc = 1;
     cfg.iSpatialLayerNum = cfg.iTemporalLayerNum = 1;
     cfg.bEnableFrameSkip = true;
-    if (desktop) cfg.bEnableAdaptiveQuant = false;
+    if (desktop) {
+        cfg.bEnableAdaptiveQuant = false;
+        // Preserve the one-thread-per-stream bound during contention.
+        cfg.iComplexityMode = LOW_COMPLEXITY;
+    }
     cfg.bEnableSceneChangeDetect = desktop;
     // Retain at least four seconds between periodic IDRs at full speed.
     cfg.uiIntraPeriod = ceiling > 15 ? 4*ceiling : 60;

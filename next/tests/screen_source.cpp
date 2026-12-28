@@ -454,7 +454,7 @@ bool Platform::display(const Picture& frame) {
     return p->good;
 }
 bool Platform::current_layout(unsigned, unsigned) {
-    if (p->index == 3 && p->downs == 5) {
+    if (p->controls() && p->index == 3 && p->downs == 5) {
         p->stale = true; // Windows display changed before the next AcquireNextFrame
         return false;
     }
