@@ -76,6 +76,20 @@ bool scenes() {
 }
 
 bool performance() {
+    Attention late;
+    late.initial(Tier::background,192);
+    late.tick(750); // first paint delayed by setup and relay
+    CHECK(late.tier==Tier::background && late.dpi==192);
+    late.request(1200,Tier::active,96);
+    late.tick(1279);
+    CHECK(late.tier==Tier::background);
+    late.tick(1280);
+    CHECK(late.tier==Tier::active);
+    late.request(1500,Tier::background,96);
+    late.tick(1999);
+    CHECK(late.tier==Tier::active);
+    late.tick(2000);
+    CHECK(late.tier==Tier::background);
     Attention v;
     Cadence c;
     CHECK(c.begin({},false) && c.budget(1800000));

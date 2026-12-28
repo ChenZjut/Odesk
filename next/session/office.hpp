@@ -9,6 +9,13 @@ struct Attention {
     Tier tier=Tier::active, wanted=Tier::active;
     unsigned dpi=96, scale=96;
     uint64_t focus_at=0, scale_at=0, hold=0;
+    // The first authenticated monitor report establishes the baseline.
+    // Apply it on tick without treating startup as a focus change or zoom.
+    void initial(Tier next,unsigned value) {
+        dpi=scale=value;
+        wanted=next;
+        focus_at=scale_at=hold=0;
+    }
     void request(uint64_t ms,Tier next,unsigned value) {
         if (wanted!=next) {
             wanted=next;

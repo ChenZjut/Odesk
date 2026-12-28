@@ -291,7 +291,7 @@ struct SenderState {
     unsigned scene_epoch=0, scene_serial=0;
     uint64_t next_scene=0;
     Attention view{};
-    bool initial_scale=true;
+    bool initial_view=true;
     StableRate stable{};
     Motion reported=Motion::steady;
     Tier reported_tier=Tier::active;
@@ -557,11 +557,10 @@ struct Sender : SenderState {
                 memcmp(msg.data,expected.data,header) ||
                 (tier==Tier::wall)!=(view.tier==Tier::wall)) return false;
             if (!paused) {
-                // The first monitor sample establishes the starting density.
-                // It is not a zoom gesture and must not replay a still picture.
-                if (initial_scale) view.dpi=view.scale=dpi;
-                initial_scale=false;
-                view.request(media_now(),tier,dpi);
+                if (initial_view) {
+                    initial_view=false;
+                    view.initial(tier,dpi);
+                } else view.request(media_now(),tier,dpi);
                 if (msg.data[50]) rate.receiver_hz(msg.data[50]);
             }
             return true;
