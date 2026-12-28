@@ -8,6 +8,7 @@ import {isIPv4} from "node:net";
 import {isAbsolute,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {Endpoint} from "./path.mjs";
+import {screenActive} from "./background.mjs";
 import {Arrival} from "./arrival.mjs";
 import {SimulatedNode} from "./wake.mjs";
 
@@ -92,6 +93,7 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,tem
     clearTimeout(row.timer);
     row.measure?.close();
     try { await row.ep.close(); } catch { /* worker failed to start */ }
+    row.leave();
     if (current === row) current = undefined;
     fixture?.event("idle");
   }
@@ -124,7 +126,7 @@ export async function serve(out,{address="127.0.0.1",port=0,tls,fixture,node,tem
         return reply(200,admission);
       }
       const ep = new Endpoint(resolve(out,fixture ? "screen_test.exe" : "screen.exe"),"host");
-      row = current = {ep,peer,id,viewOnly:data.viewOnly,client:data.client,...admission,
+      row = current = {ep,peer,id,leave:screenActive(),viewOnly:data.viewOnly,client:data.client,...admission,
         service:service.raw,host:host.raw,token:randomBytes(32).toString("hex")};
       ep.exit.catch(() => release(row));
       row.timer = setTimeout(() => release(row),25000);

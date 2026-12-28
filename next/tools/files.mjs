@@ -114,7 +114,7 @@ export class Transfers {
   }
   cancel(id) {
     const j=this.#jobs.find(f=>f.id===id);
-    if (!j || j.terminal || j.committing || j.cancelled || j.state==="committing") return false;
+    if (!j || j.terminal || j.committing || j.cancelled || j.finished) return false;
     j.cancelled=true;
     this.#serial(()=>!j.terminal && this.#end(j,"cancelled",["cancel"]));
     return true;
@@ -124,7 +124,7 @@ export class Transfers {
     this.pause();
     return this.#serial(async()=>{
       for (const j of this.#jobs) if (!j.terminal)
-        await this.#end(j,j.state==="committing"?"unconfirmed":"cancelled");
+        await this.#end(j,j.finished?"unconfirmed":"cancelled");
     });
   }
   // Acknowledgements and cancellation preempt new data. One packet per

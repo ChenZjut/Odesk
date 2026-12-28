@@ -112,19 +112,34 @@ try {
 
   const out=resolve(process.argv[2]),ip="127.0.0.1";
   const keys=await Promise.all(["left","right"].map(s=>fixture(s,out)));
-  for (const allow of [false,true]) {
+  for (const mode of ["deny","mismatch","resume"]) {
     const invitation=randomBytes(16).toString("hex");
-    const peers=keys.map((self,k)=>fileOnly({self,peer:keys[1-k],invitation,
-      batch:new Transfers([1,4].map((id,i)=>k===i?make(id)[0]:{...make(id)[1],receive:path("direct"+id)})),
-      approve:()=>k===1 || allow}));
+    let interrupted=false;
+    const events=[];
+    const batches=keys.map((_,k)=>new Transfers([1,4].map((id,i)=>k===i?make(id)[0]:
+      {...make(id)[1],receive:path("direct"+id),...mode==="mismatch" && k===1?{id:7}:{}}),
+      e=>{
+        events.push(e);
+        if (mode==="resume" && k===0 && !interrupted && e.state==="receiving" && e.offset>0) {
+          interrupted=true;
+          peers[0].pause();
+        }
+      }));
+    const peers=keys.map((self,k)=>fileOnly({self,peer:keys[1-k],invitation,batch:batches[k],
+      approve:()=>k===1 || mode!=="deny"}));
     const listener=await peers[0].listen(ip);
     try {
       const done=peers[1].connect({address:ip,port:listener.port});
-      if (!allow) {
+      if (mode!=="resume") {
         await assert.rejects(done);
         await assert.rejects(readFile(path("direct1")),{code:"ENOENT"});
       } else {
-        assert((await done).every(t=>t.state==="complete"));
+        await assert.rejects(done);
+        assert(interrupted);
+        for (let i=0;i<100 && batches[0].generation;i++) await sleep(20);
+        const result=await peers[1].connect({address:ip,port:listener.port});
+        assert(result.every(t=>t.state==="complete"));
+        assert(events.some(e=>e.generation===2 && e.state==="sending" && e.offset>0));
         for (const id of [1,4]) assert.equal(digest(await readFile(path("direct"+id))),expected[id]);
       }
     } finally {

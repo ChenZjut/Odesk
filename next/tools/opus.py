@@ -41,6 +41,7 @@ if len(files) < 100 or not all(f.endswith(".c") and (source / f).is_file() for f
     set_languages("c11")
     set_warnings("none")
     add_defines("OPUS_BUILD","USE_ALLOCA")
+    if is_plat("linux", "macosx") then add_defines("HAVE_ALLOCA_H") end
     add_includedirs("include", {public=true})
     add_includedirs(".","silk","silk/float","celt")
 ''' + "".join('    add_files("' + f + '")\n' for f in files) + 'target_end()\n')

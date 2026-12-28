@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {serve} from "../tools/browser.mjs";
+import {background} from "../tools/background.mjs";
 
 const out = resolve(process.argv[2]);
 const asset = name => import(pathToFileURL(resolve(out,"web",name+".mjs")));
@@ -88,6 +89,7 @@ try {
   await status(400,"offer",{...data,viewOnly:0});
   await status(400,"offer",{...data,client:"x".repeat(25000)});
   const {token} = await status(200,"offer",data);
+  assert.equal(await background(4096,undefined,true),false);
   await status(409,"offer",data);
   await status(403,"cancel",{token:"other"});
   await status(409,"prove",{token,signature:"00".repeat(64)});
@@ -97,6 +99,7 @@ try {
   assert.notEqual(token,second.token);
   await status(403,"cancel",{token});
   await status(200,"cancel",{token:second.token});
+  assert.equal(await background(4096,undefined,true),true);
   assert.deepEqual(messages,["failed /api/answer invalid negotiation","idle","idle"]);
   for (let i=0;i<6;i++) await status(403,"offer",{...data,id:"000000000"});
   await status(429,"offer",data);

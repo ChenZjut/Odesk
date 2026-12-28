@@ -1,4 +1,5 @@
 // No screen process, control grant, or broker recovery credential.
+import {setTimeout as delay} from "node:timers/promises";
 import {listen,dial} from "./path.mjs";
 import {background} from "./background.mjs";
 
@@ -9,6 +10,12 @@ export function fileOnly({self,peer,invitation,batch,approve,signal}) {
   const owner=Object.freeze({}),pin=peer.pin.toString("hex");
   const life=new AbortController();
   let active,revision=0,closed=false;
+  const manifest=invert=>JSON.stringify(batch.results.sort((a,b)=>a.id-b.id)
+    .map(({id,kind,direction})=>[id,kind,(direction==="send")!==invert]));
+  function pause() {
+    batch.pause();
+    active?.destroy();
+  }
   const stop=async()=>{
     closed=true;
     life.abort();
@@ -29,13 +36,17 @@ export function fileOnly({self,peer,invitation,batch,approve,signal}) {
         await stop();
         throw new Error("files denied");
       }
-      io.send("approved");
-      if (await io.read()!=="approved" || closed) throw new Error("peer unavailable");
+      io.send("approved "+manifest(false));
+      if (await io.read()!=="approved "+manifest(true) || closed) {
+        await stop();
+        throw new Error("incompatible manifests");
+      }
       await batch.begin(owner,g);
-      while (!closed) {
+      while (!closed && batch.generation===g) {
         const data=await batch.next(g);
         const packet=data?data.toString("ascii"):batch.done?"done":"wait";
         await background(packet.length,life.signal);
+        if (batch.generation!==g || closed) break;
         io.send(packet);
         const remote=await io.read();
         if (packet==="done" && remote==="done") {
@@ -45,15 +56,17 @@ export function fileOnly({self,peer,invitation,batch,approve,signal}) {
           return batch.results;
         }
         if (remote!=="done" && remote!=="wait") await batch.accept(g,Buffer.from(remote));
-        if (packet==="wait" && remote==="wait") throw new Error("incompatible manifests");
+        if (packet==="wait" && remote==="wait")
+          await delay(100,undefined,{signal:life.signal}); // background work yielded to a foreground task
       }
+      throw new Error("file connection interrupted");
     } finally {
       active=undefined;
       batch.pause();
     }
   }
   return {
-    stop,
+    stop,pause,
     listen:(address,port=0)=>listen(address,self,[peer],run,port,30000,1),
     connect:to=>dial(to,self,peer,run,life.signal)
   };
