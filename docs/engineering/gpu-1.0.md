@@ -23,7 +23,7 @@
 | NVIDIA | D3D11 视频处理器输出 NV12，交给 NVENC | Windows GTX 1660 SUPER 实际编解码，合成图像 |
 | AMD | AMF 接收 D3D11 帧。旧驱动、缺少视频处理器或共享失败时可用内存输入。AMF 也不能工作时自动保留 H.264 软件路径 | 后端移除和失败策略测试。R5 430、现代 AMD 和多显卡实机待验 |
 | Intel | 在匹配的 D3D11 设备上派生 QSV 设备与 6 张纹理的帧池，要求直接映射。驱动不支持时退回内存输入 | 编译和选择策略通过，Quick Sync 映射成功率、对齐和收益待验 |
-| Windows 收端 | D3D11VA / CUDA 硬解后仍回读 I420，预览直接借用本次结果，消除映射区到第二份 I420 的复制。失效后请求关键帧并降级 | 合成收端验证。Windows 原生预览仍由 CPU 绘制，09C 继续做呈现 |
+| Windows 收端 | D3D11VA / CUDA 硬解后仍回读 I420，预览直接借用本次结果，消除映射区到第二份 I420 的复制。失效后请求关键帧并降级 | 合成收端验证。[09C](presentation-1.0.md) 已增加 D3D11 显示和 GDI 回退，仍需回读与上传 |
 | Mac 收端 | H.264 与已协商 VideoToolbox 的 HEVC 复用原生解码，CVPixelBuffer 经 Metal 采样。提交完成前保留平面。HEVC 失败请求替代解码器，避免用 OpenH264 误解 HEVC。AV1 沿用可选进程 | [封装测试](../../next/tests/receiver.cpp)覆盖 VPS、SPS、PPS、关键帧、普通帧与截断。macOS 13 原生解码与 Metal 待验 |
 | Linux / Web | 保留 VA-API 上传、硬解回读和软件路径。浏览器沿用已验证的单 H.264 RTP 轨，由浏览器管理 GPU | Linux 无新增 DMA-BUF 直通。Web 无新增插件，无 HEVC / AV1 互通结论 |
 

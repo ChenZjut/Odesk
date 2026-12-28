@@ -2,7 +2,7 @@
 
 [双机命令](../../next/README.md#screen05b) · [05A 发端](sender-1.0.md) · [排期与证据](plan-1.0.md#05b-status) · [验收口径](../testing/acceptance-1.0.md#start)
 
-**本轮范围**　独立的 `screen` 进程，单台 Mac 控制 Windows 当前交互式控制台的主屏。现场许可只对本次连接有效。主程序、默认设置、0.4.x 数据与线上服务均未切换。手工双机走局域网 IPv4 和预置证书，ID 路径使用本地测试目录。Windows 仍可用原有只读预览。
+**本轮范围**　独立的 `screen` 进程，单台 Mac 控制 Windows 当前交互式控制台的主屏。现场许可只对本次连接有效。主程序、默认设置、0.4.x 数据与线上服务均未切换。手工双机走局域网 IPv4 和预置证书，ID 路径使用本地测试目录。Windows 只读窗口后续见 [09C 接收与呈现](presentation-1.0.md)。
 
 ## 用户能看到什么
 

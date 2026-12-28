@@ -1,12 +1,53 @@
 #include "adapters/screen/mac_keys.hpp"
 #include "adapters/screen/avcc.hpp"
 #include "session/screen_wait.hpp"
+#include "session/presentation.hpp"
 #include "adapters/channel/pacing.hpp"
 #include <stdio.h>
 using namespace odesk::screen;
 #define CHECK(...) do { if (!(__VA_ARGS__)) { fprintf(stderr,"05B failed line %d\n",__LINE__); return 1; } } while (0)
 
 int main() {
+    SurfaceKey key{1,1,11,1,1280,720,60};
+    Presentation clock;
+    CHECK(clock.bind(key,0) && clock.ready(0) && !clock.measured);
+    clock.expect(0);
+    clock.queued(2);
+    clock.decoded(0,2,4);
+    clock.presented(4,5);
+    CHECK(!clock.ready(20) && clock.ready(21));
+    clock.decoded(11,19,23); // decode success alone is not presentation
+    CHECK(clock.tick(1000) && clock.last.presented==1 && clock.last.decoded==2);
+    CHECK(clock.last.depth==2 && clock.last.queue_ms==8 && clock.last.decode_ms==4);
+    CHECK(clock.tick(6000) && !clock.last.presented && !clock.longest);
+    clock.expect(6000);
+    CHECK(clock.tick(7000) && clock.last.freeze_ms==1000);
+    clock.presented(7100,7110);
+    CHECK(clock.longest==1110 && !clock.ready(7111));
+    key.width=1920; key.height=1080; ++key.epoch;
+    CHECK(clock.bind(key,7111) && !clock.measured && !clock.last.decoded && clock.ready(7111));
+    CHECK(!clock.bind(key,7112));
+    key.hz=144;
+    CHECK(clock.bind(key,7113));
+    clock.presented(7113,7114);
+    CHECK(!clock.ready(7119) && clock.ready(7120));
+    ++key.monitor;
+    CHECK(clock.bind(key,7119) && clock.ready(7119));
+    clock.hide(7120);
+    CHECK(!clock.ready(20000) && !clock.tick(20000) && clock.longest==1110);
+    CHECK(clock.bind(key,20001) && !clock.measured && clock.ready(20001));
+    ++key.display;
+    CHECK(clock.bind(key,20002));
+    ++key.generation;
+    CHECK(clock.bind(key,20003) && Presentation::rate(0)==60 && Presentation::rate(599)==60);
+    for (unsigned hz=24;hz<=144;hz+=24) {
+        Presentation paced;
+        key.hz=hz;
+        paced.bind(key,0);
+        for (unsigned t=0;t<10000;++t) if (paced.ready(t)) paced.presented(t,t);
+        CHECK(paced.total_presented==hz*10);
+    }
+    puts("09C refresh, layout, display isolation, idle, suspension and freeze clocks passed");
     odesk::channel::ScreenPacer budget;
     CHECK(!budget.reset(true,0,0) && !budget.reset(false,2200000,0) && !budget.reset(true,2200001,0));
     CHECK(budget.reset(true,2200000,0) && budget.allow(0,8192) && !budget.allow(0,1));

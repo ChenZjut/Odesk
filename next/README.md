@@ -414,6 +414,25 @@ node tests/formats.mjs "$out" --worker
 
 核查 5 轮连续会话的进程、句柄和内存，分别记录内存上传、直接纹理、锁超时、错误适配器与 UDP TURN。日志口径与未验设备见[09B 对照说明](../docs/engineering/gpu-1.0.md)。
 
+<a id="presentation09c"></a>
+
+## 09C 接收与呈现
+
+沿用 09B 构建配置与 `out`，准备好 06C 回环 TURN 测试环境。以下命令从 `next/` 执行。
+
+```sh
+xmake -y receiver_test
+"$out/receiver_test"
+xmake -y screen_test
+node tests/presentation.mjs "$out"
+node tests/screen.mjs "$out"
+node tests/screen_lifecycle.mjs "$out"
+```
+
+Windows 在交互式控制台运行 `xmake -y window_test` 和 `"$out/window_test.exe"`，用合成像素验证窗口与销毁。无交互控制台时检查 SKIP。双机运行 `xmake -y screen` 后沿用上文 05A 的 `--host` 与 `--view` 只读流程。按 F3 查看解码和呈现帧率，F11 切换全屏，Esc 先退出全屏，窗口模式再按断开。
+
+切换 720p / 1080p、移动到不同刷新率显示器、最小化再恢复。核对 [09C 日志与验收](../docs/engineering/presentation-1.0.md)，记录每个完整秒及会话结束汇总。合成回环、原生窗口与异机性能分开记录。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -435,6 +454,7 @@ node tests/formats.mjs "$out" --worker
 | [08C 发送窗口](session/send_queue.hpp) | 每路限制在途帧和字节，控制与音频优先 | [积压](tests/screen.mjs)、[中继突发](tests/cadence.mjs)、[Web 跳帧](tests/browser_contract.mjs) |
 | [09A 编码协商](session/formats.hpp) | 本地驱动与会话策略隔离，远端只声明格式及限制 | [矩阵](tests/formats.cpp)、[链路与可选硬件](tests/formats.mjs) |
 | [09B GPU 数据链路](../docs/engineering/gpu-1.0.md) | 本机纹理、格式转换、CPU 回退与资源释放 | [会话对照](tests/texture.mjs)、[平台策略](tests/formats.cpp) |
+| [09C 接收与呈现](../docs/engineering/presentation-1.0.md) | 解码队列、刷新率、后台恢复与呈现统计 | [时钟](tests/receiver.cpp)、[回环](tests/presentation.mjs)、[Windows 窗口](tests/window.cpp) |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。

@@ -5,6 +5,7 @@
 
 namespace odesk::screen {
 struct Platform::Probe {
+    CVPixelBufferRef pending=nullptr;
     Decoder decoder;
     Renderer renderer;
     id<MTLDevice> device = nil;
@@ -26,7 +27,7 @@ struct Platform::Probe {
         return bgra[0] < 16 && bgra[1] < 16 && bgra[2] < 16;
     }
 };
-bool Platform::render(const Unit& u, bool restart, const Picture* external) {
+bool Platform::prepare_view(const Unit& u, bool restart, const Picture* external) {
     @autoreleasepool {
         if (!probe) {
             probe = new Probe;
@@ -36,12 +37,20 @@ bool Platform::render(const Unit& u, bool restart, const Picture* external) {
                 fprintf(stderr,"05B Metal offscreen enabled\n");
             } else fprintf(stderr,"05B Metal SKIP (no device), VideoToolbox required\n");
         }
-        auto image = external ? probe->decoder.upload(*external) : probe->decoder.decode(u,restart);
+        probe->pending=external ? probe->decoder.upload(*external) : probe->decoder.decode(u,restart);
+        return probe->pending!=nullptr;
+    }
+}
+bool Platform::present_view() {
+    @autoreleasepool {
+        auto image=probe->pending;
+        probe->pending=nullptr;
         if (!image || CVPixelBufferLockBaseAddress(image,kCVPixelBufferLock_ReadOnly)) return false;
         const auto* y = static_cast<const uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(image,0));
         auto stride = unsigned(CVPixelBufferGetBytesPerRowOfPlane(image,0));
         unsigned value = y ? y[16*stride+16] : 0;
-        bool ok = y && display({y,nullptr,nullptr,u.width,u.height,stride,0});
+        bool ok = y && display({y,nullptr,nullptr,unsigned(CVPixelBufferGetWidth(image)),
+                                unsigned(CVPixelBufferGetHeight(image)),stride,0});
         CVPixelBufferUnlockBaseAddress(image,kCVPixelBufferLock_ReadOnly);
         return ok && probe->check(image,events.width,events.height,value);
     }

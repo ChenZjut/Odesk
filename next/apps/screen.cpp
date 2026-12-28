@@ -1,4 +1,5 @@
 #include "apps/screen.hpp"
+#include "apps/decode_queue.hpp"
 #include "adapters/screen/media_clock.hpp"
 #include "session/send_queue.hpp"
 #include "session/formats.hpp"
@@ -255,7 +256,7 @@ struct SenderState {
     FormatMessage offer{};
     bool negotiated=false, waiting_format=false, accepted=false;
     unsigned failed_formats=0, last_bps=0, repair_attempts=0;
-    bool receiving = false, paused = false, finished = false;
+    bool receiving = false, paused = false, finished = false, after_resume=false;
     SendWindow flights{};
     CaptureSlot raw{};
     unsigned depth = 4, confirmed_epoch = 0, peak = 0, dropped = 0, superseded = 0;
@@ -487,12 +488,13 @@ struct Sender : SenderState {
             if (failure==2) failed_formats |= video::bit(active.format);
             // The built-in AVC receiver rejected an optional driver's bitstream.
             // Retry using the known interoperable encoder, even for a manual AVC pin.
-            if (type==retry_picture && active.format==video::avc && active.encoder && !failure) {
+            if (type==retry_picture && !after_resume && active.format==video::avc && active.encoder && !failure) {
                 trace_codec("avc_interop",active.format,active.encoder);
                 paths.backends[video::avc]=0;
                 paths.caps.hardware &= ~video::bit(video::avc);
             }
-            if (!failure && last_peer < next_reset) return type == refresh;
+            if (!failure && !after_resume && last_peer < next_reset) return type == refresh;
+            after_resume=false;
             next_reset = last_peer+1000;
             ++s.requests;
             repairing = true;
@@ -545,12 +547,14 @@ struct Sender : SenderState {
         } else if (type == hidden || type == resumed) {
             if (!receiving || paused == (type == hidden)) return false;
             paused = type == hidden;
+            after_resume=!paused;
             interrupt();
             if (!paused) {
                 until = last_peer+15000;
                 flights.resume(until);
             }
         } else if (type == presented || skip) {
+            after_resume=false;
             Flight f;
             if (!flights.retire(unsigned(msg.get(48)),unsigned(msg.get(52)),msg.get(56,8),f)) return false;
             if (skip) { ++superseded; return true; }
@@ -1000,6 +1004,28 @@ struct Viewer : ViewerState {
     FrameIntent intent{};
     video::Paths paths{};
     bool negotiated=false;
+    DecodeQueue inbox;
+    Presentation clock{};
+    unsigned resumes=0;
+    void sample() {
+        if (!s.owner.session || !s.epoch || paused) return;
+        const auto ms=media_now();
+        if (clock.bind({s.owner.generation,s.owner.display,platform.monitor,s.epoch,
+                        s.width,s.height,platform.refresh_hz},ms)) {
+            platform.measured=false;
+            platform.decoded_fps=platform.presented_fps=0;
+        }
+        if (inbox.size() || buffering || wait.picture_due) clock.expect(ms);
+        if (!clock.tick(ms)) return;
+        const auto& r=clock.last;
+        platform.measured=true;
+        platform.decoded_fps=r.decoded;
+        platform.presented_fps=r.presented;
+        fprintf(stderr,"09C epoch=%u size=%ux%u hz=%u decoded_fps=%u presented_fps=%u depth=%u queue_ms=%llu decode_ms=%llu render_ms=%llu freeze_ms=%llu\n",
+            s.epoch,s.width,s.height,Presentation::rate(platform.refresh_hz),r.decoded,r.presented,r.depth,
+            (unsigned long long)r.queue_ms,(unsigned long long)r.decode_ms,
+            (unsigned long long)r.render_ms,(unsigned long long)r.freeze_ms);
+    }
     bool end(Notice reason) { result = reason; return false; }
     bool announce(Notice n) {
         if (shown == n) return true;
@@ -1020,6 +1046,8 @@ struct Viewer : ViewerState {
         // broker has its own local release gate before replacing the owner.
         if (platform.events.allowed()) ++s.freezes;
         platform.events.configure(false,0,0);
+        inbox.clear();
+        clock.hide(media_now());
         s.clear();
         const auto q = sent, pointer = motion;
         static_cast<ViewerState&>(*this) = {};
@@ -1072,6 +1100,13 @@ struct Viewer : ViewerState {
     bool signal(Type type,unsigned failure=0) {
         Message msg;
         msg.set(type,s);
+        if (type==presented || type==retry_picture) {
+            if (!inbox.size()) return false;
+            const auto& f=inbox.front();
+            msg.put(48,f.epoch);
+            msg.put(52,f.serial);
+            msg.put(56,f.unit.stamp,8);
+        }
         if (type==ready && negotiated) capabilities(msg,paths.caps);
         if (type==retry_picture) msg.data[64]=uint8_t(failure);
         if (type == ready && (intent.requested != 60 || intent.receiver != 60)) {
@@ -1116,14 +1151,16 @@ struct Viewer : ViewerState {
         if (m.kind != Kind::admit) return true;
         const auto state = client.status();
         wait.admit(now());
+        // Negotiate the receiver's capability. The current monitor is local
+        // and may change mid-session. Pace presentation and its ACK dynamically.
         beat = now()+1000;
         if (state.owner.generation > 1) wait.notice = Notice::refreshing;
         return (state.access == Access::view || state.access == Access::control) &&
                s.create(state.owner) && announce(wait.notice) && signal(ready);
     }
-    bool request_retry() {
+    bool request_retry(bool resuming=false) {
         unsigned failure=0;
-        if (negotiated && decoder && codec_retries++<4) {
+        if (!resuming && negotiated && decoder && codec_retries++<4) {
             trace_codec("decoder_failed",format,decoder);
             paths.remove(format,decoder);
             failure=(paths.caps.formats & video::bit(format)) ? 1 : 2;
@@ -1132,14 +1169,15 @@ struct Viewer : ViewerState {
         wait.notice = Notice::refreshing;
         if (!freeze()) return false;
         ++s.requests;
-        s.interactive = s.offset = 0;
-        buffering = false;
+        s.interactive = 0;
         s.codec.reset();
         s.worker.stop();
-        return signal(retry_picture,failure);
+        const bool sent_retry=signal(retry_picture,failure);
+        inbox.clear();
+        return sent_retry;
     }
     bool select_format(const Message& m) {
-        if (!negotiated || proposal.format || buffering || !s.owner.session) return false;
+        if (!negotiated || proposal.format || buffering || inbox.size() || !s.owner.session) return false;
         FormatMessage plan{m.data[56],s.epoch+1,s.serial+1,
             {unsigned(m.get(58,2)),unsigned(m.get(60,2)),m.data[57]}};
         Message expected;
@@ -1170,6 +1208,7 @@ struct Viewer : ViewerState {
                 (restart ? !key : epoch != s.epoch || width != s.unit.width || height != s.unit.height))
                 return false;
             if (restart) {
+                if (inbox.size()) return false;
                 if (negotiated) {
                     if (!proposal.format || proposal.epoch!=epoch || proposal.serial!=serial ||
                         proposal.size.width!=width || proposal.size.height!=height) return false;
@@ -1188,6 +1227,7 @@ struct Viewer : ViewerState {
             s.epoch = epoch; s.serial = serial;
             s.unit = {s.unit.bytes,size,width,height,key,stamp};
             buffering = true;
+            sample();
         }
         Message expected;
         expected.set(video,s);
@@ -1204,21 +1244,27 @@ struct Viewer : ViewerState {
             buffering = false;
             return true;
         }
-        platform.events.configure(io.video_limit() && !wait.blocked() && s.interactive &&
-                                  client.status().state == State::ready,
-                                  s.width,s.height);
         s.unit.hevc=format==video::hevc;
+        s.offset=0;
+        buffering=false;
+        if (!inbox.push({s.unit,s.epoch,s.serial,s.width,s.height,restart,false,media_now()})) return false;
+        clock.queued(inbox.size());
+        return true;
+    }
+    bool decode(Received& f) {
+        const auto began=media_now();
+        const auto& unit=f.unit;
 #ifdef ODESK_SCREEN_TEST
         // Validate the native Mac parser against actual Annex B encoder output.
         if (format==video::avc || format==video::hevc) {
             Avcc packet;
-            auto* data = static_cast<uint8_t*>(malloc(s.unit.size+4096));
-            const bool parsed = packet.parse(s.unit,data,s.unit.size+4096);
+            auto* data = static_cast<uint8_t*>(malloc(unit.size+4096));
+            const bool parsed = packet.parse(unit,data,unit.size+4096);
             free(data);
             if (!parsed) return false;
         }
 #endif
-        Picture picture{};
+        auto& picture=f.picture;
         bool external=decoder!=0;
 #ifdef ODESK_MAC_VIEW
         // Native VT returns an IOSurface consumed by Metal. The optional
@@ -1226,31 +1272,55 @@ struct Viewer : ViewerState {
         if (decoder==video::vt && (format==video::avc || format==video::hevc)) external=false;
 #endif
         if (external) {
-            video::Job job{format,decoder,0,width,height,30,1800000,size,unsigned(key)};
+            const unsigned width=unit.width,height=unit.height;
+            video::Job job{format,decoder,0,width,height,30,1800000,unit.size,unsigned(unit.key)};
 #ifndef _WIN32
             if (!s.decoded) s.decoded=static_cast<uint8_t*>(malloc(video::max_raw));
             if (!s.decoded) return request_retry();
 #endif
-            if (!s.worker.process(job,s.unit.bytes,s.decoded)) return request_retry();
+            if (!s.worker.process(job,unit.bytes,s.decoded)) return request_retry();
             const auto* pixels=s.decoded ? s.decoded : s.worker.borrowed();
             if (!pixels) return request_retry();
             picture={pixels,pixels+width*height,pixels+width*height*5/4,width,height,width,width/2};
         }
 #ifdef ODESK_MAC_VIEW
-        if (!platform.render(s.unit,restart,external ? &picture : nullptr)) return request_retry();
+        if (!platform.prepare_view(unit,f.restart,external ? &picture : nullptr)) return request_retry();
 #else
-        if ((!decoder && !s.codec.decode(s.unit,restart,picture)) || !platform.display(picture)) return request_retry();
+        if (!decoder && !s.codec.decode(unit,f.restart,picture)) return request_retry();
 #endif
+        f.decoded=true;
+        sample();
+        clock.decoded(f.arrival,began,media_now());
+        return true;
+    }
+    bool dispatch() {
+        if (!inbox.size()) return true;
+        auto& f=inbox.front();
+        if (!f.decoded && !decode(f)) return false;
+        if (!inbox.size()) return true; // decoder requested a new prediction chain
+        const auto began=media_now();
+        if (!clock.ready(began)) return true;
+        platform.events.configure(io.video_limit() && !wait.blocked() && s.interactive &&
+                                  client.status().state==State::ready,f.width,f.height);
+#ifdef ODESK_MAC_VIEW
+        if (!platform.present_view()) return request_retry();
+#else
+        if (!platform.display(f.picture)) return request_retry();
+#endif
+        sample();
+        clock.presented(began,media_now());
         if (!wait.show(now())) return end(wait.notice);
         if (!s.shown && !client.presented(s.owner)) return false;
         s.shown = true;
         retrying = false;
         if (!announce(wait.notice)) return false;
         ++s.frames;
-        s.changes += restart; s.keys += key;
-        s.offset = 0;
-        buffering = false;
-        return signal(presented);
+        s.changes+=f.restart;
+        s.keys+=f.unit.key;
+        if (!signal(presented)) return false;
+        inbox.pop();
+        if ((buffering || inbox.size()) && !wait.fragment(now())) return end(wait.notice);
+        return true;
     }
     bool tick() {
         const auto state = client.status();
@@ -1275,20 +1345,36 @@ struct Viewer : ViewerState {
         if (!platform.events.flush([this](Event e){ return send(e); },now())) return false;
         if (s.owner.session && paused != platform.events.hidden) {
             paused = platform.events.hidden;
-            if (paused) pause_begin = now();
+            if (paused) {
+                pause_begin = now();
+                clock.hide(media_now());
+                platform.measured=false;
+            }
             else {
                 const auto t = now();
                 wait.resume(t,t-pause_begin);
                 if (deferred_refresh) deferred_refresh = wait.asked = false;
             }
             if (!signal(paused ? hidden : resumed)) return false;
+            if (!paused && s.shown && now()-pause_begin>=250 && !retrying && !wait.asked) {
+                ++resumes;
+                wait.notice=Notice::refreshing;
+                if (!freeze() || !wait.fragment(now())) return false;
+                if (inbox.size()) {
+                    if (!request_retry(true)) return false;
+                } else if (!buffering && !proposal.format) {
+                    ++s.requests;
+                    if (!signal(refresh)) return false;
+                }
+            }
         }
         if (s.owner.session && now() >= beat) {
             if (!signal(heartbeat)) return false;
             beat = now()+1000;
         }
         if (paused) return true;
-        for (unsigned batch = 0; batch < 32; ++batch) {
+        sample();
+        for (unsigned batch = 0; batch < 32 && !inbox.full(); ++batch) {
             Message msg;
             const int n = io.read_screen(msg.data,sizeof(msg.data));
             if (!n) break;
@@ -1319,7 +1405,7 @@ struct Viewer : ViewerState {
             } else if (msg.data[4] != video || !append(msg,unsigned(n)-header))
                 return end(wait.ended ? wait.notice : Notice::media_error);
         }
-        return true;
+        return dispatch();
     }
 };
 } // namespace
@@ -1577,6 +1663,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
         if (reason != Notice::cancelled) platform.show(reason);
         cancel = client.cancel();
         if (connected && !frozen && cancel[F::source]) control(io,cancel);
+        viewer.inbox.clear();
         stream.clear();
     }
     platform.dismiss();
@@ -1620,12 +1707,19 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     }
 #endif
     platform.close_view();
+    if (!host) fprintf(stderr,"09C decoded=%u presented=%u depth=%u epochs=%u resumes=%u longest_freeze_ms=%llu\n",
+        viewer.clock.total_decoded,viewer.clock.total_presented,viewer.clock.high_water,viewer.clock.resets,
+        viewer.resumes,(unsigned long long)viewer.clock.longest);
     if (host && sender.stats.acquired)
         fprintf(stderr,"09B encoder=%s gpu_copies=%u texture_frames=%u readbacks=%u cpu_convert=%u raw_ipc=%u fallback=%u resets=%u device_losses=%u\n",
                 video::backend(sender.active.encoder),sender.copies,sender.native,sender.readbacks,
                 sender.conversions,sender.uploads,sender.fallbacks,sender.gpu.resets,sender.gpu.device_losses);
 #ifdef ODESK_SCREEN_TEST
     if (host && sender.burst && !sender.released_in_burst) return false;
+    if (!host && (!strcmp(mode,"restore") || !strcmp(mode,"recover") || !strcmp(mode,"stall-packet") ||
+                  !strcmp(mode,"static") || !strcmp(mode,"hd") || !strcmp(mode,"bad-frame")))
+        printf("presentation %u %u %u %u %u %llu\n",viewer.clock.total_decoded,viewer.clock.total_presented,
+            viewer.clock.high_water,viewer.clock.resets,viewer.resumes,(unsigned long long)viewer.clock.longest);
     if (!strcmp(mode,"formats") || !strcmp(mode,"codec-repair") || !strcmp(mode,"texture") || !strcmp(mode,"lost-release"))
         printf("formats %u %u %u %u %u %u %u %u %u\n",host ? sender.active.format : viewer.format,
                host ? sender.active.encoder : viewer.decoder,sender.copies,sender.native,
@@ -1633,7 +1727,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
 #endif
     const bool clean = platform.clean() && !local.captured && !local.notice.session &&
                        !stream.unit.bytes && !stream.owner.session && stream.codec.empty() &&
-                       stream.worker.idle() && stream.texture.empty() && !stream.decoded &&
+                       stream.worker.idle() && stream.texture.empty() && !stream.decoded && !viewer.inbox.size() &&
                        !broker.active() && io.released() && !platform.events.allowed() &&
                        (host || client.status().state == State::ended);
     printf("screen %u %u %u %u %u %u %s %u %u %u\n",local.opens,stream.frames,stream.packets,

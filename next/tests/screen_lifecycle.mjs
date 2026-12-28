@@ -47,6 +47,10 @@ const faults = ["cancel-first","recover","bad-frame","late-first","no-picture","
 await pair(out,binary,faults.map(mode => [mode,false]),(mode,h,c) => {
   const a = h.lifecycle, b = c.lifecycle;
   console.log("05C",mode,a.reason,b.reason,"requests",a.requests,b.requests,"presented",c.frames);
+  if (mode==="recover" || mode==="bad-frame") {
+    assert.ok(c.presentation.decoded>c.frames);
+    assert.equal(c.presentation.presented,c.frames);
+  }
   assert.equal(h.opens,1);
   assert.equal(a.requests,mode === "cancel-first" ? 0 : 1);
   assert.equal(b.requests,a.requests);
@@ -83,6 +87,8 @@ await pair(out,binary,stalls.map(mode => [mode,true,mode==="stall-packet"]),(mod
   assert.equal(a.requests,mode==="static" ? 0 : 1);
   assert.equal(b.requests,a.requests);
   assert.equal(b.freezes,mode==="stall-packet" ? 1 : 0);
+  if (mode==="static") assert.equal(c.presentation.freezeMs,0);
+  if (mode==="stall-packet") assert.ok(c.presentation.freezeMs>=250);
   assert.equal(c.frames,mode==="stall-timeout" ? 1 : mode==="stall-packet" ? 6 : 7);
   assert.equal(h.frames,c.frames);
   assert.equal(b.reason,mode==="stall-timeout" ? "media_error" : "stopped");

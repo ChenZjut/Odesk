@@ -63,6 +63,15 @@ target("receiver_test")
     set_kind("binary")
     add_files("tests/receiver.cpp")
 
+if is_plat("windows","mingw") then
+    target("window_test")
+        set_kind("binary")
+        set_default(false)
+        add_files("tests/window.cpp","adapters/screen/windows.cpp","adapters/screen/dxgi.cpp")
+        add_syslinks("user32","gdi32","d3d11","dxgi","dxguid","wtsapi32","dwmapi")
+        if is_plat("windows") then add_cxflags("/utf-8") end
+end
+
 target("cadence_test")
     set_kind("binary")
     add_files("tests/cadence.cpp")

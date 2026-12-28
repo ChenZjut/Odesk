@@ -1,4 +1,4 @@
-"""03A–09B boundaries, message bindings and 02C-v1 deterministic samples."""
+"""03A–09C boundaries, message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path
@@ -67,7 +67,7 @@ def violation(file, text):
         if file.as_posix() == "tests/screen_resources.cpp" and name in (
                 "windows.h", "psapi.h", "fcntl.h", "unistd.h", "mach/mach.h"):
             continue
-        if file.as_posix() == "apps/screen.cpp" and name == "stdlib.h":
+        if file.as_posix() in ("apps/screen.cpp","apps/decode_queue.hpp") and name == "stdlib.h":
             continue
         if file.as_posix() == "adapters/screen/codec.cpp" and name in ("codec_api.h", "stdlib.h"):
             continue
@@ -95,8 +95,12 @@ def violation(file, text):
             continue
         if file.as_posix() == "tests/screen_apple.mm" and name == "adapters/screen/apple.hpp":
             continue
+        if file.as_posix()=="tests/window.cpp" and name in ("adapters/screen/platform.hpp","windows.h"):
+            continue
         if file.as_posix() == "tests/receiver.cpp" and name in (
                 "adapters/screen/mac_keys.hpp", "adapters/screen/avcc.hpp", "adapters/channel/pacing.hpp"):
+            continue
+        if file.as_posix()=="adapters/screen/presenter.hpp" and name in ("dwmapi.h","stdlib.h"):
             continue
         if file.as_posix() in ("adapters/screen/windows.cpp", "adapters/screen/dxgi.cpp") and name in (
                 "windows.h", "dwmapi.h", "wtsapi32.h", "d3d11.h", "dxgi1_2.h", "stdlib.h", "new", "atomic", "wchar.h"):

@@ -3,14 +3,13 @@
 #define WINVER 0x0a00
 #endif
 #include "adapters/screen/dxgi.hpp"
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
+#include "adapters/screen/presenter.hpp"
 #include <wtsapi32.h>
 #include <dwmapi.h>
 #include <atomic>
 #include <wchar.h>
 #include <new>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -66,6 +65,34 @@ struct Platform::Impl {
         return Decision::pending;
     }
     uint8_t* rgb = nullptr;
+    Presenter* renderer=nullptr;
+    bool software=false, fullscreen=false, details=false, resample=true, rebind=false;
+    unsigned visible_w=0,visible_h=0;
+    WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
+    DWORD style=0;
+    ULONGLONG next_display=0,next_title=0;
+    void reset_renderer() {
+        delete renderer;
+        renderer=nullptr;
+    }
+    void toggle(HWND hwnd) {
+        if (!fullscreen) {
+            MONITORINFO mi{sizeof(MONITORINFO)};
+            if (!GetWindowPlacement(hwnd,&saved) ||
+                !GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&mi)) return;
+            style=DWORD(GetWindowLongPtrW(hwnd,GWL_STYLE));
+            const RECT r=mi.rcMonitor;
+            SetWindowLongPtrW(hwnd,GWL_STYLE,style & ~WS_OVERLAPPEDWINDOW);
+            SetWindowPos(hwnd,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,
+                         SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
+        } else {
+            SetWindowLongPtrW(hwnd,GWL_STYLE,style);
+            SetWindowPlacement(hwnd,&saved);
+            SetWindowPos(hwnd,nullptr,0,0,0,0,SWP_NOZORDER|SWP_NOSIZE|SWP_NOMOVE|SWP_FRAMECHANGED);
+        }
+        fullscreen=!fullscreen;
+        resample=true;
+    }
     unsigned width = 0, height = 0;
     bool drawing = true, painted = false;
     const wchar_t* message = nullptr;
@@ -281,10 +308,28 @@ struct Platform::Impl {
             self = static_cast<Impl*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
             SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));
         }
-        if (self && (msg == WM_CLOSE || (msg == WM_KEYDOWN && w == VK_ESCAPE))) {
+        if (self && msg==WM_KEYDOWN && (w==VK_F11 || w==VK_F3 || w==VK_ESCAPE)) {
+            if (l & (1L<<30)) return 0;
+            if (w==VK_F3) { self->details=!self->details; self->next_title=0; }
+            else if (w==VK_F11 || self->fullscreen) self->toggle(hwnd);
+            else self->drawing=false;
+            return 0;
+        }
+        if (self && msg==WM_CLOSE) {
             self->drawing = false;
             return 0;
         }
+        if (self && msg==WM_DPICHANGED && !self->fullscreen) {
+            const auto& r=*reinterpret_cast<const RECT*>(l);
+            SetWindowPos(hwnd,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE);
+        }
+        if (self && (msg==WM_DISPLAYCHANGE || msg==WM_DPICHANGED || msg==WM_MOVE)) self->resample=true;
+        if (self && msg==WM_SIZE && w!=SIZE_MINIMIZED) {
+            if (self->renderer && !self->message) self->renderer->fit(hwnd);
+            InvalidateRect(hwnd,nullptr,FALSE);
+        }
+        if (msg==WM_ERASEBKGND) return 1;
+        if (msg==WM_DRAWITEM) return TRUE;
         if (self && msg == WM_PAINT && self->message) {
             PAINTSTRUCT ps{};
             HDC dc = BeginPaint(hwnd,&ps);
@@ -296,19 +341,19 @@ struct Platform::Impl {
             EndPaint(hwnd,&ps);
             return 0;
         }
-        if (self && msg == WM_PAINT && self->rgb) {
+        if (self && msg == WM_PAINT) {
             PAINTSTRUCT ps{};
             HDC dc = BeginPaint(hwnd,&ps);
             RECT r{};
             GetClientRect(hwnd,&r);
             FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-            int x = r.right, y = MulDiv(x,self->height,self->width);
-            if (y > r.bottom) { y = r.bottom; x = MulDiv(y,self->width,self->height); }
+            if (self->renderer || !self->rgb || !r.right || !r.bottom) { EndPaint(hwnd,&ps); return 0; }
+            auto v=Viewport::fit(r.right,r.bottom,self->visible_w,self->visible_h);
             BITMAPINFO bmp{};
             auto& h = bmp.bmiHeader;
             h.biSize = sizeof(h); h.biWidth = LONG(self->width); h.biHeight = -LONG(self->height);
             h.biPlanes = 1; h.biBitCount = 32; h.biCompression = BI_RGB;
-            int rows = StretchDIBits(dc,(r.right-x)/2,(r.bottom-y)/2,x,y,0,0,self->width,self->height,
+            int rows = StretchDIBits(dc,v.left,v.top,v.width,v.height,0,0,self->visible_w,self->visible_h,
                                      self->rgb,&bmp,DIB_RGB_COLORS,SRCCOPY);
             if (!rows || rows == int(GDI_ERROR)) self->drawing = false;
             else self->painted = true;
@@ -468,11 +513,11 @@ bool Platform::show(Notice status) {
         wc.hCursor = LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
         wc.lpszClassName = L"Odesk05AView";
         if (!RegisterClassW(&wc)) return false;
-        p->preview = CreateWindowW(wc.lpszClassName,L"Odesk · 仅观看",WS_OVERLAPPEDWINDOW,
+        p->preview = CreateWindowW(wc.lpszClassName,L"Odesk · 仅观看",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
             CW_USEDEFAULT,CW_USEDEFAULT,800,500,nullptr,nullptr,wc.hInstance,p);
-        if (!p->preview) return false;
+        if (!p->preview) { UnregisterClassW(wc.lpszClassName,wc.hInstance); return false; }
         SetWindowDisplayAffinity(p->preview,WDA_EXCLUDEFROMCAPTURE);
-        ShowWindow(p->preview,SW_SHOWNORMAL);
+        ShowWindow(p->preview,SW_SHOWNOACTIVATE);
     }
     switch (status) {
         case Notice::live: case Notice::view_only: p->message = nullptr; return true;
@@ -489,12 +534,37 @@ bool Platform::show(Notice status) {
         case Notice::incompatible: p->message = L"双方没有可用的画面格式，请选择自动后重试"; break;
         default: p->message = L"连接已断开，请检查网络后重新连接"; break;
     }
+    if (p->renderer) ShowWindow(p->renderer->child,SW_HIDE);
     InvalidateRect(p->preview,nullptr,FALSE);
     return UpdateWindow(p->preview) && p->drawing;
 }
 bool Platform::display(const Picture& pic) {
-    if (!p->preview) return false;
-    if (p->width != pic.width || p->height != pic.height) {
+    if (!p->preview || IsIconic(p->preview) || !pic.y || !pic.u || !pic.v ||
+        !events.width || !events.height || pic.width<events.width || pic.height<events.height ||
+        pic.width-events.width>1 || pic.height-events.height>1 ||
+        ((pic.width|pic.height)&1) || pic.stride<pic.width || pic.chroma<pic.width/2) return false;
+    if (p->rebind || p->visible_w!=events.width || p->visible_h!=events.height) {
+        p->reset_renderer();
+        p->rebind=false;
+        p->visible_w=events.width;
+        p->visible_h=events.height;
+        p->next_title=0;
+    }
+    if (!p->software) {
+        if (!p->renderer) {
+            p->renderer=new(std::nothrow) Presenter;
+            if (p->renderer && !p->renderer->open(p->preview,pic,p->visible_w,p->visible_h,refresh_hz))
+                p->reset_renderer();
+        }
+        if (p->renderer && p->renderer->draw(p->preview,pic)) {
+            if (p->message) { p->message=nullptr; InvalidateRect(p->preview,nullptr,FALSE); }
+            return true;
+        }
+        p->reset_renderer();
+        p->software=true;
+        fprintf(stderr,"09C DXGI presentation unavailable, using GDI\n");
+    }
+    if (!p->rgb || p->width != pic.width || p->height != pic.height) {
         free(p->rgb);
         p->width = pic.width;
         p->height = pic.height;
@@ -513,7 +583,8 @@ bool Platform::display(const Picture& pic) {
     p->message = nullptr;
     p->painted = false;
     InvalidateRect(p->preview,nullptr,FALSE);
-    return !IsIconic(p->preview) && UpdateWindow(p->preview) && p->drawing && p->painted;
+    return !IsIconic(p->preview) && UpdateWindow(p->preview) && p->drawing && p->painted &&
+           GdiFlush() && SUCCEEDED(DwmFlush()) && !IsIconic(p->preview);
 }
 bool Platform::watching() {
     MSG msg{};
@@ -522,10 +593,44 @@ bool Platform::watching() {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    events.hidden = p->preview && IsIconic(p->preview);
+    if (!p->preview) return false;
+    RECT r{};
+    DWORD cloaked=0;
+    events.hidden=IsIconic(p->preview) || !IsWindowVisible(p->preview) ||
+        !GetClientRect(p->preview,&r) || r.right<2 || r.bottom<2 ||
+        (SUCCEEDED(DwmGetWindowAttribute(p->preview,DWMWA_CLOAKED,&cloaked,sizeof(cloaked))) && cloaked);
+    const auto now=GetTickCount64();
+    const auto screen=MonitorFromWindow(p->preview,MONITOR_DEFAULTTONEAREST);
+    if (!events.hidden && (p->resample || now>=p->next_display)) {
+        MONITORINFOEXW info{};
+        info.cbSize=sizeof(info);
+        DEVMODEW mode{};
+        mode.dmSize=sizeof(mode);
+        unsigned hz=60;
+        if (GetMonitorInfoW(screen,&info) && EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode)
+            && mode.dmDisplayFrequency>=10 && mode.dmDisplayFrequency<=500) hz=mode.dmDisplayFrequency;
+        if (monitor!=uintptr_t(screen) || refresh_hz!=hz) {
+            monitor=uintptr_t(screen); refresh_hz=hz;
+            p->rebind=true;
+            p->software=false;
+            p->next_title=0;
+        }
+        p->next_display=now+1000;
+        p->resample=false;
+    }
+    if (now>=p->next_title) {
+        wchar_t text[160]{};
+        if (p->details && measured)
+            swprintf(text,160,L"Odesk · 仅观看   %u × %u   %u Hz   解码 %u fps   呈现 %u fps   %ls",
+                     p->visible_w,p->visible_h,refresh_hz,decoded_fps,presented_fps,p->software?L"GDI":L"DXGI");
+        else swprintf(text,160,L"Odesk · 仅观看    F3 状态    F11 全屏    Esc %ls",p->fullscreen?L"退出全屏":L"断开");
+        SetWindowTextW(p->preview,text);
+        p->next_title=now+500;
+    }
     return p->drawing;
 }
 void Platform::close_view() {
+    p->reset_renderer();
     if (p->preview) {
         DestroyWindow(p->preview);
         p->preview = nullptr;
@@ -535,6 +640,7 @@ void Platform::close_view() {
     p->rgb = nullptr;
 }
 bool Platform::clean() const {
-    return p->released && !p->thread && !p->ready && !p->shown && !p->panel && !p->preview && !p->rgb && p->dxgi.idle();
+    return p->released && !p->thread && !p->ready && !p->shown && !p->panel && !p->preview &&
+           !p->renderer && !p->rgb && p->dxgi.idle();
 }
 } // namespace odesk::screen

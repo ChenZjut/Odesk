@@ -166,6 +166,7 @@ struct Platform::Impl {
     NSTextField* mask = nil;
     CAMetalLayer* layer = nil;
     CVPixelBufferRef picture = nullptr; // borrowed from decoder, never leaves main thread
+    CVPixelBufferRef pending = nullptr;
     bool enabled = false;
 
     bool paint(Events& ev) {
@@ -269,19 +270,21 @@ bool Platform::show(Notice n) {
         return true;
     }
 }
-bool Platform::render(const Unit& unit, bool restart, const Picture* external) {
+bool Platform::prepare_view(const Unit& unit, bool restart, const Picture* external) {
     @autoreleasepool {
         if (restart) {
             [p->canvas blur];
             p->enabled = false;
             p->window.title = @"Odesk · 仅观看";
         }
+        // Do not expose a decoded but unscheduled image to an ordinary repaint.
+        p->picture=nullptr;
         if (external) {
             p->fallback.reset();
-            p->picture=p->decoder.upload(*external);
+            p->pending=p->decoder.upload(*external);
         } else {
-            p->picture=p->software && !unit.hevc ? nullptr : p->decoder.decode(unit,restart);
-            if (!p->picture) {
+            p->pending=p->software && !unit.hevc ? nullptr : p->decoder.decode(unit,restart);
+            if (!p->pending) {
                 if (unit.hevc) return false; // request a fresh key frame on a negotiated alternative
                 if (!p->software) fprintf(stderr,"09A VideoToolbox failed, trying OpenH264\n");
                 p->software=true;
@@ -290,9 +293,16 @@ bool Platform::render(const Unit& unit, bool restart, const Picture* external) {
                 if (p->fallback.empty() && !unit.key) return false;
                 Picture decoded{};
                 if (!p->fallback.decode(unit,restart || p->fallback.empty(),decoded)) return false;
-                p->picture=p->decoder.upload(decoded);
+                p->pending=p->decoder.upload(decoded);
             }
         }
+        return p->pending!=nullptr;
+    }
+}
+bool Platform::present_view() {
+    @autoreleasepool {
+        p->picture=p->pending;
+        p->pending=nullptr;
         if (!p->picture) return false;
         if (p->canvas.hidden) {
             p->canvas.hidden = NO;
@@ -324,6 +334,12 @@ bool Platform::watching() {
         }
         if (canvas->closed) return false;
         [NSApp updateWindows];
+        NSScreen* screen=window.screen;
+        if (screen) {
+            NSNumber* number=screen.deviceDescription[@"NSScreenNumber"];
+            monitor=number.unsignedLongLongValue;
+            refresh_hz=unsigned(screen.maximumFramesPerSecond);
+        }
         const bool hidden = window.miniaturized || !window.visible ||
                             !(window.occlusionState & NSWindowOcclusionStateVisible);
         if (hidden && !events.hidden) [canvas blur];

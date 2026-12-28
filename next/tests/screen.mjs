@@ -10,7 +10,7 @@ import {fileURLToPath} from "node:url";
 
 const out = resolve(process.argv[2]);
 const binary = join(out, process.platform === "win32" ? "screen_test.exe" : "screen_test");
-function media({lifecycle,...counts}) { return counts; }
+function media({lifecycle,presentation,...counts}) { return counts; }
 const cases = ["reject","cancel","no-card","no-notice","no-source","source-error","stop-mapped",
                "lost-loop","disconnect","normal","normal","hd","downgrade","control","control","backlog"];
 let passed = 0;
@@ -29,6 +29,8 @@ await pair(out,binary,cases.map((mode,i) =>
     assert.equal(h.changes,1);
     assert.deepEqual({...media(h),opens:0},media(c));
   } else if (mode === "hd") {
+    assert.equal(c.presentation.epochs,3);
+    assert.equal(c.presentation.presented,3);
     assert.equal(h.frames,3);
     assert.equal(h.keys,3);
     assert.equal(h.changes,3);

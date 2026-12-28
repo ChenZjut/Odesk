@@ -191,6 +191,7 @@ Capture Platform::acquire(Image& out) {
     if (i == (p->is("hd") ? 3u : 7u)) return Capture::finished;
     if (p->is("source-error")) return Capture::failed;
     if (p->is("lost-loop")) return Capture::rebuild;
+    if (p->is("restore") && i==1 && !p->refreshes) return Capture::idle;
     if (i == 1 && p->idle++ < 4) return Capture::idle;
     if (i == 4 && !p->reset) {
         p->reset = true;
@@ -361,6 +362,17 @@ bool Platform::show(Notice n) {
 bool Platform::watching() {
     p->opened = true;
     events.focus(true);
+    if (p->is("restore")) {
+        if (p->index==1 && !p->occluded) {
+            p->occluded=1;
+            p->stop_at=std::chrono::steady_clock::now()+std::chrono::milliseconds(400);
+        }
+        if (p->occluded) {
+            events.hidden=std::chrono::steady_clock::now()<p->stop_at;
+            monitor=2;
+            refresh_hz=p->index<3 ? 30 : 120;
+        }
+    }
     if (p->is("burst")) {
         if (events.active() && !p->sent) {
             p->sent = events.push({move,false,{99,198}}) && events.push({left_button,true,{1,2}}) &&

@@ -36,6 +36,9 @@ class Platform {
     Impl* p = nullptr;
 public:
     Events events;
+    uint64_t monitor=1;
+    unsigned refresh_hz=60, decoded_fps=0, presented_fps=0;
+    bool measured=false;
     Platform() = default;
     Platform(const Platform&) = delete;
     Platform& operator=(const Platform&) = delete;
@@ -55,7 +58,8 @@ public:
     bool inject(Event, unsigned width, unsigned height);
     bool release_inputs();
 #ifdef ODESK_MAC_VIEW
-    bool render(const struct Unit&, bool restart, const Picture* external = nullptr);
+    bool prepare_view(const struct Unit&, bool restart, const Picture* external = nullptr);
+    bool present_view();
 #ifdef ODESK_MAC_TEST
     struct Probe;
     Probe* probe = nullptr;

@@ -29,17 +29,20 @@ inline thread_local DeviceCache cache;
 inline void forget_device(ID3D11Device* stale) {
     if (cache.device.ptr==stale) cache.device.reset();
 }
-inline HRESULT capture_device(IDXGIAdapter1* adapter,ID3D11Device** result) {
+inline HRESULT capture_device(IDXGIAdapter1* adapter,ID3D11Device** result,bool rendering=false) {
+    static thread_local DeviceCache display;
+    auto& pool=rendering ? display : cache;
     DXGI_ADAPTER_DESC1 desc{};
     if (!adapter || FAILED(adapter->GetDesc1(&desc))) return E_FAIL;
-    auto& d=cache.device;
-    if (d.ptr && (d->GetDeviceRemovedReason()!=S_OK || cache.luid.LowPart!=desc.AdapterLuid.LowPart ||
-                  cache.luid.HighPart!=desc.AdapterLuid.HighPart)) d.reset();
+    auto& d=pool.device;
+    if (d.ptr && (d->GetDeviceRemovedReason()!=S_OK || pool.luid.LowPart!=desc.AdapterLuid.LowPart ||
+                  pool.luid.HighPart!=desc.AdapterLuid.HighPart)) d.reset();
     if (!d.ptr) {
         const auto hr=D3D11CreateDevice(adapter,D3D_DRIVER_TYPE_UNKNOWN,nullptr,
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&d.ptr,nullptr,nullptr);
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT|(rendering ? D3D11_CREATE_DEVICE_VIDEO_SUPPORT : 0),
+            nullptr,0,D3D11_SDK_VERSION,&d.ptr,nullptr,nullptr);
         if (FAILED(hr)) return hr;
-        cache.luid=desc.AdapterLuid;
+        pool.luid=desc.AdapterLuid;
     }
     d->AddRef();
     *result=d.ptr;
