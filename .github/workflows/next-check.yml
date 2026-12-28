@@ -208,6 +208,13 @@ jobs:
           xmake -j 3 -y audio_test
           "$out/audio_test"
           node tests/audio.mjs "$out"
+      - name: Check file-only TLS, disk checkpoints and concurrent duplex files over TURN
+        timeout-minutes: 4
+        run: |
+          out="build/$PLAT-$ARCH/release"
+          if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
+          node tests/files.mjs "$out"
+          node tests/file_link.mjs "$out"
       - name: Check game input to displayed feedback, capture release and 60/120 fallback
         run: |
           exec > >(tee build/game.log) 2>&1

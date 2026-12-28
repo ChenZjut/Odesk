@@ -182,7 +182,7 @@ for (const n of [1,2,4]) {
     if (t===1000) f4=host.enqueue(1000000);
     old=host.next(t);
     peer=client.next(t);
-    assert.equal(old.token,f2);
+    assert.equal(old.token,t<1000 || (t-1000)%100===0 ? f2:f4);
     assert.equal(peer.token,f3);
     assert(host.confirm(t,old,old.offset+old.bytes));
     if (peer.offset+peer.bytes<=65536) assert(client.confirm(t,peer,peer.offset+peer.bytes));
@@ -197,6 +197,8 @@ for (const n of [1,2,4]) {
   assert(client.confirm(3000,proof,65536,true));
   assert.equal(client.next(3000).offset,65536);
   assert(host.cancel(f2));
+  const resumed=host.checkpoint(3100,f4);
+  assert(resumed.confirmed>0 && host.confirm(3100,resumed,resumed.confirmed,true));
   assert.equal(host.next(3100).token,f4);
   const download=host.enqueue(65536,{update:true});
   assert(host.cancel(f4));
@@ -223,15 +225,16 @@ for (const n of [1,2,4]) {
   }
   const host=h.sender("host"), client=h.sender("client");
   assert(host.next(2499) && client.next(2499));
-  assert.equal(host.next(2500),undefined);
+  assert.equal(host.next(2500),undefined); // still pacing the previous dispatch
+  assert(host.next(2550)); // stalled job does not block the third job
   assert(client.next(2550));
-  assert.equal(client.next(3000),undefined);
+  assert(client.next(3000));
   assert.equal(host.next(3000,{control:40}).kind,"control");
   assert.equal(host.next(3000,{release:40}).kind,"release");
   assert.equal(host.next(3000,{audio:160}).kind,"audio");
   assert.equal(host.next(15000,{control:20}),undefined);
   assert(h.update({...grant,version:2,expires:30000},15000));
-  assert.equal(client.next(15000),undefined);
+  assert(client.next(15000)); // unsent jobs remain eligible after renewal
   h.close();
   assert.equal(host.pending+client.pending,0);
 }

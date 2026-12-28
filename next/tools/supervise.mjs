@@ -21,7 +21,7 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
   let addresses=options.addresses,redialing=false;
   let silentSince,presented;
   let tier="active";
-  let admitted=false,painted=0;
+  let admitted=false,painted=0,bulkEarly;
   const lifetime=new AbortController(),logins=new SignalLogins();
   const until=now()+180000;
   const report=(stage,fields={})=>onRoute?.({stage,...fields});
@@ -45,6 +45,7 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
   function stop(reason) {
     if (stopped) return;
     stopped=true;
+    ep.files?.close();
     lease.close();
     if (reason!=="closed" || waiting || active) local(reason==="revoked" ? "revoke":"stop");
     emit(reason==="revoked" ? "revoke":"done");
@@ -61,6 +62,7 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
     if (!waiting) {
       waiting=true;
       requested=false;
+      ep.files?.pause();
       local("pause");
       lease.pause();
       policy.lost(now(),{online,since:silentSince});
@@ -84,6 +86,8 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
     }
     owner=next;
     presented=next.generation;
+    if (bulkEarly==="@bulk-up "+next.generation) ep.files?.event(bulkEarly);
+    bulkEarly=undefined;
     emit("ready");
     const {route,budgetBps,kind}=policy.state;
     report("ready",{...next,route,kind,budgetBps:Number.isFinite(budgetBps)?budgetBps:null});
@@ -91,7 +95,10 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
   ep.shareBps=shareBps;
   ep.manage=value=>{
     try {
-      if (value.startsWith("@need-lease ")) lease.need(Number(value.slice(12)));
+      if (value.startsWith("@bulk-")) {
+        if (readyEarly && value==="@bulk-up "+readyEarly.generation) bulkEarly=value;
+        else if (!waiting && !stopped) ep.files?.event(value);
+      } else if (value.startsWith("@need-lease ")) lease.need(Number(value.slice(12)));
       else if (role==="host" && value.startsWith("@attention ")) {
         const [generation,level,dpi,motion]=value.slice(11).split(" ").map(Number);
         if (generation!==owner?.generation || waiting || !tiers[level]) return true;
@@ -341,5 +348,7 @@ export async function supervise({io,socket,ep,options,detail,initial,bound,meter
     stop("closed");
     ep.manage=undefined;
     ep.traffic=undefined;
+    await ep.files?.close();
+    ep.files=undefined;
   }
 }

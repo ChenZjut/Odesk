@@ -101,7 +101,7 @@ def main():
         require(html == (ROOT / "web/index.html").read_bytes(), "web output changed")
         result["web_sha256"] = hashlib.sha256(html).hexdigest()
         for name in ("wire.mjs", "schema.mjs", "recent.mjs", "login.mjs",
-                     "style.css", "entry.mjs", "binding.mjs", "session.mjs", "scene.mjs", "arrival.mjs"):
+                     "style.css", "entry.mjs", "binding.mjs", "session.mjs", "scene.mjs", "arrival.mjs", "receive.mjs"):
             require((out / "web" / name).read_bytes() == (ROOT / "web" / name).read_bytes(), name)
         first = sum((out / "web" / f).stat().st_size for f in ("index.html", "entry.mjs", "style.css"))
         require(first <= 64 * 1024, "browser entry exceeded uncompressed budget")

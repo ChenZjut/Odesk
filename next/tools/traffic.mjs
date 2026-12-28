@@ -146,7 +146,7 @@ export class ProcessBudget {
     const sender=role=>{
       check(alive() && (role==="host" || role==="client"));
       const enabled=()=>alive() && row.demand.files?.[role==="host" ? 0:1]===true;
-      return row.senders[role]??=new Sender(role,plan,enabled,()=>this.#busy());
+      return row.senders[role]??=new Sender(role,plan,enabled,now=>this.#busy(now));
     };
     return Object.freeze({plan,sender,
       reserve:(bps,until,now)=>{
@@ -214,8 +214,9 @@ export class ProcessBudget {
       }
     });
   }
-  #busy() {
-    for (const r of this.#rows.values()) if (Object.values(r.senders).some(s=>s.busy)) return true;
+  #busy(now) {
+    for (const r of this.#rows.values())
+      if (r.expires>now && Object.values(r.senders).some(s=>s.busy)) return true;
     return false;
   }
 }
@@ -230,7 +231,7 @@ class Sender {
   constructor(role,plan,enabled,busy) {
     this.#role=role; this.#plan=plan; this.#enabled=enabled; this.#busy=busy;
   }
-  get busy() { return this.#queue.some(f=>!f.update); }
+  get busy() { return this.#queue.some(f=>!f.update && !f.paused); }
   get pending() { return this.#queue.length; }
   clear() { this.#queue.length=0; }
   suspend() {
@@ -295,8 +296,12 @@ class Sender {
     const bps=budget.fileBps;
     if (!bps || pending.release || pending.control || pending.fileBlocked || pending.videoBlocked ||
         pending.keyframe || pending.repair || now<this.#due.file) return;
-    const f=this.#queue.find(job=>!job.update)??this.#queue[0];
-    if (!f || (f.update && this.#busy()) || this.#expired(f,now)) return;
+    const eligible=job=>!this.#expired(job,now) && job.sent<job.size && job.sent-job.confirmed<16384;
+    const f=this.#queue.find(job=>!job.update && eligible(job)) ??
+      (!this.#busy(now) && this.#queue.find(eligible));
+    if (!f) return;
+    this.#queue.splice(this.#queue.indexOf(f),1);
+    this.#queue.push(f);
     // Aim at 50 ms per chunk, 4 KiB maximum and 16 KiB outstanding.
     const offset=f.sent;
     const bytes=Math.min(4096,Math.max(1,Math.floor(bps/160)),f.size-offset,16384-(offset-f.confirmed));

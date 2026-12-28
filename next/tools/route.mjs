@@ -7,6 +7,7 @@ import {identity,peerIdentity} from "./path.mjs";
 import {target,NetworkError,NetworkSettings,requireRoute as check} from "./network.mjs";
 import {connectID,probe} from "./connect.mjs";
 import {rendezvous} from "./rendezvous.mjs";
+import {Transfers} from "./files.mjs";
 import {single,stream} from "./screen.mjs";
 import {pictureStore,scenes} from "./picture.mjs";
 import {inspect} from "./codecs.mjs";
@@ -66,6 +67,10 @@ export async function launch(out,action,file,signal,report=console.log) {
     check(profile.wall===undefined || profile.wall===false ||
       (profile.wall===true && side==="client" && viewOnly),"invalid-profile");
     limits.wall=profile.wall===true;
+    if (profile.transfers!==undefined) {
+      check(action==="connect" && !viewOnly && !limits.wall,"files-disabled");
+      limits.transfers=new Transfers(profile.transfers,event=>report("file",event));
+    }
     for (const k of ["systemAudio","allowMicrophone","muteHost"])
       check(profile[k]===undefined || typeof profile[k]==="boolean","invalid-profile");
     check(!profile.muteHost || profile.systemAudio,"invalid-profile");

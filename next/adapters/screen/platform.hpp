@@ -39,6 +39,7 @@ class Platform {
     Impl* p = nullptr;
 public:
     Events events;
+    bool files=false;
     audio::Choices sound{};
     PictureMenu menu{};
     unsigned scene_mask=7;

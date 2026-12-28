@@ -26,6 +26,15 @@ public:
     const char* remote_type() const { return remote_kind; }
     bool relayed() const { return relay; }
     bool add_screen();
+    static constexpr unsigned file_packet=1080;
+    void file_budget(bool on) { files=on; }
+    unsigned file_rate(unsigned gross) const {
+        if (!files || gross<=412000) return 0;
+        if (gross==UINT32_MAX) return 8000000;
+        return gross/8 < gross-412000 ? gross/8 : gross-412000;
+    }
+    bool write_file(const uint8_t*,unsigned);
+    int read_file(uint8_t*);
     int read_audio(uint8_t*,int);
     bool write_audio(const uint8_t*,unsigned);
     unsigned gross_limit() const { return pacer.video_limit(now()); }
@@ -78,7 +87,8 @@ public:
     unsigned video_limit() const {
         const auto bps = gross_limit();
         if (bps==UINT32_MAX) return bps;
-        return bps < reserved+32000 ? 0 : bps-reserved;
+        const auto used=reserved+file_rate(bps);
+        return bps < used+32000 ? 0 : bps-used;
     }
     void shape_screen(unsigned ceiling) { if (relay) pacer.shape(now(),ceiling); }
     bool apply(const VideoLease&);
@@ -89,7 +99,7 @@ public:
     unsigned control_buffered() const;
     int read(uint8_t* bytes, int capacity); // 0 if nothing is pending, negative on failure
     void close();
-    bool released() const { return pc < 0 && dc < 0 && video < 0 && track < 0 && sound<0 && opus<0 && !delete_error; }
+    bool released() const { return pc < 0 && dc < 0 && video < 0 && track < 0 && sound<0 && bulk<0 && opus<0 && !delete_error; }
     bool drained() const;
 private:
     bool delete_error = false;
@@ -99,6 +109,9 @@ private:
 #endif
     ScreenPacer pacer{};
     unsigned reserved=0;
+    int bulk=-1;
+    bool files=false;
+    uint64_t file_due=0;
     int pc = -1, dc = -1, video = -1, track = -1, sound=-1, opus=-1;
     bool relay = false, stun = false;
     char local_socket[8][96]{}, remote_socket[8][96]{};

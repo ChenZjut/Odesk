@@ -169,11 +169,32 @@ bool Channel::add_screen() {
     init.stream = 2;
     init.protocol = "odesk.screen.h264.v1";
     video = rtcCreateDataChannelEx(pc, "screen", &init);
+    init.stream=8;
+    init.protocol="odesk.files.v1";
+    bulk=rtcCreateDataChannelEx(pc,"files",&init);
     init.stream=6;
     init.protocol="odesk.audio.opus.v1";
     init.reliability.unordered=init.reliability.unreliable=true;
     sound=rtcCreateDataChannelEx(pc,"audio",&init);
-    return video>=0 && sound>=0;
+    return video>=0 && sound>=0 && bulk>=0;
+}
+// Credit is charged on actual dispatch. Each endpoint has at most half
+// the bulk allowance, including receipts and transport overhead.
+bool Channel::write_file(const uint8_t* data,unsigned n) {
+    const auto rate=file_rate(gross_limit())/2;
+    const auto t=now();
+    if (!rate || t<file_due || !data || !n || n>file_packet || bulk<0 || !rtcIsOpen(bulk) ||
+        control_buffered() || rtcGetBufferedAmount(bulk)!=0 || rtcGetBufferedAmount(video)>2048 ||
+        rtcGetBufferedAmount(sound)>0) return false;
+    if (rtcSendMessage(bulk,reinterpret_cast<const char*>(data),int(n))) return false;
+    file_due=t+((n+144)*8000ull+rate-1)/rate;
+    return true;
+}
+int Channel::read_file(uint8_t* data) {
+    if (!files || bulk<0 || !rtcIsOpen(bulk)) return 0;
+    int n=file_packet;
+    return rtcReceiveMessage(bulk,reinterpret_cast<char*>(data),&n)==0 && n>0 &&
+           n<=int(file_packet) ? n : 0;
 }
 bool Channel::write_audio(const uint8_t* data,unsigned n) {
     if (sound<0 || !rtcIsOpen(sound) || n>256 || !n || !data) return false;
@@ -307,6 +328,8 @@ bool Channel::replace(Channel& staged) {
     close();
     pc = staged.pc; dc = staged.dc; video = staged.video;
     sound=staged.sound;
+    bulk=staged.bulk;
+    staged.bulk=-1;
     staged.pc = staged.dc = staged.video = staged.sound = -1;
     relay = staged.relay; stun = staged.stun;
     pacer = staged.pacer;
@@ -375,6 +398,10 @@ void Channel::close() {
 #endif
     pacer = {};
     reserved=0;
+    files=false;
+    file_due=0;
+    if (bulk>=0 && rtcDeleteDataChannel(bulk)) delete_error=true;
+    bulk=-1;
     if (sound>=0 && rtcDeleteDataChannel(sound)) delete_error=true;
     if (opus>=0 && rtcDeleteTrack(opus)) delete_error=true;
     sound=opus=-1;

@@ -4,6 +4,8 @@ import {resolve,join} from "node:path";
 import {setTimeout as sleep} from "node:timers/promises";
 import {createServer,createConnection} from "node:net";
 import {once} from "node:events";
+import {mkdtemp,writeFile,rm,readdir} from "node:fs/promises";
+import {Transfers} from "../tools/files.mjs";
 import {fixture} from "../tools/fixture.mjs";
 import {connectID,probe} from "../tools/connect.mjs";
 import {authority} from "../tools/network.mjs";
@@ -72,11 +74,18 @@ for (const name of scenarios) {
       if (name==="inflight" && !i && m.stage==="retrying") queueMicrotask(()=>server.revoke(record.id));
       if (process.env.ODESK_ROUTE_TRACE) console.log(i,m.stage,m.kind??"",m.generation??"",m.reason??"");
     }}));
+  const folder=await mkdtemp(join(out,"handoff-"));
+  const progress=[[],[]];
+  const bytes=1024*1024;
+  const files=["vpn","readonly","downgrade","revoked"].includes(name);
+  if (files) await writeFile(join(folder,"source"),Buffer.alloc(bytes));
   const runs=Promise.allSettled(options.map((o,i)=>connectID(o,async ep=>{
     assert.equal(pids[i],undefined);
     pids[i]=ep.process.pid;
     const modes={display:"migrate-display",twice:"migrate-twice",downgrade:"migrate-view"};
-    return stream(ep,noPicture?name:modes[name]??"migrate",{audio:3});
+    const transfers=files?new Transfers([i?{id:1,receive:join(folder,"sink"),limit:bytes}:
+      {id:1,send:join(folder,"source")}],e=>progress[i].push(e)):undefined;
+    return stream(ep,noPicture?name:modes[name]??"migrate",{audio:3,transfers});
   })));
   const waitFor=async(pred,ms=10000,allowEnded=false)=>{
     const deadline=performance.now()+ms;
@@ -121,6 +130,7 @@ for (const name of scenarios) {
       continue;
     }
     await waitFor(()=>counts("ready",1));
+    if (name==="vpn" || name==="revoked") await waitFor(()=>progress.every(p=>p.some(e=>e.offset>0)));
     await sleep(350);
     if (signalGate) {
       signalGate.block(true);
@@ -198,6 +208,19 @@ for (const name of scenarios) {
       if (result.status==="rejected") throw result.reason;
       const {lifecycle}=result.value;
       assert.equal(lifecycle.pid,pids[i]);
+      if (files) {
+        const events=progress[i];
+        if (name==="readonly" || name==="downgrade") assert.deepEqual(events.map(e=>e.state),["cancelled"]);
+        else {
+          const before=events.filter(e=>e.generation===1).at(-1)?.offset;
+          assert(before>0 && before<bytes);
+          if (name==="vpn") {
+            const resume=events.find(e=>e.generation===2 && e.state===(i?"receiving":"sending"));
+            assert(resume && resume.offset>=before && events.at(-1).offset>before);
+          } else assert(!events.some(e=>e.generation===2));
+        }
+        assert.deepEqual(await readdir(folder),["source"]);
+      }
       const sound=result.value.sound;
       if (record.viewOnly || name==="downgrade") assert.equal(sound.sent+sound.played,0);
       else if (!terminal) assert.equal(sound.generation,name==="twice"?3:2,name+" restored audio");
@@ -254,6 +277,7 @@ for (const name of scenarios) {
     await ip?.close();
     await server.close();
     await runs;
+    await rm(folder,{recursive:true,force:true});
     meter.close();
     await relay?.close();
   }

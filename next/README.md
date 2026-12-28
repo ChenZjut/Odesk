@@ -547,6 +547,21 @@ Windows 额外运行 `xmake -y web` 和 `python tests/browser.py "$out"`。自�
 
 原生调试在 07A 的 ID 或 IP 配置中选 `"actor":"darwin","viewOnly":false`。Windows 机主按需设置 `systemAudio`、`allowMicrophone`、`muteHost`，均为布尔值，默认关闭。机主阅读审批卡并同意后，Mac 用户可在窗口上方静音播放或主动共享麦克风。Web 在 Windows 主机以 `ODESK_WEB_SOUND=1` 启动原有浏览器入口，获批后点击「播放声音」。[设备、权限、测试结果和限制](../docs/engineering/audio-1.0.md)。
 
+<a id="files12b"></a>
+
+## 12B · 文件与后台流量
+
+沿用 12A 生成的 `$out`、`screen_test` 和 Web 产物。自动化仅使用临时测试目录、回环证书和合成音视频。
+
+```powershell
+node tests/traffic.mjs
+node tests/files.mjs "$out"
+node tests/file_link.mjs "$out"
+node tests/handoff.mjs "$out" vpn readonly downgrade revoked
+```
+
+Windows 另跑 `python tests/browser.py "$out"`。托管 ID 调试使用双方各自的本机任务清单。仅传文件通过 `tools/file-only.mjs` 调用。[配置、测试范围、确认与清理](../docs/engineering/files-1.0.md)。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |

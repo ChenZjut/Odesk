@@ -8,11 +8,19 @@ import {isIP} from "node:net";
 import {target} from "./network.mjs";
 import {Endpoint,hostListener,bindLAN,connectByIP,connectById,directory,identity,peerIdentity} from "./path.mjs";
 import {fixture} from "./fixture.mjs";
+import {screenActive} from "./background.mjs";
+import {attachFiles} from "./file-link.mjs";
 import {codecPrefix} from "./codecs.mjs";
 import {pictureStore,scenes} from "./picture.mjs";
 
-export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=false,
-                                     scene,preferences,sceneMask=7,onWeakReady,audio=0}={}) {
+export async function stream(ep,mode,options) {
+  const leave=screenActive();
+  try { return await runScreen(ep,mode,options); }
+  finally { leave(); }
+}
+
+async function runScreen(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=false,
+                                     scene,preferences,sceneMask=7,onWeakReady,audio=0,transfers}={}) {
   if (ep.state !== "connected") throw new Error("not connected");
   if (typeof wall!=="boolean" || (wall && ep.role!=="client")) throw new RangeError("invalid preview");
   if (![requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && (v<=60 || v===120)))
@@ -26,7 +34,11 @@ export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=f
   const prefix=setting===(ep.role==="host"?7:0) ? "" : "picture "+setting+" ";
   if (![0,1,2,3,5,7].includes(audio) || (wall && audio)) throw new RangeError("invalid audio policy");
   const sound=audio ? "sound "+audio+" " : "";
-  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+sound+prefix+codecPrefix(codecs)+rate+(wall?"wall ":"")+mode);
+  if (transfers) {
+    if (!ep.manage || wall) throw new Error("file attachment unavailable");
+    ep.files=attachFiles(ep,transfers);
+  }
+  ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+(transfers?"files ":"")+sound+prefix+codecPrefix(codecs)+rate+(wall?"wall ":"")+mode);
   let result = (await ep.io.read(200000)).split(" ");
   let probe,cadence,format,presentation,office,game,weak,soundStats;
   if (mode==="audio" && result[0]==="audio-ready") {

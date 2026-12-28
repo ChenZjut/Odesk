@@ -47,6 +47,7 @@ constexpr COLORREF green = RGB(6,145,104), dark = RGB(16,55,45);
 struct Platform::Impl {
     Duplication dxgi;
     Source source{};
+    bool files=false;
     unsigned sound=0;
     std::atomic<unsigned> audio_state{0};
     unsigned painted_audio=0;
@@ -171,6 +172,7 @@ struct Platform::Impl {
         const auto* f = source.fingerprint;
         if (sharing) {
             label(dc,{16,2,298,31},action.load() == Decision::allow_control ?
+                  files ? L"Odesk   正在被控 · 键鼠和文件" :
                   (source.actor == 3 ? L"Odesk   正在被控 · Web 点击" : L"Odesk   正在被控 · 可操作键鼠") :
                   L"Odesk   正在共享主屏 · 仅观看",dark);
             swprintf(text,128,L"设备  %02X%02X %02X%02X %02X%02X",f[0],f[1],f[2],f[3],f[4],f[5]);
@@ -191,7 +193,8 @@ struct Platform::Impl {
         } else {
             const auto tick = GetTickCount64();
             unsigned sec = source.deadline > tick ? unsigned((source.deadline-tick+999)/1000) : 0;
-            swprintf(text,128,source.control ? L"Odesk   请求操作这台电脑      %u 秒" :
+            swprintf(text,128,source.control && files ? L"请求操作并传输指定文件      %u 秒" :
+                     source.control ? L"Odesk   请求操作这台电脑      %u 秒" :
                      L"Odesk   请求观看这台电脑的主屏      %u 秒",sec);
             label(dc,{20,8,410,40},text,dark);
             const wchar_t* actor = source.actor == 0 ? L"Windows" : source.actor == 1 ? L"macOS" :
@@ -450,6 +453,7 @@ bool Platform::prompt(const Source& c) {
     if (p->thread || !p->dxgi.pin_primary() || !console_desktop()) return false;
     p->source = c;
     p->sound=sound.allow;
+    p->files=files;
     p->ready = CreateEventW(nullptr,TRUE,FALSE,nullptr);
     p->shown = CreateEventW(nullptr,TRUE,FALSE,nullptr);
     if (!p->ready || !p->shown) return false;

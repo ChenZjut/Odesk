@@ -54,6 +54,8 @@ struct Host final : signaling::Local, Transport {
 enum class Handoff { keep, freeze, replaced, stop };
 struct Migration {
     Id silent_since = 0; // first missing peer evidence, never the reconnect clock
+    bool files=false;
+    virtual void transfer(bool permitted,bool busy) = 0;
     virtual Handoff poll(bool transport_down) = 0;
 };
 bool run(channel::Channel&, Host&, signaling::Broker&, Id, signaling::Client&,

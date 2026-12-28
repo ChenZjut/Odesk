@@ -11,7 +11,7 @@ import {Endpoint} from "./path.mjs";
 import {Arrival} from "./arrival.mjs";
 import {SimulatedNode} from "./wake.mjs";
 
-const files = ["index.html","style.css","entry.mjs","session.mjs","scene.mjs","arrival.mjs","binding.mjs","wire.mjs","schema.mjs","login.mjs"];
+const files = ["index.html","style.css","entry.mjs","session.mjs","receive.mjs","scene.mjs","arrival.mjs","binding.mjs","wire.mjs","schema.mjs","login.mjs"];
 function check(ok) { if (!ok) throw new Error("invalid negotiation"); }
 function sanitize(sdp,fixture,sound) {
   check(typeof sdp === "string" && sdp.length < 16384 && !/[^\x20-\x7e\r\n]/.test(sdp));

@@ -301,7 +301,52 @@ struct HandoffDriver final : screen::Migration {
         binary(challenge.bytes,challenge.length);
         return true;
     }
+    // One pending packet and one unconsumed delivery. The parent handles
+    // local file descriptors. This thread never performs disk I/O.
+    uint8_t packet[channel::Channel::file_packet]{};
+    unsigned pending=0, file_generation=0;
+    bool delivered=false, idle=false;
+    void transfer(bool permitted,bool busy) override {
+        if (!permitted || frozen || !previous.session || status().owner!=previous) return;
+        if (file_generation!=previous.generation) {
+            pending=0;
+            delivered=idle=false;
+            file_generation=unsigned(previous.generation);
+            printf("@bulk-up %u\n",file_generation);
+            fflush(stdout);
+        }
+        live.file_budget(!idle);
+        if (idle) return;
+        if (!delivered) {
+            uint8_t data[channel::Channel::file_packet];
+            const auto size=live.read_file(data);
+            if (size>0) {
+                printf("@bulk-data %u ",file_generation);
+                hex(data,unsigned(size));
+                delivered=true;
+            }
+        }
+        if (pending && !busy && live.write_file(packet,pending)) {
+            pending=0;
+            printf("@bulk-sent %u\n",file_generation);
+            fflush(stdout);
+        }
+    }
     bool command(char* line) {
+        if (files && !strncmp(line,"bulk ",5)) {
+            char* args=line+5;
+            unsigned g;
+            if (!read_share(args,g) || frozen || !g || g!=file_generation || previous.generation!=g)
+                return true;
+            if (!strcmp(args,"read")) delivered=false;
+            else if (!strcmp(args,"idle")) idle=true;
+            else {
+                const size_t n=strlen(args);
+                if (!pending && n && !(n%2) && n/2<=sizeof(packet) && unhex(args,packet,n/2))
+                    pending=unsigned(n/2);
+            }
+            return true;
+        }
         if (!strcmp(line,"stop")) return false;
         if (!strcmp(line,"revoke")) {
             if (host) broker.revoke(claim.visitor.device);
@@ -546,6 +591,7 @@ struct Endpoint {
             unsigned share;
             char* args = start+8;
             if (!read_share(args,share) || !rtc.set_share(share)) return false;
+            if (!strncmp(args,"files ",6)) { driver.files=true; args+=6; }
             events.managed = true;
             driver.request_lease();
             return screen::run(rtc,effects,broker,handle,client,join,link,host,args,&driver);

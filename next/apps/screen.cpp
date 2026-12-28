@@ -1806,6 +1806,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
 #ifdef ODESK_WEB_RTC
     web_audio=io.web_audio();
 #endif
+    platform.files=migration && migration->files;
     auto& sound=platform.sound;
     sound={};
     if (!strncmp(mode,"sound ",6)) {
@@ -2060,7 +2061,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
                 viewer.result == Notice::interrupted) continue;
             break;
         }
-        if (sound.allow) {
+        if (sound.allow || platform.files) {
             const auto status=host ? broker.status(handle,now()) : client.status();
             const bool granted=status.state==State::ready && status.access==Access::control &&
                 status.owner==stream.owner && !platform.wall && (!host || (local.publish(stream.owner) &&
@@ -2077,6 +2078,9 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
             const bool opening=!stream.interactive && !duplex.established(stream.owner);
             duplex.step(stream.owner,granted,recovering || (granted && (held || !stream.shown || opening)),
                         media_now(),stream.video_stamp,stream.displayed);
+            if (platform.files)
+                migration->transfer(granted && !held && stream.shown && stream.interactive,
+                                    host && (sender.repairing || stream.unit.size));
 #ifdef ODESK_SCREEN_TEST
             if (!host && !audio_ready && duplex.played>=5 && !strcmp(mode,"audio")) {
                 audio_ready=true;

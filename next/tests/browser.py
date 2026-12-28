@@ -166,6 +166,26 @@ def exercise(browser, info, case, queue):
         page.screenshot(path=OUT/("browser-"+case+".png"))
     page.fill("#device", info["id"])
     if case == "control":
+        assert page.evaluate("""async () => {
+          const {receiveFile}=await import("/receive.mjs");
+          const data=new TextEncoder().encode("abc");
+          const task={size:3,sha256:"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            chunks:[{offset:0,data}]};
+          for (const fault of ["open","write","close"]) {
+            const fail=()=>{throw Error(fault)};
+            const handle={getFile:async()=>({size:0}),createWritable:fault==="open"?fail:
+              async()=>({write:async()=>{},abort:async()=>{},[fault]:fail})};
+            try { await receiveFile({...task,handle}); return false; }
+            catch(e) { if (e.message!==fault) return false; }
+          }
+          const root=await navigator.storage.getDirectory();
+          const name=crypto.randomUUID();
+          const handle=await root.getFileHandle(name,{create:true});
+          try {
+            const result=await receiveFile({...task,handle});
+            return result.state==="complete" && await (await handle.getFile()).text()==="abc";
+          } finally { await root.removeEntry(name); }
+        }""")
         bad = str((int(info["password"])+1) % 1000000).zfill(6)
         page.fill("#password", bad)
         page.click("#submit")
