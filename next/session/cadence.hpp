@@ -171,6 +171,22 @@ public:
         }
     }
     void activity() { gap = still = false; }
+    // Re-test a stale low estimate on the first operation after idle.
+    // Retain grant, source and device ceilings, rollback and cooldown.
+    void wake(uint64_t ms) {
+        const auto p=plan();
+        if (still) last_ack=0; // ignore the quiet gap, retain a new recovery probe
+        if (still && !probing && ms>=cool_until && p.target && p.target<p.budget) {
+            previous=caps;
+            const auto step=lower(p.budget,p.target+higher(1,p.target/5));
+            if (caps.delivery==p.target) caps.delivery=step;
+            else if (caps.net==p.target) caps.net=step;
+            else caps.device=step;
+            probing=true;
+            cool_until=ms+3000;
+        }
+        activity();
+    }
     void presented(uint64_t ms, FrameCost cost) {
         if (!grant || still || (last_ack && ms <= last_ack)) return;
         if (last_ack && ms-last_ack > 1500) interrupt();

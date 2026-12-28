@@ -19,6 +19,7 @@ void Codec::reset() {
     }
     free(pixels);
     pixels = nullptr;
+    identical = false;
     width = height = 0;
     ceiling_fps = target_fps = 0;
     encoded = 0;
@@ -32,6 +33,8 @@ bool Codec::configure(unsigned w, unsigned h, unsigned ceiling) {
     SEncParamExt cfg{};
     if (e->GetDefaultParams(&cfg)) return false;
     cfg.iUsageType = CAMERA_VIDEO_REAL_TIME;
+    // Let the post-scroll P frame refine residuals on stationary text.
+    cfg.bEnableBackgroundDetection = false;
     cfg.iPicWidth = int(w);
     cfg.iPicHeight = int(h);
     cfg.iRCMode = RC_BITRATE_MODE;
@@ -76,6 +79,7 @@ bool Codec::convert(const Image& src, unsigned ceiling, bool raw_only) {
     if (!ceiling || ceiling > 60 || !src.bgra || !dimensions(src.width,src.height) ||
         src.pitch < 4*src.width || src.pitch > 65536) return false;
     const unsigned w = (src.width+1) & ~1u, h = (src.height+1) & ~1u;
+    identical = pixels && w==width && h==height && ceiling==ceiling_fps;
     if (w != width || h != height || ceiling != ceiling_fps) {
         if (raw_only) {
             reset();
@@ -98,12 +102,18 @@ bool Codec::convert(const Image& src, unsigned ceiling, bool raw_only) {
                 return uint8_t(16+((66*p[2]+129*p[1]+25*p[0]+128)>>8));
             };
             auto* dst = pixels+y*w+x;
-            dst[0] = luma(row+i);
-            dst[1] = luma(row+j);
-            dst[w] = luma(next+i);
-            dst[w+1] = luma(next+j);
-            *u++ = uint8_t(128+((-38*r-74*g+112*b+512)>>10));
-            *v++ = uint8_t(128+((112*r-94*g-18*b+512)>>10));
+            // Compare every coded sample as it is replaced, including chroma.
+            // Padding and BGRA alpha never trigger another encode.
+            auto store = [&](uint8_t& to,uint8_t value) {
+                if (identical && to!=value) identical=false;
+                to=value;
+            };
+            store(dst[0],luma(row+i));
+            store(dst[1],luma(row+j));
+            store(dst[w],luma(next+i));
+            store(dst[w+1],luma(next+j));
+            store(*u++,uint8_t(128+((-38*r-74*g+112*b+512)>>10)));
+            store(*v++,uint8_t(128+((112*r-94*g-18*b+512)>>10)));
         }
     }
     return true;

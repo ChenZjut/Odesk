@@ -1,4 +1,5 @@
 #include "session/cadence.hpp"
+#include "session/office.hpp"
 #include "session/send_queue.hpp"
 #include "adapters/channel/pacing.hpp"
 #include <stdio.h>
@@ -8,6 +9,59 @@ using namespace odesk::screen;
 
 namespace {
 constexpr unsigned pool = 1760000;
+
+bool office() {
+    Office o;
+    CHECK(o.input(30000,true) && !o.input(30004,true));
+    CHECK(o.warm(30300) && !o.take(30300,pool,true)); // wheel on an edge
+    o.image(30310,false);
+    o.image(30530,false);
+    CHECK(!o.take(30600,pool,true) && !o.take(30770,pool,false));
+    CHECK(!o.take(30770,100000,true) && o.take(30771,pool,true));
+    CHECK(!o.take(31000,pool,true));
+    o.image(31020,true);
+    CHECK(!o.take(31300,pool,true)); // cooldown
+    CHECK(o.take(31800,pool,true));
+    o.image(32000,true);
+    o.input(32001,false);
+    CHECK(!o.take(33500,pool,true)); // key cancels old settling work
+    o.image(34000,true);
+    CHECK(!o.take(36000,pool,true)); // no stale replay
+    o.image(37000,true);
+    CHECK(!o.take(37250,0,true));
+    CHECK(o.input(37500,true) && !o.take(37800,pool,true)); // new burst, no new image
+    o.image(37801,false);
+    o={}; // quota expiry, suspension or changed layout
+    CHECK(!o.take(38800,pool,true));
+    PointerChannel pointer;
+    pointer.latest={Pointer::separate,1,65535};
+    CHECK(pointer.ready(0) && pointer.latest.valid());
+    pointer.commit(0,true);
+    for (unsigned t=1;t<125;++t) {
+        pointer.latest.x=t;
+        CHECK(!pointer.ready(t));
+    }
+    CHECK(pointer.ready(125));
+    pointer.commit(125,true);
+    CHECK(pointer.sent.x==124 && !pointer.ready(10000));
+    CHECK(!(Pointer{Pointer::separate,65536,0}.valid()) && !(Pointer{Pointer::embedded,0,1}.valid()));
+
+    Cadence rate;
+    CHECK(rate.begin({},true));
+    rate.budget(pool);
+    for (unsigned ms=1;ms<45000;ms+=200) rate.presented(ms,{1,0,300});
+    CHECK(rate.plan().target==5);
+    rate.idle(45000); rate.idle(75000);
+    rate.wake(75001);
+    CHECK(rate.plan().capture==6 && rate.plan().budget==30);
+    for (unsigned ms=75002;ms<105000;ms+=100) rate.presented(ms,{1,0,4});
+    CHECK(rate.plan().target==30);
+    rate.budget(0);
+    rate.wake(106000);
+    CHECK(!rate.plan().capture);
+    puts("10A scroll, detail, cursor, idle wake, recovery and budget passed");
+    return true;
+}
 
 bool queue() {
     SendWindow w;
@@ -272,7 +326,7 @@ bool disturbance(Condition mode) {
 } // namespace
 
 int main() {
-    if (!queue() || !b04() || !scheduling() || !limits() || !feedback() ||
+    if (!office() || !queue() || !b04() || !scheduling() || !limits() || !feedback() ||
         !disturbance(Condition::link) || !disturbance(Condition::persistent) ||
         !disturbance(Condition::latency)) return 1;
     puts("08B B04 shared capture, lag, per-path limits, idle, cooldown and weak link recovery passed");

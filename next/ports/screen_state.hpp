@@ -2,6 +2,19 @@
 #include <stdint.h>
 
 namespace odesk::screen {
+// ODV1 display hint advertised only by screen viewers, outside the signed
+// operation set. An old host can ignore this optional bit.
+inline constexpr unsigned pointer_hint=1u<<29;
+struct Pointer {
+    enum Mode : uint8_t { hidden, separate, embedded };
+    Mode mode=hidden;
+    unsigned x=0,y=0;
+    bool operator==(const Pointer&) const = default;
+    bool valid() const {
+        return mode==separate ? x<=65535 && y<=65535 :
+            (mode==hidden || mode==embedded) && !x && !y;
+    }
+};
 // The UI never receives a raw network error, device name or codec payload.
 enum class Notice {
     approval, first, refreshing, silent, live, view_only,

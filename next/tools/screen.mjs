@@ -18,7 +18,12 @@ export async function stream(ep, mode, {requestedFps=60,deviceFps=60,codecs}={})
   const rate=requested===60 && deviceFps===60 ? "" : `rate ${requested} ${deviceFps} `;
   ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+codecPrefix(codecs)+rate+mode);
   let result = (await ep.io.read(200000)).split(" ");
-  let probe,cadence,format,presentation;
+  let probe,cadence,format,presentation,office;
+  if (ep.role==="host" && result[0]==="office" && result.length===9) {
+    const [duplicates,refinements,pointers,wakes,idle,bytes,format,encoder]=result.slice(1).map(Number);
+    office={duplicates,refinements,pointers,wakes,idle,bytes,format,encoder};
+    result=(await ep.io.read()).split(" ");
+  }
   if (ep.role==="client" && result[0]==="presentation" && result.length===7) {
     const [decoded,presented,depth,epochs,resumes,freezeMs]=result.slice(1).map(Number);
     presentation={decoded,presented,depth,epochs,resumes,freezeMs};
@@ -54,6 +59,7 @@ export async function stream(ep, mode, {requestedFps=60,deviceFps=60,codecs}={})
   if (cadence) counts.cadence = cadence;
   if (format) counts.format = format;
   if (presentation) counts.presentation = presentation;
+  if (office) counts.office = office;
   if (probe) counts.probe = probe;
   if (!handles) return {...counts,reason,requests};
   return {...counts,lifecycle};

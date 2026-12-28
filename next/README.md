@@ -433,6 +433,28 @@ Windows 在交互式控制台运行 `xmake -y window_test` 和 `"$out/window_tes
 
 切换 720p / 1080p、移动到不同刷新率显示器、最小化再恢复。核对 [09C 日志与验收](../docs/engineering/presentation-1.0.md)，记录每个完整秒及会话结束汇总。合成回环、原生窗口与异机性能分开记录。
 
+<a id="office10a"></a>
+
+## 10A 普通办公
+
+沿用 09C 的构建目录、回环 TURN 与 `out`。从 `next/` 运行，默认直连和强制 UDP TURN 各静止 30 秒。加 `--quick` 可缩短到每组 1.3 秒，仅用于快速回归。
+
+```sh
+xmake -y h264
+xmake -y cadence_test
+xmake -y screen_test
+"$out/h264"
+"$out/cadence_test"
+node tests/office.mjs "$out"
+node tests/cadence.mjs "$out"
+xmake -y web
+node tests/browser_contract.mjs "$out"
+```
+
+Windows 再运行 `xmake -y window_test`、`"$out/window_test.exe"` 和 `python tests/browser.py "$out"`。后者需要 Chrome 与 Playwright。按 09A 配好本机可选编解码进程后，可运行 `node tests/office.mjs "$out" --quick --backend=nvenc` 验证 HEVC 硬编与 D3D11VA，按设备替换为 `qsv` 或 `amf`。`--backend=av1` 只测软件直连。指定后端不可用时测试应失败。
+
+对照 [10A 日志及验收](../docs/engineering/office-1.0.md)。`feedback_ms` 从合成滚轮入队计至首张变化图，`text_error` 是末页回补前后的亮度绝对误差和。`detail_bytes` 只算压缩画面载荷。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |
@@ -455,6 +477,7 @@ Windows 在交互式控制台运行 `xmake -y window_test` 和 `"$out/window_tes
 | [09A 编码协商](session/formats.hpp) | 本地驱动与会话策略隔离，远端只声明格式及限制 | [矩阵](tests/formats.cpp)、[链路与可选硬件](tests/formats.mjs) |
 | [09B GPU 数据链路](../docs/engineering/gpu-1.0.md) | 本机纹理、格式转换、CPU 回退与资源释放 | [会话对照](tests/texture.mjs)、[平台策略](tests/formats.cpp) |
 | [09C 接收与呈现](../docs/engineering/presentation-1.0.md) | 解码队列、刷新率、后台恢复与呈现统计 | [时钟](tests/receiver.cpp)、[回环](tests/presentation.mjs)、[Windows 窗口](tests/window.cpp) |
+| [10A 普通办公](../docs/engineering/office-1.0.md) | 静态去重、指针、唤醒与细节回补 | [办公回环](tests/office.mjs)、[低帧恢复](tests/cadence.cpp)、[逐像素比较](tests/h264.cpp) |
 | [服务端](server/main.cpp) | 独立编译 | 无桌面、编解码或 SDK 链接依赖 |
 
 [边界检查](tools/check.py)检查项目头引用、外部类型、构建文件和 25 个反例，校验契约与两份绑定，并按 [02C-v1](../docs/testing/fixtures-1.0.md)重算 P/T/H、I2、F0–F4、A1、L1–L3。它是静态规则，新增语言或模块需同步补规则。时钟只推进输入事件。04B 验审批、重登和恢复预算。07B 接真实活性和路径变化。

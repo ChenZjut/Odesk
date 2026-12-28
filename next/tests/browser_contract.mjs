@@ -6,7 +6,15 @@ import {serve} from "../tools/browser.mjs";
 
 const out = resolve(process.argv[2]);
 const asset = name => import(pathToFileURL(resolve(out,"web",name+".mjs")));
-const {point,Pictures,videoFormats,compatibleVideo} = await asset("session");
+const {point,pointerHint,Pictures,videoFormats,compatibleVideo} = await asset("session");
+{
+  const p={epoch:2,w:640,h:360,width:640,height:359}, rect={width:640,height:480};
+  const hint={mode:1,x:65535,y:65535,epoch:2};
+  assert.deepEqual(pointerHint(rect,p,hint,false),{x:639,y:418});
+  assert.equal(pointerHint(rect,p,hint,true),undefined);
+  assert.equal(pointerHint(rect,p,{...hint,epoch:1},false),undefined);
+  assert.deepEqual(pointerHint(rect,p,{...hint,mode:2},true),{embedded:true});
+}
 assert.equal(videoFormats(),null);
 assert.equal(videoFormats({getCapabilities(){throw new Error();}}),null);
 assert.deepEqual(videoFormats({getCapabilities:()=>({codecs:["H264","hevc","H265","AV1","VP9"]

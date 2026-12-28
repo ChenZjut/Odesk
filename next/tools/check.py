@@ -1,4 +1,4 @@
-"""03A–09C boundaries, message bindings and 02C-v1 deterministic samples."""
+"""03A–10A boundaries, message bindings and 02C-v1 deterministic samples."""
 import hashlib
 import os
 from pathlib import Path

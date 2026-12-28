@@ -497,10 +497,16 @@ struct Endpoint {
         if (host && who.device.actor == devices::Origin::web) expected = wire::Role::web;
         Frame own = wire::hello(role, host ? claim.host_instance : who.instance,
                                host ? who.instance : claim.host_instance);
+#ifdef ODESK_SCREEN
+        if (!host) own[F::optional] |= screen::pointer_hint;
+#endif
         Frame peer{};
         bool echo = false;
         if (!send(own) || !receive(peer, echo) || echo ||
             wire::negotiate(own, peer, expected, link) != wire::Error::ok) return false;
+#ifdef ODESK_SCREEN
+        effects.platform.pointer_channel = host && (peer[F::optional] & screen::pointer_hint);
+#endif
         if (host) {
             Number id = broker.issue({who.device, claim.visit, claim.access, join_until ? join_until : now()+90000,
                                       now()+180000, 1, false}, now());

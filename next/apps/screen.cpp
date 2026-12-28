@@ -2,6 +2,7 @@
 #include "apps/decode_queue.hpp"
 #include "adapters/screen/media_clock.hpp"
 #include "session/send_queue.hpp"
+#include "session/office.hpp"
 #include "session/formats.hpp"
 #include "session/screen_wait.hpp"
 #ifdef ODESK_SCREEN_TEST
@@ -130,7 +131,7 @@ constexpr unsigned header = 80, fragment = 4096;
 static_assert(header+fragment <= channel::Channel::max_packet);
 enum Type : uint8_t { ready = 1, video, presented, heartbeat, interactive, hidden, resumed,
                       pulse, refresh, retry_picture, check_control, pending_picture, abandon_picture, skipped,
-                      format_offer, format_accept };
+                      format_offer, format_accept, pointer_update };
 struct Message {
     uint8_t data[header+fragment]{};
     void put(unsigned pos, Id value, unsigned n = 4) {
@@ -158,6 +159,14 @@ struct Message {
         data[7] = uint8_t(s.unit.height-s.height);
         put(64,s.unit.width); put(68,s.unit.height);
         put(72,s.unit.size); put(76,s.offset);
+    }
+    void cursor(const Stream& s,Pointer value) {
+        set(heartbeat,s);
+        data[4]=pointer_update;
+        data[5]=uint8_t(value.mode);
+        put(48,s.epoch);
+        put(52,value.x,2);
+        put(54,value.y,2);
     }
     bool valid(const Stream& s, int n) const {
         if (n < int(header) || n > int(sizeof(data)) || memcmp(data,"ODV1",4) ||
@@ -266,6 +275,10 @@ struct SenderState {
     bool abandon = false;
     Id retry_after = 0, skip_since = 0, until = 0, last_peer = 0;
     Cadence rate{};
+    Office office{};
+    PointerChannel cursor{};
+    unsigned duplicates=0, refinements=0, pointers=0, wakes=0, detail_bytes=0;
+    uint64_t last_source=0;
     CaptureSchedule<1> schedule{};
     Sampling sample{};
     RateStats stats{};
@@ -310,6 +323,8 @@ struct Sender : SenderState {
         flights.invalidate_samples();
     }
     void interrupt() {
+        office={};
+        cursor={};
         rate.interrupt();
         schedule = {};
         sample = {};
@@ -355,16 +370,21 @@ struct Sender : SenderState {
             !m[F::q] || m[F::q] < last_q || (new_generation ? m[F::q] == last_q :
                 m[F::q]-last_q > 1)) return false;
         if (last_q == m[F::q] && (local.edge != event || local.edge_epoch != epoch)) return false;
-#ifdef ODESK_SCREEN_TEST
         const bool fresh = m[F::q] > last_q;
-#endif
         first_key = false;
         local.edge = event;
         local.edge_epoch = epoch;
         last_q = m[F::q];
         auto response = broker.receive(handle,m,now());
-        if (response.kind == Kind::receipt && response[F::phase] == unsigned(wire::Phase::completed))
-            rate.activity();
+        if (fresh && response.kind == Kind::receipt && response[F::phase] == unsigned(wire::Phase::completed)
+            && event.key!=release_all && !paused && epoch==s.interactive && local.input_budget) {
+            const auto ms=media_now();
+            if (office.input(ms,event.key==wheel || event.key==horizontal)) {
+                schedule={}; // one immediate poll per burst, never per wheel notch
+                ++wakes;
+            }
+            rate.wake(ms);
+        }
 #ifdef ODESK_SCREEN_TEST
         if (fresh && response.kind == Kind::receipt && response[F::phase] == unsigned(wire::Phase::completed)) {
             ++applied;
@@ -395,7 +415,6 @@ struct Sender : SenderState {
             if (m[F::q] <= motion || m[F::stream] != local.stream.interactive) return true;
             motion = m[F::q];
             if (!local.input_budget) return true;
-            rate.activity();
             return local.apply(o,unsigned(m[F::stream]),{move,false,{unsigned(m[F::x]),unsigned(m[F::y])}}) ||
                    (!local.failed && local.suspended == m[F::stream]);
         }
@@ -607,25 +626,28 @@ struct Sender : SenderState {
         gpu.reject();
         ++fallbacks;
     }
+    void idle() {
+        ++stats.idle;
+        const auto ms=media_now();
+        if (!raw.stamp && !office.warm(ms)) rate.idle(ms);
+    }
     bool acquire() {
         Stream& s = local.stream;
         Image src{};
         const auto began = media_now();
         const auto result = local.platform.acquire(src);
         if (result == Capture::finished) { finished = true; return true; }
-        if (result == Capture::idle) {
-            ++stats.idle;
-            if (!raw.stamp) rate.idle(media_now());
-            return true;
-        }
+        if (result == Capture::idle) { idle(); return true; }
         if (result == Capture::rebuild) return reset_capture();
         if (result == Capture::device_lost) return reset_capture(true);
         if (result != Capture::image) return false;
         ++stats.acquired;
-        rate.activity();
         rate.source(src.refresh_fps);
+        const bool moved=src.scroll;
         bool changed = first || raw.changed || src.width != s.width || src.height != s.height;
         if (changed) {
+            office={};
+            cursor={};
             rate.interrupt();
             local.release_inputs(s.owner);
             s.codec.reset();
@@ -636,7 +658,9 @@ struct Sender : SenderState {
 #ifdef ODESK_SCREEN_TEST
         if (burst && s.serial == 1) s.codec.reset(); // same layout, new IDR
 #endif
-        bool copied=src.time_ms>s.unit.stamp && src.time_ms>raw.stamp;
+        // A wake may poll in the same clock millisecond as a normal tick.
+        // Keep the wire timestamp strictly increasing even on that boundary.
+        bool copied=src.time_ms && src.time_ms>=last_source;
 #ifdef _WIN32
         const auto choice=changed ? video::choose(paths,remote,bounds(src.width,src.height),
             io.relayed(),failed_formats,active.format) : active;
@@ -671,6 +695,15 @@ struct Sender : SenderState {
         }
         if (!local.platform.release()) return reset_capture();
         if (!copied || !local.attached(s.owner)) return false;
+        last_source=src.time_ms;
+        if (!changed && s.texture.empty() && s.codec.duplicate()) {
+            ++duplicates;
+            idle();
+            return true;
+        }
+        rate.wake(began);
+        office.image(began,moved);
+        if (src.time_ms<=s.unit.stamp) src.time_ms=s.unit.stamp+1;
         if (raw.stamp || skips) ++dropped;
         if (skips) {
             skips = 0;
@@ -682,7 +715,7 @@ struct Sender : SenderState {
         sample.valid = !changed;
         return true;
     }
-    bool encode(bool changed) {
+    bool encode(bool changed,bool refine=false) {
         Stream& s = local.stream;
         const auto p = rate.plan();
         const auto began = media_now();
@@ -759,17 +792,20 @@ struct Sender : SenderState {
             }
             s.unit.width=size.width; s.unit.height=size.height;
             s.unit.size=job.size; s.unit.key=job.key!=0;
-        } else if (!s.codec.software_encoder() || !s.codec.encode(s.unit,began,p.bps,p.target) ||
+        } else if (!s.codec.software_encoder() ||
+                   !s.codec.encode(s.unit,began,p.bps,refine ? lower(5,p.target) : p.target) ||
                    (changed && !s.unit.key)) return false;
         sample.encoded_at = media_now();
         peak_encode = higher(peak_encode,unsigned(sample.encoded_at-began));
         if (!s.unit.size) {
+            if (refine) { s.unit.stamp=previous_stamp; return true; }
             if (!skip_since) skip_since = sample.encoded_at;
             sample.valid = false;
             ++skips;
             return sample.encoded_at-skip_since < 3000;
         }
         ++stats.encoded;
+        if (refine) { ++refinements; detail_bytes+=s.unit.size; }
         skip_since = 0;
         skips = 0;
         if (changed) { ++s.epoch; ++s.changes; }
@@ -902,6 +938,18 @@ struct Sender : SenderState {
         // On return finish an already started unit and drain feedback before
         // rebuilding. Never start another acquisition for a silent peer.
         if (!video_bps || (silent && (t-last_peer >= 5000 || !s.unit.size))) return true;
+        if (local.platform.pointer_channel && s.shown && confirmed_epoch==s.epoch &&
+            !first && !raw.changed && !silent && !abandon) {
+            cursor.latest=local.platform.pointer;
+            if (cursor.ready(ms)) {
+                if (!cursor.latest.valid() || !local.publish(s.owner)) return false;
+                Message m;
+                m.cursor(s,cursor.latest);
+                const int sent=io.write_screen(m.data,header);
+                if (sent<0) return false;
+                if (sent) { cursor.commit(ms,io.relayed()); ++pointers; }
+            }
+        }
         if (!s.unit.size) {
             if (finished && !raw.stamp && !flights.size()) return end(Notice::stopped);
             if (flights.size() && (flights.front().barrier || depth == 1)) return true;
@@ -923,8 +971,18 @@ struct Sender : SenderState {
             }
             if (!resampled && !finished && ((!raw.changed && poll) || (room && raw.stale(ms))) && !acquire())
                 return end(Notice::media_error);
-            if (room && raw.stamp && !(raw.changed && flights.size()) && !encode(raw.changed))
-                return end(Notice::media_error);
+            if (room && raw.stamp && !(raw.changed && flights.size())) {
+                if (!encode(raw.changed)) return end(Notice::media_error);
+            } else if (poll && !finished && !first && !raw.stamp && s.shown &&
+                       confirmed_epoch==s.epoch && !flights.size() && !repairing &&
+                       office.take(ms,rate.plan().bps,rate.limitation()!=Constraint::queue)) {
+                // Reuse our retained I420 or GPU texture. No new capture, codec
+                // reset, IDR request, layout change or congestion sample.
+                sample={};
+                sample.started=ms;
+                raw={s.width,s.height,ms>s.unit.stamp ? ms : s.unit.stamp+1,ms,false};
+                if (!encode(false,true)) return end(Notice::media_error);
+            }
             return true; // service queued cancellation before sending anything
         }
         if (negotiated && !accepted) {
@@ -1028,6 +1086,7 @@ struct Viewer : ViewerState {
     }
     bool end(Notice reason) { result = reason; return false; }
     bool announce(Notice n) {
+        if (n!=Notice::live && n!=Notice::view_only) platform.pointer={};
         if (shown == n) return true;
         if (!platform.show(n)) return false;
         shown = n;
@@ -1209,6 +1268,7 @@ struct Viewer : ViewerState {
                 return false;
             if (restart) {
                 if (inbox.size()) return false;
+                platform.pointer={};
                 if (negotiated) {
                     if (!proposal.format || proposal.epoch!=epoch || proposal.serial!=serial ||
                         proposal.size.width!=width || proposal.size.height!=height) return false;
@@ -1338,6 +1398,7 @@ struct Viewer : ViewerState {
             if (action == Action::check_control && !signal(check_control)) return false;
         }
         const bool budget = io.video_limit() != 0;
+        if (!budget) platform.pointer={};
         if (!budget && s.interactive && platform.events.allowed() && !freeze()) return false;
         platform.events.configure(budget && !wait.blocked() && s.interactive && state.state == State::ready,
                                   buffering && restart ? 0 : s.width,buffering && restart ? 0 : s.height);
@@ -1346,6 +1407,7 @@ struct Viewer : ViewerState {
         if (s.owner.session && paused != platform.events.hidden) {
             paused = platform.events.hidden;
             if (paused) {
+                platform.pointer={};
                 pause_begin = now();
                 clock.hide(media_now());
                 platform.measured=false;
@@ -1379,7 +1441,14 @@ struct Viewer : ViewerState {
             const int n = io.read_screen(msg.data,sizeof(msg.data));
             if (!n) break;
             if (!msg.valid(s,n)) return false;
-            if (msg.data[4]==format_offer) {
+            if (msg.data[4]==pointer_update) {
+                Pointer value{Pointer::Mode(msg.data[5]),unsigned(msg.get(52,2)),unsigned(msg.get(54,2))};
+                Message expected;
+                expected.cursor(s,value);
+                if (!s.shown || n!=int(header) || !value.valid() ||
+                    memcmp(expected.data,msg.data,header)) return false;
+                if (budget && !wait.blocked() && !proposal.format && !retrying) platform.pointer=value;
+            } else if (msg.data[4]==format_offer) {
                 if (n!=int(header) || !select_format(msg)) return false;
             } else if (msg.data[4] == pulse || msg.data[4] == pending_picture) {
                 const bool pending = msg.data[4] == pending_picture;
@@ -1685,6 +1754,9 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
         channel::pause();
     }
 #ifdef ODESK_SCREEN_TEST
+    if (host && (!strcmp(mode,"office") || !strcmp(mode,"office-short")))
+        printf("office %u %u %u %u %u %u %u %u\n",sender.duplicates,sender.refinements,sender.pointers,sender.wakes,
+            sender.stats.idle,sender.detail_bytes,sender.active.format,sender.active.encoder);
     if (host && !strcmp(mode,"cadence")) {
         const auto& r = sender.stats;
         const auto v = sender.rate.limits();
@@ -1707,6 +1779,9 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     }
 #endif
     platform.close_view();
+    if (host && sender.stats.acquired)
+        fprintf(stderr,"10A duplicates=%u detail_frames=%u detail_bytes=%u pointer_updates=%u wakes=%u idle=%u\n",
+                sender.duplicates,sender.refinements,sender.detail_bytes,sender.pointers,sender.wakes,sender.stats.idle);
     if (!host) fprintf(stderr,"09C decoded=%u presented=%u depth=%u epochs=%u resumes=%u longest_freeze_ms=%llu\n",
         viewer.clock.total_decoded,viewer.clock.total_presented,viewer.clock.high_water,viewer.clock.resets,
         viewer.resumes,(unsigned long long)viewer.clock.longest);
@@ -1716,7 +1791,8 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
                 sender.conversions,sender.uploads,sender.fallbacks,sender.gpu.resets,sender.gpu.device_losses);
 #ifdef ODESK_SCREEN_TEST
     if (host && sender.burst && !sender.released_in_burst) return false;
-    if (!host && (!strcmp(mode,"restore") || !strcmp(mode,"recover") || !strcmp(mode,"stall-packet") ||
+    if (!host && (!strcmp(mode,"office") || !strcmp(mode,"office-short") ||
+                  !strcmp(mode,"restore") || !strcmp(mode,"recover") || !strcmp(mode,"stall-packet") ||
                   !strcmp(mode,"static") || !strcmp(mode,"hd") || !strcmp(mode,"bad-frame")))
         printf("presentation %u %u %u %u %u %llu\n",viewer.clock.total_decoded,viewer.clock.total_presented,
             viewer.clock.high_water,viewer.clock.resets,viewer.resumes,(unsigned long long)viewer.clock.longest);

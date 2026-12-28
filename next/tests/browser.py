@@ -181,6 +181,8 @@ def exercise(browser, info, case, queue):
             assert page.evaluate("seen.edges === 0 && !seen.order.includes('control')")
         if case in ("view", "downgrade"):
             page.locator("#state:text-is('仅观看')").wait_for()
+            page.locator(".remote-pointer:visible").wait_for()
+            assert video.evaluate("v => getComputedStyle(v).cursor === 'none'")
             video.tap() if mobile else video.click()
             assert page.evaluate("seen.edges === 0 && !seen.order.includes('control')")
         elif case == "stop":

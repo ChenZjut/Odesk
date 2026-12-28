@@ -24,7 +24,7 @@ using namespace odesk::screen;
 @public
     Events* events;
     Viewport viewport;
-    bool closed, dirty;
+    bool closed, dirty, remoteCursor;
     NSTimeInterval since;
 @private
     Shortcuts shortcuts;
@@ -37,6 +37,14 @@ using namespace odesk::screen;
 
 @implementation OdeskCanvas
 - (BOOL)isFlipped { return YES; }
+- (void)resetCursorRects {
+    [super resetCursorRects];
+    if (!remoteCursor || !viewport.width || !viewport.height) return;
+    const auto r=viewport;
+    auto rect=[self convertRectFromBacking:NSMakeRect(r.left,r.top,r.width,r.height)];
+    auto blank=[[NSImage alloc] initWithSize:NSMakeSize(1,1)];
+    [self addCursorRect:rect cursor:[[NSCursor alloc] initWithImage:blank hotSpot:NSZeroPoint]];
+}
 - (BOOL)acceptsFirstResponder { return YES; }
 - (void)blur {
     if (events) events->focus(false);
@@ -165,6 +173,9 @@ struct Platform::Impl {
     OdeskCanvas* canvas = nil;
     NSTextField* mask = nil;
     CAMetalLayer* layer = nil;
+    CALayer* marker = nil;
+    Pointer last{};
+    bool positioned=false;
     CVPixelBufferRef picture = nullptr; // borrowed from decoder, never leaves main thread
     CVPixelBufferRef pending = nullptr;
     bool enabled = false;
@@ -183,6 +194,9 @@ struct Platform::Impl {
         [CATransaction flush];
         id<CAMetalDrawable> drawable = [layer nextDrawable];
         if (!drawable || !renderer.draw(picture,ev.width,ev.height,rect,drawable.texture,drawable)) return false;
+        const auto old=canvas->viewport;
+        if (canvas->dirty || rect.left!=old.left || rect.top!=old.top ||
+            rect.width!=old.width || rect.height!=old.height) positioned=false;
         canvas->viewport = rect;
         canvas->dirty = false;
         return true;
@@ -219,6 +233,14 @@ bool Platform::init(const char* mode, bool host) {
         p->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         canvas.layer = p->layer;
         canvas.wantsLayer = YES;
+        p->marker=[CALayer layer];
+        p->marker.bounds=CGRectMake(0,0,11,11);
+        p->marker.cornerRadius=5.5;
+        p->marker.backgroundColor=NSColor.blackColor.CGColor;
+        p->marker.borderColor=NSColor.whiteColor.CGColor;
+        p->marker.borderWidth=2;
+        p->marker.hidden=YES;
+        [p->layer addSublayer:p->marker];
         [window.contentView addSubview:canvas];
         p->mask = [NSTextField labelWithString:@""];
         p->mask.alignment = NSTextAlignmentCenter;
@@ -350,6 +372,31 @@ bool Platform::watching() {
                      window.firstResponder == canvas && !canvas->dirty;
         if (!focus && events.active()) [canvas blur];
         events.focus(focus);
+        // A focused controller owns a low-latency local cursor. Never
+        // overlay its round-trip echo or a second copy of an embedded cursor.
+        auto hint=pointer;
+        if (hidden || canvas.hidden || canvas->dirty || !events.width ||
+            (events.active() && hint.mode==Pointer::separate)) hint={};
+        if (!p->positioned || hint!=p->last) {
+            const auto v=canvas->viewport;
+            const bool show=hint.mode==Pointer::separate && v.width && v.height;
+            const bool remote=show || hint.mode==Pointer::embedded;
+            if (canvas->remoteCursor!=remote || (remote && !p->positioned)) {
+                canvas->remoteCursor=remote;
+                [window invalidateCursorRectsForView:canvas];
+            }
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            p->marker.hidden=!show;
+            if (show) {
+                NSPoint pt=[canvas convertPointFromBacking:NSMakePoint(
+                    v.left+pixel(hint.x,v.width),v.top+pixel(hint.y,v.height))];
+                p->marker.position=[canvas convertPointToLayer:pt];
+            }
+            [CATransaction commit];
+            p->positioned=true;
+            p->last=hint;
+        }
         return true;
     }
 }

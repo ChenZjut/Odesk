@@ -3,7 +3,7 @@ import {identity,scope,verify,hex,unhex} from "./binding.mjs";
 import {signLogin} from "./login.mjs";
 import {post as exchange,arrive} from "./arrival.mjs";
 
-const media = {ready:1,video:2,presented:3,heartbeat:4,interactive:5,pulse:8,refresh:9,retry:10,checkControl:11,skipped:14};
+const media = {ready:1,video:2,presented:3,heartbeat:4,interactive:5,pulse:8,refresh:9,retry:10,checkControl:11,skipped:14,pointer:17};
 const owners = ["a","s","g","p","d"];
 // Local hints, never proof of hardware use. Never send a browser capability
 // fingerprint to the broker. An unavailable API leaves SDP authoritative.
@@ -43,6 +43,16 @@ function same(bytes,expected) {
 }
 
 // object-fit:contain. Exclude the letterbox and any 4:2:0 padding on the last row/column.
+export function pointerHint(rect,p,hint,local) {
+  if (!p || !hint || p.epoch!==hint.epoch || !hint.mode) return;
+  if (hint.mode===2) return {embedded:true};
+  if (local) return;
+  const scale=Math.min(rect.width/p.w,rect.height/p.h);
+  if (!(scale>0)) return;
+  return {x:(rect.width-p.w*scale)/2+hint.x*(p.width-1)*scale/65535,
+          y:(rect.height-p.h*scale)/2+hint.y*(p.height-1)*scale/65535};
+}
+
 export function point(rect,p,x,y) {
   const ratio = Math.min(rect.width/p.w,rect.height/p.h);
   if (!(ratio > 0)) return;
@@ -107,6 +117,12 @@ export async function connect(credentials,signal,show,finish,report) {
     iceTransportPolicy:result.ice ? "relay":"all",bundlePolicy:"max-bundle"});
   let testAudio;
   const video = document.querySelector("video");
+  const marker=document.createElement("span");
+  marker.className="remote-pointer";
+  marker.hidden=true;
+  marker.setAttribute("aria-hidden","true");
+  video.after(marker);
+  let hint;
   let token,ctrl,meta,track,link,own,peer,join,owner,attempt,callback,clock,fingerprint;
   let input = false, interactive = false, suspended = false;
   let firstVisible, admittedAt, controlSeen = false, checked = false, viewFallback = false;
@@ -125,6 +141,8 @@ export async function connect(credentials,signal,show,finish,report) {
     clearInterval(clock);
     if (callback) video.cancelVideoFrameCallback(callback);
     video.removeAttribute("data-active");
+    marker.remove();
+    video.removeAttribute("data-remote");
     video.pause();
     video.srcObject = null;
     track?.stop();
@@ -167,8 +185,19 @@ export async function connect(credentials,signal,show,finish,report) {
     return owner?.control && !viewFallback && picture && !rendered && input && interactive && !suspended &&
       !document.hidden && !signal.aborted && pc.connectionState === "connected";
   }
+  function position() {
+    const visible=picture && hint && !suspended && !document.hidden && !signal.aborted;
+    const at=visible && pointerHint(video.getBoundingClientRect(),picture,hint,
+      enabled() && matchMedia("(any-pointer: fine)").matches);
+    marker.hidden=!at || !!at.embedded;
+    video.toggleAttribute("data-remote",!!at);
+    if (!marker.hidden) marker.style.transform="translate("+at.x+"px,"+at.y+"px)";
+  }
+  window.addEventListener("resize",position,{signal});
+  document.addEventListener("visibilitychange",position,{signal});
   function update() {
     if (!owner) return;
+    position();
     video.toggleAttribute("data-active",!!enabled());
     if (suspended) show("连接中断","正在等待远端响应",true);
     else if (!picture) show("已获允许",requested ? "正在刷新画面" : "正在等待第一帧",true);
@@ -236,6 +265,17 @@ export async function connect(credentials,signal,show,finish,report) {
     check(owner && bytes.length === 80 && magic(bytes,"ODV1"));
     lastPulse = performance.now();
     if (bytes[4] === media.pulse) return check(same(bytes,header(media.pulse,owner)));
+    if (bytes[4] === media.pointer) {
+      const epoch=v.getUint32(48), mode=bytes[5], x=v.getUint16(52), y=v.getUint16(54);
+      check(firstVisible && epoch && mode<=2 && (mode===1 || !(x || y)) &&
+        !bytes[6] && !bytes[7] && !bytes.slice(56).some(Boolean) &&
+        same(bytes.slice(8,48),header(media.pointer,owner).slice(8,48)));
+      if (picture && picture.epoch===epoch) {
+        hint={mode,x,y,epoch};
+        position();
+      }
+      return;
+    }
     if (bytes[4] === media.interactive) {
       check(owner.control && picture && !interactive && same(bytes,header(media.interactive,owner,picture)));
       interactive = true;
@@ -250,6 +290,7 @@ export async function connect(credentials,signal,show,finish,report) {
       v.getUint32(72) && !v.getUint32(76) &&
       p.width > 1 && p.height > 1 && p.w <= 16384 && p.h <= 16384);
     if (pictures.add(p)) {
+      hint=undefined;
       interactive = false;
       picture = undefined;
       update();
@@ -404,6 +445,7 @@ export async function connect(credentials,signal,show,finish,report) {
   attempt = expected.attempt;
   fingerprint = hex(expected.client.slice(0,6)).toUpperCase().match(/[0-9A-F]{4}/g).join(" ");
   own = hello(Role.web,expected.instance,expected.hostInstance);
+  own.optional |= 1<<29; // ODV1 pointer metadata only, no control rights
   const sendHello = on(() => { ctrl.send(encode(own)); greet(); });
   if (ctrl.readyState === "open") sendHello();
   else ctrl.onopen = sendHello;

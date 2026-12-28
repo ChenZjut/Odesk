@@ -66,6 +66,39 @@ struct Platform::Impl {
     }
     uint8_t* rgb = nullptr;
     Presenter* renderer=nullptr;
+    HWND marker=nullptr;
+    bool remote_cursor=false;
+    POINT hotspot{-1,-1};
+    void position_pointer(Pointer hint) {
+        if (!remote_cursor && hint.mode==Pointer::hidden) return;
+        RECT r{};
+        if (!GetClientRect(preview,&r) || message || !visible_w || !visible_h) hint={};
+        const auto v=Viewport::fit(r.right,r.bottom,visible_w,visible_h);
+        if (hint.mode==Pointer::separate && v.width && v.height) {
+            if (!marker) {
+                marker=CreateWindowExW(0,L"STATIC",L"",WS_CHILD|WS_DISABLED|SS_OWNERDRAW,
+                    0,0,11,11,preview,nullptr,GetModuleHandleW(nullptr),nullptr);
+                if (marker) {
+                    auto region=CreateEllipticRgn(0,0,11,11);
+                    if (region && !SetWindowRgn(marker,region,FALSE)) DeleteObject(region);
+                }
+            }
+            const LONG x=LONG(v.left+pixel(hint.x,v.width)),y=LONG(v.top+pixel(hint.y,v.height));
+            if (marker && (x!=hotspot.x || y!=hotspot.y || !IsWindowVisible(marker) ||
+                           GetTopWindow(preview)!=marker)) {
+                SetWindowPos(marker,HWND_TOP,x-5,y-5,11,11,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+                hotspot={x,y};
+            }
+        } else if (marker && IsWindowVisible(marker)) ShowWindow(marker,SW_HIDE);
+        const bool remote=hint.mode==Pointer::embedded || (marker && IsWindowVisible(marker));
+        if (remote!=remote_cursor) {
+            remote_cursor=remote;
+            POINT at{};
+            if (GetCursorPos(&at) && WindowFromPoint(at)==preview &&
+                ScreenToClient(preview,&at) && PtInRect(&r,at))
+                SetCursor(remote ? nullptr : LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)));
+        }
+    }
     bool software=false, fullscreen=false, details=false, resample=true, rebind=false;
     unsigned visible_w=0,visible_h=0;
     WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
@@ -329,7 +362,20 @@ struct Platform::Impl {
             InvalidateRect(hwnd,nullptr,FALSE);
         }
         if (msg==WM_ERASEBKGND) return 1;
-        if (msg==WM_DRAWITEM) return TRUE;
+        if (self && msg==WM_SETCURSOR && LOWORD(l)==HTCLIENT && self->remote_cursor) {
+            SetCursor(nullptr);
+            return TRUE;
+        }
+        if (msg==WM_DRAWITEM) {
+            auto* item=reinterpret_cast<DRAWITEMSTRUCT*>(l);
+            if (self && item && item->hwndItem==self->marker) {
+                FillRect(item->hDC,&item->rcItem,static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+                auto inner=item->rcItem;
+                InflateRect(&inner,-2,-2);
+                FillRect(item->hDC,&inner,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            }
+            return TRUE;
+        }
         if (self && msg == WM_PAINT && self->message) {
             PAINTSTRUCT ps{};
             HDC dc = BeginPaint(hwnd,&ps);
@@ -414,7 +460,9 @@ Capture Platform::acquire(Image& img) {
         p->dxgi.invalidate();
         return Capture::rebuild;
     }
-    return p->dxgi.acquire(img);
+    const auto result=p->dxgi.acquire(img);
+    pointer=p->dxgi.pointer;
+    return result;
 }
 bool Platform::release() { return p->dxgi.release(); }
 void Platform::refresh() { p->dxgi.invalidate(); }
@@ -535,6 +583,7 @@ bool Platform::show(Notice status) {
         default: p->message = L"连接已断开，请检查网络后重新连接"; break;
     }
     if (p->renderer) ShowWindow(p->renderer->child,SW_HIDE);
+    p->position_pointer({});
     InvalidateRect(p->preview,nullptr,FALSE);
     return UpdateWindow(p->preview) && p->drawing;
 }
@@ -618,6 +667,7 @@ bool Platform::watching() {
         p->next_display=now+1000;
         p->resample=false;
     }
+    p->position_pointer(events.hidden ? Pointer{} : pointer);
     if (now>=p->next_title) {
         wchar_t text[160]{};
         if (p->details && measured)
@@ -630,6 +680,8 @@ bool Platform::watching() {
     return p->drawing;
 }
 void Platform::close_view() {
+    if (p->preview) p->position_pointer({});
+    p->marker=nullptr;
     p->reset_renderer();
     if (p->preview) {
         DestroyWindow(p->preview);

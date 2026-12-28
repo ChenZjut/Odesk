@@ -19,6 +19,7 @@ class Codec {
     void* encoder = nullptr;
     void* decoder = nullptr;
     uint8_t* pixels = nullptr;
+    bool identical = false;
     unsigned width = 0, height = 0;
     static constexpr unsigned max_bps = 1800000;
     unsigned target_bps = max_bps;
@@ -34,6 +35,7 @@ public:
     // any frame (including a retry of the current I420 copy).
     bool convert(const Image&, unsigned ceiling = 60, bool raw_only = false);
     const uint8_t* i420() const { return pixels; }
+    bool duplicate() const { return identical; }
     bool software_encoder();
     bool encode(Unit&, uint64_t encoder_ms, unsigned video_bps = max_bps, unsigned fps = 15);
     bool decode(const Unit&, bool restart, Picture&);

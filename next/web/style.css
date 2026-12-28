@@ -51,6 +51,9 @@ header { display:flex; gap:12px; align-items:center; justify-content:space-betwe
 video,#veil { position:absolute; inset:0; width:100%; height:100%; object-fit:contain }
 video { user-select:none; touch-action:manipulation }
 video[data-active] { cursor:crosshair }
+video[data-remote] { cursor:none }
+.remote-pointer { position:absolute; left:0; top:0; pointer-events:none; width:11px; height:11px;
+  margin:-5px; border:2px solid white; border-radius:50%; background:#074a3d; box-shadow:0 0 0 1px #172b26 }
 #veil { display:grid; justify-items:center; align-content:center; gap:16px; background:#0c1716; padding:12px; text-align:center }
 #veil span:first-child { width:32px; height:32px; border-radius:50%; border:3px solid #315148; border-top-color:#50deaf; animation:spin 1s linear infinite }
 @keyframes spin { to { transform:rotate(1turn) } }

@@ -66,6 +66,7 @@ struct Duplication::State {
         context.reset();
         device.reset();
         width = height = 0;
+        session.pointer={};
         invalid = false;
     }
     ~State() { reset(); }
@@ -142,7 +143,23 @@ struct Duplication::State {
         if (FAILED(hr)) return fault(hr);
         held = true;
         if (info.ProtectedContentMaskedOut) return fault(E_ACCESSDENIED);
-        if (width && !info.LastPresentTime.QuadPart) { release(); return Capture::idle; }
+        if (info.LastMouseUpdateTime.QuadPart || !width) {
+            // DXGI gives the sprite origin. Sample the actual hotspot and
+            // never publish coordinates outside the approved primary display.
+            CURSORINFO cursor{};
+            cursor.cbSize=sizeof(cursor);
+            const unsigned w=width ? width : unsigned(GetSystemMetrics(SM_CXSCREEN));
+            const unsigned h=height ? height : unsigned(GetSystemMetrics(SM_CYSCREEN));
+            session.pointer={};
+            if (GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING) &&
+                unsigned(cursor.ptScreenPos.x)<w && unsigned(cursor.ptScreenPos.y)<h) {
+                if (info.PointerPosition.Visible)
+                    session.pointer={Pointer::separate,normalize(unsigned(cursor.ptScreenPos.x),w),
+                                      normalize(unsigned(cursor.ptScreenPos.y),h)};
+                else session.pointer={Pointer::embedded};
+            }
+        }
+        if (width && !info.LastPresentTime.QuadPart) { release(); return invalid ? Capture::rebuild : Capture::idle; }
         hr = frame->QueryInterface(__uuidof(ID3D11Texture2D),reinterpret_cast<void**>(&texture.ptr));
         if (FAILED(hr)) return fault(hr);
         D3D11_TEXTURE2D_DESC d{};
@@ -156,6 +173,20 @@ struct Duplication::State {
         }
         out={nullptr,width,height,0,media_now(),refresh,texture.ptr,this,
              [](void* state,Image& image){ return static_cast<State*>(state)->read(image); }};
+        // Bounded motion hint also works when the local user scrolls. Missing
+        // metadata never authorizes dropping an actual desktop presentation.
+        if (info.TotalMetadataBufferSize) {
+            DXGI_OUTDUPL_MOVE_RECT moves[32]{};
+            UINT needed=0;
+            if (SUCCEEDED(duplicate->GetFrameMoveRects(sizeof(moves),moves,&needed))) {
+                for (unsigned i=0;i<needed/sizeof(moves[0]) && i<32;++i) {
+                    const auto& r=moves[i].DestinationRect;
+                    if ((moves[i].SourcePoint.y!=r.top || moves[i].SourcePoint.x!=r.left) &&
+                        r.right-r.left>=LONG(width/4) && r.bottom-r.top>=LONG(height/4))
+                        out.scroll=true;
+                }
+            }
+        }
         return Capture::image;
     }
     Capture read(Image& out) {

@@ -34,6 +34,15 @@ int main() {
             CHECK(view.watching() && !view.events.hidden);
         }
     }
+    view.pointer={Pointer::separate,32768,32768};
+    CHECK(view.watching());
+    HWND marker=GetTopWindow(hwnd);
+    RECT dot{};
+    CHECK(marker && IsWindowVisible(marker) && GetWindowRect(marker,&dot) && dot.right-dot.left==11);
+    view.pointer={Pointer::embedded};
+    CHECK(view.watching() && !IsWindowVisible(marker));
+    view.pointer={};
+    CHECK(view.watching() && !IsWindowVisible(marker));
     view.measured=true;
     view.decoded_fps=30;
     view.presented_fps=29;

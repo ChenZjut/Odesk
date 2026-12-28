@@ -23,6 +23,9 @@ struct Platform::Impl {
     unsigned moves = 0, typed = 0, downs = 0, ups = 0, releases = 0;
     unsigned acquisitions = 0, clicked = 0;
     unsigned before_idle = 0, after_idle = 0;
+    unsigned step=0, seen=0, error=0, final_error=0;
+    std::chrono::steady_clock::time_point wheel_at{};
+    bool office() const { return is("office") || is("office-short"); }
     uint8_t* data = nullptr;
     uint8_t* rgb = nullptr;
     bool is(const char* expected) const { return !strcmp(mode,expected); }
@@ -86,11 +89,39 @@ unsigned width(unsigned i, bool hd) {
 uint8_t shade(unsigned x, unsigned y, unsigned i) {
     return ((x/32+y/32+i)&1) ? 224 : 32;
 }
+// Fine E glyphs on white. Each scroll changes both phase and a large
+// position marker so a stale image cannot masquerade as a detail pass.
+uint8_t document(unsigned x,unsigned y,unsigned step) {
+    if (x<32) return uint8_t(32+20*step);
+    y=(y+step*5)%19;
+    x%=13;
+    return ((x==2 && y>=3 && y<=15) || (x>=2 && x<=9 && (y==3 || y==9 || y==15))) ? 24 : 238;
+}
 }
 void Platform::refresh() { ++p->refreshes; }
 Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
+    if (p->office()) {
+        const auto now=std::chrono::steady_clock::now();
+        if (p->step==9 && now>=p->stop_at) return Capture::finished;
+        if (!p->typed && i>0) {
+            pointer=i<6 ? Pointer{Pointer::separate,1111,2222} :
+                    i<13 ? Pointer{Pointer::embedded} : Pointer{Pointer::separate,3333,4444};
+            if (i>16) { ++p->idle; return Capture::idle; }
+        }
+        if (p->typed && p->step==9) return Capture::idle;
+        if (p->typed && ++p->step==9) p->stop_at=now+std::chrono::milliseconds(1200);
+        for (unsigned y=0;y<180;++y) for (unsigned x=0;x<320;++x) {
+            auto* q=p->data+4*(y*320+x);
+            q[0]=q[1]=q[2]=document(x,y,p->step);
+            q[3]=uint8_t(i);
+        }
+        out={p->data,320,180,1280,100+uint64_t(i)*50};
+        p->mapped=true;
+        ++p->index;
+        return Capture::image;
+    }
     if (p->is("backlog")) {
         if (i >= 10) return Capture::finished;
         memset(p->data,i == 9 ? 224 : 32+i*4,320*180*4);
@@ -155,6 +186,8 @@ Capture Platform::acquire(Image& out) {
         if (now < p->stop_at) return Capture::idle;
     }
     if (p->web() || p->is("bench")) {
+        if (p->is("web-view") || p->is("web-downgrade"))
+            pointer={Pointer::separate,32768,32768};
         if (i && p->is("web-stop")) {
             // The sender resumes acquisition only after the first presentation ACK.
             // Poll counts vary with the OS timer resolution and VM scheduling.
@@ -245,6 +278,29 @@ bool Platform::display(const Picture& frame) {
     // stream must start from the next source image, never count that AU.
     if (p->is("codec-repair") && !p->index && p->retry) ++p->index;
     const auto i = p->index++;
+    if (p->office()) {
+        if (frame.width!=320 || frame.height!=180 || i>10) return p->good=false;
+        const int marker=frame.y[16*frame.stride+16];
+        const unsigned step=marker<=44 ? 0 : unsigned(marker-35)/17;
+        if (step>9 || (!i && step) || (i && !step)) return p->good=false;
+        const int delta=marker-(16+int(220*document(16,16,step)+128)/256);
+        if (delta>12 || delta< -12) return p->good=false;
+        if (!i) p->stop_at=std::chrono::steady_clock::now()+
+            std::chrono::milliseconds(p->is("office") ? 30100 : 1300);
+        if (i==1) {
+            const auto elapsed=std::chrono::steady_clock::now()-p->wheel_at;
+            p->after_idle=unsigned(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+        }
+        if (step==9) {
+            unsigned error=0;
+            for (unsigned y=0;y<180;++y) for (unsigned x=32;x<320;++x) {
+                const int target=16+int(220*document(x,y,step)+128)/256;
+                error+=unsigned(abs(int(frame.y[frame.stride*y+x])-target));
+            }
+            (++p->before_idle==1 ? p->error : p->final_error)=error;
+        }
+        return true;
+    }
     if (p->is("backlog")) {
         const unsigned marker = frame.y[frame.stride*16+16];
         if (i < 5 ? marker > 100 : marker < 170) p->good = false;
@@ -301,6 +357,13 @@ bool Platform::current_layout(unsigned, unsigned) {
     return true;
 }
 bool Platform::inject(Event e, unsigned w, unsigned h) {
+    if (p->office()) {
+        if (!visible() || !p->control || w!=320 || h!=180) return p->good=false;
+        if (e.key==move) ++p->moves;
+        else if (e.key==wheel) ++p->typed;
+        else return p->good=false;
+        return true;
+    }
     if (p->is("lease-hold")) {
         if (!visible() || !p->control || !p->index || e.key != left_button)
             return p->good = false;
@@ -362,6 +425,21 @@ bool Platform::show(Notice n) {
 bool Platform::watching() {
     p->opened = true;
     events.focus(true);
+    if (p->office()) {
+        if (pointer.mode==Pointer::separate && pointer.x==1111) p->seen|=1;
+        if (pointer.mode==Pointer::embedded) p->seen|=2;
+        if (pointer.mode==Pointer::separate && pointer.y==4444) p->seen|=4;
+        if (events.active() && !p->moves) {
+            ++p->moves;
+            if (!events.push({move,false,{1234,5678}})) return p->good=false;
+        }
+        if (events.active() && !p->sent && std::chrono::steady_clock::now()>=p->stop_at) {
+            p->wheel_at=std::chrono::steady_clock::now();
+            p->sent=events.push({wheel,false,{100,200},120});
+            if (!p->sent) return p->good=false;
+        }
+        return true;
+    }
     if (p->is("restore")) {
         if (p->index==1 && !p->occluded) {
             p->occluded=1;
@@ -467,6 +545,14 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
+    if (p->office()) {
+        if (!p->host)
+            fprintf(stderr,"10A pointer=%u frames=%u feedback_ms=%u text_error=%u -> %u\n",
+                p->seen,p->index,p->after_idle,p->error,p->final_error);
+        if (p->host ? (p->typed!=1 || p->moves!=1 || p->step!=9 || !p->idle) :
+            (p->seen!=7 || !p->sent || p->before_idle!=2 || p->after_idle>1000 ||
+             p->final_error>p->error || p->final_error>51840*8)) return false;
+    }
     if (p->is("backlog") && p->index != (p->host ? 10u : 6u)) return false;
     if (p->is("burst") && (p->index != 2 || (p->host ?
         p->moves != 1 || p->downs != 2 || p->ups != 2 || p->releases != 2 : !p->dragged))) return false;

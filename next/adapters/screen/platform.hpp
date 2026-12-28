@@ -16,6 +16,7 @@ struct Image {
     void* native = nullptr;
     void* source = nullptr;
     Capture (*readback)(void*,Image&) = nullptr;
+    bool scroll = false;
 };
 struct Picture {
     const uint8_t* y;
@@ -39,6 +40,8 @@ public:
     uint64_t monitor=1;
     unsigned refresh_hz=60, decoded_fps=0, presented_fps=0;
     bool measured=false;
+    bool pointer_channel=false;
+    Pointer pointer{};
     Platform() = default;
     Platform(const Platform&) = delete;
     Platform& operator=(const Platform&) = delete;

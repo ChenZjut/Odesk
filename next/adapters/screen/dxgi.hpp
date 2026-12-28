@@ -25,5 +25,6 @@ public:
     bool release();
     void close();
     bool idle() const { return state == nullptr; }
+    Pointer pointer{};
 };
 } // namespace odesk::screen

@@ -100,6 +100,28 @@ int roundtrip() {
     return inter ? 0 : 11;
 }
 
+int content_changes() {
+    using namespace odesk::screen;
+    constexpr unsigned stride=4*width+32;
+    uint8_t rows[height*stride]{};
+    Codec sender;
+    Image src{rows,width-1,height-1,stride,1};
+    if (!sender.convert(src) || sender.duplicate()) return 20;
+    rows[3]=255; rows[stride-1]=1; rows[(height-1)*stride]=127;
+    if (!sender.convert(src) || !sender.duplicate()) return 21;
+    auto* last=rows+(height-2)*stride+4*(width-2);
+    last[0]=255; // bottom-right odd pixel, outside any subsampled probe grid
+    if (!sender.convert(src) || sender.duplicate()) return 22;
+    const unsigned y=sender.i420()[(height-2)*width+width-2];
+    last[0]=0; last[2]=97; // same limited-range luma, different chroma
+    if (!sender.convert(src) || sender.duplicate() ||
+        sender.i420()[(height-2)*width+width-2]!=y) return 23;
+    sender.reset();
+    if (!sender.convert(src) || sender.duplicate()) return 24;
+    puts("10A exact I420 comparison, alpha, padding, odd edge, chroma and reset passed");
+    return 0;
+}
+
 int rate_changes() {
     using namespace odesk::screen;
     Codec sender, viewer;
@@ -142,6 +164,7 @@ int rate_changes() {
 int main() {
     int result = roundtrip();
     if (!result) result = rate_changes();
+    if (!result) result = content_changes();
     if (result) fprintf(stderr, "H264 failed check %d\n", result);
     else puts("H264 constrained baseline: SPS PPS IDR inter, 3 decoded frames, 1-60 fps rate changes");
     return result;
