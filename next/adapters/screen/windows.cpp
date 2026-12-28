@@ -513,7 +513,22 @@ bool emit(Event e, unsigned width, unsigned height, bool cleanup) {
         key(e.key,MapVirtualKeyW(e.key,MAPVK_VK_TO_VSC),
             (ext ? KEYEVENTF_EXTENDEDKEY : 0) | (e.down ? 0 : KEYEVENTF_KEYUP));
     } else {
-        if (!cleanup) {
+        if (!cleanup && e.relative) {
+            // Do not warp to an absolute position before firing a button.
+            // Keep the same local UI protection as for absolute input.
+            POINT pt{};
+            if (!GetCursorPos(&pt)) return false;
+            DWORD pid=0;
+            GetWindowThreadProcessId(WindowFromPoint(pt),&pid);
+            const bool outside=pt.x<0 || pt.y<0 || pt.x>=LONG(width) || pt.y>=LONG(height);
+            if ((outside || pid==GetCurrentProcessId()) && e.key!=move &&
+                (e.down || e.key==wheel || e.key==horizontal)) return false;
+            if (e.key==move) {
+                auto& m=mouse(MOUSEEVENTF_MOVE|MOUSEEVENTF_MOVE_NOCOALESCE);
+                m.dx=e.dx();
+                m.dy=e.dy();
+            }
+        } else if (!cleanup) {
             int w = GetSystemMetrics(SM_CXVIRTUALSCREEN), h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
             int x = int(pixel(e.point.x,width)), y = int(pixel(e.point.y,height));
             int vx = x-GetSystemMetrics(SM_XVIRTUALSCREEN), vy = y-GetSystemMetrics(SM_YVIRTUALSCREEN);

@@ -338,7 +338,7 @@ xmake -y screen_test
 node tests/cadence.mjs "$out"
 ```
 
-[分配与恢复规则](../docs/engineering/resources-1.0.md#cadence08b)列出 1/2/4 对预算和复测边界。07A 桌面调试配置可选 `requestedFps`（控制端请求）和 `deviceFps`（各自设备上限），均为 1–60 的整数，默认 60。只有控制端向宿主发送请求和接收上限。覆盖默认值需两端更新。Web 保持原消息，宿主限到 30。调试参数无需最终用户设置。
+[分配与恢复规则](../docs/engineering/resources-1.0.md#cadence08b)列出 1/2/4 对预算和复测边界。07A 桌面调试配置可选 `requestedFps`（控制端请求）和 `deviceFps`（各自设备上限），取 1–60 的整数或 120。原生调试入口可自动试运行高刷，实际画面限制见 [11A](#game11a)。只有控制端向宿主发送请求和接收上限。覆盖默认值需两端更新。Web 保持原消息，宿主限到 30。调试参数无需最终用户设置。
 
 托管 ID 宿主每秒向本地启动器输出 `stage=cadence`。先核对 `generation`、`elapsedMs`，再对照请求 `requested`、协商 `negotiated`、宿主 `device`、源刷新率上限 `source`、预算上限 `budget`、调节目标 `target` 和轮询需求 `capture`。窗口内实取、编码和已确认呈现数为 `acquired`、`encoded`、`presented`，换算帧率时乘 1000 再除以实际时长。报文可能跨窗口，`pressure` 描述当前收紧的限制，`videoBps` 是编码目标。没有逐帧上报服务器。
 
@@ -487,6 +487,26 @@ node tests/performance.mjs "$out"
 - Windows 只读接收窗口按 1、2、3 切换普通办公、性能办公、游戏性能。F4 切换是否记住后续选择，F6 清除，待确认时 F2 核实。Mac 在标题栏选择场景、核实或管理偏好。Web 在会话顶部「画面」切换，仅本次有效。
 - 原生 ID 和 IP 控制端配置可选 `scene`，取 `office`、`performance`、`game`。省略时先读当前服务和设备的确认偏好。`temporary: true` 跳过本地存储。宿主可设置 `sceneMask`，默认 7 全开，3 只允许两种办公，5 普通办公和游戏，1 只允许普通办公。
 - 偏好文件 `picture-v1.sqlite` 位于身份目录，首次显式保存或清除时建立。并发版本冲突或库不可用会报告 `picture-conflict` 或 `picture-unavailable`，不覆盖另一窗口的记录。开发配置与原有 0.4.x 文件分离。
+
+<a id="game11a"></a>
+
+## 11A 游戏性能与输入
+
+沿用 10C 构建。以下命令从 `next/` 执行，`$out` 为同一配置的产物目录。硬件选项需要按 09A/09B 编译包含新版帧率校验的 `codec_worker`。没有可用硬件时会回退，查看日志确认实际路径。
+
+```sh
+"$out/cadence_test"
+"$out/receiver_test"
+"$out/formats_test"
+node tests/game.mjs "$out"
+node tests/game.mjs "$out" --hardware
+node tests/game.mjs "$out" --hardware --v3 --repeat
+```
+
+- 短测分别跑 60 直连、120 直连和 120 强制 UDP TURN，包含每组 100 次可见反馈、按住状态清理与重复切换。测试程序只生成合成画面和事件，不注入系统输入。
+- `--v3` 独立跑直连 60、120 请求各 60 秒，另加启动与末尾观察。加 `--repeat` 各跑三轮，按轮报告是否落在 M3 的 60 请求参考线内，120 请求单独报告。校验 H 素材哈希，回放 1080p V3 与 I1。每轮看 `09A`、`09B` 后端，`09C` 逐秒呈现、`samples / 60`、`intervalP95`、`feedbackP95`。时间以毫秒计。Windows 硬件测试尝试 D3D11 共享纹理。详见[结果与限制](../docs/engineering/game-1.0.md)。
+- 07A 原生 ID/IP 调试配置支持 `scene: "game"`。对照测试两端 `deviceFps` 和 `codecFps` 设 120，控制端 `requestedFps` 分别取 60、120。未指定时按本地试运行结果协商。旧端和软件编码最高 60，Web 与 TURN 最高 30。
+- Mac 控制 Windows 经现场允许操作并确认游戏场景后，在标题栏单独开启物理键盘，或选择相对鼠标再点画面捕获。按 Control + Option + Return 释放两者，保留画面选择。切回办公、失焦和断开也释放。切到后台再回来需要手动重新捕获。
 
 ## 边界与回放
 

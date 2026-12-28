@@ -1,6 +1,7 @@
 #include "adapters/screen/apple.hpp"
 #include "adapters/screen/mac_keys.hpp"
 #include <AppKit/AppKit.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <QuartzCore/CATransaction.h>
 #include <new>
 #include <stdio.h>
@@ -24,6 +25,10 @@ using namespace odesk::screen;
 @public
     Events* events;
     PictureMenu* pictureMenu;
+    NSSegmentedControl* controls;
+    NSInteger captureIndex;
+    bool locked, armMouse, suppressReturn;
+    double residualX, residualY;
     Viewport viewport;
     bool closed, dirty, remoteCursor;
     NSTimeInterval since;
@@ -34,12 +39,47 @@ using namespace odesk::screen;
     double dx, dy;
 }
 - (void)blur;
+- (void)unlock;
+- (BOOL)canCapture;
 @end
 
 @implementation OdeskCanvas
+- (BOOL)canCapture {
+    return captureIndex && events && events->active() && pictureMenu && !pictureMenu->change &&
+           pictureMenu->confirmed.serial && pictureMenu->confirmed.scene==Scene::game &&
+           (pictureMenu->state==Pending::ready || pictureMenu->state==Pending::refused);
+}
+- (void)unlock {
+    armMouse=false;
+    residualX=residualY=0;
+    if (locked) {
+        CGAssociateMouseAndMouseCursorPosition(true);
+        [NSCursor unhide];
+        locked=false;
+    }
+}
+- (void)captureKeys:(BOOL)keys mouse:(BOOL)mouse {
+    if (!mouse) [self unlock];
+    events->capture(keys,mouse);
+    shortcuts.reset();
+    [self.inputContext discardMarkedText];
+    [self unmarkText];
+    since=NSProcessInfo.processInfo.systemUptime;
+}
 - (void)selectScene:(NSSegmentedControl*)sender {
     NSInteger i=sender.selectedSegment;
-    if (i>=0 && i<3) pictureMenu->choose(Scene(i));
+    if (captureIndex && i>=captureIndex) {
+        if (![self canCapture]) return;
+        if (i==captureIndex) [self captureKeys:!events->physical mouse:locked];
+        else if (locked) [self captureKeys:events->physical mouse:NO];
+        else armMouse=!armMouse;
+        [self.window makeFirstResponder:self];
+        return;
+    }
+    if (i>=0 && i<3) {
+        if (events->physical || locked || armMouse) [self captureKeys:NO mouse:NO];
+        pictureMenu->choose(Scene(i));
+    }
     else if (i==3) pictureMenu->retry=true;
     else if (i==4) {
         pictureMenu->remember=!pictureMenu->remember;
@@ -60,6 +100,7 @@ using namespace odesk::screen;
 }
 - (BOOL)acceptsFirstResponder { return YES; }
 - (void)blur {
+    [self unlock];
     if (events) events->focus(false);
     shortcuts.reset();
     dx = dy = 0;
@@ -85,6 +126,28 @@ using namespace odesk::screen;
         if (!down && button) [self blur]; // drag ended outside content
         return;
     }
+    if (armMouse && button==left_button && down && [self canCapture]) {
+        armMouse=false;
+        if (CGAssociateMouseAndMouseCursorPosition(false)==kCGErrorSuccess) {
+            locked=true;
+            [NSCursor hide];
+            [self captureKeys:events->physical mouse:YES];
+        } else NSBeep();
+        return; // the arming click is local
+    }
+    if (locked) {
+        point={};
+        if (button==move) {
+            residualX+=event.deltaX;
+            residualY+=event.deltaY;
+            auto whole=[](double v) { return int(v>32767 ? 32767 : v< -32767 ? -32767 : v); };
+            int x=whole(residualX), y=whole(residualY);
+            residualX-=x;
+            residualY-=y;
+            if (x || y) events->push(Event::delta(x,y));
+            return;
+        }
+    }
     if (button == wheel) {
         double scale = event.hasPreciseScrollingDeltas ? 3.0 : 120.0;
         dy += event.scrollingDeltaY*scale;
@@ -92,12 +155,12 @@ using namespace odesk::screen;
         auto scroll = [&](double& delta, unsigned k) {
             int ticks = int(delta > 1200 ? 1200 : delta < -1200 ? -1200 : delta);
             if (!ticks) return;
-            events->push({k,ticks > 0,point,unsigned(ticks < 0 ? -ticks : ticks)});
+            events->push({k,ticks > 0,point,unsigned(ticks < 0 ? -ticks : ticks),locked});
             delta = delta-double(int(delta));
         };
         scroll(dy,wheel);
         scroll(dx,horizontal);
-    } else events->push({button,bool(down),point});
+    } else events->push({button,bool(down),point,0,locked});
 }
 - (void)mouseMoved:(NSEvent*)e { [self pointer:e key:move down:NO]; }
 - (void)mouseDragged:(NSEvent*)e { [self mouseMoved:e]; }
@@ -130,7 +193,7 @@ using namespace odesk::screen;
 - (void)keyDown:(NSEvent*)e {
     if (![self accept:e]) return;
     const auto mods = NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption;
-    if ((e.modifierFlags & mods) || (![self hasMarkedText] && special(shortcut(e.keyCode))))
+    if (events->physical || (e.modifierFlags & mods) || (![self hasMarkedText] && special(shortcut(e.keyCode))))
         shortcuts.update(*events,e.keyCode,true);
     else [self interpretKeyEvents:@[e]];
 }
@@ -161,7 +224,7 @@ using namespace odesk::screen;
 - (void)insertText:(id)value { [self insertText:value replacementRange:NSMakeRange(NSNotFound,0)]; }
 - (void)insertText:(id)value replacementRange:(NSRange)unused {
     [self unmarkText];
-    if (!events || !events->active() || !self.window.isKeyWindow || !NSApp.isActive) return;
+    if (!events || !events->active() || events->physical || !self.window.isKeyWindow || !NSApp.isActive) return;
     NSString* str = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
     for (NSUInteger i = 0; i < str.length; ++i) {
         unsigned c = [str characterAtIndex:i];
@@ -244,8 +307,13 @@ bool Platform::init(const char* mode, bool host) {
             canvas->pictureMenu=&menu;
             NSMutableArray* labels=[@[@"普通办公",@"性能办公",@"游戏性能",@"核实"] mutableCopy];
             if (menu.persistent) [labels addObjectsFromArray:@[@"记住下次选择",@"清除偏好"]];
+            if (game_channel) {
+                canvas->captureIndex=labels.count;
+                [labels addObjectsFromArray:@[@"物理键盘",@"相对鼠标"]];
+            }
             auto bar=[NSSegmentedControl segmentedControlWithLabels:labels
                 trackingMode:NSSegmentSwitchTrackingMomentary target:canvas action:@selector(selectScene:)];
+            canvas->controls=bar;
             [bar sizeToFit];
             auto accessory=[[NSTitlebarAccessoryViewController alloc] init];
             accessory.view=bar;
@@ -344,6 +412,7 @@ bool Platform::prepare_view(const Unit& unit, bool restart, const Picture* exter
                 p->pending=p->decoder.upload(decoded);
             }
         }
+        software_decode=!external && (p->software || !p->decoder.accelerated);
         return p->pending!=nullptr;
     }
 }
@@ -374,10 +443,26 @@ bool Platform::watching() {
             p->enabled = events.allowed();
             if (events.width) window.title = p->enabled ? @"Odesk · 可操作 · ⌘ 作为 Ctrl" : @"Odesk · 仅观看";
         }
+        if (canvas->locked && !events.relative) [canvas blur];
+        if ((events.physical || canvas->locked || canvas->armMouse) && ![canvas canCapture]) [canvas blur];
         for (int i = 0; i < 64 && !canvas->closed; ++i) {
             NSEvent* e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast
                                              inMode:NSDefaultRunLoopMode dequeue:YES];
             if (!e) break;
+            if (e.type==NSEventTypeKeyDown || e.type==NSEventTypeKeyUp) {
+                if (canvas->suppressReturn && (e.keyCode==36 || e.keyCode==76)) {
+                    const bool up=e.type==NSEventTypeKeyUp;
+                    if (up || !e.isARepeat) canvas->suppressReturn=false;
+                    if (up || e.isARepeat) continue;
+                }
+                if (e.type==NSEventTypeKeyDown && capture_exit(e.keyCode,
+                    e.modifierFlags&NSEventModifierFlagControl,e.modifierFlags&NSEventModifierFlagOption,
+                    events.physical || canvas->locked || canvas->armMouse)) {
+                    canvas->suppressReturn=true;
+                    [canvas blur];
+                    continue;
+                }
+            }
             [NSApp sendEvent:e];
         }
         if (canvas->closed) return false;
@@ -386,6 +471,19 @@ bool Platform::watching() {
             menu.describe(info,measured,presented_fps);
             NSString* title=[NSString stringWithFormat:@"Odesk · %@ %s",
                 p->enabled ? @"可操作 · ⌘ 作为 Ctrl" : @"仅观看",info];
+            if (canvas->captureIndex) {
+                const auto k=canvas->captureIndex;
+                auto bar=canvas->controls;
+                BOOL enable=[canvas canCapture];
+                if ([bar isEnabledForSegment:k]!=enable) {
+                    [bar setEnabled:enable forSegment:k];
+                    [bar setEnabled:enable forSegment:k+1];
+                }
+                if (canvas->armMouse) title=@"Odesk · 点击画面捕获鼠标 · ⌃⌥Return 取消";
+                else if (events.physical || canvas->locked)
+                    title=[NSString stringWithFormat:@"Odesk · ⌃⌥Return 释放 %@%@ · %s",
+                        events.physical ? @"键盘" : @"",canvas->locked ? @"鼠标" : @"",info];
+            }
             if (![title isEqualToString:window.title]) window.title=title;
         }
         [NSApp updateWindows];

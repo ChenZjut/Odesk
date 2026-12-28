@@ -20,7 +20,7 @@ export function codecPrefix(plan) {
   const {codec="auto",width=1920,height=1080,fps=30,masks=[0,0,0]}=plan;
   if (!formats.includes(codec) || ![width,height,fps].every(Number.isSafeInteger) ||
       width<16 || height<16 || (width|height)&1 || width>4096 || height>4096 ||
-      width*height>4096*2160 || fps<1 || fps>60 || !Array.isArray(masks) || masks.length!==3 ||
+      width*height>4096*2160 || fps<1 || (fps>60 && fps!==120) || !Array.isArray(masks) || masks.length!==3 ||
       ![...masks].every(v=>Number.isSafeInteger(v) && v>=0 && v<=510 && !(v&1)))
     throw new RangeError("invalid codec settings");
   return ["codec",formats.indexOf(codec),width,height,fps,...masks,""].join(" ");
@@ -58,6 +58,7 @@ export async function inspect(out,role,settings={},report=()=>{}) {
   // Serialize trials. Bound slow or broken drivers even on a cold machine.
   const until=performance.now()+8000;
   const blocked=new Set();
+  const fallback=[0,0,0];
   for (const f of [2,1,3]) {
     if (codec!=="auto" && formats[f]!==codec) continue;
     for (const b of candidates(process.platform,encode,f)) {
@@ -68,8 +69,16 @@ export async function inspect(out,role,settings={},report=()=>{}) {
         await measure(worker,[f,b,Number(encode),...sample],Math.min(3000,remaining));
       report({role,format:formats[f],backend:engines[b],sample,...result});
       if (result.reason==="ok") plan.masks[f-1]|=1<<b;
+      else if (fps===120 && result.reason==="too_slow" && result.warmMs*60<=7000)
+        fallback[f-1]|=1<<b;
       if (["timeout","worker_failed","device"].includes(result.reason)) blocked.add(b);
     }
+  }
+  // The same eight-frame trial may be fast enough for 60 only. Do
+  // not probe every driver a second time or mark that path as 120-capable.
+  if (fps===120 && !plan.masks.some(mask=>mask&~256) && fallback.some(Boolean)) {
+    plan.fps=60;
+    plan.masks=plan.masks.map((mask,i)=>mask|fallback[i]);
   }
   return plan;
 }

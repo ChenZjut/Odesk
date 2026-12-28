@@ -340,6 +340,81 @@ struct Series {
     }
 };
 
+bool game() {
+    Series a;
+    auto& c=a.r;
+    CHECK(c.begin({120,120,120},false));
+    c.budget(UINT32_MAX);
+    c.source(120);
+    c.receiver_hz(144);
+    c.prefer(Scene::game);
+    CHECK(c.plan().target==60 && c.constraint()==Limit::device);
+    c.encoder(true);
+    CHECK(c.plan().capture==120 && c.plan().target==120);
+    CaptureSchedule<2> source;
+    unsigned needs[]={120,30},fast=0,slow=0,last=0;
+    for (unsigned ms=0;ms<60000;++ms) {
+        auto due=source.poll(ms,needs,120);
+        if (due&1) {
+            CHECK(!fast || (ms-last>=8 && ms-last<=9));
+            last=ms;
+            ++fast;
+        }
+        slow+=bool(due&2);
+    }
+    CHECK(fast==7200 && slow==1800);
+    RefreshRetry retry;
+    retry.image(98);
+    retry.miss(100,true);
+    CHECK(!retry.take(100,false,true) && retry.take(101,false,true));
+    CHECK(!retry.take(102,false,true));
+    retry.miss(110,true);
+    CHECK(!retry.take(114,false,true));
+    retry.miss(120,true);
+    CHECK(!retry.take(121,true,true) && !retry.take(122,false,true));
+    retry.miss(130,true);
+    CHECK(!retry.take(131,false,false) && !retry.take(132,false,true));
+    retry.miss(150,true);
+    CHECK(!retry.take(151,false,true)); // no extra polls while idle
+    CHECK(source.poll(70000,needs,120)&1);
+    CHECK(!source.poll(70001,needs,120));
+    c.receiver_hz(75);
+    CHECK(c.plan().target==75 && c.constraint()==Limit::display);
+    c.receiver_hz(120);
+    c.source(60);
+    CHECK(c.plan().target==60);
+    c.source(120);
+    c.prefer(Scene::office);
+    CHECK(c.plan().target==60 && c.constraint()==Limit::none);
+    c.prefer(Scene::game);
+    c.view(Tier::background,96,false);
+    CHECK(c.plan().target==10);
+    c.view(Tier::active,96,false);
+    CHECK(c.plan().target==120);
+    for (unsigned n=0;n<6;++n) a.window({7,0,8,1000,0,2});
+    CHECK(c.plan().target==120);
+    a.window({12,0,4,1000,0,2});
+    CHECK(c.plan().target==120);
+    a.window({12,0,4,1000,0,2});
+    CHECK(c.plan().target==96 && c.constraint()==Limit::device);
+    for (unsigned n=0;n<9;++n) a.window({2,0,4,1000,0,2});
+    CHECK(c.plan().target==120);
+    c.encoder(false);
+    CHECK(c.plan().target==60);
+    for (unsigned streams=1;streams<=4;streams*=2) {
+        CHECK(c.begin({120,120,120},true));
+        c.encoder(true);
+        c.receiver_hz(120);
+        c.source(120);
+        c.prefer(Scene::game);
+        c.budget(pool/streams);
+        CHECK(c.plan().target==(streams==1 ? 30 : streams==2 ? 22 : 11));
+        CHECK(c.plan().bps==pool/streams);
+    }
+    puts("11A 120/30 Hz clock: 7200/1800 ticks; 120 -> 96 -> 120; TURN 30/22/11");
+    return true;
+}
+
 bool feedback() {
     Series a;
     auto& r = a.r;
@@ -451,7 +526,7 @@ bool disturbance(Condition mode) {
 } // namespace
 
 int main() {
-    if (!scenes() || !performance() || !office() || !queue() || !b04() || !scheduling() || !limits() || !feedback() ||
+    if (!game() || !scenes() || !performance() || !office() || !queue() || !b04() || !scheduling() || !limits() || !feedback() ||
         !disturbance(Condition::link) || !disturbance(Condition::persistent) ||
         !disturbance(Condition::latency)) return 1;
     puts("08B B04 shared capture, lag, per-path limits, idle, cooldown and weak link recovery passed");

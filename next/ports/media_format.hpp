@@ -18,7 +18,7 @@ struct Limits {
     unsigned width = 0, height = 0, fps = 0;
     bool valid() const {
         return width>=16 && height>=16 && width<=4096 && height<=4096 &&
-               !((width|height)&1) && width*height<=4096*2160 && fps && fps<=60;
+               !((width|height)&1) && width*height<=4096*2160 && fps && (fps<=60 || fps==120);
     }
     bool covers(Limits v) const {
         return valid() && v.valid() && v.width<=width && v.height<=height &&

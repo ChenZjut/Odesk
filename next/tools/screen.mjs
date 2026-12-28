@@ -15,7 +15,7 @@ export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=f
                                      scene,preferences,sceneMask=7}={}) {
   if (ep.state !== "connected") throw new Error("not connected");
   if (typeof wall!=="boolean" || (wall && ep.role!=="client")) throw new RangeError("invalid preview");
-  if (![requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && v<=60))
+  if (![requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && (v<=60 || v===120)))
     throw new RangeError("invalid frame limit");
   const requested=ep.role==="host"?60:requestedFps;
   const rate=requested===60 && deviceFps===60 ? "" : `rate ${requested} ${deviceFps} `;
@@ -26,7 +26,12 @@ export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=f
   const prefix=setting===(ep.role==="host"?7:0) ? "" : "picture "+setting+" ";
   ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+prefix+codecPrefix(codecs)+rate+(wall?"wall ":"")+mode);
   let result = (await ep.io.read(200000)).split(" ");
-  let probe,cadence,format,presentation,office;
+  let probe,cadence,format,presentation,office,game;
+  if (["game","v3"].includes(mode) && ep.role==="client" && result[0]==="game" && result.length===5) {
+    const [inputs,feedbackP95,intervalP95,samples]=result.slice(1).map(Number);
+    game={inputs,feedbackP95,intervalP95,samples};
+    result=(await ep.io.read()).split(" ");
+  }
   if (ep.role==="host" && result[0]==="office" && result.length===9) {
     const [duplicates,refinements,pointers,wakes,idle,bytes,format,encoder]=result.slice(1).map(Number);
     office={duplicates,refinements,pointers,wakes,idle,bytes,format,encoder};
@@ -43,7 +48,7 @@ export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=f
     format.transfer={copies,native,readbacks,converted,uploads,fallbacks,resets};
     result=(await ep.io.read()).split(" ");
   }
-  if (mode==="cadence" && ep.role==="host" && result[0]==="cadence" && result.length===13) {
+  if (["cadence","game","v3"].includes(mode) && ep.role==="host" && result[0]==="cadence" && result.length===13) {
     const [requested,negotiated,target,capture,acquired,encoded,presented,idle,elapsed,
       minimumTarget,minimumBudgetTarget,finalBudgetTarget]=result.slice(1).map(Number);
     cadence={requested,negotiated,target,capture,acquired,encoded,presented,idle,elapsed,
@@ -64,6 +69,7 @@ export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=f
   if (clean !== 1) throw new Error("resources not released or invalid lifecycle: "+mode+" "+ep.role+" "+reason);
   const lifecycle = {reason,requests,freezes,confirmed,handles:Number(handles),kib:Number(kib),pid:ep.process.pid};
   const counts = {opens,frames,packets,keys,changes};
+  if (game) counts.game=game;
   if (cadence) counts.cadence = cadence;
   if (format) counts.format = format;
   if (presentation) counts.presentation = presentation;

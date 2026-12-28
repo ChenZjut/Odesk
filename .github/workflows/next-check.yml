@@ -200,6 +200,11 @@ jobs:
           node tests/cadence.mjs "$out"
           node tests/performance.mjs "$out"
           node tests/scene.mjs "$out"
+      - name: Check game input to displayed feedback, capture release and 60/120 fallback
+        run: |
+          exec > >(tee build/game.log) 2>&1
+          if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
+          node tests/game.mjs "build/$PLAT-$ARCH/release"
       - name: Check Web first connection with Windows synthetic video and real Chrome
         if: matrix.target == 'windows-x64'
         run: |

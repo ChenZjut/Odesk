@@ -4,6 +4,9 @@
 namespace odesk::screen {
 // Physical US positions for shortcuts. Ordinary characters go through AppKit's
 // text system instead, so the active layout and IME own their composition.
+inline bool capture_exit(unsigned code,bool control,bool option,bool capturing) {
+    return capturing && control && option && (code==36 || code==76);
+}
 inline unsigned shortcut(unsigned code) {
     static constexpr unsigned keys[] = {
         'A','S','D','F','H','G','Z','X','C','V',0,'B','Q','W','E','R',

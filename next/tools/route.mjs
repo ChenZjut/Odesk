@@ -54,8 +54,12 @@ export async function launch(out,action,file,signal,report=console.log) {
   const {network="both",id,actor="darwin",viewOnly=true,role}=profile;
   check(["ip","both","id"].includes(network) && typeof viewOnly==="boolean","invalid-profile");
   const replay=action==="replay";
-  const {requestedFps=60,deviceFps=60}=profile;
-  check([requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && v<=60),"invalid-profile");
+  // Only production native profiles auto-probe the high-refresh tier.
+  // Keep older/replay profiles and explicitly limited devices unchanged.
+  const autoFast=!replay && !profile.wall && ((profile.sceneMask??7)&4) &&
+    (profile.codecFps??120)===120;
+  const {deviceFps=autoFast?120:60,requestedFps=deviceFps===120?120:60}=profile;
+  check([requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && (v<=60 || v===120)),"invalid-profile");
   const limits={requestedFps,deviceFps};
   if (["ip-client","ip-host","connect"].includes(action)) {
     const side=action==="connect" ? role : action==="ip-host" ? "host" : "client";
@@ -71,6 +75,10 @@ export async function launch(out,action,file,signal,report=console.log) {
     limits.report=report;
     limits.codecs=await inspect(out,side,{codec:profile.videoCodec,width:profile.codecWidth,
       height:profile.codecHeight,fps:profile.codecFps??deviceFps},result=>report("codec",result));
+    if (profile.deviceFps===undefined && limits.codecs?.fps!==120) {
+      limits.deviceFps=60;
+      if (profile.requestedFps===undefined) limits.requestedFps=60;
+    }
     signal?.throwIfAborted();
   }
   const binary=join(out,(replay ? "screen_test":"screen")+(process.platform==="win32"?".exe":""));

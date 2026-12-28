@@ -14,6 +14,7 @@ class Decoder {
     uint8_t* data = nullptr;
     bool open(const Unit&, const Avcc&);
 public:
+    bool accelerated=false;
     Decoder() = default;
     Decoder(const Decoder&) = delete;
     Decoder& operator=(const Decoder&) = delete;

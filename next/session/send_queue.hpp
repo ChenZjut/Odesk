@@ -66,7 +66,7 @@ struct CaptureSlot {
     unsigned width = 0, height = 0;
     uint64_t stamp = 0, ready = 0;
     bool changed = false;
-    bool stale(uint64_t now) const { return stamp && now >= ready && now-ready >= 100; }
+    bool stale(uint64_t now,unsigned age=100) const { return stamp && now >= ready && now-ready >= age; }
 };
 
 struct Dispatch {

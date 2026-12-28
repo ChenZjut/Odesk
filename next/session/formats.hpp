@@ -47,4 +47,14 @@ inline Choice choose(const Paths& tx, const Caps& rx, Limits size, bool relay,
     }
     return {};
 }
+// The selected format must pass both directional trials at the actual size.
+// A software AVC fallback, or a surviving software decoder after repair,
+// cannot inherit the old hardware's high-refresh capability.
+inline bool fast_pair(const Paths& tx,const Caps& rx,Limits size,unsigned failed,unsigned current) {
+    if (size.fps!=120 || tx.caps.limit.fps<120 || rx.limit.fps<120 ||
+        !tx.caps.limit.covers(size) || !rx.limit.covers(size)) return false;
+    auto c=choose(tx,rx,size,false,failed,current);
+    return c.format && c.encoder && c.encoder!=software &&
+           (tx.caps.hardware&rx.hardware&bit(c.format));
+}
 } // namespace odesk::video

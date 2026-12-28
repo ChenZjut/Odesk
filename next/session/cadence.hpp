@@ -13,7 +13,8 @@ constexpr unsigned higher(unsigned a, unsigned b) { return a > b ? a : b; }
 struct FrameIntent {
     unsigned requested = 60, receiver = 60, device = 60;
     bool valid() const {
-        return requested && requested <= 60 && receiver && receiver <= 60 && device && device <= 60;
+        auto ok=[](unsigned n){ return n && (n<=60 || n==120); };
+        return ok(requested) && ok(receiver) && ok(device);
     }
     unsigned negotiated() const { return lower(requested,receiver); }
 };
@@ -42,7 +43,7 @@ class Cadence {
         unsigned count = 0, over = 0, peak = 0, loaded = 0;
     } w;
     struct Adaptation {
-        unsigned net = 60, device = 60, delivery = 60, bps = codec_limit;
+        unsigned net = 120, device = 120, delivery = 120, bps = codec_limit;
     } caps, previous;
     FrameIntent intent;
     Tier tier=Tier::active;
@@ -50,6 +51,7 @@ class Cadence {
     bool dense=false, moving=false;
     bool relay = false, probing = false, still = false, gap = false;
     unsigned grant = 0, refresh = 60, good = 0, bad = 0, base = UINT32_MAX;
+    unsigned display = 60, codec = 60;
     uint64_t idle_since = 0, cool_until = 0, last_ack = 0;
     Constraint last_bad = Constraint::none;
     unsigned raise(unsigned v) const {
@@ -111,11 +113,11 @@ class Cadence {
         // Compare against the effective target, never e.g. 55/60 on a
         // negotiated 30 fps path. Probe only one limiting resource at a time.
         if (caps.device == fps && fps < current.budget) {
-            caps.device = lower(60,raise(fps));
+            caps.device = lower(120,raise(fps));
         } else if (caps.delivery == fps && fps < current.budget) {
-            caps.delivery = lower(60,raise(fps));
+            caps.delivery = lower(120,raise(fps));
         } else if ((caps.net == fps && fps < current.budget) || caps.bps < grant) {
-            caps.net = lower(60,raise(caps.net));
+            caps.net = lower(120,raise(caps.net));
             caps.bps = lower(codec_limit,raise(caps.bps));
         } else {
             probing = false;
@@ -126,8 +128,8 @@ class Cadence {
 public:
     // New authenticated route, new link evidence. Device pressure belongs
     // to the host and survives a transport handoff.
-    bool begin(FrameIntent value, bool through_turn, unsigned device_limit = 60) {
-        if (!value.valid() || !device_limit || device_limit > 60) return false;
+    bool begin(FrameIntent value, bool through_turn, unsigned device_limit = 120) {
+        if (!value.valid() || !device_limit || device_limit > 120) return false;
         *this = {};
         intent = value;
         relay = through_turn;
@@ -137,7 +139,18 @@ public:
     unsigned device_limit() const { return caps.device; }
     unsigned source_limit() const { return refresh; }
     FrameIntent limits() const { return intent; }
-    void prefer(Scene mode) { scene=mode; }
+    void prefer(Scene mode) {
+        if (scene==mode) return;
+        scene=mode;
+        interrupt();
+    }
+    void receiver_hz(unsigned hz) {
+        const auto next=hz<10 || hz>500 ? 60 : lower(hz,120);
+        if (display!=next) { display=next; interrupt(); }
+    }
+    void encoder(bool fast) {
+        if (codec!=(fast?120u:60u)) { codec=fast?120:60; interrupt(); }
+    }
     Limit constraint() const {
         if (!grant) return Limit::suspended;
         if (tier!=Tier::active) return Limit::background;
@@ -148,7 +161,9 @@ public:
         if (cause==Constraint::presentation) return Limit::display;
         const auto p=plan();
         if (p.capture<p.target) return Limit::density;
-        if (p.target<intent.requested && p.target==intent.device) return Limit::device;
+        if (scene!=Scene::game && p.target==60) return Limit::none;
+        if (p.target<intent.requested && (p.target==intent.device || p.target==codec)) return Limit::device;
+        if (p.target<intent.requested && p.target==display) return Limit::display;
         if (p.target<intent.requested && (p.target==refresh || p.target==intent.receiver)) return Limit::display;
         if (p.target<intent.requested) return relay ? Limit::relay : Limit::budget;
         return Limit::none;
@@ -171,7 +186,7 @@ public:
         probing = still = gap = false;
     }
     void source(unsigned fps) {
-        if (fps && fps <= 60 && fps != refresh) { refresh = fps; interrupt(); }
+        if (fps && fps <= 120 && fps != refresh) { refresh = fps; interrupt(); }
     }
     bool budget(unsigned bps) {
         bps = bps < 32000 ? 0 : lower(bps,codec_limit);
@@ -182,14 +197,18 @@ public:
     }
     FramePlan plan() const {
         if (!grant) return {};
-        const unsigned path = relay ? 30 : 60;
+        const bool fast=scene==Scene::game && !relay && codec==120 && display>60 &&
+                        intent.negotiated()==120 && intent.device==120 && refresh>60;
+        const unsigned path = relay ? 30 : fast ? lower(display,codec) : 60;
         // Initial density estimate, not a measured link rate. The pacer
         // continues to enforce the independent byte limit even at the floor.
-        const unsigned network = lower(path,higher(5,grant/(relay ? 40000 : 30000)));
-        const unsigned ceiling=tier==Tier::wall ? 2 : tier==Tier::background ? 10 : 60;
+        const unsigned density=relay ? 40000 : (fast && grant==codec_limit) ? 15000 : 30000;
+        const unsigned network = lower(path,higher(5,grant/density));
+        const unsigned ceiling=tier==Tier::wall ? 2 : tier==Tier::background ? 10 :
+            scene==Scene::game ? display : 60;
         const unsigned hard = lower(ceiling,lower(lower(intent.negotiated(),intent.device),lower(refresh,network)));
         const unsigned target = lower(hard,lower(caps.net,lower(caps.device,caps.delivery)));
-        const auto capture=lower(target,still ? 10 : scene==Scene::office && dense && !moving ? 30 : 60);
+        const auto capture=lower(target,still ? 10 : scene==Scene::office && dense && !moving ? 30 : 120);
         const unsigned limit=tier==Tier::wall ? 128000 : tier==Tier::background ? 480000 : codec_limit;
         return {hard,target,capture,lower(limit,lower(grant,caps.bps))};
     }
@@ -241,12 +260,34 @@ public:
         w.loaded += uint64_t(cost.bytes)*8*p.target*2 >= p.bps &&
                     (cost.return_ms-base >= 15 || cost.blocked_ms >= 40);
         w.work += cost.work_ms;
-        // Only the presentation round trip overlaps. Local capture, encode
-        // and buffer pressure are paid once per frame regardless of depth.
         const auto depth = lower(4,higher(1,cost.depth));
-        w.cycle += uint64_t(cost.work_ms)+cost.blocked_ms+cost.paced_ms+
-                   (uint64_t(cost.return_ms)+depth-1)/depth;
+        // With two game frames in flight, encoding B can overlap A's
+        // presentation trip. Bound throughput by BOTH local work and
+        // (work + trip) / depth. Never hide pacer or buffer stalls.
+        const uint64_t work=cost.work_ms, trip=cost.return_ms;
+        const auto cycle=scene==Scene::game && !relay && depth==2 ?
+            work+(trip>work ? (trip-work+1)/2 : 0) : work+(trip+depth-1)/depth;
+        w.cycle+=cycle+cost.blocked_ms+cost.paced_ms;
         if (ms-w.start >= 1000 && w.count >= 3) decide(ms);
+    }
+};
+
+// Sampling two independent high-refresh clocks can land just before
+// vblank. Permit one non-blocking check in the same slot, not a new
+// periodic timer. A later normal poll cancels a pending retry.
+class RefreshRetry {
+    uint64_t due=0, last_image=0;
+public:
+    void image(uint64_t ms) { last_image=ms; due=0; }
+    void miss(uint64_t ms,bool high) {
+        due=high && last_image && ms>=last_image && ms-last_image<34 ? ms+1 : 0;
+    }
+    bool take(uint64_t ms,bool regular,bool high) {
+        if (regular || !high) due=0;
+        if (!due || ms<due) return false;
+        const auto late=ms-due;
+        due=0;
+        return late<=2;
     }
 };
 
@@ -262,7 +303,7 @@ public:
     uint32_t poll(uint64_t ms, const unsigned (&needs)[N], unsigned source = 60) {
         unsigned peak = 0;
         for (auto fps : needs) peak = higher(peak,fps);
-        peak = lower(60,lower(peak,source));
+        peak = lower(120,lower(peak,source));
         if (!peak) { *this = {}; return 0; }
         if (peak != hz) {
             for (auto& p : phase) p = hz ? p*peak/hz : 0;

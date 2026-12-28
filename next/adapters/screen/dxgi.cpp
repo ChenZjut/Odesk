@@ -109,7 +109,7 @@ struct Duplication::State {
                     const auto hz = mode.ModeDesc.RefreshRate;
                     const auto fps = hz.Denominator ?
                         (uint64_t(hz.Numerator)+hz.Denominator/2)/hz.Denominator : 0;
-                    refresh = fps && fps < 60 ? unsigned(fps) : 60;
+                    refresh = !fps ? 60 : fps<120 ? unsigned(fps) : 120;
                     session.gpu_low = desc.AdapterLuid.LowPart;
                     session.gpu_high = desc.AdapterLuid.HighPart;
                     session.gpu_bound = true;

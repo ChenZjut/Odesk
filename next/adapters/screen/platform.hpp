@@ -40,6 +40,7 @@ public:
     Events events;
     PictureMenu menu{};
     unsigned scene_mask=7;
+    bool game_channel=false, software_decode=false;
     uint64_t monitor=1;
     unsigned refresh_hz=60, decoded_fps=0, presented_fps=0;
     bool measured=false;

@@ -3,6 +3,7 @@
 #include <stdio.h>
 namespace odesk::screen {
 inline constexpr unsigned scene_hint=1u<<27;
+inline constexpr unsigned game_hint=1u<<26;
 enum class Scene : uint8_t { office, performance, game };
 enum class Feedback : uint8_t { applied, refused, snapshot, sample };
 enum class Limit : uint8_t { none, relay, device, queue, display, background, idle, budget, suspended, density };
@@ -14,7 +15,7 @@ struct Effect {
     Limit limit=Limit::none;
     bool valid() const {
         return serial && scene<=Scene::game && limit<=Limit::density &&
-            bps<=2200000 && target<=60 && capture<=target;
+            bps<=2200000 && target<=(scene==Scene::game ? 120u : 60u) && capture<=target;
     }
 };
 struct PictureMenu {

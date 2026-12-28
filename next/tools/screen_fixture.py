@@ -14,11 +14,11 @@ def paeth(a, b, c):
     return a if da <= db and da <= dc else b if db <= dc else c
 
 
-def frame(name, spec):
+def frame(name, spec, width=960, height=600):
     data = (FIXTURES / name).read_bytes()
     row = next(line for line in spec.splitlines() if '/' + name + ')' in line)
     if hashlib.sha256(data).hexdigest() not in row or struct.unpack('>IIBBBBB', data[16:29]) != (
-            960, 600, 8, 2, 0, 0, 0):
+            width, height, 8, 2, 0, 0, 0):
         raise ValueError(name)
     packed = bytearray()
     pos = 8
@@ -28,11 +28,11 @@ def frame(name, spec):
             packed.extend(data[pos+8:pos+8+n])
         pos += n + 12
     raw = zlib.decompress(packed)
-    stride = 960*3
-    if len(raw) != 600*(stride+1):
+    stride = width*3
+    if len(raw) != height*(stride+1):
         raise ValueError(name)
     above = bytearray(stride+3)
-    for y in range(600):
+    for y in range(height):
         i = y*(stride+1)
         method = raw[i]
         if method > 4:
@@ -50,5 +50,11 @@ def frame(name, spec):
 if __name__ == '__main__':
     spec = (ROOT / 'docs/testing/fixtures-1.0.md').read_text(encoding='utf-8')
     with open(sys.argv[1], 'xb') as out:
-        for filename in ('source.png', 'build-terminal.png'):
-            out.writelines(frame(filename, spec))
+        if sys.argv[2:] == ['--v3']:
+            for row in frame('cpu-history.png', spec, 1486, 948):
+                bgra = bytearray(b'\xff' * (1486 * 4))
+                bgra[0::4], bgra[1::4], bgra[2::4] = row[2::3], row[1::3], row[0::3]
+                out.write(bgra * 3)
+        else:
+            for filename in ('source.png', 'build-terminal.png'):
+                out.writelines(frame(filename, spec))

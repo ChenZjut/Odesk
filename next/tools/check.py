@@ -91,7 +91,7 @@ def violation(file, text):
                 "dispatch/dispatch.h", "metal_stdlib", "stdlib.h"):
             continue
         if file.as_posix() == "adapters/screen/mac.mm" and name in (
-                "AppKit/AppKit.h", "QuartzCore/CATransaction.h", "new"):
+                "AppKit/AppKit.h", "QuartzCore/CATransaction.h", "CoreGraphics/CoreGraphics.h", "new"):
             continue
         if file.as_posix() == "tests/screen_apple.mm" and name == "adapters/screen/apple.hpp":
             continue

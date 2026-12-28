@@ -10,6 +10,7 @@ Decoder::~Decoder() {
     free(data);
 }
 void Decoder::reset() {
+    accelerated=false;
     if (session) {
         VTDecompressionSessionWaitForAsynchronousFrames(session);
         VTDecompressionSessionInvalidate(session);
@@ -73,6 +74,7 @@ bool Decoder::open(const Unit& u, const Avcc& packet) {
                           nullptr,&hw);
     fprintf(stderr,"VideoToolbox %s %ux%u\n",!hw ? "unknown" :
             CFEqual(hw,kCFBooleanTrue) ? "hardware" : "software",u.width,u.height);
+    accelerated=hw && CFEqual(hw,kCFBooleanTrue);
     if (hw) CFRelease(hw);
     return true;
 }

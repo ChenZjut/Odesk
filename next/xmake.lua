@@ -199,7 +199,7 @@ if has_config("screen_probe") and has_config("h264_probe") and
                         add_files("tests/screen_apple.mm")
                     end
                 elseif is_plat("macosx") then
-                    add_frameworks("AppKit")
+                    add_frameworks("AppKit", "CoreGraphics")
                     add_files("adapters/screen/mac.mm")
                 else
                     add_files("adapters/screen/windows.cpp", "adapters/screen/dxgi.cpp")

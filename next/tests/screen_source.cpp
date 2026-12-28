@@ -24,6 +24,16 @@ struct Platform::Impl {
     unsigned acquisitions = 0, clicked = 0;
     unsigned before_idle = 0, after_idle = 0;
     unsigned step=0, seen=0, error=0, final_error=0;
+    unsigned feedback[100]{}, intervals[7500]{}, samples=0;
+    using Clock=std::chrono::steady_clock;
+    Clock::time_point origin{}, click_at[100]{};
+    unsigned elapsed() const {
+        return unsigned(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-origin).count());
+    }
+    static Point target(unsigned n) {
+        return {normalize(160+160*(n%10),1920),normalize(100+80*(n/10),1080)};
+    }
+    std::chrono::steady_clock::time_point last_frame{};
     std::chrono::steady_clock::time_point wheel_at{};
     bool office() const { return is("office") || is("office-short"); }
     uint8_t* data = nullptr;
@@ -41,6 +51,17 @@ struct Platform::Impl {
 Platform::~Platform() { capture_close(); if (p) free(p->rgb); delete p; }
 bool Platform::init(const char* mode, bool host) {
     p = new Impl{mode,host};
+    if (p->is("game") || p->is("v3")) refresh_hz=120;
+    if (p->is("v3") && host) {
+        const char* path=getenv("ODESK_SCREEN_FIXTURE");
+        FILE* file=path ? fopen(path,"rb") : nullptr;
+        if (!file) return false;
+        constexpr unsigned size=1486*948*4*3;
+        p->rgb=static_cast<uint8_t*>(malloc(size));
+        bool ok=p->rgb && fread(p->rgb,1,size,file)==size && fgetc(file)==EOF;
+        fclose(file);
+        return ok;
+    }
     if (p->is("recorded")) {
         const char* path = getenv("ODESK_SCREEN_FIXTURE");
         FILE* file = path ? fopen(path,"rb") : nullptr;
@@ -105,6 +126,43 @@ void Platform::refresh() { ++p->refreshes; }
 Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
+    if (p->is("v3")) {
+        if (!i) p->origin=Impl::Clock::now();
+        const auto ms=p->elapsed();
+        if (ms>=75000 || (p->ups==100 && Impl::Clock::now()>=p->stop_at)) return Capture::finished;
+        const unsigned hz=getenv("ODESK_V3_120") ? 120 : 60;
+        const auto n=ms*hz/1000;
+        if (i && p->seen==n) return Capture::idle;
+        p->seen=n;
+        for (unsigned y=0;y<1080;++y) {
+            auto src=p->rgb+4*((y+3*n*60/hz)%948*1486*3+(7*n*60/hz)%1486);
+            auto line=p->data+y*1920*4;
+            memcpy(line,src,1920*4);
+            if (y>=992 && y<1016) for (unsigned b=0;b<7;++b)
+                memset(line+4*(16+24*b),p->downs&(64>>b) ? 255 : 0,24*4);
+        }
+        out={p->data,1920,1080,1920*4,n+1,hz};
+        p->mapped=true;
+        ++p->index;
+        return Capture::image;
+    }
+    if (p->is("game")) {
+        const auto now=std::chrono::steady_clock::now();
+        if (!i) p->stop_at=now+std::chrono::seconds(30);
+        if (now>=p->stop_at) return Capture::finished;
+        constexpr unsigned w=320,h=180;
+        memset(p->data,112,w*h*4);
+        // The flash is caused by a real received button edge, not by its ACK.
+        for (unsigned y=0;y<h;++y) {
+            auto* row=p->data+y*4*w;
+            memset(row,p->typed%2 ? 230 : 24,4*48);
+            memset(row+4*(64+8*(i%30)),204,32);
+        }
+        out={p->data,w,h,4*w,1+uint64_t(i)*9,120};
+        p->mapped=true;
+        ++p->index;
+        return Capture::image;
+    }
     if (p->office()) {
         const auto now=std::chrono::steady_clock::now();
         if (p->step==9 && now>=p->stop_at) return Capture::finished;
@@ -281,6 +339,41 @@ bool Platform::display(const Picture& frame) {
     // stream must start from the next source image, never count that AU.
     if (p->is("codec-repair") && !p->index && p->retry) ++p->index;
     const auto i = p->index++;
+    if (p->is("v3")) {
+        if (frame.width!=1920 || frame.height!=1080 || !frame.y) return p->good=false;
+        if (!p->sent) return true;
+        auto ms=p->elapsed();
+        if (ms<60000 && p->samples<7500) {
+            p->intervals[p->samples++]=ms-p->seen;
+            p->seen=ms;
+        }
+        unsigned n=0;
+        for (unsigned b=0;b<7;++b)
+            n=n*2+(frame.y[1004*frame.stride+28+24*b]>128);
+        if (n>p->step) {
+            if (n!=p->step+1 || n>p->downs) return p->good=false;
+            auto t=Impl::Clock::now()-p->click_at[p->step];
+            p->feedback[p->step++]=unsigned(std::chrono::duration_cast<std::chrono::milliseconds>(t).count());
+        } else if (n<p->step) return p->good=false;
+        return true;
+    }
+    if (p->is("game")) {
+        if (frame.width!=320 || frame.height!=180 || !frame.y) return p->good=false;
+        const auto now=std::chrono::steady_clock::now();
+        auto since=[&](auto start) {
+            return unsigned(std::chrono::duration_cast<std::chrono::milliseconds>(now-start).count());
+        };
+        if (i && p->samples<2048) p->intervals[p->samples++]=since(p->last_frame);
+        p->last_frame=now;
+        if (p->sent && (frame.y[16*frame.stride+16]>128)==(p->step%2==0)) {
+            p->feedback[p->step++]=since(p->wheel_at);
+            p->sent=false;
+            if (p->step==25) events.focus(false);
+            if (p->step==50) menu.choose(Scene::office);
+            if (p->step==75) events.capture(false,false);
+        }
+        return true;
+    }
     if (p->office()) {
         if (frame.width!=320 || frame.height!=180 || i>10) return p->good=false;
         const int marker=frame.y[16*frame.stride+16];
@@ -360,6 +453,27 @@ bool Platform::current_layout(unsigned, unsigned) {
     return true;
 }
 bool Platform::inject(Event e, unsigned w, unsigned h) {
+    if (p->is("v3")) {
+        if (!visible() || !p->control || w!=1920 || h!=1080 || e.key!=left_button ||
+            p->ups>=100 || e.down!=(p->downs==p->ups) || e.point!=Impl::target(p->ups))
+            return p->good=false;
+        if (e.down) ++p->downs;
+        else if (++p->ups==100) p->stop_at=Impl::Clock::now()+std::chrono::milliseconds(2500);
+        return true;
+    }
+    if (p->is("game")) {
+        if (!visible() || !p->control || w!=320 || h!=180) return p->good=false;
+        return p->held.apply(e,[this](Event input) {
+            if (input.key==move && input.relative && input.dx()==-9 && input.dy()==7) ++p->moves;
+            else if (input.key=='W' && input.down) ++p->downs;
+            else if (input.key==left_button && input.relative && input.down &&
+                     p->downs==2*p->typed+1 && p->moves==p->typed+1) {
+                ++p->downs;
+                if (++p->typed==100) p->stop_at=std::chrono::steady_clock::now()+std::chrono::milliseconds(650);
+            } else return p->good=false;
+            return true;
+        });
+    }
     if (p->is("cadence")) {
         if (!visible() || !p->control || w!=320 || h!=180) return p->good=false;
         return p->held.apply(e,[this](Event input) {
@@ -437,6 +551,19 @@ bool Platform::show(Notice n) {
 }
 bool Platform::watching() {
     p->opened = true;
+    if (p->is("v3")) {
+        events.focus(true);
+        if (!events.active() || menu.state!=Pending::ready || menu.confirmed.scene!=Scene::game) return true;
+        if (!p->sent) { p->sent=true; p->origin=Impl::Clock::now(); }
+        const auto ms=p->elapsed();
+        if (p->downs!=p->ups && ms>=290+600*p->ups) {
+            if (!events.push({left_button,false,Impl::target(p->ups++)})) return p->good=false;
+        } else if (p->downs==p->ups && p->downs<100 && ms>=250+600*p->downs) {
+            p->click_at[p->downs]=Impl::Clock::now();
+            if (!events.push({left_button,true,Impl::target(p->downs++)})) return p->good=false;
+        }
+        return true;
+    }
     if (p->is("focus-a") || p->is("focus-b")) {
         const auto now=std::chrono::steady_clock::now();
         if (!p->before_idle) p->wheel_at=now;
@@ -449,6 +576,27 @@ bool Platform::watching() {
             else if (step==17 || step==27) p->good &= events.push({left_button,step==17,{300,400}});
             else if (step>17) p->good &= events.push({move,false,{300+step,400}});
         }
+    }
+    if (p->is("game")) {
+        // Let focus loss flush before a fresh explicit capture.
+        if (events.allowed() && !events.active()) { events.focus(true); return true; }
+        if (!events.active() || menu.change || menu.state!=Pending::ready ||
+            p->sent || p->step>=100) return true;
+        if (menu.confirmed.scene!=Scene::game) {
+            if (p->step==50 && !p->resized) {
+                if (events.relative || events.physical) return p->good=false;
+                p->resized=true;
+                menu.choose(Scene::game);
+            }
+            return true;
+        }
+        if (p->step==50 && !p->resized) return true;
+        events.capture(true,true);
+        p->wheel_at=std::chrono::steady_clock::now();
+        p->sent=events.push({'W',true}) && events.push(Event::delta(-12,8)) &&
+            events.push(Event::delta(3,-1)) && events.push({left_button,true,{},0,true});
+        if (!p->sent) return p->good=false;
+        return true;
     }
     events.focus(true);
     if (p->is("scene-switch")) {
@@ -591,6 +739,25 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
+    if (p->is("v3") && (p->downs!=100 || p->ups!=100)) return false;
+    if (p->is("game") || p->is("v3")) {
+        if (p->host && p->is("game")) {
+            fprintf(stderr,"11A moves=%u downs=%u releases=%u\n",p->moves,p->downs,p->releases);
+            if (p->typed!=100 || p->moves!=100 || p->downs!=200 || p->releases!=200) return false;
+        } else if (!p->host) {
+            if (p->step!=100 || (!p->resized && p->is("game")) || p->samples<100 || events.physical || events.relative) return false;
+            auto p95=[](unsigned* a,unsigned n) {
+                for (unsigned j=1;j<n;++j) {
+                    auto value=a[j];
+                    unsigned k=j;
+                    while (k && a[k-1]>value) { a[k]=a[k-1]; --k; }
+                    a[k]=value;
+                }
+                return a[(95*n-1)/100];
+            };
+            printf("game %u %u %u %u\n",p->step,p95(p->feedback,100),p95(p->intervals,p->samples),p->samples);
+        }
+    }
     if (!p->host && p->is("scene-switch") && p->step!=4) return false;
     if (p->office()) {
         if (!p->host)

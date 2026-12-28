@@ -44,9 +44,19 @@ struct Event {
     bool down = false;
     Point point{};
     unsigned value = 0;
+    bool relative = false;
+    static unsigned biased(int d) { return unsigned((d>32767?32767:d< -32767?-32767:d)+32768); }
+    static Event delta(int x,int y) { return {move,false,{biased(x),biased(y)},0,true}; }
+    int dx() const { return int(point.x)-32768; }
+    int dy() const { return int(point.y)-32768; }
     bool operator==(const Event&) const = default;
     bool valid() const {
         if (point.x > 65535 || point.y > 65535) return false;
+        if (relative) {
+            if (key==move) return !down && !value && point.x && point.y && (dx() || dy());
+            if (point!=Point{} || !((key>=left_button && key<=middle_button) ||
+                key==wheel || key==horizontal)) return false;
+        }
         if (key == move) return !down && !value;
         if (key >= left_button && key <= middle_button) return !value;
         if (key == wheel || key == horizontal) return value && value <= 1200; // down = positive
@@ -68,34 +78,50 @@ class Events {
 public:
     unsigned width = 0, height = 0;
     bool hidden = false;
+    bool physical=false, relative=false;
+    // A mode transition must retire the old held set before new presses.
+    void capture(bool keys,bool mouse) {
+        if (enabled) {
+            count=1;
+            queue[0]={release_all};
+        }
+        physical=active() && keys;
+        relative=active() && mouse;
+        next_motion=0;
+    }
     void configure(bool allow, unsigned w, unsigned h) {
-        if (!allow) { count = 0; next_motion = 0; }
+        if (!allow) { count = 0; next_motion = 0; physical=relative=false; }
         enabled = allow;
         width = w;
         height = h;
     }
     void focus(bool active) {
-        if (focused && !active && enabled) {
-            count = 1;
-            queue[0] = {release_all};
-        }
+        if (focused && !active) capture(false,false);
         focused = active;
     }
     bool active() const { return focused && enabled && !overflow; }
     bool allowed() const { return enabled; }
     bool push(Event e) {
         if (!active() || !e.valid()) return false;
-        if (e.key == move && count && queue[count-1].key == move) --count;
+        if (e.relative && !relative) return false;
+        if (e.key == move && count && queue[count-1].key == move && queue[count-1].relative==e.relative) {
+            const auto prev=queue[--count];
+            if (e.relative) {
+                e=Event::delta(prev.dx()+e.dx(),prev.dy()+e.dy());
+                if (!e.dx() && !e.dy()) return true;
+            }
+        }
         if (count == 128) { overflow = true; return false; }
         queue[count++] = e;
         return true;
     }
-    bool flush(auto send, uint64_t now = 0) {
+    bool flush(auto send, uint64_t now = 0, bool relay=false) {
         if (overflow) {
             // Discard the burst as a unit. Dropping just its tail can strand
             // modifiers even though the authenticated control pipe is healthy.
             count = 0;
             overflow = false;
+            physical=relative=false;
             return !enabled || send(Event{release_all});
         }
         for (unsigned i = 0; i < count; ++i) {
@@ -107,7 +133,7 @@ public:
                     count = 1;
                     return true;
                 }
-                next_motion = now+8;
+                next_motion = now+(queue[i].relative ? (relay ? 16 : 4) : 8);
             }
             if (!send(queue[i])) return false;
         }

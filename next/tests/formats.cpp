@@ -96,5 +96,22 @@ int main() {
     CHECK(!rx.valid());
     rx={1,2,automatic,full};
     CHECK(!rx.valid());
+    Limits high{1920,1080,120};
+    for (unsigned f=avc;f<=av1;++f) {
+        Paths both{};
+        both.caps={bit(f),bit(f),f,high};
+        both.backends[f]=1u<<nvenc;
+        Caps sink=both.caps;
+        CHECK(fast_pair(both,sink,high,0,0));
+        CHECK(!fast_pair(both,sink,high,bit(f),0));
+        CHECK(!fast_pair(both,sink,{2560,1440,120},0,0));
+        sink.limit.fps=60;
+        CHECK(!fast_pair(both,sink,high,0,0));
+        sink.limit=high;
+        sink.hardware=0;
+        CHECK(!fast_pair(both,sink,high,0,0));
+        both.remove(f,nvenc);
+        CHECK(!fast_pair(both,both.caps,high,0,0));
+    }
     puts("09A directional format matrix, strict choice, pixel rate, driver isolation and relay passed");
 }
