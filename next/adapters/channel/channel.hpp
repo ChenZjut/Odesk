@@ -73,6 +73,7 @@ public:
         const auto bps = pacer.video_limit(now());
         return bps < 32000 ? 0 : bps;
     }
+    void shape_screen(unsigned ceiling) { if (relay) pacer.shape(now(),ceiling); }
     bool apply(const VideoLease&);
     bool remote(bool offer, const char* sdp);
     bool selected();

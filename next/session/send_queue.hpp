@@ -69,6 +69,24 @@ struct CaptureSlot {
     bool stale(uint64_t now,unsigned age=100) const { return stamp && now >= ready && now-ready >= age; }
 };
 
+// Some encoders only support a rate change via a fresh process + IDR.
+// Coalesce recovery steps, but never retain a setting above a reduced grant.
+class EncoderRate {
+    unsigned current=0;
+    uint64_t changed=0, rising=0;
+public:
+    unsigned select(uint64_t ms,unsigned approved,bool restart) {
+        const unsigned next=approved/8000*8000;
+        if (!restart && next>current && current) {
+            if (!rising) rising=ms;
+            if (ms-changed<3000 || (next-current<current/4 && ms-rising<3000)) return current;
+        }
+        rising=0;
+        if (restart || next!=current) changed=ms;
+        return current=next;
+    }
+};
+
 struct Dispatch {
     // Yield between batches, including intra pictures and repairs. Keep
     // fragments small on a thin uplink so the pacer cannot starve a release.

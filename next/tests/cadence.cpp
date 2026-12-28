@@ -415,6 +415,87 @@ bool game() {
     return true;
 }
 
+// Fixed clock regression for the controller. Codec profiles are AU size,
+// key interval and work fixtures, not claims about an installed encoder.
+bool weak_matrix() {
+    struct Profile { unsigned work, load, period; };
+    constexpr Profile profiles[]={{8,100,120},{5,87,100},{6,73,90}};
+    unsigned runs=0;
+    constexpr Scene scenes[]={Scene::office,Scene::performance,Scene::game};
+    constexpr unsigned requests[]={30,60};
+    for (auto scene:scenes)
+    for (auto codec:profiles)
+    for (unsigned requested:requests)
+    for (unsigned seed=1;seed<=3;++seed)
+    for (unsigned test=0;test<6;++test) {
+        Cadence rate;
+        CHECK(rate.begin({requested,60,60},true));
+        rate.prefer(scene);
+        rate.budget(pool);
+        unsigned low=pool, fps=30, before=0, after=0, changes=0, last=30;
+        unsigned serial=0, good_seconds=0;
+        for (unsigned sec=0;sec<90;++sec) {
+            const bool disturbed=sec>=30 && sec<60;
+            if (test==4) rate.prefer(!disturbed?scene:scene==Scene::office?Scene::performance:Scene::office);
+            const auto start=sec*1000;
+            if (test==5 && sec<30) {
+                rate.idle(start);
+                continue;
+            }
+            if (test==5 && sec==30) { rate.wake(start); CHECK(rate.plan().capture==30); }
+            const auto ticks=rate.plan().capture;
+            if (sec>=20 && sec<30) before+=ticks;
+            if (sec>=80) after+=ticks;
+            if ((sec<10 || (sec>=60 && sec<70)) && ticks>=27) ++good_seconds;
+            for (unsigned i=0;i<ticks;++i) {
+                auto p=rate.plan();
+                CHECK(p.target<=30 && p.bps<=pool && p.budget==30);
+                const auto jitter=(++serial*7+seed)%9;
+                const bool key=serial%codec.period==seed;
+                const auto bytes=p.bps*codec.load/(800*p.target);
+                FrameCost f{codec.work,0,50+jitter,bytes,0,scene==Scene::game?2u:4u,key};
+                if (key) { f.bytes*=8; f.paced_ms=250; f.return_ms+=160; }
+                if (disturbed) {
+                    if (test==0 && p.bps>900000) { f.blocked_ms=115; f.return_ms+=65; }
+                    if (test==1) f.return_ms+=100;
+                    // A cluster of late reliable deliveries. No fictitious
+                    // packet counter is passed to the production controller.
+                    if (test==2 && (serial+seed)%7<2) f.return_ms+=240;
+                    low=lower(low,p.bps);
+                    fps=lower(fps,p.target);
+                    if (last!=p.target) { ++changes; last=p.target; }
+                }
+                rate.presented(start+i*1000/ticks,f);
+            }
+        }
+        if (test==0) CHECK(low<=1000000 && fps<30 && changes<=12);
+        if (test==1) CHECK(low==pool && fps<30 && changes<=7);
+        if (test==2) CHECK(low<pool && fps<30);
+        if (test==3 || test==4) CHECK(before==300 && good_seconds==20);
+        CHECK(rate.plan().target==30 && rate.plan().bps==pool && after>=270);
+        ++runs;
+    }
+    EncoderRate enc;
+    CHECK(enc.select(1,pool,true)==pool);
+    CHECK(enc.select(100,800000,false)==800000);
+    CHECK(enc.select(1100,880000,false)==800000);
+    CHECK(enc.select(2250,1056000,false)==800000);
+    CHECK(enc.select(3500,1267200,false)==1264000);
+    CHECK(enc.select(3600,440000,false)==440000);
+    CHECK(enc.select(4000,448000,false)==440000);
+    CHECK(enc.select(7000,448000,false)==448000);
+    odesk::channel::ScreenPacer link;
+    CHECK(link.reset(true,2200000,0));
+    link.shape(0,800000);
+    CHECK(link.allow(0,4096) && !link.allow(0,1));
+    link.shape(10,2200000);
+    CHECK(link.allow(10,1000) && !link.allow(10,1));
+    CHECK(link.allow(20,2200) && !link.allow(20,1));
+    CHECK(link.reset(false,0,21) && link.allow(21,8192));
+    printf("11B %u fixed timelines: bandwidth, delay, loss tails, cold, switch, idle; IDR pacing passed\n",runs);
+    return true;
+}
+
 bool feedback() {
     Series a;
     auto& r = a.r;
@@ -526,7 +607,7 @@ bool disturbance(Condition mode) {
 } // namespace
 
 int main() {
-    if (!game() || !scenes() || !performance() || !office() || !queue() || !b04() || !scheduling() || !limits() || !feedback() ||
+    if (!weak_matrix() || !game() || !scenes() || !performance() || !office() || !queue() || !b04() || !scheduling() || !limits() || !feedback() ||
         !disturbance(Condition::link) || !disturbance(Condition::persistent) ||
         !disturbance(Condition::latency)) return 1;
     puts("08B B04 shared capture, lag, per-path limits, idle, cooldown and weak link recovery passed");

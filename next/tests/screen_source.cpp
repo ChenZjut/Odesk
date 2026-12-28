@@ -35,6 +35,10 @@ struct Platform::Impl {
     }
     std::chrono::steady_clock::time_point last_frame{};
     std::chrono::steady_clock::time_point wheel_at{};
+    bool small() const { return is("weak-av1"); }
+    bool weak() const { return small() || is("weak") || is("weak-long"); }
+    unsigned clicks() const { return (small() || is("weak")) ? 6 : weak() ? 18 : 100; }
+    unsigned seconds[90]{};
     bool office() const { return is("office") || is("office-short"); }
     uint8_t* data = nullptr;
     uint8_t* rgb = nullptr;
@@ -52,11 +56,11 @@ Platform::~Platform() { capture_close(); if (p) free(p->rgb); delete p; }
 bool Platform::init(const char* mode, bool host) {
     p = new Impl{mode,host};
     if (p->is("game") || p->is("v3")) refresh_hz=120;
-    if (p->is("v3") && host) {
+    if ((p->is("v3") || p->weak()) && host) {
         const char* path=getenv("ODESK_SCREEN_FIXTURE");
         FILE* file=path ? fopen(path,"rb") : nullptr;
         if (!file) return false;
-        constexpr unsigned size=1486*948*4*3;
+        const unsigned size=p->weak() ? 1920*1200*4 : 1486*948*4*3;
         p->rgb=static_cast<uint8_t*>(malloc(size));
         bool ok=p->rgb && fread(p->rgb,1,size,file)==size && fgetc(file)==EOF;
         fclose(file);
@@ -126,22 +130,24 @@ void Platform::refresh() { ++p->refreshes; }
 Capture Platform::acquire(Image& out) {
     if (!visible() || p->mapped || !p->opened) p->good = false;
     const unsigned i = p->index;
-    if (p->is("v3")) {
+    if (p->is("v3") || p->weak()) {
         if (!i) p->origin=Impl::Clock::now();
         const auto ms=p->elapsed();
-        if (ms>=75000 || (p->ups==100 && Impl::Clock::now()>=p->stop_at)) return Capture::finished;
+        if (ms>=(p->weak()?110000u:75000u) || (p->ups==p->clicks() && Impl::Clock::now()>=p->stop_at)) return Capture::finished;
         const unsigned hz=getenv("ODESK_V3_120") ? 120 : 60;
         const auto n=ms*hz/1000;
         if (i && p->seen==n) return Capture::idle;
         p->seen=n;
-        for (unsigned y=0;y<1080;++y) {
-            auto src=p->rgb+4*((y+3*n*60/hz)%948*1486*3+(7*n*60/hz)%1486);
-            auto line=p->data+y*1920*4;
-            memcpy(line,src,1920*4);
-            if (y>=992 && y<1016) for (unsigned b=0;b<7;++b)
+        const unsigned w=p->small()?640:1920,h=p->small()?360:1080;
+        for (unsigned y=0;y<h;++y) {
+            auto src=p->rgb+4*(p->weak() ? (y+10*n)%1200*1920 :
+                (y+3*n*60/hz)%948*1486*3+(7*n*60/hz)%1486);
+            auto line=p->data+y*w*4;
+            memcpy(line,src,w*4);
+            if (y>=h-88 && y<h-64) for (unsigned b=0;b<7;++b)
                 memset(line+4*(16+24*b),p->downs&(64>>b) ? 255 : 0,24*4);
         }
-        out={p->data,1920,1080,1920*4,n+1,hz};
+        out={p->data,w,h,w*4,n+1,hz};
         p->mapped=true;
         ++p->index;
         return Capture::image;
@@ -339,17 +345,19 @@ bool Platform::display(const Picture& frame) {
     // stream must start from the next source image, never count that AU.
     if (p->is("codec-repair") && !p->index && p->retry) ++p->index;
     const auto i = p->index++;
-    if (p->is("v3")) {
-        if (frame.width!=1920 || frame.height!=1080 || !frame.y) return p->good=false;
+    if (p->is("v3") || p->weak()) {
+        if (frame.width!=(p->small()?640u:1920u) || frame.height!=(p->small()?360u:1080u) ||
+            !frame.y) return p->good=false;
         if (!p->sent) return true;
         auto ms=p->elapsed();
+        if (p->weak() && ms<90000) ++p->seconds[ms/1000];
         if (ms<60000 && p->samples<7500) {
             p->intervals[p->samples++]=ms-p->seen;
             p->seen=ms;
         }
         unsigned n=0;
         for (unsigned b=0;b<7;++b)
-            n=n*2+(frame.y[1004*frame.stride+28+24*b]>128);
+            n=n*2+(frame.y[(frame.height-76)*frame.stride+28+24*b]>128);
         if (n>p->step) {
             if (n!=p->step+1 || n>p->downs) return p->good=false;
             auto t=Impl::Clock::now()-p->click_at[p->step];
@@ -453,12 +461,14 @@ bool Platform::current_layout(unsigned, unsigned) {
     return true;
 }
 bool Platform::inject(Event e, unsigned w, unsigned h) {
-    if (p->is("v3")) {
-        if (!visible() || !p->control || w!=1920 || h!=1080 || e.key!=left_button ||
-            p->ups>=100 || e.down!=(p->downs==p->ups) || e.point!=Impl::target(p->ups))
+    if (p->is("v3") || p->weak()) {
+        if (!visible() || !p->control || w!=(p->small()?640u:1920u) ||
+            h!=(p->small()?360u:1080u) || e.key!=left_button ||
+            p->ups>=p->clicks() || e.down!=(p->downs==p->ups) || e.point!=Impl::target(p->ups))
             return p->good=false;
         if (e.down) ++p->downs;
-        else if (++p->ups==100) p->stop_at=Impl::Clock::now()+std::chrono::milliseconds(2500);
+        else if (++p->ups==p->clicks()) p->stop_at=Impl::Clock::now()+
+            std::chrono::milliseconds(p->is("weak-long") ? 3500 : 2500);
         return true;
     }
     if (p->is("game")) {
@@ -551,14 +561,21 @@ bool Platform::show(Notice n) {
 }
 bool Platform::watching() {
     p->opened = true;
-    if (p->is("v3")) {
+    if (p->is("v3") || p->weak()) {
         events.focus(true);
-        if (!events.active() || menu.state!=Pending::ready || menu.confirmed.scene!=Scene::game) return true;
-        if (!p->sent) { p->sent=true; p->origin=Impl::Clock::now(); }
+        if (!events.active() || menu.state!=Pending::ready ||
+            menu.confirmed.scene!=(p->weak()?menu.selected:Scene::game)) return true;
+        if (!p->sent) {
+            p->sent=true;
+            p->origin=Impl::Clock::now();
+            if (p->weak()) { puts("weak-ready"); fflush(stdout); }
+        }
+        const unsigned first=p->clicks()==6?1000:p->weak()?2000:250;
+        const unsigned interval=p->clicks()==6?3000:p->weak()?5000:600;
         const auto ms=p->elapsed();
-        if (p->downs!=p->ups && ms>=290+600*p->ups) {
+        if (p->downs!=p->ups && ms>=first+40+interval*p->ups) {
             if (!events.push({left_button,false,Impl::target(p->ups++)})) return p->good=false;
-        } else if (p->downs==p->ups && p->downs<100 && ms>=250+600*p->downs) {
+        } else if (p->downs==p->ups && p->downs<p->clicks() && ms>=first+interval*p->downs) {
             p->click_at[p->downs]=Impl::Clock::now();
             if (!events.push({left_button,true,Impl::target(p->downs++)})) return p->good=false;
         }
@@ -739,6 +756,15 @@ void Platform::close_view() {
     if (!p->host) p->opened = false;
 }
 bool Platform::clean() const {
+    if (p->weak()) {
+        if (!p->host) {
+            printf("weak %u",p->step);
+            for (auto n:p->seconds) printf(" %u",n);
+            for (unsigned i=0;i<p->step;++i) printf(" %u",p->feedback[i]);
+            puts("");
+        }
+        if (p->downs!=p->clicks() || p->ups!=p->clicks() || (!p->host && p->step!=p->clicks())) return false;
+    }
     if (p->is("v3") && (p->downs!=100 || p->ups!=100)) return false;
     if (p->is("game") || p->is("v3")) {
         if (p->host && p->is("game")) {

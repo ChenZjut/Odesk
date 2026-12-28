@@ -36,11 +36,13 @@ class ScreenPacer {
     uint64_t stamp = 0, credit = 0;
     uint64_t version = 0, until = 0;
     uint32_t generation = 0;
-    unsigned bps = 0;
+    unsigned bps = 0, shaped = 0;
+    uint64_t capacity = burst;
     void accrue(uint64_t ms) {
         const uint64_t delta = ms-stamp;
         stamp = ms;
-        credit = delta >= (burst-credit+bps-1)/bps ? burst : credit+delta*bps;
+        const auto rate = shaped && shaped<bps ? shaped : bps;
+        credit = delta >= (capacity-credit+rate-1)/rate ? capacity : credit+delta*rate;
     }
 public:
     bool reset(bool relay, unsigned share, uint64_t ms, uint32_t g = 1) {
@@ -75,6 +77,15 @@ public:
         version = lease.version;
         until = bps ? ms+ttl : ms;
         return true;
+    }
+    // Local congestion can only tighten the lease. Never mint credit
+    // retroactively when recovering. Native relay fragments are <= 2128 B.
+    void shape(uint64_t ms,unsigned ceiling) {
+        if (!bps || !ceiling || ms<stamp || shaped==ceiling) return;
+        accrue(ms);
+        shaped=ceiling;
+        capacity=4096ull*8000;
+        if (credit>capacity) credit=capacity;
     }
     bool allow(uint64_t ms, unsigned bytes) {
         if (!video_limit(ms)) return false;

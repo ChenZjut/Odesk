@@ -32,7 +32,11 @@ bool Codec::configure(unsigned w, unsigned h, unsigned ceiling) {
     encoder = e;
     SEncParamExt cfg{};
     if (e->GetDefaultParams(&cfg)) return false;
-    cfg.iUsageType = CAMERA_VIDEO_REAL_TIME;
+    // Screen change detection helps high-resolution document motion,
+    // but on small previews a changed region can cover most blocks and
+    // cause an intra frame on every update. Retain inter coding there.
+    const bool desktop=w*h>=1280*720;
+    cfg.iUsageType = desktop ? SCREEN_CONTENT_REAL_TIME : CAMERA_VIDEO_REAL_TIME;
     // Let the post-scroll P frame refine residuals on stationary text.
     cfg.bEnableBackgroundDetection = false;
     cfg.iPicWidth = int(w);
@@ -46,7 +50,8 @@ bool Codec::configure(unsigned w, unsigned h, unsigned ceiling) {
     cfg.iMultipleThreadIdc = 1;
     cfg.iSpatialLayerNum = cfg.iTemporalLayerNum = 1;
     cfg.bEnableFrameSkip = true;
-    cfg.bEnableSceneChangeDetect = false;
+    if (desktop) cfg.bEnableAdaptiveQuant = false;
+    cfg.bEnableSceneChangeDetect = desktop;
     // Retain at least four seconds between periodic IDRs at full speed.
     cfg.uiIntraPeriod = ceiling > 15 ? 4*ceiling : 60;
     auto& layer = cfg.sSpatialLayers[0];

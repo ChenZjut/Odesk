@@ -508,6 +508,25 @@ node tests/game.mjs "$out" --hardware --v3 --repeat
 - 07A 原生 ID/IP 调试配置支持 `scene: "game"`。对照测试两端 `deviceFps` 和 `codecFps` 设 120，控制端 `requestedFps` 分别取 60、120。未指定时按本地试运行结果协商。旧端和软件编码最高 60，Web 与 TURN 最高 30。
 - Mac 控制 Windows 经现场允许操作并确认游戏场景后，在标题栏单独开启物理键盘，或选择相对鼠标再点画面捕获。按 Control + Option + Return 释放两者，保留画面选择。切回办公、失焦和断开也释放。切到后台再回来需要手动重新捕获。
 
+<a id="weak11b"></a>
+
+## 11B 弱网恢复
+
+复用 11A 的 `cadence_test`、`screen_test`、`turn_test` 和 Python、Node 环境。从 `next/` 运行，使用本地固定素材和独立回环端口。
+
+```sh
+"$out/cadence_test"
+node tests/weak.mjs "$out"
+node tests/weak.mjs "$out" --long --scene=office --fps=30 --cases=BDL --repeat
+node tests/weak.mjs "$out" --long --scene=game --fps=60 --codec=h265 --cases=B
+node tests/weak.mjs "$out" --software-av1
+```
+
+- 默认 3 个 18 秒短测，分别跑普通办公降带宽、性能办公增时延、游戏丢包。输出实际路径编号、逐秒呈现、点击到画面的毫秒数、出口排队峰值与两种丢弃数。短测仅拦截功能回归。
+- `--long` 切到 30 + 30 + 30 秒，按 [M4](../docs/testing/acceptance-1.0.md#m4) 比较两段中位数。`--repeat` 每项独立三轮。`--cases` 取 B、D、L 的组合。分别指定 `office/performance/game`、30/60 和 `h264/h265/av1/auto`。默认内置 H.264，其他路径需要 09A 的可选工作进程和能力试运行。仅软件 AV1 的设备不开放中继 AV1。逐轮核对实际格式，不能将回退计入指定格式。
+- `--software-av1` 另跑三场景直连限额，使用 640 × 360 的 V1 裁切。需要已编入 libaom 和 dav1d 的测试工作进程。不与中继结果合并。
+- [实现与证据边界](../docs/engineering/weak-1.0.md)区分控制器回放、合成画面原生会话和实机验收。
+
 ## 边界与回放
 
 | 模块 | 允许使用 | 测试责任 |

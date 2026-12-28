@@ -85,6 +85,10 @@ struct Engine {
                 opt("profile","baseline");
             }
             if (j.backend==nvenc) {
+                // Keep the rate-control reservoir near the 125 ms send window.
+                // At very low FPS allow at least two frame periods.
+                const auto divisor=j.fps<4 ? 2u : j.fps<16 ? j.fps/2 : 8u;
+                c->rc_buffer_size=int(j.bps/divisor);
                 opt("preset","p2"); opt("tune","ull"); opt("zerolatency","1");
                 opt("delay","0"); opt("rc-lookahead","0"); opt("rc","cbr");
             } else if (j.backend==amf) {

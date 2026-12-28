@@ -50,7 +50,15 @@ def frame(name, spec, width=960, height=600):
 if __name__ == '__main__':
     spec = (ROOT / 'docs/testing/fixtures-1.0.md').read_text(encoding='utf-8')
     with open(sys.argv[1], 'xb') as out:
-        if sys.argv[2:] == ['--v3']:
+        if sys.argv[2:] == ['--v1']:
+            images = [list(frame(name, spec)) for name in ('source.png', 'build-terminal.png')]
+            for first in (0, 1):
+                for left, right in zip(images[first], images[1-first]):
+                    row = left + right
+                    bgra = bytearray(b'\xff' * (1920 * 4))
+                    bgra[0::4], bgra[1::4], bgra[2::4] = row[2::3], row[1::3], row[0::3]
+                    out.write(bgra)
+        elif sys.argv[2:] == ['--v3']:
             for row in frame('cpu-history.png', spec, 1486, 948):
                 bgra = bytearray(b'\xff' * (1486 * 4))
                 bgra[0::4], bgra[1::4], bgra[2::4] = row[2::3], row[1::3], row[0::3]

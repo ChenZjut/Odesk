@@ -272,6 +272,7 @@ struct SenderState {
     FormatMessage offer{};
     bool negotiated=false, waiting_format=false, accepted=false;
     unsigned failed_formats=0, last_bps=0, repair_attempts=0;
+    EncoderRate encoder_rate;
     bool receiving = false, paused = false, finished = false, after_resume=false;
     SendWindow flights{};
     CaptureSlot raw{};
@@ -712,6 +713,12 @@ struct Sender : SenderState {
             if (f.sample && ms >= f.sent) {
                 f.cost.return_ms = unsigned(ms-f.sent);
                 rate.presented(ms,f.cost);
+#ifdef ODESK_SCREEN_TEST
+                if (s.frames%10==0 && getenv("ODESK_TEST_TRACE_COST"))
+                    fprintf(stderr,"cost %u %u %u %u %u %u %u => %u %u %u\n",s.frames,
+                        f.cost.work_ms,f.cost.blocked_ms,f.cost.return_ms,f.cost.bytes,
+                        f.cost.paced_ms,f.cost.depth,rate.plan().target,rate.plan().bps,unsigned(rate.constraint()));
+#endif
             }
             ++s.frames;
         }
@@ -870,7 +877,9 @@ struct Sender : SenderState {
         if (active.encoder) {
             // A one-bit rounding change between leases must not reopen a GPU
             // worker. Round down, never outside the live transport ceiling.
-            const unsigned encoder_bps=p.bps/8000*8000;
+            // Use the same grant snapshot as this frame. An expiry during
+            // encoding is enforced by the pacer, not a zero-rate GPU job.
+            const unsigned encoder_bps=encoder_rate.select(began,p.bps,changed);
             if (last_bps!=encoder_bps) s.worker.stop();
             last_bps=encoder_bps;
             video::Job job{active.format,active.encoder,1,size.width,size.height,ceiling,encoder_bps,
@@ -953,7 +962,7 @@ struct Sender : SenderState {
         f.barrier = s.epoch != confirmed_epoch;
         f.sample = sample.valid && !f.barrier;
         f.cost = {unsigned(sample.encoded_at-sample.started),sample.blocked_ms,0,
-                  s.unit.size,sample.paced_ms,window()};
+                  s.unit.size,sample.paced_ms,window(),s.unit.key};
         if (!flights.push(f)) return false;
         peak = higher(peak,flights.size());
         peak_queue = higher(peak_queue,flights.bytes());
@@ -1043,6 +1052,10 @@ struct Sender : SenderState {
             !io.probe.audio_tick()) return false;
 #endif
         if (rate.budget(stable.apply(ms,video_bps))) invalidate_samples();
+        // Reserve room for transport headers as bitrate recovers. The
+        // supervisor's actual lease remains the strict outer boundary.
+        const auto path_bps=io.relayed() ? lower(video_bps,rate.plan().bps*11/10) : video_bps;
+        io.shape_screen(path_bps);
         if (flights.size()) peak_age = higher(peak_age,unsigned(ms-flights.front().sent));
         if (raw.stamp) peak_age = higher(peak_age,unsigned(ms-raw.ready));
         if (s.unit.size && sample.encoded_at) peak_age = higher(peak_age,unsigned(ms-sample.encoded_at));
@@ -1117,7 +1130,7 @@ struct Sender : SenderState {
         if (!s.unit.size) {
             if (finished && !raw.stamp && !flights.size()) return end(Notice::stopped);
             if (flights.size() && (flights.front().barrier || depth == 1)) return true;
-            const bool room = flights.room(window(),video_bps);
+            const bool room = flights.room(window(),path_bps);
             const unsigned needs[] = {rate.plan().capture};
             if (t < retry_after || (raw.changed && flights.size())) return true;
             const bool regular = !finished && schedule.poll(ms,needs,rate.source_limit());
@@ -1134,7 +1147,14 @@ struct Sender : SenderState {
             const bool resampled = skips && poll && !finished && ms >= skip_since+100;
             if (resampled && !acquire()) return end(Notice::media_error);
             if (skips) {
-                if (room && !encode(false)) return end(Notice::media_error);
+                if (room) {
+                    // A rate-control skip has no ACK. The retry does, and
+                    // must not include the gap spent waiting for the codec.
+                    sample={};
+                    sample.started=media_now();
+                    sample.valid=true;
+                    if (!encode(false)) return end(Notice::media_error);
+                }
                 return true;
             }
             const unsigned fresh=policy.current==Scene::game && needs[0] ?
@@ -1166,7 +1186,7 @@ struct Sender : SenderState {
             waiting_format=written==1;
             return written>=0;
         }
-        if (!s.offset && !flights.room(window(),video_bps,s.unit.size)) return true;
+        if (!s.offset && !flights.room(window(),path_bps,s.unit.size)) return true;
 #ifdef ODESK_WEB_RTC
         if (io.web()) {
             // Stream 2 carries ownership and layout. The browser explicitly
@@ -1192,7 +1212,7 @@ struct Sender : SenderState {
             Message msg;
             msg.set(video,s);
             unsigned chunk = s.unit.size-s.offset;
-            chunk = lower(chunk,Dispatch::fragment(io.relayed(),video_bps));
+            chunk = lower(chunk,Dispatch::fragment(io.relayed(),path_bps));
 #ifdef ODESK_SCREEN_TEST
             if (stall_packet && s.frames == 1 && !s.requests) chunk = 1;
 #endif
@@ -1818,6 +1838,11 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
             !intent.valid() || (host && intent.requested != 60)) return false;
     }
 #ifdef ODESK_SCREEN_TEST
+    // Standalone single-session tests have no lease supervisor.
+    const bool small_direct=!strcmp(mode,"weak-av1");
+    if (small_direct) {
+        if (migration || io.relayed() || (host && !io.set_share(2))) return false;
+    } else if (!strncmp(mode,"weak",4) && (migration || !io.relayed() || !io.set_share(2200000))) return false;
     if (!strcmp(mode,"bench-quota")) {
         if (!migration || io.leased_generation() != 1 || io.probe.file < 0 || io.probe.browser) return false;
         io.probe.quota = true;
@@ -1871,7 +1896,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     const bool test = io.probe.file >= 0;
     const unsigned generations = !strcmp(mode,"migrate-twice") ? 3 :
         (!strcmp(mode,"migrate") || !strcmp(mode,"migrate-view")) ? 2 : 0;
-    Id stop_after = 0;
+    Id stop_after = 0, local_revision=0;
     uint64_t began = now(), admit = 0, picture = 0, click = 0, ack = 0, feedback = 0;
 #endif
     bool connected = !cancelled && io.screen_open() && (host || control(io,join));
@@ -1928,6 +1953,17 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
             if (!host && viewer.wait.silent_until)
                 migration->silent_since = viewer.wait.silent_until-15000;
         }
+#ifdef ODESK_SCREEN_TEST
+        if (host && small_direct) {
+            // Software AV1 is direct-only. Exercise the real local cap,
+            // without pretending it passed a TURN hardware trial.
+            const auto phase=1+(now()-began)/6000;
+            if (phase!=local_revision) {
+                local_revision=phase;
+                if (!io.apply({1,phase,channel::VideoLease::max_safe,phase==2?300000u:1760000u})) return false;
+            }
+        }
+#endif
         const auto action = migration ? migration->poll(!io.screen_open()) : Handoff::keep;
         if (action == Handoff::stop) {
             if (host) sender.end(Notice::stopped);
@@ -2074,7 +2110,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
     if (host && (!strcmp(mode,"office") || !strcmp(mode,"office-short")))
         printf("office %u %u %u %u %u %u %u %u\n",sender.duplicates,sender.refinements,sender.pointers,sender.wakes,
             sender.stats.idle,sender.detail_bytes,sender.active.format,sender.active.encoder);
-    if (host && (!strcmp(mode,"cadence") || !strcmp(mode,"game") || !strcmp(mode,"v3"))) {
+    if (host && (!strcmp(mode,"cadence") || !strcmp(mode,"game") || !strcmp(mode,"v3") || !strncmp(mode,"weak",4))) {
         const auto& r = sender.stats;
         const auto v = sender.rate.limits();
         printf("cadence %u %u %u %u %u %u %u %u %u %u %u %u\n",v.requested,v.negotiated(),
@@ -2113,6 +2149,7 @@ bool run(channel::Channel& io, Host& local, Broker& broker, Id handle, Client& c
                   !strcmp(mode,"static") || !strcmp(mode,"hd") || !strcmp(mode,"bad-frame")))
         printf("presentation %u %u %u %u %u %llu\n",viewer.clock.total_decoded,viewer.clock.total_presented,
             viewer.clock.high_water,viewer.clock.resets,viewer.resumes,(unsigned long long)viewer.clock.longest);
+    if (!strncmp(mode,"weak",4)) printf("path %u %u\n",host ? sender.active.format : viewer.format,host ? sender.active.encoder : viewer.decoder);
     if (!strcmp(mode,"formats") || !strcmp(mode,"codec-repair") || !strcmp(mode,"texture") || !strcmp(mode,"lost-release"))
         printf("formats %u %u %u %u %u %u %u %u %u\n",host ? sender.active.format : viewer.format,
                host ? sender.active.encoder : viewer.decoder,sender.copies,sender.native,

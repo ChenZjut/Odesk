@@ -34,13 +34,17 @@ struct FrameCost {
     unsigned bytes = 0;   // access unit only, never the desktop content
     unsigned paced_ms = 0; // authorized waits inside the local byte pacer
     unsigned depth = 1;    // independent outstanding frames allowed on this route
+    bool key = false;
 };
 
 class Cadence {
     static constexpr unsigned codec_limit = 1800000;
     struct Window {
         uint64_t start = 0, work = 0, cycle = 0;
-        unsigned count = 0, over = 0, peak = 0, loaded = 0;
+        uint64_t worst = 0;
+        unsigned count = 0, over = 0, stalls = 0, loaded = 0, full = 0, expensive = 0;
+        unsigned low = UINT32_MAX, top = 0, second = 0, late = 0, single = 0;
+        bool trimmed_key = false;
     } w;
     struct Adaptation {
         unsigned net = 120, device = 120, delivery = 120, bps = codec_limit;
@@ -54,9 +58,12 @@ class Cadence {
     unsigned display = 60, codec = 60;
     uint64_t idle_since = 0, cool_until = 0, last_ack = 0;
     Constraint last_bad = Constraint::none;
-    unsigned raise(unsigned v) const {
+    unsigned raise(unsigned v,unsigned min_step=1) const {
         const unsigned divisor = probing ? 5 : 10;
-        return v+(v+divisor-1)/divisor;
+        // Very low estimates would otherwise take most of a recovery
+        // interval just to exit the floor. Growth is still reversible.
+        const auto step = probing ? min_step : 1u;
+        return v+higher(step,(v+divisor-1)/divisor);
     }
     void window_reset() {
         w = {};
@@ -66,18 +73,25 @@ class Cadence {
     void decide(uint64_t ms) {
         const auto current = plan();
         const auto fps = current.target;
-        const auto n = w.count;
-        // Require sustained pressure. A lone large keyframe, scheduler hitch
-        // or a low number of changed frames cannot lower this subscription.
-        const bool hot = w.work*fps > uint64_t(1050)*n;
-        const bool slow = w.cycle*fps > uint64_t(1150)*n;
-        // Even a narrow link can saturate before any
-        // sender queue fills. Require both payload and increased latency.
-        const bool pressure = (w.over >= 2 && w.over*3 >= n) ||
-            (!hot && slow && w.loaded*2 >= n);
+        // Trim one scheduling/retransmit tail. A persistent train still
+        // contributes. Never treat a constant RTT increase as packet loss.
+        const bool trim = w.count>=5;
+        const auto n = w.count-trim;
+        const auto cycle = w.cycle-(trim ? w.worst : 0);
+        const bool hot = w.expensive*3>=w.count && w.work*fps > uint64_t(1050)*w.count;
+        const bool slow = cycle*fps > uint64_t(1150)*n;
+        const bool variable = w.second >= w.low+20;
+        const bool delayed = w.late>=2 && w.late*5>=w.count;
+        const bool pressure = (w.over >= 2 && w.over*3 >= w.count) ||
+            (!hot && ((slow && w.loaded*2>=w.count) ||
+                     (delayed && w.full*2>=w.count && fps>10)) &&
+             (variable || w.single==w.count || w.stalls*3>=w.count));
         const auto reason = pressure ? Constraint::queue : hot ? Constraint::device :
                             slow ? Constraint::presentation : Constraint::none;
-        const bool clear = w.peak < 40 && w.cycle*fps <= uint64_t(1050)*n;
+        // Tiny isolated stalls must not latch a reduced target. Check
+        // headroom before probing a known decoder/display ceiling.
+        const bool clear = w.stalls*4 <= w.count && !delayed &&
+            cycle*fps <= uint64_t(1080)*n;
         w = {};
         if (reason != Constraint::none) {
             good = 0;
@@ -109,16 +123,20 @@ class Cadence {
         if (++good < 3 && !probing) return;
         good = 0;
         if (ms < cool_until) return;
+        // Do not keep stepping through the same measured RTT ceiling.
+        // When presentation is the bottleneck, a shorter trip opens the
+        // ceiling again. A bitrate recovery is still independent of it.
+        const auto sustainable=cycle ? unsigned(1100ull*n/cycle) : current.budget;
         previous = caps;
         // Compare against the effective target, never e.g. 55/60 on a
         // negotiated 30 fps path. Probe only one limiting resource at a time.
         if (caps.device == fps && fps < current.budget) {
             caps.device = lower(120,raise(fps));
-        } else if (caps.delivery == fps && fps < current.budget) {
-            caps.delivery = lower(120,raise(fps));
+        } else if (caps.delivery == fps && fps < current.budget && sustainable>fps) {
+            caps.delivery = lower(sustainable,lower(120,raise(fps)));
         } else if ((caps.net == fps && fps < current.budget) || caps.bps < grant) {
             caps.net = lower(120,raise(caps.net));
-            caps.bps = lower(codec_limit,raise(caps.bps));
+            caps.bps = lower(codec_limit,raise(caps.bps,80000));
         } else {
             probing = false;
             return;
@@ -247,6 +265,12 @@ public:
         if (tier!=Tier::active || !grant || still || (last_ack && ms <= last_ack)) return;
         if (last_ack && ms-last_ack > 1500) interrupt();
         last_ack = ms;
+        // Exclude at most one intra frame per observation window, including
+        // its local serialization time. Repeated IDRs must stay visible.
+        if (cost.key && !w.trimmed_key) {
+            w.trimmed_key=true;
+            return;
+        }
         if (!w.count) w.start = ms;
         ++w.count;
         base = lower(cost.return_ms,base);
@@ -254,20 +278,29 @@ public:
         // not a growing queue. Charge excess RTT and local stalls only once.
         const unsigned queued = cost.blocked_ms ?
             higher(cost.blocked_ms,cost.return_ms-base) : 0;
-        w.peak = higher(w.peak,queued);
+        w.stalls += queued >= 40;
         w.over += queued > 100;
+        w.low=lower(w.low,cost.return_ms);
+        w.second=higher(w.second,lower(w.top,cost.return_ms));
+        w.top=higher(w.top,cost.return_ms);
+        w.late+=cost.return_ms-w.low>=60;
         const auto p = plan();
-        w.loaded += uint64_t(cost.bytes)*8*p.target*2 >= p.bps &&
-                    (cost.return_ms-base >= 15 || cost.blocked_ms >= 40);
+        const bool full = uint64_t(cost.bytes)*8*p.target*2 >= p.bps;
+        w.full += full;
+        w.loaded += full && (cost.return_ms-base >= 15 || cost.blocked_ms >= 40);
         w.work += cost.work_ms;
+        w.expensive+=uint64_t(cost.work_ms)*p.target>1000;
         const auto depth = lower(4,higher(1,cost.depth));
         // With two game frames in flight, encoding B can overlap A's
         // presentation trip. Bound throughput by BOTH local work and
         // (work + trip) / depth. Never hide pacer or buffer stalls.
-        const uint64_t work=cost.work_ms, trip=cost.return_ms;
-        const auto cycle=scene==Scene::game && !relay && depth==2 ?
-            work+(trip>work ? (trip-work+1)/2 : 0) : work+(trip+depth-1)/depth;
-        w.cycle+=cycle+cost.blocked_ms+cost.paced_ms;
+        const uint64_t work=uint64_t(cost.work_ms)+cost.paced_ms, trip=cost.return_ms;
+        w.single+=depth==1;
+        const auto concurrent=(work+trip+depth-1)/depth;
+        const auto cycle=(relay || (scene==Scene::game && depth==2) ?
+            (work>concurrent ? work : concurrent) : work+(trip+depth-1)/depth)+cost.blocked_ms;
+        w.cycle+=cycle;
+        if (cycle>w.worst) w.worst=cycle;
         if (ms-w.start >= 1000 && w.count >= 3) decide(ms);
     }
 };

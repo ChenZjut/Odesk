@@ -12,7 +12,7 @@ import {codecPrefix} from "./codecs.mjs";
 import {pictureStore,scenes} from "./picture.mjs";
 
 export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=false,
-                                     scene,preferences,sceneMask=7}={}) {
+                                     scene,preferences,sceneMask=7,onWeakReady}={}) {
   if (ep.state !== "connected") throw new Error("not connected");
   if (typeof wall!=="boolean" || (wall && ep.role!=="client")) throw new RangeError("invalid preview");
   if (![requestedFps,deviceFps].every(v=>Number.isInteger(v) && v>=1 && (v<=60 || v===120)))
@@ -26,7 +26,12 @@ export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=f
   const prefix=setting===(ep.role==="host"?7:0) ? "" : "picture "+setting+" ";
   ep.io.send((ep.manage ? "managed "+ep.shareBps+" " : "")+prefix+codecPrefix(codecs)+rate+(wall?"wall ":"")+mode);
   let result = (await ep.io.read(200000)).split(" ");
-  let probe,cadence,format,presentation,office,game;
+  let probe,cadence,format,presentation,office,game,weak;
+  const impaired=mode==="weak" || mode==="weak-long" || mode==="weak-av1";
+  if (impaired && ep.role==="client" && result[0]==="weak-ready") {
+    onWeakReady?.();
+    result=(await ep.io.read(125000)).split(" ");
+  }
   if (["game","v3"].includes(mode) && ep.role==="client" && result[0]==="game" && result.length===5) {
     const [inputs,feedbackP95,intervalP95,samples]=result.slice(1).map(Number);
     game={inputs,feedbackP95,intervalP95,samples};
@@ -48,12 +53,21 @@ export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=f
     format.transfer={copies,native,readbacks,converted,uploads,fallbacks,resets};
     result=(await ep.io.read()).split(" ");
   }
-  if (["cadence","game","v3"].includes(mode) && ep.role==="host" && result[0]==="cadence" && result.length===13) {
+  if (["cadence","game","v3","weak","weak-long","weak-av1"].includes(mode) && ep.role==="host" && result[0]==="cadence" && result.length===13) {
     const [requested,negotiated,target,capture,acquired,encoded,presented,idle,elapsed,
       minimumTarget,minimumBudgetTarget,finalBudgetTarget]=result.slice(1).map(Number);
     cadence={requested,negotiated,target,capture,acquired,encoded,presented,idle,elapsed,
       minimumTarget,minimumBudgetTarget,finalBudgetTarget};
     result=(await ep.io.read()).split(" ");
+  }
+  if (impaired && result[0]==="path") {
+    weak={format:Number(result[1]),backend:Number(result[2])};
+    result=(await ep.io.read()).split(" ");
+    if (ep.role==="client" && result[0]==="weak" && result.length===92+Number(result[1])) {
+      weak.frames=result.slice(2,92).map(Number);
+      weak.feedback=result.slice(92).map(Number);
+      result=(await ep.io.read()).split(" ");
+    }
   }
   if (mode.startsWith("bench") && result[0] === "probe") {
     const [admit,first,click,ack,feedback,received,acknowledged,sent,played,decoded,done] = result.slice(1).map(Number);
@@ -69,6 +83,7 @@ export async function stream(ep,mode,{requestedFps=60,deviceFps=60,codecs,wall=f
   if (clean !== 1) throw new Error("resources not released or invalid lifecycle: "+mode+" "+ep.role+" "+reason);
   const lifecycle = {reason,requests,freezes,confirmed,handles:Number(handles),kib:Number(kib),pid:ep.process.pid};
   const counts = {opens,frames,packets,keys,changes};
+  if (weak) counts.weak=weak;
   if (game) counts.game=game;
   if (cadence) counts.cadence = cadence;
   if (format) counts.format = format;

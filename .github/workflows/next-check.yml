@@ -205,6 +205,12 @@ jobs:
           exec > >(tee build/game.log) 2>&1
           if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
           node tests/game.mjs "build/$PLAT-$ARCH/release"
+      - name: Replay screen motion, clicks, capacity, RTT and seeded loss over UDP TURN
+        timeout-minutes: 5
+        run: |
+          exec > >(tee build/weak.log) 2>&1
+          if [ "$PLAT" = macosx ]; then export DYLD_LIBRARY_PATH="$(cat build/channel-path.txt)/lib"; fi
+          node tests/weak.mjs "build/$PLAT-$ARCH/release"
       - name: Check Web first connection with Windows synthetic video and real Chrome
         if: matrix.target == 'windows-x64'
         run: |
